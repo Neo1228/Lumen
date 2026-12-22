@@ -2460,6 +2460,7 @@ dependencies = [
  "lumen-integrations",
  "lumen-provider",
  "lumen-workspace",
+ "rand",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2522,6 +2523,7 @@ dependencies = [
  "lumen-common",
  "serde",
  "serde_json",
+ "signal-hook",
  "unicode-segmentation",
 ]
 
@@ -2578,7 +2580,9 @@ dependencies = [
 name = "lumen-orchestration"
 version = "0.1.0"
 dependencies = [
+ "lumen-common",
  "lumen-workspace",
+ "rand",
  "serde",
  "serde_json",
 ]
@@ -2688,6 +2692,7 @@ name = "lumen-terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "anyhow",
  "lumen-core",
  "portable-pty",
  "serde",

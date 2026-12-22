@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 lumen-common.workspace = true
 serde.workspace = true
+signal-hook = "0.4"
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

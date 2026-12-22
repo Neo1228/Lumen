@@ -997,6 +997,16 @@ impl State {
     /// Resume a past session in the terminal with the agent's own resume form
     /// (`claude --resume <id>`, `codex resume <id>`, ...).
     pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        self.resume_or_fork_agent_session(agent, session_id, false)
+    }
+
+    /// Start a copy of a past session in a new terminal tab (`claude --resume <id>
+    /// --fork-session`, `codex fork <id>`). False when the agent cannot fork.
+    pub fn fork_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        self.resume_or_fork_agent_session(agent, session_id, true)
+    }
+
+    fn resume_or_fork_agent_session(&mut self, agent: &str, session_id: &str, fork: bool) -> bool {
         let Some((row, program, env)) = self.launch_target(agent) else {
             return false;
         };
@@ -1019,7 +1029,20 @@ impl State {
                 resume: Some(resume),
             },
         );
-        let title = format!("{} resume", row.name);
+        let mut planned = planned;
+        if fork {
+            match row.id {
+                "claude" => planned.args.push("--fork-session".to_owned()),
+                "codex" => {
+                    let Some(at) = planned.args.iter().position(|arg| arg == "resume") else {
+                        return false;
+                    };
+                    planned.args[at] = "fork".to_owned();
+                }
+                _ => return false,
+            }
+        }
+        let title = format!("{} {}", row.name, if fork { "fork" } else { "resume" });
         self.agent_launch.last_request = None;
         let ok = self.spawn_agent_program(&row, planned, &title, false);
         if ok {
@@ -1034,7 +1057,8 @@ impl State {
                 user_env: env,
                 model,
                 permission,
-                session: Some(session),
+                // A fork is a new conversation; its id is found from the agent's files later.
+                session: (!fork).then_some(session),
             });
         }
         ok

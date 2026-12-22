@@ -9,10 +9,13 @@ use crate::view::prelude::*;
 use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_XXS};
+use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
-    fg_body, fg_text, frame_divider, muted, sidebar_surface,
+    fg_body, fg_text, frame_divider, muted, sidebar_surface, wash,
 };
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
@@ -127,8 +130,8 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
     } else {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 45.0)
     };
-    let mut button = row()
-        .button(key, &label)
+    let mut button = crate::view::widgets::press::Pressable::new(key, &label)
+        .frame(row())
         .size(Size::Fixed(HISTORY_BUTTON_W), Size::Fixed(HISTORY_BUTTON_H))
         .radius(RADIUS_XS)
         .fill(if hovered {
@@ -137,7 +140,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
             Color::TRANSPARENT
         })
         .center()
-        .child(El::icon(icons::svg(icon), 12.0, tint));
+        .child(El::icon(icons::svg(icon), ICON_SM, tint));
     button = match dir {
         _ if !enabled => button.focusable(false),
         HistoryDir::Back => button.on_press(|s: &mut State| s.go_back_session()),
@@ -148,24 +151,27 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
 
 pub(in crate::view) fn sidebar_toggle_button(state: &State) -> El {
     let hovered = is_hovered(state, "nav.sidebar_toggle");
-    row()
-        .button("nav.sidebar_toggle", tr("shell.rail.toggle_sidebar"))
-        .size(Size::Fixed(32.0), Size::Fixed(24.0))
-        // main.css:2793 `.sidebar-toggle`: padding 4px 8px around a 16px glyph, radius 4px,
-        // muted at rest and foreground + --accent fill on hover.
-        .radius(RADIUS_XS)
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .center()
-        .on_press(|s: &mut State| s.toggle_sidebar())
-        .child(sidebar_icon(if hovered { fg_text() } else { muted() }))
+    crate::view::widgets::press::Pressable::new(
+        "nav.sidebar_toggle",
+        tr("shell.rail.toggle_sidebar"),
+    )
+    .frame(row())
+    .size(Size::Fixed(32.0), Size::Fixed(24.0))
+    // main.css:2793 `.sidebar-toggle`: padding 4px 8px around a 16px glyph, radius 4px,
+    // muted at rest and foreground + --accent fill on hover.
+    .radius(RADIUS_XS)
+    .fill(if hovered {
+        t().accent
+    } else {
+        Color::TRANSPARENT
+    })
+    .center()
+    .on_press(|s: &mut State| s.toggle_sidebar())
+    .child(sidebar_icon(if hovered { fg_text() } else { muted() }))
 }
 
 pub(in crate::view) fn sidebar_icon(color: Color) -> El {
-    El::icon(icons::svg(AppIcon::SidebarToggle), 16.0, color)
+    El::icon(icons::svg(AppIcon::SidebarToggle), ICON_LG, color)
 }
 
 pub(in crate::view) fn rail(state: &State, height: f32) -> El {
@@ -337,51 +343,52 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             },
         ))
         .child(
-            row()
-                .button("rail.auto_hide", tr("shell.rail.auto_hide"))
-                .access(
-                    lumen_framework::AccessInfo::default()
-                        .with_pressed(state.pane_prefs().rail_auto_hide),
-                )
-                .size(Size::Fixed(24.0), Size::Fixed(40.0))
-                .fill(Color::TRANSPARENT)
-                .center()
-                .absolute(
-                    crate::theme_tokens::RAIL_W - 20.0,
-                    (height / 2.0 - 20.0).max(8.0),
-                )
-                .on_press(|s: &mut State| s.toggle_rail_auto_hide())
-                .child(
-                    row()
-                        .size(Size::Fixed(18.0), Size::Fixed(24.0))
-                        .radius(9.0)
-                        .fill(if is_hovered(state, "rail.auto_hide") {
-                            fg_u8(30)
-                        } else {
-                            fg_u8(14)
-                        })
-                        .center()
-                        .child(El::icon(
-                            icons::svg(if state.pane_prefs().rail_auto_hide {
-                                AppIcon::Pin
+            crate::view::widgets::press::Pressable::new(
+                "rail.auto_hide",
+                tr("shell.rail.auto_hide"),
+            )
+            .rest(Color::TRANSPARENT)
+            .access(
+                lumen_framework::AccessInfo::default()
+                    .with_pressed(state.pane_prefs().rail_auto_hide),
+            )
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(40.0))
+                    .center()
+                    .absolute(
+                        crate::theme_tokens::RAIL_W - 20.0,
+                        (height / 2.0 - 20.0).max(8.0),
+                    )
+                    .child(
+                        row()
+                            .size(Size::Fixed(18.0), Size::Fixed(24.0))
+                            .radius(RADIUS_LG)
+                            .fill(if is_hovered(state, "rail.auto_hide") {
+                                fg_u8(ALPHA_EDGE)
                             } else {
-                                AppIcon::ChevronLeft
-                            }),
-                            10.0,
-                            muted(),
-                        )),
-                ),
+                                fg_u8(ALPHA_SOFT)
+                            })
+                            .center()
+                            .child(El::icon(
+                                icons::svg(if state.pane_prefs().rail_auto_hide {
+                                    AppIcon::Pin
+                                } else {
+                                    AppIcon::ChevronLeft
+                                }),
+                                ICON_XS,
+                                muted(),
+                            )),
+                    ),
+                |s: &mut State| s.toggle_rail_auto_hide(),
+            ),
         );
     rail
 }
 
 /// The unread dot's blue: the sidebar's `bg-unread` token.
 fn unread_blue() -> Color {
-    if t().dark {
-        Color::rgb(80, 162, 255)
-    } else {
-        Color::rgb(43, 127, 255)
-    }
+    crate::view::brand::UNREAD_DOT.get()
 }
 
 pub(in crate::view) fn rail_button(
@@ -414,36 +421,38 @@ pub(in crate::view) fn rail_button(
         "rail.more" | "rail.account" => lumen_framework::AccessInfo::default().with_menu_popup(),
         _ => lumen_framework::AccessInfo::default().with_current(active),
     };
-    let mut button = row()
-        .button(key, label_text)
+    let mut button = crate::view::widgets::press::Pressable::new(key, label_text)
         .access(access)
-        .size(Size::Fixed(28.0), Size::Fixed(28.0))
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(action)
-        .child(El::icon(icons::stroke_width(icon, 1.75), 15.0, color))
-        .then_if(unread, |button| {
-            // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
-            // sidebar colour so it reads over the glyph.
-            button.child(
-                row()
-                    .size(Size::Fixed(11.0), Size::Fixed(11.0))
-                    .absolute(14.0, 3.0)
-                    .fill(sidebar_surface())
-                    .radius(5.5)
-                    .center()
-                    .child(
+        .build(
+            row()
+                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .radius(RADIUS_MD)
+                .center()
+                .child(El::icon(icons::stroke_width(icon, 1.75), ICON_LG, color))
+                .then_if(unread, |button| {
+                    // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
+                    // sidebar colour so it reads over the glyph.
+                    button.child(
                         row()
-                            .size(Size::Fixed(7.0), Size::Fixed(7.0))
-                            .fill(unread_blue())
-                            .radius(3.5),
-                    ),
-            )
-        });
+                            .size(Size::Fixed(11.0), Size::Fixed(11.0))
+                            .absolute(14.0, 3.0)
+                            .fill(sidebar_surface())
+                            .radius(RADIUS_SM)
+                            .center()
+                            .child(
+                                row()
+                                    .size(Size::Fixed(7.0), Size::Fixed(7.0))
+                                    .fill(unread_blue())
+                                    .radius(RADIUS_XS),
+                            ),
+                    )
+                }),
+            action,
+        );
     if active {
-        button = button.fill(fg_u8(26));
+        button = button.fill(fg_u8(ALPHA_TINT));
     } else if hovered {
-        button = button.fill(fg_u8(15));
+        button = button.fill(fg_u8(ALPHA_SOFT));
     }
     row()
         .size(Size::Fixed(crate::theme_tokens::RAIL_W), Size::Fixed(28.0))
@@ -497,11 +506,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     // Sidebar nav rows: `px-2 gap-2 text-[13px] font-medium` in the sidebar
     // foreground at 60%, 16px icon; the typed query reads at full foreground.
     let fg = t().worktree_sidebar_foreground;
-    let tone = if searching {
-        fg_text()
-    } else {
-        Color::rgba(fg.r, fg.g, fg.b, 153)
-    };
+    let tone = if searching { fg_text() } else { wash(fg, 153) };
     // The magnifier is the sidebar foreground at 30% over the field (blended here: the icon
     // renderer composites alpha in linear light).
     let icon_tone = if searching {
@@ -511,53 +516,60 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
             crate::theme_tokens::mix(fg, sidebar_surface(), if hovered { 8.6 } else { 5.1 });
         crate::theme_tokens::mix(fg, field, 30.0)
     };
-    row()
-        .button("nav.search", tr("shell.rail.search"))
-        .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
-        .fill(if hovered { fg_u8(22) } else { fg_u8(13) })
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.focus_search())
-        .gap(8.0)
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, icon_tone))
-        .then_if(!text_label.is_empty(), |row_el| {
-            row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+    crate::view::widgets::press::Pressable::new("nav.search", tr("shell.rail.search"))
+        .rest(if hovered {
+            fg_u8(ALPHA_TINT)
+        } else {
+            fg_u8(ALPHA_SOFT)
         })
-        .then_if(shortcut.is_some(), |row_el| {
-            row_el
-                .child(spacer())
-                .child(keycap(shortcut.as_deref().unwrap_or_default()))
-        })
-        .then_if(searching, |row_el| {
-            row_el.child(
-                row()
-                    .size(Size::Fixed(1.5), Size::Fixed(LINE_H_MICRO))
-                    .fill(fg_text())
-                    .radius(0.75),
-            )
-        })
-        .then_if(!state.input().search.is_empty(), |row_el| {
-            let clear_hovered = is_hovered(state, "nav.search.clear");
-            row_el.child(spacer()).child(
-                row()
-                    .button("nav.search.clear", tr("shell.rail.clear_search"))
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .radius(RADIUS_SM)
-                    .fill(if clear_hovered {
-                        fg_u8(22)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .center()
-                    .on_press(|s: &mut State| s.clear_search())
-                    .child(El::icon(
-                        icons::svg(AppIcon::Close),
-                        12.0,
-                        if clear_hovered { fg_text() } else { muted() },
-                    )),
-            )
-        })
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
+                .then_if(!text_label.is_empty(), |row_el| {
+                    row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+                })
+                .then_if(shortcut.is_some(), |row_el| {
+                    row_el
+                        .child(spacer())
+                        .child(keycap(shortcut.as_deref().unwrap_or_default()))
+                })
+                .then_if(searching, |row_el| {
+                    row_el.child(
+                        row()
+                            .size(Size::Fixed(1.5), Size::Fixed(LINE_H_MICRO))
+                            .fill(fg_text())
+                            .radius(RADIUS_XXS),
+                    )
+                })
+                .then_if(!state.input().search.is_empty(), |row_el| {
+                    let clear_hovered = is_hovered(state, "nav.search.clear");
+                    row_el
+                        .child(spacer())
+                        .child(crate::view::widgets::controls::icon_button(
+                            state,
+                            IconButtonSpec::new(
+                                "nav.search.clear",
+                                &tr("shell.rail.clear_search"),
+                                icons::svg(AppIcon::Close),
+                            )
+                            .icon_size(ICON_SM)
+                            .ink(if clear_hovered { fg_text() } else { muted() })
+                            .fill(if clear_hovered {
+                                fg_u8(ALPHA_TINT)
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .radius(RADIUS_SM),
+                            |s: &mut State| s.clear_search(),
+                        ))
+                }),
+            |s: &mut State| s.focus_search(),
+        )
 }
 
 /// The compact text button that clears an empty-state sidebar search.
@@ -566,41 +578,40 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
     let label = tr("shell.rail.clear_search");
     if state.layout_widths().sidebar < 180.0 {
         // A narrow sidebar folds the label to a 24px close target; the accessible name stays.
-        return row()
-            .button(key, label)
-            .size(Size::Fixed(24.0), Size::Fixed(24.0))
-            .radius(RADIUS_SM)
-            .fill(if hovered {
-                fg_u8(22)
-            } else {
-                Color::TRANSPARENT
-            })
-            .center()
-            .on_press(|s: &mut State| s.clear_search())
-            .child(El::icon(
-                icons::svg(AppIcon::Close),
-                12.0,
-                if hovered { fg_text() } else { muted() },
-            ));
+        return crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(key, &label, icons::svg(AppIcon::Close))
+                .icon_size(ICON_SM)
+                .ink(if hovered { fg_text() } else { muted() })
+                .fill(if hovered {
+                    fg_u8(ALPHA_TINT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM),
+            |s: &mut State| s.clear_search(),
+        );
     }
     let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
-    row()
-        .button(key, label.clone())
-        .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
-        .radius(RADIUS_SM)
-        .fill(if hovered {
-            fg_u8(22)
+    crate::view::widgets::press::Pressable::new(key, label.clone())
+        .rest(if hovered {
+            fg_u8(ALPHA_TINT)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(|s: &mut State| s.clear_search())
-        .child(fixed_label_medium(
-            &label,
-            FS_TINY,
-            if hovered { fg_text() } else { muted() },
-            15.0,
-        ))
+        .build(
+            row()
+                .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(fixed_label_medium(
+                    &label,
+                    FS_TINY,
+                    if hovered { fg_text() } else { muted() },
+                    15.0,
+                )),
+            |s: &mut State| s.clear_search(),
+        )
 }
 
 pub(in crate::view) fn session_row(
@@ -615,19 +626,21 @@ pub(in crate::view) fn session_row(
     let title = fit_text(&session.title, FS_BODY, title_budget, selected);
     let row_key = format!("session.{index}");
     let hovered = is_hovered(state, &row_key);
-    let mut row_el = row()
-        .button(row_key, session.title.clone())
-        .role("listitem")
-        .checked(selected)
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
-        )
-        .radius(RADIUS_LG)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.select_session(index));
+    let mut row_el = crate::view::widgets::press::Pressable::new(row_key, session.title.clone())
+        .build(
+            row()
+                .role("listitem")
+                .checked(selected)
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
+                )
+                .radius(RADIUS_LG)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center),
+            move |s: &mut State| s.select_session(index),
+        );
     // main.css:3272-3296 v2 card: active = worktree-sidebar-foreground 9% (dark) / 7.5% (light)
     // (capture ~#3c3c3c); hover = 5.5% (dark) / 4.5% (light), `.worktree-sidebar-card-hover`.
     let dark = t().dark;
@@ -657,7 +670,7 @@ pub(in crate::view) fn session_row(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(t().chat_unread)
-                .radius(3.0),
+                .radius(RADIUS_CHIP),
         );
     }
     row_el

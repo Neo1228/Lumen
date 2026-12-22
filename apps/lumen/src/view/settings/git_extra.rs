@@ -10,6 +10,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::{FS_BODY, FS_LABEL, FS_TINY, RADIUS_MD};
 
 fn minutes_label(minutes: u32) -> String {
     if minutes == 0 {
@@ -86,7 +87,7 @@ fn sc_ai_recipe_card(
             Size::Fixed(if active { 172.0 } else { 70.0 }),
         )
         .padding(Edges::all(12.0))
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .fill(t().card)
         .border(t().border, 1.0)
         .gap(8.0);
@@ -99,14 +100,14 @@ fn sc_ai_recipe_card(
                 .size(Size::Fixed(text_w), Size::Fixed(38.0))
                 .gap(0.0)
                 .child(
-                    El::text(tr(title), 13.0, crate::view::theme::fg_text())
+                    El::text(tr(title), FS_BODY, crate::view::theme::fg_text())
                         .medium()
                         .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                 )
                 .child(
                     El::text(
                         fit_text(&tr(desc), 11.0, text_w, false),
-                        11.0,
+                        FS_TINY,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(text_w), Size::Fixed(16.0)),
@@ -137,7 +138,7 @@ fn sc_ai_recipe_card(
                 .size(Size::Fixed(58.0), Size::Fixed(20.0))
                 .align(Align::Center)
                 .justify(Justify::End)
-                .child(El::text(summary, 11.0, crate::view::theme::muted())),
+                .child(El::text(summary, FS_TINY, crate::view::theme::muted())),
         );
         let edit_id = id.to_owned();
         header = header.child(action_button(
@@ -158,8 +159,12 @@ fn sc_ai_recipe_card(
                 .align(Align::Center)
                 .gap(8.0)
                 .child(
-                    El::text(tr("settings.arguments"), 12.5, crate::view::theme::muted())
-                        .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    El::text(
+                        tr("settings.arguments"),
+                        FS_LABEL,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
                 )
                 .child(text_field(
                     state,
@@ -175,8 +180,12 @@ fn sc_ai_recipe_card(
                 .align(Align::Center)
                 .gap(8.0)
                 .child(
-                    El::text(tr("Command template"), 12.5, crate::view::theme::muted())
-                        .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    El::text(
+                        tr("Command template"),
+                        FS_LABEL,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
                 )
                 .child(text_field(
                     state,

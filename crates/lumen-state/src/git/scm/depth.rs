@@ -160,6 +160,8 @@ pub struct PrDialog {
     pub active: PrField,
     /// The base branch the request targets.
     pub base: String,
+    /// The base branch list is open.
+    pub base_open: bool,
     /// Commits and files the generated description summarises.
     pub commits: Vec<String>,
     pub files: Vec<String>,

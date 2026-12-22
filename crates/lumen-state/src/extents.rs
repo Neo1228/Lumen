@@ -33,6 +33,8 @@ pub(crate) struct ScrollExtents {
     tasks: Cell<Option<(f32, f32)>>,
     pull_request: Cell<Option<(f32, f32)>>,
     viewer: RefCell<Option<(String, f32, f32)>>,
+    dialog: Cell<Option<(f32, f32)>>,
+    dialog_scroll: Cell<f32>,
 }
 
 impl ScrollExtents {
@@ -119,6 +121,42 @@ impl State {
                 self.extents.pull_request.set(Some((content_h, view_h)));
             }
         }
+    }
+
+    /// The view starts a frame: no dialog body is on screen until one reports itself. A dialog
+    /// that was not there in the previous frame starts at the top.
+    pub fn begin_dialog_frame(&self) {
+        if self.extents.dialog.take().is_none() {
+            self.extents.dialog_scroll.set(0.0);
+        }
+    }
+
+    /// The view reports the open dialog's body and returns how far it is scrolled.
+    pub fn report_dialog_extent(&self, content_h: f32, view_h: f32) -> f32 {
+        if !valid(content_h, view_h) {
+            return 0.0;
+        }
+        self.extents.dialog.set(Some((content_h, view_h)));
+        let offset = self
+            .extents
+            .dialog_scroll
+            .get()
+            .clamp(0.0, (content_h - view_h).max(0.0));
+        self.extents.dialog_scroll.set(offset);
+        offset
+    }
+
+    /// Wheel over an open dialog whose body overflows. Returns whether it took the wheel.
+    pub(crate) fn scroll_dialog(&mut self, delta: f32) -> bool {
+        let Some((content_h, view_h)) = self.extents.dialog.get() else {
+            return false;
+        };
+        if content_h <= view_h {
+            return false;
+        }
+        let offset = (self.extents.dialog_scroll.get() - delta).clamp(0.0, content_h - view_h);
+        self.extents.dialog_scroll.set(offset);
+        true
     }
 
     /// The view reports the open file's body: total scrollable height and the visible height.

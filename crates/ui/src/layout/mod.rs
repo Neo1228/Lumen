@@ -2,8 +2,8 @@ use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Position, Rect};
 use crate::runtime::SWEEP_LAYERS;
 use crate::scene::{
-    CollapseRange, EnterRange, FlashRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive,
-    SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive,
+    CollapseRange, EnterRange, FlashRange, HitTarget, IconPrimitive, ImagePrimitive, LayoutKind,
+    LayoutNode, RectPrimitive, SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive,
 };
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
@@ -86,6 +86,8 @@ pub(crate) struct Inherit {
     pub(crate) layer: u8,
     /// Index in `Scene::hits` of the nearest ancestor that has a hit target.
     pub(crate) parent: Option<u32>,
+    /// Spare width a centred text child may have and still be centred on its glyphs.
+    pub(crate) slack: f32,
 }
 
 impl Inherit {
@@ -94,6 +96,7 @@ impl Inherit {
         clip: ClipState::NONE,
         layer: 0,
         parent: None,
+        slack: 0.0,
     };
 }
 
@@ -105,6 +108,7 @@ struct Frame {
     clip: ClipState,
     layer: u8,
     parent: Option<u32>,
+    slack: f32,
 }
 
 pub(crate) fn layout_node(
@@ -114,12 +118,22 @@ pub(crate) fn layout_node(
     cx: &LayoutCx<'_>,
     scene: &mut Scene,
 ) {
+    // Whole pixels: a fractional edge blurs hairlines. Rounding edges, not sizes, keeps
+    // neighbours flush and whole-pixel sizes exact.
+    let (left, top) = (rect.x.round(), rect.y.round());
+    let rect = Rect::new(
+        left,
+        top,
+        (rect.x + rect.w).round() - left,
+        (rect.y + rect.h).round() - top,
+    );
     let frame = Frame {
         rect,
         depth: inherit.depth,
         clip: inherit.clip,
         layer: el.style.layer.max(inherit.layer),
         parent: inherit.parent,
+        slack: inherit.slack,
     };
     let enter_start = el.style.enter.map(|_| EnterMark::of(scene));
     let flash_start = el
@@ -128,6 +142,9 @@ pub(crate) fn layout_node(
         .filter(|_| el.key.is_some())
         .map(|_| EnterMark::of(scene));
     let collapse_start = el.style.collapse.map(|_| EnterMark::of(scene));
+    if cx.trace {
+        push_node(el, frame, scene);
+    }
     push_paint(el, frame, scene);
     let hit = push_hit(el, frame, scene);
     let frame = Frame {
@@ -184,6 +201,33 @@ pub(crate) fn layout_node(
             });
         }
     }
+}
+
+fn push_node(el: &El, frame: Frame, scene: &mut Scene) {
+    let kind = match &el.kind {
+        NodeKind::Container | NodeKind::AccessTree(_) => LayoutKind::Container,
+        NodeKind::Text(spec) => LayoutKind::Text {
+            content: spec.content.clone(),
+            size: spec.size,
+            mono: spec.mono,
+            weight: spec.weight,
+            wrap: spec.wrap,
+            ink_slack: frame.slack,
+        },
+        NodeKind::Icon(_) => LayoutKind::Icon,
+        NodeKind::Image(_) => LayoutKind::Image,
+        NodeKind::Divider => LayoutKind::Divider,
+        NodeKind::Input(_) => LayoutKind::Input,
+    };
+    scene.nodes.push(LayoutNode {
+        depth: frame.depth,
+        rect: frame.rect,
+        style: el.style,
+        kind,
+        key: el.key.clone(),
+        role: el.role.clone(),
+        press: el.handlers.iter().any(|h| h.kind == HandlerKind::Press),
+    });
 }
 
 /// Where the primitive arrays stood when an element with enter motion began.
@@ -396,6 +440,7 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         wrap: spec.wrap,
         max_lines: spec.max_lines,
         ellipsis: spec.ellipsis,
+        ink_slack: frame.slack,
         clip: frame.clip.rect.map(|c| clip_intersection(inner, c)),
         clip_round: frame.clip.round,
         layer: frame.layer,
@@ -551,6 +596,7 @@ fn layout_container(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene)
         clip,
         layer,
         parent,
+        ..
     } = frame;
     let descend = depth < MAX_TREE_DEPTH;
     if cx.trace {
@@ -604,6 +650,7 @@ fn layout_container(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene)
             clip: port_clip,
             layer,
             parent,
+            slack: 0.0,
         };
         flow::layout_children(el, rect, laid.content, below, cx, scene);
         return;
@@ -613,6 +660,7 @@ fn layout_container(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene)
         clip: child_clip,
         layer,
         parent,
+        slack: 0.0,
     };
     flow::layout_children(el, rect, rect.inset(el.style.padding), below, cx, scene);
 }

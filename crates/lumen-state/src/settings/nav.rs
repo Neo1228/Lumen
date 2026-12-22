@@ -1641,8 +1641,12 @@ pub enum Confirm {
     BotRoomRemove(String),
     BotItemRemove(String),
     BotScheduleRemove(String),
+    VoiceModelRemove(u8),
     BotWebhookRemove(String),
     AutomationRemove(String),
+    AccountRemove(String),
+    /// `<cli id>/<account id>`.
+    CliAccountRemove(String),
     MigrateSecrets,
 }
 
@@ -1722,12 +1726,15 @@ impl SettingsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let os_reduce_motion = Arc::new(AtomicBool::new(false));
         let os_high_contrast = Arc::new(AtomicBool::new(false));
-        crate::os::probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
-        crate::os::probe_os_high_contrast(Arc::clone(&os_high_contrast));
         let prefs = Prefs::load(data_dir);
         let os_dark = Arc::new(AtomicBool::new(false));
         let os_follow_theme = Arc::new(AtomicBool::new(prefs.follow_system_theme));
-        crate::os::watch_os_dark(Arc::clone(&os_dark), Arc::clone(&os_follow_theme));
+        crate::os::watch_os_settings(
+            &os_reduce_motion,
+            &os_high_contrast,
+            &os_dark,
+            &os_follow_theme,
+        );
         let fields: HashMap<SettingsField, TextField> = SettingsField::ALL
             .iter()
             .map(|field| {

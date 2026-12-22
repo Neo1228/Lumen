@@ -240,6 +240,12 @@ impl State {
         }
     }
 
+    /// Developer opt-in: install releases that no trusted signature covers.
+    pub fn set_update_allow_unsigned(&mut self, allow: bool) {
+        self.updates.settings.allow_unsigned = allow;
+        self.persist_updates();
+    }
+
     /// Save the release-signing public key (blank returns to the built-in key).
     pub fn set_update_public_key(&mut self, text: &str) {
         let trimmed = text.trim();
@@ -276,6 +282,17 @@ impl State {
                 UpdateStage::Blocked(crate::i18n::tr("platform.update.no_download"));
             return;
         }
+        let allow_unsigned = self.updates.settings.allow_unsigned;
+        if lumen_platform::updater::require_trusted(&release, allow_unsigned).is_err() {
+            self.platform.flow.stage =
+                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.unsigned_blocked"));
+            return;
+        }
+        if self.updates.settings.is_replayed(&release) {
+            self.platform.flow.stage =
+                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.older_than_seen"));
+            return;
+        }
         let os_version = install::current_os_version(target);
         if let Err(block) = install::check_os(&release, target, os_version.as_deref()) {
             self.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
@@ -293,11 +310,18 @@ impl State {
         let version = release.version.to_string();
         lumen_platform::logging::event("info", "update_download_started", &[("version", &version)]);
         self.platform.flow.job = Some(Job::spawn(move || {
-            lumen_platform::updater::prepare(&data_dir, &release, target, &cancel, &mut |p| {
-                if let Ok(mut slot) = progress.lock() {
-                    *slot = p;
-                }
-            })
+            lumen_platform::updater::prepare(
+                &data_dir,
+                &release,
+                target,
+                allow_unsigned,
+                &cancel,
+                &mut |p| {
+                    if let Ok(mut slot) = progress.lock() {
+                        *slot = p;
+                    }
+                },
+            )
         }));
         let version = self
             .platform

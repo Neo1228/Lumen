@@ -7,7 +7,9 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
+use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 
 use lumen_provider::todo::TodoStatus;
@@ -100,7 +102,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(card_w), Size::Fixed(height - 8.0))
         .fill(t().chat_composer_surface)
         .border(t().chat_composer_border, 1.0)
-        .radius(12.0)
+        .radius(RADIUS_CARD)
         .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
         .gap(0.0);
     let progress = tr_args(
@@ -115,52 +117,56 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let hovered = is_hovered(state, toggle_key);
     let progress_text = format!("{done}/{}", todos.len());
     let progress_w = text_width_px(&progress_text, FS_CAPTION, false).ceil() + 1.0;
-    let header = row()
-        .button(toggle_key, progress.clone())
-        .checked(expanded)
-        .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
-        .gap(6.0)
-        .padding(edges(0.0, 0.0, 0.0, 0.0))
-        .radius(6.0)
-        .align(Align::Center)
-        .fill(if hovered {
+    let header = crate::view::widgets::press::Pressable::new(toggle_key, progress.clone())
+        .rest(if hovered {
             ghost_hover_fill()
         } else {
             Color::TRANSPARENT
         })
-        .on_press(|s: &mut State| s.toggle_details(EXPANDED_KEY.to_owned()))
-        .child(El::icon(
-            icons::svg(AppIcon::ListChecks),
-            16.0,
-            if hovered {
-                t().accent_foreground
-            } else {
-                muted()
-            },
-        ))
-        .child(
-            El::text(
-                title,
-                FS_CAPTION,
-                if hovered {
-                    t().accent_foreground
-                } else {
-                    muted()
-                },
-            )
-            .medium(),
-        )
-        .child(spacer())
-        .child(
-            El::text(progress_text, FS_CAPTION, muted())
-                .size(Size::Fixed(progress_w), Size::Fixed(16.0)),
-        )
-        .child(
-            El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()).rotate_eased(if expanded {
-                std::f32::consts::FRAC_PI_2
-            } else {
-                0.0
-            }),
+        .build(
+            row()
+                .checked(expanded)
+                .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
+                .gap(6.0)
+                .padding(edges(0.0, 0.0, 0.0, 0.0))
+                .radius(RADIUS_SM)
+                .align(Align::Center)
+                .child(El::icon(
+                    icons::svg(AppIcon::ListChecks),
+                    ICON_LG,
+                    if hovered {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    },
+                ))
+                .child(
+                    El::text(
+                        title,
+                        FS_CAPTION,
+                        if hovered {
+                            t().accent_foreground
+                        } else {
+                            muted()
+                        },
+                    )
+                    .medium(),
+                )
+                .child(spacer())
+                .child(
+                    El::text(progress_text, FS_CAPTION, muted())
+                        .size(Size::Fixed(progress_w), Size::Fixed(16.0)),
+                )
+                .child(
+                    El::icon(icons::svg(AppIcon::ChevronRight), ICON_MD, muted()).rotate_eased(
+                        if expanded {
+                            std::f32::consts::FRAC_PI_2
+                        } else {
+                            0.0
+                        },
+                    ),
+                ),
+            |s: &mut State| s.toggle_details(EXPANDED_KEY.to_owned()),
         );
     card = card.child(header);
     if expanded {
@@ -191,7 +197,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
                             ("text", Arg::Str(&item.content)),
                         ],
                     ))
-                    .child(El::icon(glyph, 14.0, color))
+                    .child(El::icon(glyph, ICON_MD, color))
                     .child(label),
             );
         }

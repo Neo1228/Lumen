@@ -1,5 +1,7 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
+use crate::view::theme::ICON_MD;
+use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
 use crate::icons::{self, AppIcon};
@@ -506,36 +508,38 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
         let table_on = state.viewer_table_active();
         let hovered = is_hovered(state, "viewer.table");
         cluster = cluster.child(
-            row()
-                .button(
-                    "viewer.table",
-                    if table_on {
-                        tr("inspector.viewer.raw")
+            crate::view::widgets::press::Pressable::new(
+                "viewer.table",
+                if table_on {
+                    tr("inspector.viewer.raw")
+                } else {
+                    tr("inspector.viewer.table")
+                },
+            )
+            .rest(if table_on {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .label(if table_on {
+                        tr("inspector.viewer.show_raw")
                     } else {
-                        tr("inspector.viewer.table")
-                    },
-                )
-                .label(if table_on {
-                    tr("inspector.viewer.show_raw")
-                } else {
-                    tr("inspector.viewer.show_as_table")
-                })
-                .checked(table_on)
-                .size(Size::Fixed(26.0), Size::Fixed(24.0))
-                .fill(if table_on {
-                    fg_u8(ALPHA_HOVER)
-                } else if hovered {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_SM)
-                .center()
-                .child(
-                    El::text("▦", FS_SMALL, if table_on { accent() } else { muted() })
-                        .fit_content(),
-                )
-                .on_press(|s: &mut State| s.toggle_table_view()),
+                        tr("inspector.viewer.show_as_table")
+                    })
+                    .checked(table_on)
+                    .size(Size::Fixed(26.0), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text("▦", FS_SMALL, if table_on { accent() } else { muted() })
+                            .fit_content(),
+                    ),
+                |s: &mut State| s.toggle_table_view(),
+            ),
         );
     }
     cluster.child(viewer_wrap_button(state))
@@ -551,35 +555,37 @@ fn viewer_segment(
     press: fn(&mut State),
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .checked(active)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if active {
-            fg_u8(ALPHA_HOVER)
-        } else if hovered {
-            fg_u8(ALPHA_ROW_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(5.0)
-        .center()
-        .child(El::icon(
-            icons::svg(icon),
-            13.0,
-            if active { accent() } else { muted() },
-        ))
-        .on_press(press)
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, label, icons::svg(icon))
+            .icon_size(13.0)
+            .ink(if active { accent() } else { muted() })
+            .fill(if active {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM),
+        press,
+    )
+    .checked(active)
 }
 
 /// Split-preview segment (a two-column glyph, matching the other segmented buttons).
 fn viewer_split_segment(state: &State, active: bool) -> El {
     let key = "viewer.split_preview";
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, tr("inspector.viewer.split_preview"))
-        .checked(active)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            key,
+            &tr("inspector.viewer.split_preview"),
+            icons::svg(AppIcon::LayoutPanelLeft),
+        )
+        .icon_size(ICON_MD)
+        .ink(if active { accent() } else { muted() })
         .fill(if active {
             fg_u8(ALPHA_HOVER)
         } else if hovered {
@@ -587,14 +593,10 @@ fn viewer_split_segment(state: &State, active: bool) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .radius(5.0)
-        .center()
-        .child(El::icon(
-            icons::svg(AppIcon::LayoutPanelLeft),
-            14.0,
-            if active { accent() } else { muted() },
-        ))
-        .on_press(|s: &mut State| s.toggle_viewer_split_preview())
+        .radius(RADIUS_SM),
+        |s: &mut State| s.toggle_viewer_split_preview(),
+    )
+    .checked(active)
 }
 
 /// Toolbar word-wrap toggle for the file viewer and editor.

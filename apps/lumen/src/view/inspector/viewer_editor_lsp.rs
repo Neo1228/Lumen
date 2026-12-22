@@ -8,6 +8,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::{ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_text, muted};
 use crate::view::widgets::hairline;
 
@@ -25,7 +26,7 @@ pub(super) fn popup_shell(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().popover)
         .layer(1)
-        .border(fg_u8(70), 1.0)
+        .border(fg_u8(ALPHA_DIM), 1.0)
         .radius(RADIUS_XS)
         .padding(Edges::xy(8.0, 4.0))
 }
@@ -78,7 +79,7 @@ fn span_el(span: &MdSpan) -> El {
     match span.style {
         MdStyle::Code => El::mono(span.text.clone(), 12.0, fg_text())
             .size(size, Size::Fixed(ROW_H - 1.0))
-            .fill(fg_u8(24))
+            .fill(fg_u8(ALPHA_TINT))
             .radius(RADIUS_XS),
         MdStyle::Bold => El::text(span.text.clone(), FS_SMALL, fg_text())
             .semibold()
@@ -159,7 +160,7 @@ pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) 
     if !sig.active.is_empty() {
         label = label.child(
             El::mono(sig.active.clone(), 12.0, fg_text())
-                .fill(fg_u8(36))
+                .fill(fg_u8(ALPHA_PRESSED))
                 .radius(RADIUS_XS)
                 .size(
                     Size::Fixed(mono_width(&sig.active, 12.0).ceil() + 1.0),
@@ -227,7 +228,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
                 .padding(Edges::xy(6.0, 0.0))
                 .align(Align::Center)
                 .radius(RADIUS_XS)
-                .border(fg_u8(46), 1.0)
+                .border(fg_u8(ALPHA_TRACK), 1.0)
                 .child(
                     El::mono(
                         fit_text(&shown, 12.0, w - 32.0, true),
@@ -258,7 +259,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
             .size(Size::Grow(1.0), Size::Fixed(MENU_ROW_H))
             .radius(RADIUS_XS)
             .fill(if item.selected {
-                fg_u8(46)
+                fg_u8(ALPHA_TRACK)
             } else {
                 Color::TRANSPARENT
             })

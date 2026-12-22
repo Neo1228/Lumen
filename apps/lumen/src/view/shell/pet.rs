@@ -7,6 +7,7 @@ use crate::state::PetMood;
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
+use crate::view::theme::{ICON_MD, RADIUS_CHIP, RADIUS_LG, RADIUS_SM, RADIUS_XXS};
 use crate::view::theme::{cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
 
@@ -36,11 +37,7 @@ fn mood_icon(mood: PetMood) -> Option<AppIcon> {
 
 /// Solid body tint that reads on both themes without a gradient.
 fn body_color() -> Color {
-    if t().dark {
-        Color::rgb(74, 84, 102)
-    } else {
-        Color::rgb(196, 204, 219)
-    }
+    crate::view::brand::PET_BODY.get()
 }
 
 /// `Some(el)` when the pet feature is on and the status-bar dismiss toggle shows it.
@@ -95,8 +92,8 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(32.0), Size::Fixed(4.0))
             .absolute(12.0, 48.0)
-            .radius(2.0)
-            .fill(Color::rgba(0, 0, 0, 30)),
+            .radius(RADIUS_XXS)
+            .fill(crate::view::brand::black(30)),
     );
     // Ears.
     pet = pet
@@ -104,14 +101,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
                 .absolute(10.0, 12.0 + lift)
-                .radius(3.0)
+                .radius(RADIUS_CHIP)
                 .fill(accent),
         )
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
                 .absolute(38.0, 12.0 + lift)
-                .radius(3.0)
+                .radius(RADIUS_CHIP)
                 .fill(accent),
         );
     // Body.
@@ -119,7 +116,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(32.0), Size::Fixed(26.0))
             .absolute(12.0, 16.0 + lift)
-            .radius(9.0)
+            .radius(RADIUS_LG)
             .fill(body),
     );
     // Visor.
@@ -127,7 +124,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(22.0), Size::Fixed(11.0))
             .absolute(17.0, 21.0 + lift)
-            .radius(5.0)
+            .radius(RADIUS_SM)
             .fill(t().background),
     );
     // Eyes.
@@ -143,14 +140,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(eye_w), Size::Fixed(eye_h))
                 .absolute(left_x, eye_y)
-                .radius(1.5)
+                .radius(RADIUS_XXS)
                 .fill(accent),
         )
         .child(
             row()
                 .size(Size::Fixed(eye_w), Size::Fixed(eye_h))
                 .absolute(right_x, eye_y)
-                .radius(1.5)
+                .radius(RADIUS_XXS)
                 .fill(accent),
         );
     // Mouth: a small mouth line, wider when happy (review or hover).
@@ -163,7 +160,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(mouth_w), Size::Fixed(2.0))
             .absolute(28.0 - mouth_w / 2.0, 35.0 + lift)
-            .radius(1.0)
+            .radius(RADIUS_XXS)
             .fill(accent),
     );
     // Feet: running lifts one foot at a time.
@@ -174,14 +171,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(4.0))
                 .absolute(15.0, 40.0 + lift - left_foot)
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(body),
         )
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(4.0))
                 .absolute(33.0, 40.0 + lift - right_foot)
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(body),
         );
     // State glyph above the right ear.
@@ -195,7 +192,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
                 .size(Size::Fixed(14.0), Size::Fixed(14.0))
                 .absolute(40.0, 0.0 + lift * 0.5)
                 .center()
-                .child(El::icon(icons::svg(icon), 13.0, icon_color)),
+                .child(El::icon(icons::svg(icon), ICON_MD, icon_color)),
         );
     }
     Some(pet)

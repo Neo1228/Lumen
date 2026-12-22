@@ -19,17 +19,18 @@ fn window_control(
     (hover_fill, hover_icon): (Color, Color),
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(BUTTON_W), Size::Fixed(TOPBAR_H))
-        .center()
-        .then_if(hovered, |row_el| row_el.fill(hover_fill))
-        .on_press(move |s: &mut State| s.request_window_command(command))
-        .child(El::icon(
-            icons::svg(icon),
-            icon_size,
-            if hovered { hover_icon } else { muted() },
-        ))
+    crate::view::widgets::press::Pressable::new(key, label.to_owned()).build(
+        row()
+            .size(Size::Fixed(BUTTON_W), Size::Fixed(TOPBAR_H))
+            .center()
+            .then_if(hovered, |row_el| row_el.fill(hover_fill))
+            .child(El::icon(
+                icons::svg(icon),
+                icon_size,
+                if hovered { hover_icon } else { muted() },
+            )),
+        move |s: &mut State| s.request_window_command(command),
+    )
 }
 
 /// Minimize / maximize / close buttons pinned to the top-right (non-macOS chrome).
@@ -103,14 +104,16 @@ fn traffic_light(
     } else {
         fill
     };
-    let mut light = row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(LIGHT_D), Size::Fixed(LIGHT_D))
-        .fill(fill)
-        .border(Color::rgba(0, 0, 0, 36), 1.0)
-        .radius(LIGHT_D / 2.0)
-        .center()
-        .on_press(move |s: &mut State| s.request_window_command(command));
+    let mut light = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(LIGHT_D), Size::Fixed(LIGHT_D))
+                .border(Color::rgba(0, 0, 0, 36), 1.0)
+                .radius(LIGHT_D / 2.0)
+                .center(),
+            move |s: &mut State| s.request_window_command(command),
+        );
     if group_hovered {
         light = light.child(El::icon(icons::svg(glyph.0), 8.0, glyph.1));
     }

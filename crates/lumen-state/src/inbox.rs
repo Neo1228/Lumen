@@ -166,16 +166,9 @@ impl State {
         };
         entry.read = true;
         let session_id = entry.session_id.clone();
-        if let Some(session_index) = self
-            .sessions
-            .iter()
-            .position(|session| session.id == session_id)
-        {
-            self.select_session(session_index);
-        } else {
-            // The session is gone: stay on the Inbox so the active tab and the pane agree.
-            self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
+        if !self.open_notice_target(&session_id) {
+            // The target is gone: stay on the Inbox so the active tab and the pane agree.
+            self.report_missing_target();
             self.save();
         }
     }

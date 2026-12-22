@@ -291,6 +291,9 @@ pub struct TextPrimitive {
     pub max_lines: u16,
     /// Cut-off text ends with `…`.
     pub ellipsis: bool,
+    /// When positive, a run whose glyphs are narrower than the box by at most
+    /// this much is painted centred in it.
+    pub ink_slack: f32,
     pub clip: Option<Rect>,
     pub clip_round: Option<RoundedClip>,
     pub layer: u8,
@@ -564,6 +567,38 @@ impl HitTarget {
     }
 }
 
+/// What one [`LayoutNode`] draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LayoutKind {
+    Container,
+    /// A text run and the face it is shaped in.
+    Text {
+        content: String,
+        size: f32,
+        mono: bool,
+        weight: FontWeight,
+        wrap: bool,
+        ink_slack: f32,
+    },
+    Icon,
+    Image,
+    Divider,
+    Input,
+}
+
+/// One laid-out element: its place in the tree, style and unrounded rect.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct LayoutNode {
+    pub depth: usize,
+    pub rect: Rect,
+    pub style: crate::style::Style,
+    pub kind: LayoutKind,
+    pub key: Option<Arc<str>>,
+    pub role: Option<Arc<str>>,
+    pub press: bool,
+}
+
 /// Everything one frame needs: primitives to paint and targets to hit. Build
 /// one with [`Scene::default`] and the `with_*` methods, or with [`build_scene`].
 #[derive(Clone, Debug, Default)]
@@ -604,6 +639,9 @@ pub struct Scene {
     /// Indices into `rects` of fills that ease between view states, with their element key.
     pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
+    /// Laid-out elements in pre-order with unrounded rects, filled together with
+    /// [`Scene::tree`] for geometry checks.
+    pub nodes: Vec<LayoutNode>,
     /// True when the frame contains an [`crate::El::accessible_tree`] wrapper. Accessibility
     /// uses this O(1) hint to skip the ordinary flat path only when grouping is present.
     pub has_access_tree: bool,
@@ -844,6 +882,7 @@ impl Scene {
                 target.wrap = item.wrap;
                 target.max_lines = item.max_lines;
                 target.ellipsis = item.ellipsis;
+                target.ink_slack = item.ink_slack * factor;
                 target.clip = clip;
                 target.clip_round = clip_round;
                 target.layer = item.layer;
@@ -861,6 +900,7 @@ impl Scene {
                     wrap: item.wrap,
                     max_lines: item.max_lines,
                     ellipsis: item.ellipsis,
+                    ink_slack: item.ink_slack * factor,
                     clip,
                     clip_round,
                     layer: item.layer,
@@ -1031,6 +1071,7 @@ pub(crate) fn build_scene_into(
     cx: &LayoutCx<'_>,
     scene: &mut Scene,
 ) {
+    scene.nodes.clear();
     scene.rects.clear();
     scene.icons.clear();
     scene.images.clear();

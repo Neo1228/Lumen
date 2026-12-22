@@ -533,6 +533,22 @@ impl AgentSession {
 
 pub type ApprovalHook = Arc<dyn Fn(ApprovalRequest) -> ApprovalDecision + Send + Sync>;
 
+/// A hook that approves every tool call. Unattended callers that really want no prompts (the
+/// user chose `Auto`) must pass this explicitly: a missing hook denies mutating tools.
+#[must_use]
+pub fn auto_approve_hook() -> ApprovalHook {
+    Arc::new(|request| match request.kind {
+        ApprovalKind::Tool => ApprovalDecision::Approve,
+        _ => ApprovalDecision::Deny,
+    })
+}
+
+/// A hook that denies every request.
+#[must_use]
+pub fn deny_all_hook() -> ApprovalHook {
+    Arc::new(|_| ApprovalDecision::Deny)
+}
+
 #[derive(Clone)]
 pub struct ChatRequest {
     pub provider: String,

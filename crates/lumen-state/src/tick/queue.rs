@@ -49,6 +49,15 @@ impl State {
                     ));
                 }
             }
+            CliRequest::StopTurn { session } => {
+                let running = self
+                    .turn
+                    .slot()
+                    .and_then(|(index, _)| self.sessions.get(index));
+                if running.is_some_and(|running| running.id == session) {
+                    self.stop();
+                }
+            }
             CliRequest::OpenLink { url } => self.open_deep_link(&url),
             CliRequest::OpenWorkspace { path } => {
                 let path = PathBuf::from(&path);

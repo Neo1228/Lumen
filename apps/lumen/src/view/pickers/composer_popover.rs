@@ -9,17 +9,19 @@ use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD, RADIUS_XXS};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, wash, yellow,
 };
+use crate::view::theme::{ICON_LG, RADIUS_SM};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 
-/// Model popover: `w-96`, `rounded-xl` border.
-const MODEL_W: f32 = 384.0;
+/// Model popover: wide enough for a model name beside its badge, `rounded-xl` border.
+const MODEL_W: f32 = 440.0;
 const SEARCH_H: f32 = 48.0;
 const ROW_H: f32 = 32.0;
 const HEADER_H: f32 = 24.0;
@@ -67,7 +69,7 @@ pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
         return (svg, tint.unwrap_or_else(fg_text));
     }
     match provider {
-        "claude-cli" | "anthropic" => (ASTERISK, Color::rgb(0xd9, 0x77, 0x57)),
+        "claude-cli" | "anthropic" => (ASTERISK, crate::view::brand::CLAUDE_ORANGE),
         "codex-cli" => (HEXAGON, fg_text()),
         _ => (SPARKLES, muted()),
     }
@@ -110,7 +112,7 @@ fn agent_rail(state: &State, h: f32) -> El {
                 })
                 .center()
                 .on_press(move |s: &mut State| s.toggle_provider_filter(&pick))
-                .child(El::icon(glyph, 18.0, tint)),
+                .child(El::icon(glyph, ICON_LG_PLUS, tint)),
         );
     }
     rail
@@ -138,7 +140,13 @@ fn items(models: &[ModelSpec]) -> Vec<Item> {
     let mut last: Option<&str> = None;
     for (index, model) in models.iter().enumerate() {
         if grouped && last != Some(model.provider.as_str()) {
-            out.push(Item::Header(model.provider_label.clone()));
+            // A provider without its key names the variable once, here, not on every row.
+            let header = if model.available || model.note.is_empty() {
+                model.provider_label.clone()
+            } else {
+                format!("{} · {}", model.provider_label, model.note)
+            };
+            out.push(Item::Header(header));
         }
         last = Some(model.provider.as_str());
         out.push(Item::Model(index));
@@ -212,10 +220,11 @@ pub(in crate::view) fn composer_popover(
         let chip_left = lane_left + CARD_PAD + composer_chrome::ICON_BTN_PX + 2.0;
         (panel, MODE_W, h, chip_left, row_center - 14.0)
     } else {
-        let (panel, h) = model_panel(state);
+        let model_w = MODEL_W.min(pane_w - 16.0);
+        let (panel, h) = model_panel(state, model_w);
         let pill_right =
             lane_left + chat_w - PILL_RIGHT_FROM_CARD - composer_chrome::draft_mark_width(state);
-        (panel, MODEL_W, h, pill_right - MODEL_W, row_center - 12.0)
+        (panel, model_w, h, pill_right - model_w, row_center - 12.0)
     };
     let x = anchor_x.clamp(8.0, (pane_w - w - 8.0).max(8.0));
     let y = (anchor_top - SIDE_OFFSET - h).max(8.0);
@@ -259,12 +268,12 @@ fn surface(key: &str, label: String, w: f32, h: f32) -> El {
         .size(Size::Fixed(w), Size::Fixed(h))
         .fill(t().popover)
         .border(over(t().menu_border, t().popover), 1.0)
-        .radius(12.0)
+        .radius(RADIUS_CARD)
         .clip()
         .gap(0.0)
 }
 
-fn model_panel(state: &State) -> (El, f32) {
+fn model_panel(state: &State, width: f32) -> (El, f32) {
     let models = state.filtered_models();
     let list = items(&models);
     let active = state.picker().index.min(models.len().saturating_sub(1));
@@ -284,14 +293,14 @@ fn model_panel(state: &State) -> (El, f32) {
     let footer_h = if stops.len() > 1 { FOOTER_H } else { 0.0 };
     // Border 1 + search + rule + list + footer.
     let h = 2.0 + SEARCH_H + 1.0 + list_h + footer_h;
-    let inner_w = MODEL_W - 2.0;
+    let inner_w = width - 2.0;
     let rail = providers > 1;
     let list_w = if rail {
         inner_w - RAIL_W - 1.0
     } else {
         inner_w
     };
-    let mut panel = surface("picker.panel", tr("picker.title.models"), MODEL_W, h)
+    let mut panel = surface("picker.panel", tr("picker.title.models"), width, h)
         .child(search_row(state, inner_w))
         .child(hairline(t().menu_border, 1.0));
     let mut listbox = col()
@@ -397,7 +406,7 @@ fn search_row(state: &State, w: f32) -> El {
         .padding(edges(16.0, 0.0, 16.0, 0.0))
         .gap(10.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()));
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     if !shown.is_empty() {
         bar = bar.child(fixed_label(&shown, font, color, 20.0));
     }
@@ -412,7 +421,7 @@ fn search_row(state: &State, w: f32) -> El {
             row()
                 .size(Size::Fixed(1.5), Size::Fixed(16.0))
                 .fill(if empty { dim() } else { fg_text() })
-                .radius(0.75),
+                .radius(RADIUS_XXS),
         )
         .child(spacer());
     if let Some(chip) = chip {
@@ -439,27 +448,29 @@ fn account_chip(state: &State) -> Option<El> {
     let key = "picker.account";
     let hovered = is_hovered(state, key);
     Some(
-        row()
-            .button(
-                key,
-                tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
-            )
-            .size(Size::Fixed(ACCOUNT_W), Size::Fixed(20.0))
-            .fill(if hovered {
-                crate::theme_tokens::fg_u8(24)
-            } else {
-                Color::TRANSPARENT
-            })
-            .radius(6.0)
-            .padding(Edges::xy(6.0, 0.0))
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.accounts_cycle_profile())
-            .child(fixed_label_medium(
-                &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
-                FS_TINY,
-                if hovered { fg_text() } else { muted() },
-                15.0,
-            )),
+        crate::view::widgets::press::Pressable::new(
+            key,
+            tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
+        )
+        .rest(if hovered {
+            crate::theme_tokens::fg_u8(ALPHA_TINT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(20.0))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(6.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label_medium(
+                    &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
+                    FS_TINY,
+                    if hovered { fg_text() } else { muted() },
+                    15.0,
+                )),
+            |s: &mut State| s.accounts_cycle_profile(),
+        ),
     )
 }
 
@@ -484,7 +495,7 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
     let note = if model.available {
         String::new()
     } else {
-        fit_text(&model.note, FS_SMALL, w * 0.4, false)
+        tr("visual_fix.picker.no_key")
     };
     let note_w = if note.is_empty() {
         0.0
@@ -500,7 +511,11 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
     let mut item = row()
         .key(key)
         .role("option")
-        .label(model.label.clone())
+        .label(if model.available {
+            model.label.clone()
+        } else {
+            format!("{} ({})", model.label, model.note)
+        })
         .checked(selected)
         .focusable(active)
         .size(Size::Fixed(w), Size::Fixed(ROW_H))
@@ -520,7 +535,7 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
         item = item.child(fixed_label(&note, FS_SMALL, yellow(), 16.0));
     }
     item = item.child(if selected {
-        El::icon(icons::svg(AppIcon::Check), 16.0, fg_text())
+        El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())
     } else {
         row().size(Size::Fixed(16.0), Size::Fixed(16.0))
     });
@@ -560,7 +575,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
     let at = stops.iter().position(|e| *e == current).unwrap_or(0);
     let thumb_x = spacing * at as f32;
     let primary = t().primary;
-    let a = |alpha: f32| Color::rgba(primary.r, primary.g, primary.b, (alpha * 255.0) as u8);
+    let a = |alpha: f32| wash(primary, (alpha * 255.0) as u8);
     let hovered = stops
         .iter()
         .any(|effort| is_hovered(state, &format!("effort.{effort:?}")));
@@ -600,14 +615,14 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         let on = index < at;
         let dot = if on {
             let f = t().primary_foreground;
-            Color::rgba(f.r, f.g, f.b, 178)
+            wash(f, 178)
         } else {
             a(0.45)
         };
         slider = slider.child(
             row()
                 .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(dot)
                 .absolute(
                     spacing * index as f32 + THUMB / 2.0 - 2.0,
@@ -670,7 +685,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             .on_press(move |s: &mut State| s.select_mode(mode))
             .child(El::icon(
                 composer_chrome::mode_glyph(mode),
-                16.0,
+                ICON_LG,
                 if mode == HarnessMode::Full {
                     yellow()
                 } else {
@@ -690,7 +705,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                     )),
             );
         item = item.child(if current {
-            El::icon(icons::svg(AppIcon::Check), 16.0, fg_text())
+            El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())
         } else {
             row().size(Size::Fixed(16.0), Size::Fixed(16.0))
         });

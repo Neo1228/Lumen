@@ -14,21 +14,25 @@ const BOOKMARKS_FILE: &str = "browser-bookmarks.json";
 const HISTORY_LIMIT: usize = 100;
 
 impl State {
-    /// Load saved bookmarks from disk (a missing or broken file starts empty).
+    /// Load saved bookmarks from disk. A missing file starts empty; a file that cannot be read is
+    /// copied to `browser-bookmarks.json.corrupt` before the next save replaces it.
     pub fn browser_load_bookmarks(&mut self) {
         let path = self.data_dir.join(BOOKMARKS_FILE);
-        let bookmarks = fs::read_to_string(path)
+        let parsed = fs::read_to_string(&path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Vec<BrowserBookmark>>(&text).ok())
-            .unwrap_or_default();
-        self.browser_ui.bookmarks = bookmarks;
+            .and_then(|text| serde_json::from_str::<Vec<BrowserBookmark>>(&text).ok());
+        if parsed.is_none() && path.exists() {
+            lumen_core::fsutil::preserve_corrupt(&path);
+        }
+        self.browser_ui.bookmarks = parsed.unwrap_or_default();
     }
 
     fn browser_save_bookmarks(&mut self) -> Result<(), String> {
         fs::create_dir_all(&self.data_dir).map_err(|err| err.to_string())?;
         let text = serde_json::to_string_pretty(&self.browser_ui.bookmarks)
             .map_err(|err| err.to_string())?;
-        fs::write(self.data_dir.join(BOOKMARKS_FILE), text).map_err(|err| err.to_string())
+        lumen_core::fsutil::write_private(&self.data_dir.join(BOOKMARKS_FILE), text)
+            .map_err(|err| err.to_string())
     }
 
     /// Save or remove a bookmark for the page in the address bar.

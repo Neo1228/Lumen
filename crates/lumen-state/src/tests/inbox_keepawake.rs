@@ -162,3 +162,15 @@ fn delivery_policy_honours_events_focus_mute_dnd_and_quiet_hours() {
     assert!(status.desktop_ready);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn terminal_agent_notice_opens_its_pane() {
+    let (mut state, _dir) = fresh_state("pane-notice");
+    let key = state.terminal_pane_key();
+    let cwd = state.cwd.to_string_lossy().into_owned();
+    let target = dashboard::agent_rows::pane_target(&cwd, &key);
+    state.push_toast(ToastKind::Approval, "needs you", "", &target, None);
+    let id = state.toasts()[0].id;
+    assert!(state.open_toast(id));
+    assert_eq!(state.center_tab(), CenterTab::Terminal);
+}

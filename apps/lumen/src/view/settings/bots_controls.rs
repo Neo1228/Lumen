@@ -6,6 +6,7 @@ use crate::view::settings::fields::BUTTON_H;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::text_width_px;
+use crate::view::theme::RADIUS_MD;
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 
 /// An outline button like `action_button` that is dimmed and ignores presses while `enabled` is
@@ -29,7 +30,7 @@ pub(super) fn gated_button(
         .height(BUTTON_H)
         .width(width)
         .font(14.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .shadow_xs()
         .enabled(enabled);
     let button = Button::new(spec);

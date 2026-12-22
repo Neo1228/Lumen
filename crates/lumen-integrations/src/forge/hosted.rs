@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use super::process::run_bounded;
 use super::{
-    CheckItem, CommentItem, CreatedItem, Forge, ForgeKind, IssueItem, MergeMethod, PrDetail,
-    PrStatus,
+    CheckItem, CommentItem, CreatedItem, Forge, ForgeCaps, ForgeKind, IssueItem, MergeMethod,
+    PrCreate, PrDetail, PrEdit, PrFile, PrStatus, PrThreads, TaskKind,
 };
 use crate::rest::RateLimit;
 
@@ -93,6 +93,13 @@ pub struct NewReview {
     pub base: Option<String>,
     /// Open as a draft where the host supports it.
     pub draft: bool,
+    /// Logins asked to review, where the host takes them at creation (Gitea).
+    pub reviewers: Vec<String>,
+}
+
+/// The answer for an action a host has no API for.
+pub(super) fn unsupported(host: &str, what: &str) -> String {
+    format!("{host} has no API to {what}")
 }
 
 /// How a reviewer votes on a pull request.
@@ -203,6 +210,121 @@ pub trait HostedReview: Send + Sync {
         body: &str,
         labels: &[String],
     ) -> Result<CreatedItem, String>;
+
+    /// Which lifecycle and review actions this host's API offers.
+    fn capabilities(&self) -> ForgeCaps {
+        ForgeCaps::default()
+    }
+    /// Close (`open == false`) or reopen pull request `number`.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn set_open(&self, number: u64, open: bool) -> Result<String, String> {
+        let _ = (number, open);
+        Err(unsupported("this host", "close or reopen a pull request"))
+    }
+    /// Turn pull request `number` into a draft or mark it ready for review.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn set_draft(&self, number: u64, draft: bool) -> Result<String, String> {
+        let _ = (number, draft);
+        Err(unsupported("this host", "change the draft state"))
+    }
+    /// Bring the source branch of `number` up to date with its target.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn update_branch(&self, number: u64) -> Result<String, String> {
+        let _ = number;
+        Err(unsupported("this host", "update a pull request branch"))
+    }
+    /// Re-run the failed CI jobs of pull request `number`.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn rerun_checks(&self, number: u64) -> Result<String, String> {
+        let _ = number;
+        Err(unsupported("this host", "re-run checks"))
+    }
+    /// Changed files of `number` with patches.
+    ///
+    /// # Errors
+    /// The host has no such API or the request failed.
+    fn pr_files(&self, number: u64) -> Result<Vec<PrFile>, String> {
+        let _ = number;
+        Err(unsupported("this host", "list changed files"))
+    }
+    /// Inline review threads of `number`.
+    ///
+    /// # Errors
+    /// The host has no such API or the request failed.
+    fn pr_threads(&self, number: u64) -> Result<PrThreads, String> {
+        let _ = number;
+        Err(unsupported("this host", "read review threads"))
+    }
+    /// Resolve or reopen one review thread.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn resolve_thread(&self, number: u64, thread: &str, resolved: bool) -> Result<(), String> {
+        let _ = (number, thread, resolved);
+        Err(unsupported("this host", "resolve review threads"))
+    }
+    /// Reply inside one review thread.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn thread_reply(&self, number: u64, thread: &str, body: &str) -> Result<(), String> {
+        let _ = (number, thread, body);
+        Err(unsupported("this host", "reply to review threads"))
+    }
+    /// Comment on a whole file of `number`.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn file_comment(
+        &self,
+        number: u64,
+        head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        let _ = (number, head_oid, path, body);
+        Err(unsupported("this host", "comment on a file"))
+    }
+    /// Change the title, description or people of `number`.
+    ///
+    /// # Errors
+    /// The host has no such API or rejected the request.
+    fn edit(&self, number: u64, edit: &PrEdit) -> Result<String, String> {
+        let _ = (number, edit);
+        Err(unsupported("this host", "edit a pull request"))
+    }
+    /// Tail of the CI log behind a check's web address.
+    ///
+    /// # Errors
+    /// The log is not readable through the host's API or the request failed.
+    fn check_log(&self, url: &str) -> Result<String, String> {
+        let _ = url;
+        Err(unsupported("this host", "read CI logs"))
+    }
+}
+
+/// Lines of a CI log kept for the viewer.
+pub(super) const LOG_LINES: usize = 400;
+
+/// Last `max_lines` lines of `text` (and a marker when earlier lines were cut).
+pub(super) fn tail_lines(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= max_lines {
+        return text.trim_end().to_owned();
+    }
+    let skipped = lines.len() - max_lines;
+    format!(
+        "… {skipped} earlier lines hidden\n{}",
+        lines[skipped..].join("\n")
+    )
 }
 
 /// Current branch of the repository at `cwd`.
@@ -237,6 +359,62 @@ fn parse_number(selector: &str) -> Result<u64, String> {
         .unwrap_or_default()
         .parse()
         .map_err(|_| format!("'{selector}' is not a pull request number"))
+}
+
+impl HostedForge {
+    /// Patches the host's file listing lacks, read from the local clone when it holds both
+    /// commits (`git diff origin/<base>...<head>`). A failed read leaves the patches empty.
+    fn fill_patches(&self, cwd: &Path, number: u64, files: &mut [PrFile]) {
+        let Ok((review, _)) = self.client.pr_by_number(number) else {
+            return;
+        };
+        if review.head_sha.is_empty() || review.pr.base_ref.is_empty() {
+            return;
+        }
+        let range = format!("origin/{}...{}", review.pr.base_ref, review.head_sha);
+        let Ok(out) = run_bounded(
+            "git",
+            &["diff", "--no-color", &range],
+            Some(cwd),
+            Duration::from_secs(20),
+            2 * 1024 * 1024,
+        ) else {
+            return;
+        };
+        if !out.success {
+            return;
+        }
+        let sections = super::review::parse_diff_sections(&out.stdout);
+        for file in files.iter_mut().filter(|f| f.patch.is_empty()) {
+            if let Some((_, patch)) = sections.iter().find(|(path, _)| *path == file.path) {
+                file.patch.clone_from(patch);
+                for line in patch.lines() {
+                    if line.starts_with('+') && !line.starts_with("+++") {
+                        file.additions += 1;
+                    } else if line.starts_with('-') && !line.starts_with("---") {
+                        file.deletions += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pull request number of `selector`: a number, a web address, a branch or (empty) the
+    /// current branch.
+    fn number_of(&self, cwd: &Path, selector: &str) -> Result<u64, String> {
+        if let Ok(number) = parse_number(selector) {
+            return Ok(number);
+        }
+        let branch = if selector.trim().is_empty() {
+            current_branch(cwd)?
+        } else {
+            selector.trim().to_owned()
+        };
+        self.client
+            .pr_for_branch(&branch)?
+            .map(|review| review.pr.number)
+            .ok_or_else(|| format!("no pull request for branch '{branch}'"))
+    }
 }
 
 impl Forge for HostedForge {
@@ -324,14 +502,119 @@ impl Forge for HostedForge {
         body: &str,
         base: Option<&str>,
     ) -> Result<CreatedItem, String> {
+        self.pr_create_with(
+            cwd,
+            &PrCreate {
+                title: title.to_owned(),
+                body: body.to_owned(),
+                base: base.map(str::to_owned),
+                ..PrCreate::default()
+            },
+        )
+    }
+
+    fn pr_create_with(&self, cwd: &Path, new: &PrCreate) -> Result<CreatedItem, String> {
         let head = current_branch(cwd)?;
         self.client.create(&NewReview {
-            title: title.to_owned(),
-            body: body.to_owned(),
+            title: new.title.clone(),
+            body: new.body.clone(),
             head,
-            base: base.map(str::to_owned),
-            draft: false,
+            base: new.base.clone().filter(|b| !b.trim().is_empty()),
+            draft: new.draft,
+            reviewers: new.reviewers.clone(),
         })
+    }
+
+    fn capabilities(&self) -> ForgeCaps {
+        self.client.capabilities()
+    }
+
+    fn set_open(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        open: bool,
+    ) -> Result<String, String> {
+        if kind == TaskKind::Issue {
+            return Err(unsupported(
+                self.client.kind().label(),
+                "close or reopen an issue",
+            ));
+        }
+        self.client.set_open(self.number_of(cwd, selector)?, open)
+    }
+
+    fn set_draft(&self, cwd: &Path, selector: &str, draft: bool) -> Result<String, String> {
+        self.client.set_draft(self.number_of(cwd, selector)?, draft)
+    }
+
+    fn update_branch(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        self.client.update_branch(self.number_of(cwd, selector)?)
+    }
+
+    fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        self.client.rerun_checks(self.number_of(cwd, selector)?)
+    }
+
+    fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<PrFile>, String> {
+        let mut files = self.client.pr_files(number)?;
+        if files.iter().any(|f| f.patch.is_empty()) {
+            self.fill_patches(cwd, number, &mut files);
+        }
+        Ok(files)
+    }
+
+    fn pr_threads(&self, _cwd: &Path, number: u64) -> Result<PrThreads, String> {
+        self.client.pr_threads(number)
+    }
+
+    fn pr_resolve_thread(
+        &self,
+        _cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), String> {
+        self.client.resolve_thread(number, thread_id, resolved)
+    }
+
+    fn pr_thread_reply(
+        &self,
+        _cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        self.client.thread_reply(number, thread_id, body)
+    }
+
+    fn pr_file_comment(
+        &self,
+        _cwd: &Path,
+        number: u64,
+        head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        self.client.file_comment(number, head_oid, path, body)
+    }
+
+    fn edit(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        edit: &PrEdit,
+    ) -> Result<String, String> {
+        if kind == TaskKind::Issue {
+            return Err(unsupported(self.client.kind().label(), "edit an issue"));
+        }
+        self.client.edit(self.number_of(cwd, selector)?, edit)
+    }
+
+    fn check_log(&self, _cwd: &Path, url: &str) -> Result<String, String> {
+        self.client.check_log(url)
     }
 
     fn checks(&self, cwd: &Path, selector: &str) -> Result<Vec<CheckItem>, String> {

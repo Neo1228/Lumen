@@ -276,6 +276,10 @@ impl State {
             name,
             path: removed_path,
         } = target;
+        if self.confirm_busy_removal(std::slice::from_ref(&removed_path)) {
+            return;
+        }
+        let parked_root = crate::persist::ws_key(std::path::Path::new(&removed_path));
         let label = format!("Removing {name}");
         let delete_branch = self.settings_ui().workflow().delete_branch_on_remove;
         self.spawn_task(
@@ -291,6 +295,7 @@ impl State {
             },
             move |s, result| match result {
                 Ok(()) => {
+                    s.drop_workspace_terminals(&parked_root);
                     s.forget_removed_workspace(&removed_path);
                     s.save_nav_prefs();
                     s.request_workspace_scan();
@@ -357,6 +362,14 @@ impl State {
             .into_iter()
             .map(|target| (target.path, target.name))
             .collect();
+        let rows: Vec<String> = paths.iter().map(|(path, _)| path.clone()).collect();
+        if self.confirm_busy_removal(&rows) {
+            return;
+        }
+        let parked_roots: Vec<String> = rows
+            .iter()
+            .map(|path| crate::persist::ws_key(std::path::Path::new(path)))
+            .collect();
         self.spawn_task(
             format!("Removing {name}"),
             move || {
@@ -376,6 +389,9 @@ impl State {
                 (done, None)
             },
             move |s, (done, failure)| {
+                for root in parked_roots.iter().take(done) {
+                    s.drop_workspace_terminals(root);
+                }
                 for (path, _) in paths.iter().take(done) {
                     s.forget_removed_workspace(path);
                 }

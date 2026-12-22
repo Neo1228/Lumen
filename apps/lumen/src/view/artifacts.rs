@@ -9,10 +9,13 @@ use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, text_width_px};
+use crate::view::theme::{ALPHA_HOVER, ICON_HERO, ICON_SM};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
     red,
 };
+use crate::view::theme::{ICON_MD, RADIUS_LG, RADIUS_XS};
+use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{
     self, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
@@ -50,7 +53,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             .justify(Justify::Center)
             .align(Align::Center)
             .gap(10.0)
-            .child(El::icon(icons::svg(AppIcon::Files), 28.0, muted()))
+            .child(El::icon(icons::svg(AppIcon::Files), ICON_HERO, muted()))
             .child(fixed_label_semibold(
                 &tr("settings_a.account_signin.share_title"),
                 FS_BODY,
@@ -70,22 +73,24 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
                 18.0,
             ))
             .child(
-                row()
-                    .button(
-                        "artifacts.signed_out.open_account",
-                        tr("settings_a.account_signin.open_account"),
-                    )
-                    .size(Size::Fixed(200.0), Size::Fixed(32.0))
-                    .radius(RADIUS_MD)
-                    .border(t().border, 1.0)
-                    .center()
-                    .on_press(|s: &mut State| s.show_settings_pane(SettingsPane::Accounts))
-                    .child(fixed_label_medium(
-                        &tr("settings_a.account_signin.open_account"),
-                        FS_SMALL,
-                        fg_text(),
-                        17.0,
-                    )),
+                Pressable::new(
+                    "artifacts.signed_out.open_account",
+                    tr("settings_a.account_signin.open_account"),
+                )
+                .build(
+                    row()
+                        .size(Size::Fixed(200.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .border(t().border, 1.0)
+                        .center()
+                        .child(fixed_label_medium(
+                            &tr("settings_a.account_signin.open_account"),
+                            FS_SMALL,
+                            fg_text(),
+                            17.0,
+                        )),
+                    |s: &mut State| s.show_settings_pane(SettingsPane::Accounts),
+                ),
             );
         return (body, 360.0);
     }
@@ -103,7 +108,16 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
     }
     if entries.is_empty() {
         let h = 120.0;
-        blocks.push(empty_state(width, h));
+        blocks.push(
+            widgets::empty_state(
+                &tr("artifacts.empty_title"),
+                &tr("artifacts.empty_hint"),
+                None,
+                width,
+                h,
+            )
+            .key("artifacts.empty"),
+        );
         total += h + GAP;
     } else {
         // Narrow pages stack the preview under the list so its three actions keep their labels.
@@ -203,14 +217,15 @@ fn search_row(state: &State, width: f32) -> El {
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(
-            row()
-                .button("artifacts.field.search", placeholder.clone())
-                .role("text")
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
-                .on_press(|_s: &mut State| {})
-                .child(body),
+            Pressable::new("artifacts.field.search", placeholder.clone()).build(
+                row()
+                    .role("text")
+                    .size(Size::Grow(1.0), Size::Fixed(18.0))
+                    .child(body),
+                |_s: &mut State| {},
+            ),
         );
     if !field.is_empty() {
         row_el = row_el.child(
@@ -229,13 +244,13 @@ fn search_row(state: &State, width: f32) -> El {
 
 fn action_chip(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
+    Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(26.0))
         .fill(if active {
             t().accent
         } else if hovered {
-            crate::theme_tokens::fg_u8(16)
+            crate::theme_tokens::fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
@@ -427,17 +442,6 @@ fn table_header(width: f32) -> El {
         )
 }
 
-fn empty_state(width: f32, height: f32) -> El {
-    widgets::empty_state(
-        &tr("artifacts.empty_title"),
-        &tr("artifacts.empty_hint"),
-        None,
-        width,
-        height,
-    )
-    .key("artifacts.empty")
-}
-
 fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -> El {
     let selected = index == state.artifacts_selected();
     // Row chrome: border, checkbox, dot, text columns.
@@ -452,39 +456,39 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     };
     let checked = state.artifacts_is_checked(&artifact.path);
     let check_path = artifact.path.clone();
-    row()
-        .key(format!("artifacts.item.{index}"))
-        .button(
-            format!("artifacts.item.{index}"),
-            format!("{} ({})", artifact.path, artifact.action),
+    Pressable::new(
+        format!("artifacts.item.{index}"),
+        format!("{} ({})", artifact.path, artifact.action),
+    )
+    .frame(row().key(format!("artifacts.item.{index}")))
+    .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+    .fill(if selected {
+        t().accent
+    } else {
+        t().panel_surface
+    })
+    .border(t().panel_border, 1.0)
+    .radius(RADIUS_MD)
+    .padding(Edges::xy(8.0, 0.0))
+    .align(Align::Center)
+    .gap(8.0)
+    .on_press(move |s: &mut State| s.artifacts_select(index))
+    .child(
+        Pressable::new(
+            format!("artifacts.check.{index}"),
+            tr_args(
+                "artifacts.check_aria",
+                &[("path", Arg::Str(&artifact.path))],
+            ),
         )
-        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
-        .fill(if selected {
-            t().accent
+        .rest(if checked {
+            t().primary
         } else {
-            t().panel_surface
+            Color::TRANSPARENT
         })
-        .border(t().panel_border, 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(move |s: &mut State| s.artifacts_select(index))
-        .child(
+        .build(
             row()
-                .button(
-                    format!("artifacts.check.{index}"),
-                    tr_args(
-                        "artifacts.check_aria",
-                        &[("path", Arg::Str(&artifact.path))],
-                    ),
-                )
                 .size(Size::Fixed(18.0), Size::Fixed(18.0))
-                .fill(if checked {
-                    t().primary
-                } else {
-                    Color::TRANSPARENT
-                })
                 .border(
                     if checked {
                         Color::TRANSPARENT
@@ -493,66 +497,67 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
                     },
                     1.0,
                 )
-                .radius(4.0)
+                .radius(RADIUS_XS)
                 .center()
-                .on_press(move |s: &mut State| s.artifacts_toggle_checked(&check_path))
                 .then_if(checked, |el| {
                     el.child(El::icon(
                         icons::svg(AppIcon::Check),
-                        11.0,
+                        ICON_SM,
                         t().primary_foreground,
                     ))
                 }),
-        )
-        .child(
-            row()
-                .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                .fill(if artifact.action == "Created" {
+            move |s: &mut State| s.artifacts_toggle_checked(&check_path),
+        ),
+    )
+    .child(
+        row()
+            .size(Size::Fixed(8.0), Size::Fixed(8.0))
+            .fill(if artifact.action == "Created" {
+                green()
+            } else {
+                accent()
+            })
+            .radius(RADIUS_XS),
+    )
+    .child(
+        col()
+            .size(Size::Fixed(name_w), Size::Fixed(38.0))
+            .justify(Justify::Center)
+            .gap(2.0)
+            .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
+            .child(fixed_label(
+                &fit_text(&artifact.tool, FS_TINY, name_w, false),
+                FS_TINY,
+                muted(),
+                LINE_H_SMALL,
+            )),
+    )
+    .child(
+        row()
+            .size(Size::Fixed(session_w), Size::Fixed(24.0))
+            .align(Align::Center)
+            .child(fixed_label(
+                &fit_text(&session, FS_SMALL, session_w - 8.0, false),
+                FS_SMALL,
+                muted(),
+                17.0,
+            )),
+    )
+    .child(
+        row()
+            .size(Size::Fixed(action_w), Size::Fixed(24.0))
+            .align(Align::Center)
+            .child(fixed_label(
+                &fit_text(&action, FS_SMALL, action_w, false),
+                FS_SMALL,
+                if artifact.action == "Created" {
                     green()
                 } else {
                     accent()
-                })
-                .radius(4.0),
-        )
-        .child(
-            col()
-                .size(Size::Fixed(name_w), Size::Fixed(38.0))
-                .justify(Justify::Center)
-                .gap(2.0)
-                .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
-                .child(fixed_label(
-                    &fit_text(&artifact.tool, FS_TINY, name_w, false),
-                    FS_TINY,
-                    muted(),
-                    LINE_H_SMALL,
-                )),
-        )
-        .child(
-            row()
-                .size(Size::Fixed(session_w), Size::Fixed(24.0))
-                .align(Align::Center)
-                .child(fixed_label(
-                    &fit_text(&session, FS_SMALL, session_w - 8.0, false),
-                    FS_SMALL,
-                    muted(),
-                    17.0,
-                )),
-        )
-        .child(
-            row()
-                .size(Size::Fixed(action_w), Size::Fixed(24.0))
-                .align(Align::Center)
-                .child(fixed_label(
-                    &fit_text(&action, FS_SMALL, action_w, false),
-                    FS_SMALL,
-                    if artifact.action == "Created" {
-                        green()
-                    } else {
-                        accent()
-                    },
-                    17.0,
-                )),
-        )
+                },
+                17.0,
+            )),
+    )
 }
 
 fn preview_panel(state: &State, width: f32) -> (El, f32) {
@@ -663,7 +668,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Fixed(total))
         .fill(t().panel_surface)
         .border(t().panel_border, 1.0)
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .padding(Edges::xy(10.0, 10.0))
         .gap(6.0)
         .children(rows);

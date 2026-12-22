@@ -4816,14 +4816,21 @@ pub(super) const EXTRA_COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "",
         flags: &[],
-        summary: "Report whether the terminal daemon is running, its process ceiling, and whether it still has its program files",
+        summary: "Report whether the terminal daemon is running and which sessions it holds",
     },
     Command {
         path: &["terminal-daemon", "restart"],
         aliases: &[],
         positional: "",
         flags: &[switch("--yes", None, "Confirm without prompting")],
-        summary: "Restart a terminal daemon whose program files are gone",
+        summary: "Stop the terminal daemon and its shells; the next terminal starts a new one",
+    },
+    Command {
+        path: &["terminal-daemon", "run"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Run the terminal daemon in the foreground (the app starts it by itself)",
     },
     Command {
         path: &["terminal", "send"],

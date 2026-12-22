@@ -104,7 +104,15 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot("flush_save", &[], &[], None, flush_save, false),
     slot("hydrate_cold", &[], &[], None, hydrate_cold, false),
-    slot("evict_cold", &[], &[], None, evict_cold, false),
+    slot(
+        "evict_cold",
+        &["PersistState.spill_job"],
+        &[],
+        None,
+        evict_cold,
+        false,
+    ),
+    slot("view_jobs", &[], &[], None, view_jobs, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
     slot(
@@ -189,7 +197,7 @@ const BASE_JOBS: &[JobSlot] = &[
     slot(
         "automation_job",
         &["State.automation_job"],
-        &["poll_automation_job"],
+        &["poll_automation_job", "poll_automation_precheck"],
         Some(automation_pending),
         poll_automation_job,
         true,
@@ -555,8 +563,14 @@ fn hydrate_cold(state: &mut State) -> bool {
 }
 
 fn evict_cold(state: &mut State) -> bool {
-    state.evict_cold_transcripts_due();
+    if !state.finish_eviction() {
+        state.evict_cold_transcripts_due();
+    }
     false
+}
+
+fn view_jobs(_: &mut State) -> bool {
+    crate::view_jobs::take_finished()
 }
 
 fn keepawake(state: &mut State) -> bool {
@@ -621,7 +635,7 @@ fn poll_external(state: &mut State) -> bool {
 }
 
 fn poll_automations(state: &mut State) -> bool {
-    state.external.enabled && state.poll_automations()
+    !state.scene_fixed && state.external.enabled && state.poll_automations()
 }
 
 fn poll_format(state: &mut State) -> bool {
@@ -789,7 +803,7 @@ fn viewer_ext_pending(state: &State) -> bool {
 }
 
 fn automation_pending(state: &State) -> bool {
-    state.automation_job.is_some()
+    state.automation_job.is_some() || !state.automation_inflight.is_empty()
 }
 
 fn lsp_pending(state: &State) -> bool {

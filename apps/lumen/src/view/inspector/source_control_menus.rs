@@ -9,6 +9,8 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::ICON_SM;
+use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
 };
@@ -45,7 +47,7 @@ fn card(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().popover)
         .border(t().border, 1.0)
-        .radius(12.0)
+        .radius(RADIUS_CARD)
         .padding(edges(8.0, 8.0, 8.0, 8.0))
 }
 
@@ -85,8 +87,8 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let color = if item.disabled { dim() } else { fg_text() };
         let label = menu_label(item.action, item.label);
         let label_w = text_width(&label, FS_BODY, false) + 1.0;
-        let mut line = row()
-            .button(key, label.clone())
+        let mut line = crate::view::widgets::press::Pressable::new(key, label.clone())
+            .frame(row())
             .role("menuitem")
             .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
@@ -172,30 +174,33 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         let _ = tip_key;
         let hovered = is_hovered(state, &key);
         let label_w = text_width(&label, FS_BODY, false) + 1.0;
-        let line = row()
-            .button(key.clone(), label.clone())
-            .role("menuitem")
-            .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
-            .fill(if hovered {
+        let line = crate::view::widgets::press::Pressable::new(key.clone(), label.clone())
+            .rest(if hovered {
                 t().accent
             } else {
                 Color::TRANSPARENT
             })
-            .radius(RADIUS_SM)
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
-            .align(Align::Center)
-            .on_press(move |s: &mut State| match suffix {
-                "history" => s.scm_set_view(ScmView::History),
-                "stashes" => s.scm_set_view(ScmView::Stashes),
-                "branches" => s.scm_set_view(ScmView::Branches),
-                "base" => s.scm_toggle_menu(ScmMenu::BaseRef),
-                _ => {
-                    s.scm_close_menu();
-                    s.scm_refresh_now();
-                }
-            })
-            .child(
-                El::text(label, FS_SMALL, fg_text()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            .build(
+                row()
+                    .role("menuitem")
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
+                    .radius(RADIUS_SM)
+                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .align(Align::Center)
+                    .child(
+                        El::text(label, FS_SMALL, fg_text())
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| match suffix {
+                    "history" => s.scm_set_view(ScmView::History),
+                    "stashes" => s.scm_set_view(ScmView::Stashes),
+                    "branches" => s.scm_set_view(ScmView::Branches),
+                    "base" => s.scm_toggle_menu(ScmMenu::BaseRef),
+                    _ => {
+                        s.scm_close_menu();
+                        s.scm_refresh_now();
+                    }
+                },
             );
         let _ = index;
         menu = menu.child(line);
@@ -228,22 +233,27 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
     if default_row {
         let hovered = is_hovered(state, "scm.base.default");
         menu = menu.child(
-            row()
-                .button("scm.base.default", tr("scm.use_default_branch"))
-                .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .fill(if hovered {
-                    t().accent
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_SM)
-                .padding(edges(22.0, 0.0, 8.0, 0.0))
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.scm_pick_base(None))
-                .child(
-                    El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
-                        .size(Size::Auto, Size::Fixed(16.0)),
-                ),
+            crate::view::widgets::press::Pressable::new(
+                "scm.base.default",
+                tr("scm.use_default_branch"),
+            )
+            .rest(if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                    .radius(RADIUS_SM)
+                    .padding(edges(22.0, 0.0, 8.0, 0.0))
+                    .align(Align::Center)
+                    .child(
+                        El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
+                            .size(Size::Auto, Size::Fixed(16.0)),
+                    ),
+                |s: &mut State| s.scm_pick_base(None),
+            ),
         );
     }
     if refs.is_empty() {
@@ -265,30 +275,32 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         let label = fit_mono_head(name, FS_TINY + 0.5, w - 50.0);
         let pick = (*name).to_owned();
         menu = menu.child(
-            row()
-                .button(key, (*name).to_owned())
-                .checked(selected)
-                .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .fill(if hovered {
+            crate::view::widgets::press::Pressable::new(key, (*name).to_owned())
+                .rest(if hovered {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_SM)
-                .padding(edges(6.0, 0.0, 8.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.scm_pick_base(Some(pick.clone())))
-                .child(if selected {
-                    El::icon(icons::svg(AppIcon::Check), 12.0, fg_text())
-                } else {
-                    row().size(Size::Fixed(12.0), Size::Fixed(12.0))
-                })
-                .child({
-                    let label_w = mono_width(&label, FS_TINY + 0.5) + 1.0;
-                    El::mono(label, FS_TINY + 0.5, fg_text())
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0))
-                }),
+                .build(
+                    row()
+                        .checked(selected)
+                        .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                        .radius(RADIUS_SM)
+                        .padding(edges(6.0, 0.0, 8.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(if selected {
+                            El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text())
+                        } else {
+                            row().size(Size::Fixed(12.0), Size::Fixed(12.0))
+                        })
+                        .child({
+                            let label_w = mono_width(&label, FS_TINY + 0.5) + 1.0;
+                            El::mono(label, FS_TINY + 0.5, fg_text())
+                                .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                        }),
+                    move |s: &mut State| s.scm_pick_base(Some(pick.clone())),
+                ),
         );
     }
     col()
@@ -431,7 +443,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         t().primary
     };
     let go_text = if danger {
-        Color::rgb(255, 255, 255)
+        crate::view::brand::WHITE
     } else {
         t().primary_foreground
     };
@@ -459,27 +471,26 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(
-                    row()
-                        .button(cancel_key, cancel_label.clone())
-                        .role("button")
-                        .size(Size::Fixed(cancel_w), Size::Fixed(DIALOG_BTN_H))
-                        .border(cancel_border, 1.0)
-                        .fill(cancel_fill)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(cancel)
-                        .child(
-                            El::text(cancel_label, FS_BODY, fg_text())
-                                .medium()
-                                .fit_content(),
+                    crate::view::widgets::press::Pressable::new(cancel_key, cancel_label.clone())
+                        .rest(cancel_fill)
+                        .build(
+                            row()
+                                .role("button")
+                                .size(Size::Fixed(cancel_w), Size::Fixed(DIALOG_BTN_H))
+                                .border(cancel_border, 1.0)
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(
+                                    El::text(cancel_label, FS_BODY, fg_text())
+                                        .medium()
+                                        .fit_content(),
+                                ),
+                            cancel,
                         ),
                 )
                 .child(
-                    row()
-                        .button(go_key, verb.clone())
-                        .role("button")
-                        .size(Size::Fixed(go_w), Size::Fixed(DIALOG_BTN_H))
-                        .fill(if go_hover {
+                    crate::view::widgets::press::Pressable::new(go_key, verb.clone())
+                        .rest(if go_hover {
                             if danger && t().dark {
                                 mix_alpha(t().destructive, 45.0, 255)
                             } else {
@@ -488,10 +499,15 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
                         } else {
                             go_fill
                         })
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(go)
-                        .child(El::text(verb, FS_BODY, go_text).medium().fit_content()),
+                        .build(
+                            row()
+                                .role("button")
+                                .size(Size::Fixed(go_w), Size::Fixed(DIALOG_BTN_H))
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(El::text(verb, FS_BODY, go_text).medium().fit_content()),
+                            go,
+                        ),
                 ),
         );
     let scrim_el = row()
@@ -503,7 +519,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .role("presentation")
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
-        .fill(Color::rgba(0, 0, 0, SCRIM_ALPHA))
+        .fill(crate::view::brand::black(SCRIM_ALPHA))
         .enter(crate::view::widgets::enter::scrim("scm.confirm.scrim"))
         .on_press(|_s: &mut State| {});
     let mut overlay = modal_overlay(

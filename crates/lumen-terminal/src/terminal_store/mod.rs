@@ -169,6 +169,19 @@ pub fn upsert_live(store: &mut TerminalStore, live: LiveTerminal<'_>) {
     cap_snapshots(&mut store.snapshots);
 }
 
+/// Record that the live terminal `tab_id` is held by the terminal daemon behind `socket`, so a
+/// restart attaches to it instead of showing a stopped screen (or clear it with `""`). Does
+/// nothing when `tab_id` has no snapshot.
+pub fn set_daemon_socket(store: &mut TerminalStore, tab_id: &str, socket: &str) {
+    if let Some(snapshot) = store
+        .snapshots
+        .iter_mut()
+        .find(|snapshot| snapshot.tab_id == tab_id)
+    {
+        snapshot.daemon_socket = socket.to_owned();
+    }
+}
+
 /// Mark a snapshot as stopped after restore. Scrollback, cursor and cwd stay.
 pub fn mark_restored_stopped(snapshot: &mut TerminalSnapshot) {
     snapshot.source = "restored-stopped".to_string();
@@ -253,7 +266,7 @@ fn daemon_reachable(data_dir: &Path, socket: &str) -> bool {
 /// Trust it only when it is a real socket, owned by the same user as the private data directory,
 /// and not writable by group/other (on Linux a socket's write bit is what allows a connect).
 #[cfg(unix)]
-fn socket_is_trusted(data_dir: &Path, socket: &Path) -> bool {
+pub(crate) fn socket_is_trusted(data_dir: &Path, socket: &Path) -> bool {
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 
     let (Ok(dir), Ok(meta)) = (fs::metadata(data_dir), fs::symlink_metadata(socket)) else {

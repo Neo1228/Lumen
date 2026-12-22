@@ -26,6 +26,7 @@ pub mod markdown;
 pub mod natural;
 pub mod paths;
 pub mod session;
+pub mod shutdown;
 pub mod tabs;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testutil;

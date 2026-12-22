@@ -279,12 +279,27 @@ pub fn run(
         server.stop();
         return Err(write_failed(err));
     }
-    let mut line = String::new();
-    let _ = std::io::stdin().read_line(&mut line);
+    wait_for_stop();
     drop(advertiser);
     server.stop();
     finish_tailscale(&tailnet, want_tailscale);
     Ok(())
+}
+
+/// Block until a line (or end of input) arrives on stdin, or a termination signal was received.
+fn wait_for_stop() {
+    let (done, waiting) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        let _ = done.send(());
+    });
+    while !lumen_core::shutdown::requested() {
+        match waiting.recv_timeout(std::time::Duration::from_millis(200)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            _ => break,
+        }
+    }
 }
 
 fn finish_tailscale(bin: &Option<(PathBuf, TailscaleStatus)>, serve: bool) {

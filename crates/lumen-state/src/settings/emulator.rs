@@ -7,7 +7,7 @@
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use lumen_platform::emulator::{Availability, Backend, Device, Emulators, Issue};
+use lumen_platform::emulator::{Availability, Backend, Device, DeviceState, Emulators, Issue};
 
 use crate::State;
 
@@ -112,6 +112,10 @@ impl State {
         {
             return;
         }
+        if self.scene_fixed {
+            self.settings_ui.emulator.result = Some(scene_availability());
+            return;
+        }
         let dir = self.data_dir.clone();
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
@@ -166,6 +170,28 @@ impl State {
         if self.settings_ui.emulator.result.is_none() {
             self.emulator_refresh();
         }
+    }
+}
+
+/// What scenes show instead of probing the host's toolchains.
+fn scene_availability() -> Availability {
+    let device = |backend, id: &str, name: &str, detail: &str| Device {
+        backend,
+        id: id.to_owned(),
+        name: name.to_owned(),
+        state: DeviceState::Shutdown,
+        detail: detail.to_owned(),
+        available: true,
+    };
+    Availability {
+        available: true,
+        devices: vec![
+            device(Backend::Ios, "5C1D0A7E", "iPhone 16", "iOS 18.0"),
+            device(Backend::Android, "Pixel_9", "Pixel_9", "avd"),
+        ],
+        issue: None,
+        detail: String::new(),
+        sdk_path: None,
     }
 }
 

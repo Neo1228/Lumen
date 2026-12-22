@@ -37,6 +37,8 @@ mod marks;
 mod palette;
 mod predict;
 mod program_status;
+pub(crate) mod remote;
+mod replay;
 mod search;
 pub mod shell;
 mod sixel;
@@ -53,6 +55,8 @@ mod tests_predict;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_programs;
+#[cfg(test)]
+mod tests_replay;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_round25;
@@ -166,6 +170,9 @@ struct Shared {
     title: Mutex<Option<String>>,
     /// Directory the shell reported (`OSC 7`).
     cwd: Mutex<Option<String>>,
+    /// Every byte read from the PTY is copied here (set by a terminal daemon while a client is
+    /// attached); sent under the emulator lock, see [`replay`].
+    tap: Mutex<Option<Sender<Vec<u8>>>>,
     clipboard: Mutex<Vec<String>>,
     bells: AtomicU32,
     colors: Mutex<DefaultColors>,
@@ -264,9 +271,23 @@ pub enum WheelEffect {
     None,
 }
 
+/// The pieces of an open PTY session: local ones from `openpty`, or stand-ins for a session
+/// a terminal daemon owns.
+struct Parts {
+    master: Box<dyn MasterPty + Send>,
+    child: Box<dyn Child + Send + Sync>,
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    remote: Option<Arc<remote::RemoteLink>>,
+    title: Option<String>,
+    cwd: Option<String>,
+}
+
 pub struct TerminalSession {
     shared: Arc<Shared>,
     master: Box<dyn MasterPty + Send>,
+    /// Set when a terminal daemon owns the PTY: closing the pane detaches, [`Self::kill`] ends it.
+    remote: Option<Arc<remote::RemoteLink>>,
     /// Keystrokes and pastes for the writer thread; dropped last so it can end.
     input: Option<Sender<Vec<u8>>>,
     child: Box<dyn Child + Send + Sync>,
@@ -455,20 +476,54 @@ impl TerminalSession {
             .spawn_command(cmd)
             .map_err(|err| format!("spawn shell failed: {err}"))?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(|err| {
+        let reader = pair.master.try_clone_reader().map_err(|err| {
             abort_spawn(child.as_mut());
             format!("pty reader failed: {err}")
         })?;
-        let mut writer = pair.master.take_writer().map_err(|err| {
+        let writer = pair.master.take_writer().map_err(|err| {
             abort_spawn(child.as_mut());
             format!("pty writer failed: {err}")
         })?;
+        Self::assemble(
+            Parts {
+                master: pair.master,
+                child,
+                reader,
+                writer,
+                remote: None,
+                title: None,
+                cwd: None,
+            },
+            rows,
+            cols,
+            config,
+        )
+    }
+
+    /// Wire the reader and writer threads and the screen model around an open PTY (local or
+    /// held by a terminal daemon).
+    fn assemble(
+        parts: Parts,
+        rows: u16,
+        cols: u16,
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
+        let Parts {
+            master,
+            mut child,
+            mut reader,
+            mut writer,
+            remote,
+            title,
+            cwd,
+        } = parts;
         let shared = Arc::new(Shared {
             emu: FairMutex::new(Emulator::new_with_scrollback(rows, cols, config.scrollback)),
             generation: AtomicU64::new(1),
             eof: AtomicBool::new(false),
-            title: Mutex::new(None),
-            cwd: Mutex::new(None),
+            title: Mutex::new(title),
+            cwd: Mutex::new(cwd),
+            tap: Mutex::new(None),
             clipboard: Mutex::new(Vec::new()),
             bells: AtomicU32::new(0),
             colors: Mutex::new(DefaultColors::DARK),
@@ -508,7 +563,13 @@ impl TerminalSession {
                 format!("pty writer thread failed: {err}")
             })?;
         let reader_shared = Arc::clone(&shared);
-        let replies = input.clone();
+        // A daemon's screen model answers the program's queries; a second answer from the
+        // attached side would reach the program twice.
+        let replies = if remote.is_some() {
+            mpsc::channel::<Vec<u8>>().0
+        } else {
+            input.clone()
+        };
         let reader_thread = match thread::Builder::new()
             .name("lumen-pty-reader".into())
             .spawn(move || {
@@ -525,6 +586,9 @@ impl TerminalSession {
                                 let mut emu = reader_shared.emu.lock();
                                 emu.feed(&buffer[..n]);
                                 reader_shared.handle_events(&mut emu, &replies);
+                                if let Some(tap) = lock(&reader_shared.tap).as_ref() {
+                                    let _ = tap.send(buffer[..n].to_vec());
+                                }
                             }
                             reader_shared.changed();
                         }
@@ -546,7 +610,8 @@ impl TerminalSession {
         };
         Ok(Self {
             shared,
-            master: pair.master,
+            master,
+            remote,
             input: Some(input),
             child,
             reader: Some(reader_thread),
@@ -1078,6 +1143,9 @@ impl TerminalSession {
         if self.exited {
             return false;
         }
+        if let Some(remote) = &self.remote {
+            return remote.busy();
+        }
         // Foreground process-group queries exist only on Unix PTYs; ConPTY has no equivalent.
         #[cfg(unix)]
         let leader = self.master.process_group_leader();
@@ -1117,6 +1185,12 @@ impl TerminalSession {
     /// A shell that was already reaped has no safe pid to sweep by (it may have
     /// been recycled), so only the PTY teardown applies to its leftovers.
     pub fn kill(&mut self) {
+        if let Some(remote) = &self.remote {
+            if !std::mem::replace(&mut self.killed, true) {
+                remote.stop();
+            }
+            return;
+        }
         if !std::mem::replace(&mut self.killed, true) {
             #[cfg(unix)]
             if !self.reap()
@@ -1139,6 +1213,20 @@ const WRITER_JOIN_LIMIT: Duration = Duration::from_millis(300);
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
+        if let Some(remote) = self.remote.take() {
+            // Closing the pane only detaches: the daemon keeps the shell (and an explicit
+            // `kill` already told it to end the session). Closing the socket ends the reader.
+            self.shared.closing.store(true, Ordering::Release);
+            self.input = None;
+            remote.close();
+            if let Some(writer) = self.writer.take() {
+                let _ = lumen_core::jobs::join_within(writer, WRITER_JOIN_LIMIT);
+            }
+            if let Some(reader) = self.reader.take() {
+                let _ = lumen_core::jobs::join_within(reader, READER_JOIN_LIMIT);
+            }
+            return;
+        }
         self.kill();
         // The reader keeps draining the PTY on its own, so a shell with unread output on its
         // tty cannot block in `close`; just wait (bounded) for it to be gone.

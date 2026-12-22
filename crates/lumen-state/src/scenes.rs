@@ -180,7 +180,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("settings", |state| state.show_settings()),
     // QA hook: `LUMEN_SCENE_PANE=<slug>[:light][:ko]` opens one settings pane.
     ("pane-env", |state| {
-        let spec = std::env::var("LUMEN_SCENE_PANE").unwrap_or_default();
+        let spec = std::env::var("LUMEN_SCENE_PANE").unwrap_or_else(|_| "editor:light".to_owned());
         state.apply_pane_scene(&spec);
     }),
     ("shortcuts", |state| {
@@ -675,6 +675,21 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("notes", |state| state.show_notes()),
     ("notes-split", |state| {
+        // The fixture note lives under the data directory: a scene never writes into the
+        // checkout it happens to run in.
+        let root = state.data_dir.join("workspace");
+        if std::fs::create_dir_all(&root).is_ok() {
+            state.set_workspace(&root);
+        }
+        let dir = state.notes_dir();
+        if std::fs::create_dir_all(&dir).is_ok() {
+            // A note that cannot be written leaves the scene on the home screen, which the
+            // distinct-scenes test reports.
+            let _ = std::fs::write(dir.join("plan.md"), "# Plan\n\n- [ ] Ship the release\n");
+        }
+        // Which language servers a machine has installed, and how far the file tree scan got,
+        // must not show in the frame.
+        state.tools.lsp_disabled = true;
         if state.open_note("plan.md") {
             for _ in 0..200 {
                 state.tick();
@@ -684,6 +699,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+        // Opening the note shows its file in the tree; the scene is about the editor.
+        state.inspector_open = false;
     }),
     ("about", |state| {
         state.show_settings_pane(crate::SettingsPane::About)
@@ -843,8 +860,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     // Menu bar placement and translucency rows.
     ("settings-menu-bar", |state| {
-        state.show_settings_pane(crate::SettingsPane::General);
         state.set_menu_bar_mode(crate::MenuBarMode::InWindow);
+        state.show_settings_anchor(crate::SettingsPane::General, "menu-bar");
     }),
     ("settings-translucency", |state| {
         state.show_settings_pane(crate::SettingsPane::Appearance);
@@ -917,7 +934,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("update-pill", |state| {
         state.scene_update_pill();
-        state.close_update_dialog();
+        // Shut the dialog without dismissing the version: dismissing also hides the pill.
+        state.overlay_dialogs.update.open = false;
     }),
     ("telemetry-consent", |state| state.scene_telemetry_consent()),
     ("telemetry-log", |state| state.scene_telemetry_log()),

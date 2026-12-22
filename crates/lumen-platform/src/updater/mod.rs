@@ -4,7 +4,9 @@
 //! Trust model: with a public key configured, the manifest (or `SHA256SUMS`) must carry a valid
 //! detached Ed25519/minisign signature or the release is refused; the signed hashes then protect
 //! every payload. Without a key the hashes still come over HTTPS from the release source, which
-//! the UI labels "checksum only". A release without any hash is shown but never downloaded.
+//! the UI labels "checksum only": such a release is shown but [`prepare`] refuses to download
+//! it unless the user opted in to unsigned updates. A release without any hash is never
+//! downloaded. A build that embeds a release key ignores any key from settings.
 
 pub mod channel;
 pub mod download;
@@ -31,9 +33,13 @@ use crate::version::Version;
 /// Releases of the project on GitHub; used when no feed URL is configured.
 pub const DEFAULT_FEED: &str = "https://api.github.com/repos/Neo1228/Lumen/releases";
 /// Release-signing key shipped with the app (minisign `.pub` text from
-/// `lumen update keygen --out ./keys`, pasted here by release engineering; see
-/// `docs/guide/updates.md`). Empty until a key is embedded. A key in settings takes precedence.
-pub const BUILTIN_PUBLIC_KEY: &str = "";
+/// `lumen update keygen --out ./keys`; see `docs/guide/updates.md`). Release engineering passes
+/// it at build time in `LUMEN_UPDATE_PUBKEY`; a build without it embeds no key (never invent
+/// one). When set it is the only trust anchor: a key in `updates.json` cannot replace it.
+pub const BUILTIN_PUBLIC_KEY: &str = match option_env!("LUMEN_UPDATE_PUBKEY") {
+    Some(key) => key,
+    None => "",
+};
 
 const FEED_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -44,12 +50,17 @@ pub enum CheckOutcome {
     Available(Box<Release>),
 }
 
-/// The trust anchor for a check: the user's key if set, else the built-in one.
+/// The trust anchor for a check: the built-in key when the build embeds one, else the user's
+/// key (self-hosted feeds), else none.
 pub fn trust_key(configured: &str) -> Result<Option<PublicKey>> {
-    let text = if configured.trim().is_empty() {
-        BUILTIN_PUBLIC_KEY
-    } else {
+    trust_key_with(BUILTIN_PUBLIC_KEY, configured)
+}
+
+fn trust_key_with(builtin: &str, configured: &str) -> Result<Option<PublicKey>> {
+    let text = if builtin.trim().is_empty() {
         configured
+    } else {
+        builtin
     };
     if text.trim().is_empty() {
         Ok(None)
@@ -148,11 +159,27 @@ pub struct Prepared {
     pub assurance: Assurance,
 }
 
-/// Download, verify and unpack the payload of `release` for `target`.
+/// Refuse a release whose hashes are not covered by a signature, unless the user opted in.
+pub fn require_trusted(release: &Release, allow_unsigned: bool) -> Result<()> {
+    match release.assurance {
+        Assurance::Signed => Ok(()),
+        Assurance::Checksum if allow_unsigned => Ok(()),
+        Assurance::Checksum => Err(PlatformError::Verify(
+            "the release is not signed with a trusted key, refusing to install it".to_owned(),
+        )),
+        Assurance::None => Err(PlatformError::Verify(
+            "the release publishes no checksum, refusing to download".to_owned(),
+        )),
+    }
+}
+
+/// Download, verify and unpack the payload of `release` for `target`. A release that is not
+/// signed is refused unless `allow_unsigned` is set.
 pub fn prepare(
     data_dir: &Path,
     release: &Release,
     target: Target,
+    allow_unsigned: bool,
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Prepared> {
@@ -165,11 +192,7 @@ pub fn prepare(
             artifact.name
         )));
     }
-    if release.assurance == Assurance::None {
-        return Err(PlatformError::Verify(
-            "the release publishes no checksum, refusing to download".to_owned(),
-        ));
-    }
+    require_trusted(release, allow_unsigned)?;
     let expected = artifact
         .sha256
         .as_deref()

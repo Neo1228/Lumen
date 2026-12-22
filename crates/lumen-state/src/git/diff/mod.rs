@@ -212,6 +212,10 @@ pub struct DiffView {
     /// Columns the current rows were measured with (0 when wrapping is off).
     /// Columns the current rows were measured with (0 when wrapping is off).
     pub layout_cols: usize,
+    /// The view found the pane too narrow for two columns of code.
+    narrow: Cell<bool>,
+    /// The layout `rows` were built for.
+    built: DiffLayout,
     pub rows: Vec<DiffRow>,
     /// Top of each row, plus the total height at the end.
     pub(crate) offsets: Vec<f32>,
@@ -270,6 +274,8 @@ impl DiffView {
             expanded: HashSet::new(),
             wrap_metrics: Cell::new((0, 0)),
             layout_cols: 0,
+            narrow: Cell::new(false),
+            built: DiffLayout::Inline,
             rows: Vec::new(),
             offsets: vec![0.0],
             changes: Vec::new(),
@@ -382,6 +388,28 @@ impl DiffView {
         self.wrap_metrics.set((inline_cols, half_cols));
     }
 
+    /// Below this width a column of a split diff shows too little code to read.
+    pub const SPLIT_SIDE_MIN: f32 = 320.0;
+
+    /// The view reports the pane width: a narrow pane draws the unified diff whatever was chosen.
+    pub fn report_pane_width(&self, width: f32) {
+        self.narrow.set((width - 1.0) / 2.0 < Self::SPLIT_SIDE_MIN);
+    }
+
+    /// The layout the rows are drawn in.
+    pub fn shown_layout(&self) -> DiffLayout {
+        if self.narrow.get() {
+            DiffLayout::Inline
+        } else {
+            self.layout
+        }
+    }
+
+    /// Whether the rows must be laid out again after the pane changed width.
+    pub(crate) fn layout_stale(&self) -> bool {
+        !self.rows.is_empty() && self.built != self.shown_layout()
+    }
+
     /// The number of `line` on `side`, when it has one there.
     pub(crate) fn number_on(&self, side: NoteSide, line: usize) -> Option<u32> {
         let l = self.lines.get(line)?;
@@ -439,7 +467,7 @@ impl DiffView {
     /// Columns the current layout wraps at, as last reported by the view; 0 until reported.
     pub(crate) fn active_cols(&self) -> usize {
         let (inline, half) = self.wrap_metrics.get();
-        match self.layout {
+        match self.shown_layout() {
             DiffLayout::Inline => inline,
             DiffLayout::Split => half,
         }
@@ -500,7 +528,7 @@ impl DiffView {
         for (h, hunk) in self.hunks.iter().enumerate() {
             rows.push(DiffRow::Hunk(h));
             let range = hunk.first..hunk.first + hunk.len;
-            match self.layout {
+            match self.shown_layout() {
                 DiffLayout::Inline => {
                     for i in range {
                         rows.push(DiffRow::Line(i));
@@ -518,6 +546,7 @@ impl DiffView {
                 .collect();
             rows = self.fold_context(rows, &blocked);
         }
+        self.built = self.shown_layout();
         self.layout_cols = if self.wrap { self.active_cols() } else { 0 };
         self.rows = rows;
         self.measure();
@@ -638,7 +667,7 @@ impl DiffView {
             return rows;
         };
         let context_line = |row: DiffRow| -> Option<usize> {
-            match (self.layout, row) {
+            match (self.shown_layout(), row) {
                 (DiffLayout::Inline, DiffRow::Line(i)) => Some(i),
                 (DiffLayout::Split, DiffRow::Pair(Some(a), Some(b))) if a == b => Some(a),
                 _ => None,

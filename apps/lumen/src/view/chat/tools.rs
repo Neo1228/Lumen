@@ -5,7 +5,8 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red};
+use crate::view::theme::ICON_MD;
+use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 
 /// Phase of a tool call, from the free-form status word the provider reports.
@@ -230,9 +231,9 @@ pub(in crate::view) fn activity_row_from_note(
         .label(tool.name.clone())
         .child(El::icon(
             icons::svg(category.icon()),
-            14.0,
+            ICON_MD,
             if phase == ToolPhase::Failed {
-                Color::rgba(red().r, red().g, red().b, 178)
+                wash(red(), 178)
             } else {
                 dim()
             },
@@ -282,18 +283,19 @@ pub(in crate::view) fn activity_row_from_note(
             let key = format!("{toggle_key}.file");
             let hovered_file = is_hovered(state, &key);
             row_el = row_el.child(
-                row()
-                    .button(key, tool.detail.clone())
-                    .role("link")
-                    .label(tool.detail.clone())
-                    .size(Size::Fixed(target_w.min(room)), Size::Fixed(20.0))
-                    .on_press(move |s: &mut State| s.open_file(&path))
-                    .child(fixed_label(
-                        &target,
-                        FS_BODY,
-                        if hovered_file { fg_text() } else { fg_body() },
-                        20.0,
-                    )),
+                crate::view::widgets::press::Pressable::new(key, tool.detail.clone()).build(
+                    row()
+                        .role("link")
+                        .label(tool.detail.clone())
+                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(20.0))
+                        .child(fixed_label(
+                            &target,
+                            FS_BODY,
+                            if hovered_file { fg_text() } else { fg_body() },
+                            20.0,
+                        )),
+                    move |s: &mut State| s.open_file(&path),
+                ),
             );
         } else {
             row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), 20.0));
@@ -306,7 +308,7 @@ pub(in crate::view) fn activity_row_from_note(
             dim()
         };
         row_el = row_el.child(
-            El::icon(icons::svg(AppIcon::ChevronRight), 14.0, glyph_color).rotate_eased(
+            El::icon(icons::svg(AppIcon::ChevronRight), ICON_MD, glyph_color).rotate_eased(
                 if expanded {
                     std::f32::consts::FRAC_PI_2
                 } else {

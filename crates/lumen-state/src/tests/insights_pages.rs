@@ -147,6 +147,7 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
     state.accounts_cycle_profile();
     assert_eq!(state.account_active_name(), "Work");
     state.accounts_remove("fast-lane");
+    state.accounts_remove("fast-lane");
     assert_eq!(state.accounts_profile_count(), 1);
 
     // Settings fields feed the same save path.

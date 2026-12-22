@@ -209,8 +209,8 @@ struct HeaderChip<'a> {
 
 fn header_chip(state: &State, chip: HeaderChip<'_>) -> El {
     let foreground = if chip.strong { fg_text() } else { muted() };
-    row()
-        .button(chip.key, chip.aria)
+    crate::view::widgets::press::Pressable::new(chip.key, chip.aria)
+        .frame(row())
         .checked(chip.active)
         .size(Size::Fixed(chip.width), Size::Fixed(HEADER_CHIP_H_PX))
         .radius(RADIUS_SM)

@@ -10,13 +10,15 @@ use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
+use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
     muted, red, yellow,
 };
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XL, RADIUS_SM};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
-    segment_group, sized_label, small_button, spacer,
+    segment_group, segment_group_height, sized_label, small_button, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -102,14 +104,18 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     page = page.child(hairline(divider(), 1.0));
     if !state.inbox().is_empty() {
         let active = state.inbox_filter();
-        let options: Vec<(&'static str, &'static str, bool, InboxFilter)> = InboxFilter::ALL
+        let labels = InboxFilter::ALL.map(|filter| crate::state::i18n::tr_source(filter.label()));
+        let options: Vec<(&str, &str, bool, InboxFilter)> = InboxFilter::ALL
             .iter()
-            .map(|filter| (filter.label(), filter.key(), active == *filter, *filter))
+            .zip(&labels)
+            .map(|(filter, label)| (label.as_str(), filter.key(), active == *filter, *filter))
             .collect();
+        // Narrow panes wrap the chips, so the row is as tall as the group.
+        let filters_h = segment_group_height(&options, content_w, true) + 8.0;
         page = page.child(
             row()
                 .key(format!("{key_prefix}inbox.filters"))
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(filters_h.max(38.0)))
                 .align(Align::Center)
                 .child(segment_group(
                     state,
@@ -130,7 +136,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 // ActivityInboxEmpty.tsx:16 `flex-col items-center gap-1.5 px-6 py-10 text-center`:
                 // 20px muted glyph, 13px medium title, 12px/19.5px muted detail.
                 .gap(6.0)
-                .child(El::icon(icons::svg(AppIcon::CheckCheck), 20.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::CheckCheck), ICON_XL, muted()))
                 .child(
                     El::text(tr("inbox.empty_title"), FS_BODY, fg_text())
                         .medium()
@@ -178,7 +184,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .size(Size::Grow(1.0), Size::Fixed(36.0))
             .align(Align::Center)
             .gap(8.0)
-            .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()))
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()))
             .child(text_field(
                 state,
                 key_prefix,
@@ -280,7 +286,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .size(Size::Fixed(left_w), Size::Fixed(180.0))
                 .center()
                 .gap(8.0)
-                .child(El::icon(icons::svg(AppIcon::Search), 20.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::Search), ICON_XL, muted()))
                 .child(
                     El::text(
                         tr_args("inbox.filter_none", &[("filter", Arg::Str(&query))]),
@@ -327,11 +333,15 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .child(if is_bot {
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
-                El::icon(icons::svg(inbox_icon(entry.kind.as_str())), 20.0, muted())
+                El::icon(
+                    icons::svg(inbox_icon(entry.kind.as_str())),
+                    ICON_XL,
+                    muted(),
+                )
             })
             .child(
                 El::text(
-                    fit_text(&entry.title, FS_BODY, right_w - 100.0, true),
+                    fit_text(&shown_title(&entry.title), FS_BODY, right_w - 100.0, true),
                     FS_BODY,
                     fg_text(),
                 )
@@ -445,24 +455,26 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         (right_w - 28.0 - 78.0).max(90.0),
                     ))
                     .child(
-                        row()
-                            .button(
-                                format!("{key_prefix}inbox.reply.send"),
-                                tr("settings_a.inbox.send"),
-                            )
-                            .size(Size::Fixed(68.0), Size::Fixed(30.0))
-                            .radius(6.0)
-                            .fill(t().primary)
-                            .center()
-                            .on_press(|s: &mut State| s.inbox_send_reply())
-                            .child(
-                                El::text(
-                                    tr("settings_a.inbox.send"),
-                                    FS_SMALL,
-                                    t().primary_foreground,
-                                )
-                                .medium(),
-                            ),
+                        crate::view::widgets::press::Pressable::new(
+                            format!("{key_prefix}inbox.reply.send"),
+                            tr("settings_a.inbox.send"),
+                        )
+                        .rest(t().primary)
+                        .build(
+                            row()
+                                .size(Size::Fixed(68.0), Size::Fixed(30.0))
+                                .radius(RADIUS_SM)
+                                .center()
+                                .child(
+                                    El::text(
+                                        tr("settings_a.inbox.send"),
+                                        FS_SMALL,
+                                        t().primary_foreground,
+                                    )
+                                    .medium(),
+                                ),
+                            |s: &mut State| s.inbox_send_reply(),
+                        ),
                     ),
             )
             .child(
@@ -485,7 +497,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(160.0))
                     .center()
                     .gap(8.0)
-                    .child(El::icon(icons::svg(AppIcon::Inbox), 24.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Inbox), ICON_2XL, muted()))
                     .children(
                         wrap_to_width(
                             &tr("settings_a.inbox.select_placeholder"),
@@ -588,7 +600,7 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
                     .padding(edges(4.0, 0.0, 4.0, 0.0))
                     .align(Align::Center)
                     .gap(8.0)
-                    .child(El::icon(icons::svg(AppIcon::Server), 14.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(fixed_label_medium(
                         &fit_text(&device.name, FS_BODY, content_w - age_w - 64.0, false),
                         FS_BODY,
@@ -661,50 +673,52 @@ pub(super) fn inbox_row(
         (toggle_key, toggle_hovered),
         (clear_key, clear_hovered),
     );
-    row()
-        .button(
-            row_key,
-            format!(
-                "{} ({})",
-                entry.title,
-                if entry.read { "read" } else { "unread" }
-            ),
-        )
-        .role("listitem")
-        .size(Size::Grow(1.0), Size::Fixed(row_h))
-        .radius(RADIUS_LG)
-        .padding(Edges::all(INBOX_PAD))
-        .gap(6.0)
-        .align(Align::Start)
-        .fill(if row_hovered {
-            fg_u8(if t().dark { 14 } else { 11 })
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(move |s: &mut State| s.select_inbox_detail(entry_id))
-        .child(if is_bot {
-            crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
-        } else {
-            row()
-                .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .padding(edges(0.0, 2.0, 0.0, 0.0))
-                .child(El::icon(
-                    icons::svg(avatar_icon),
-                    16.0,
-                    if entry.read {
-                        muted()
-                    } else {
-                        match kind {
-                            "approval" => yellow(),
-                            "error" => red(),
-                            "agent" => cyan(),
-                            _ => fg_text(),
-                        }
-                    },
-                ))
-        })
-        .child(column)
-        .child(pill)
+    crate::view::widgets::press::Pressable::new(
+        row_key,
+        format!(
+            "{} ({})",
+            shown_title(&entry.title),
+            if entry.read { "read" } else { "unread" }
+        ),
+    )
+    .rest(if row_hovered {
+        fg_u8(if t().dark { 14 } else { 11 })
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .role("listitem")
+            .size(Size::Grow(1.0), Size::Fixed(row_h))
+            .radius(RADIUS_LG)
+            .padding(Edges::all(INBOX_PAD))
+            .gap(6.0)
+            .align(Align::Start)
+            .child(if is_bot {
+                crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
+            } else {
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(20.0))
+                    .padding(edges(0.0, 2.0, 0.0, 0.0))
+                    .child(El::icon(
+                        icons::svg(avatar_icon),
+                        ICON_LG,
+                        if entry.read {
+                            muted()
+                        } else {
+                            match kind {
+                                "approval" => yellow(),
+                                "error" => red(),
+                                "agent" => cyan(),
+                                _ => fg_text(),
+                            }
+                        },
+                    ))
+            })
+            .child(column)
+            .child(pill),
+        move |s: &mut State| s.select_inbox_detail(entry_id),
+    )
 }
 
 use lumen_core::layout::{
@@ -724,7 +738,7 @@ fn inbox_text_column(
     let age = short_time_ago(entry.ts, now);
     let age_w = text_width(&age, FS_SMALL, true);
     let title = fit_text(
-        &entry.title,
+        &shown_title(&entry.title),
         FS_BODY,
         (text_w - age_w - 8.0).max(40.0),
         !entry.read,
@@ -770,7 +784,7 @@ fn inbox_text_column(
                 if row_hovered {
                     Color::TRANSPARENT
                 } else {
-                    fg_u8(153)
+                    fg_u8(ALPHA_SECONDARY)
                 },
             )
             .medium()
@@ -781,7 +795,7 @@ fn inbox_text_column(
         .gap(INBOX_GAP)
         .child(title_row);
     for line in &preview_lines {
-        column = column.child(fixed_label(line, FS_BODY, fg_u8(204), 20.0));
+        column = column.child(fixed_label(line, FS_BODY, fg_u8(ALPHA_STRONG), 20.0));
     }
     column = column.child(
         row()
@@ -789,7 +803,7 @@ fn inbox_text_column(
             .padding(edges(0.0, 2.0, 0.0, 0.0))
             .gap(6.0)
             .align(Align::Center)
-            .child(El::icon(icons::svg(inbox_icon(kind)), 12.0, muted()))
+            .child(El::icon(icons::svg(inbox_icon(kind)), ICON_SM, muted()))
             .child(fixed_label(&context, FS_TINY, muted(), 16.5)),
     );
     (column, column_h)
@@ -910,4 +924,24 @@ fn pill_button(
         filled,
         press,
     )
+}
+
+/// The built-in titles are stored in English; any other title is the user's or the agent's text.
+pub(in crate::view) fn shown_title(title: &str) -> String {
+    use crate::state::ToastKind;
+    let built_in = [
+        ToastKind::Turn,
+        ToastKind::Agent,
+        ToastKind::Approval,
+        ToastKind::Error,
+        ToastKind::Job,
+        ToastKind::Test,
+    ]
+    .iter()
+    .any(|kind| kind.label() == title);
+    if built_in {
+        crate::state::i18n::tr_source(title)
+    } else {
+        title.to_owned()
+    }
 }

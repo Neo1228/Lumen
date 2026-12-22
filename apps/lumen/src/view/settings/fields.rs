@@ -8,18 +8,14 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted};
+use crate::view::theme::RADIUS_MD;
+use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted, wash};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
     if t().dark {
         let input = t().input;
-        Color::rgba(
-            input.r,
-            input.g,
-            input.b,
-            (f32::from(input.a) * 0.3).round() as u8,
-        )
+        wash(input, (f32::from(input.a) * 0.3).round() as u8)
     } else {
         Color::TRANSPARENT
     }
@@ -103,7 +99,7 @@ pub(in crate::view) fn text_field_sized(
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(control_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .shadow(lumen_framework::Shadow::xs())
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
@@ -154,7 +150,7 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
         .height(BUTTON_H)
         .width(width)
         .font(14.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .shadow_xs();
     Button::new(spec).build(state)
 }
@@ -222,12 +218,12 @@ pub(in crate::view) fn danger_button(
         .height(BUTTON_H)
         .width(width)
         .font(FS_BODY)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .ink(if armed || hovered { tint } else { muted() })
         .fill(if armed {
-            Color::rgba(tint.r, tint.g, tint.b, 40)
+            wash(tint, 40)
         } else if hovered {
-            Color::rgba(tint.r, tint.g, tint.b, 24)
+            wash(tint, 24)
         } else {
             Color::TRANSPARENT
         })

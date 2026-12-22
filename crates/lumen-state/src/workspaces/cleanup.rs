@@ -672,6 +672,17 @@ impl State {
                     .collect();
                 self.nav.cleanup.results = results;
                 self.nav.cleanup.phase = CleanupPhase::Done;
+                let gone: Vec<String> = self
+                    .nav
+                    .cleanup
+                    .candidates
+                    .iter()
+                    .filter(|candidate| candidate.selected && !kept.contains(&candidate.name()))
+                    .map(|candidate| crate::persist::ws_key(&candidate.path))
+                    .collect();
+                for root in gone {
+                    self.drop_workspace_terminals(&root);
+                }
                 self.nav
                     .cleanup
                     .candidates

@@ -98,7 +98,8 @@ fn layout_flow(
     } else {
         match el.style.justify {
             Justify::Start => 0.0,
-            Justify::Center => remaining * 0.5,
+            // Whole pixels: a half-pixel edge blurs every hairline inside.
+            Justify::Center => (remaining * 0.5).floor(),
             Justify::End => remaining,
         }
     };
@@ -118,11 +119,15 @@ fn layout_flow(
             0.0
         };
         let (w, h) = flow_size(child, inner, row, grown, cx);
-        let (main, cross) = if row { (w, h) } else { (h, w) };
+        let (mut main, cross) = if row { (w, h) } else { (h, w) };
+        // A weighted split ends each share on a whole pixel; the rounding carries into the next.
+        if grown > 0.0 {
+            main = ((cursor + main).round() - cursor).max(0.0);
+        }
         let cross_available = (if row { inner.h } else { inner.w }).max(0.0);
         let cross_offset = match el.style.align {
             Align::Start => 0.0,
-            Align::Center => ((cross_available - cross) * 0.5).max(0.0),
+            Align::Center => ((cross_available - cross) * 0.5).floor().max(0.0),
             Align::End => (cross_available - cross).max(0.0),
         };
         let rect = if row {
@@ -130,10 +135,29 @@ fn layout_flow(
         } else {
             Rect::new(inner.x + cross_offset, cursor, cross, main)
         };
+        let centred = if row {
+            flow_count == 1 && el.style.justify == Justify::Center
+        } else {
+            el.style.align == Align::Center
+        };
+        // A glyph in an icon-button sized box has no column to keep.
+        let slack = if !centred {
+            0.0
+        } else if row && inner.w <= ICON_BUTTON_W {
+            inner.w
+        } else {
+            MAX_SLACK
+        };
+        let ctx = Inherit { slack, ..ctx };
         layout_node(child, rect, ctx, cx, scene);
         cursor += main + el.style.gap;
     }
 }
+
+/// Widest box of a single-glyph button.
+const ICON_BUTTON_W: f32 = 48.0;
+/// Spare label width treated as measurement slack rather than a text column.
+const MAX_SLACK: f32 = 6.0;
 
 /// `(min, max)` of the main axis.
 fn main_limits(child: &El, row: bool) -> (Option<f32>, Option<f32>) {
@@ -430,13 +454,36 @@ fn natural_flow_size(el: &El, width_hint: Option<f32>) -> (f32, f32) {
     if row { (main, cross) } else { (cross, main) }
 }
 
-fn natural_width(spec: &TextSpec) -> f32 {
-    let mut max_cells = 0_usize;
-    for line in spec.content.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        max_cells = max_cells.max(unicode_width::UnicodeWidthStr::width(line));
+/// The host's measure of one line in the face `spec` draws with.
+fn measure_line(spec: &TextSpec, text: &str) -> f32 {
+    let weight = spec.weight.value();
+    match spec.family.as_deref() {
+        Some(family) => {
+            lumen_input::measure_text_family(text, spec.size, spec.mono, weight, family)
+        }
+        None => lumen_input::measure_text_weight(text, spec.size, spec.mono, weight),
     }
-    (max_cells as f32 * spec.size * 0.58 + 2.0).max(1.0)
+}
+
+/// Natural width of a text run: the measured advance on whole pixels, so the box a label
+/// reports is the box its glyphs fill and neighbours sit at the styled gap from them.
+fn natural_width(spec: &TextSpec) -> f32 {
+    // Without a font engine, count terminal cells so wide scripts still get room.
+    if !lumen_input::has_text_measure() {
+        let cells = spec
+            .content
+            .split('\n')
+            .map(|line| unicode_width::UnicodeWidthStr::width(line.trim_end_matches('\r')))
+            .max()
+            .unwrap_or(0);
+        return (cells as f32 * spec.size * 0.58 + 2.0).max(1.0);
+    }
+    spec.content
+        .split('\n')
+        .map(|line| measure_line(spec, line.strip_suffix('\r').unwrap_or(line)))
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        .max(1.0)
 }
 
 /// Greedy word wrap with the host's text measure: lines `spec` needs in
@@ -444,17 +491,7 @@ fn natural_width(spec: &TextSpec) -> f32 {
 /// split across lines.
 fn wrapped_line_count(spec: &TextSpec, width: f32) -> usize {
     let width = width.max(1.0);
-    let bold = spec.weight.value() >= 600;
-    let measure = |text: &str| match spec.family.as_deref() {
-        Some(family) => lumen_input::measure_text_family(
-            text,
-            spec.size,
-            spec.mono,
-            if bold { 700 } else { 400 },
-            family,
-        ),
-        None => lumen_input::measure_text(text, spec.size, spec.mono, bold),
-    };
+    let measure = |text: &str| measure_line(spec, text);
     let space = measure(" ");
     let mut lines = 0_usize;
     for paragraph in spec.content.split('\n') {

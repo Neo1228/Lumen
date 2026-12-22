@@ -17,6 +17,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM, RADIUS_MD};
 use crate::view::theme::{dim, fg_text, muted};
 use crate::view::widgets::disclosure_chevron;
 
@@ -503,19 +504,21 @@ fn zoom_button(
             },
             1.0,
         )
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .center()
         .gap(6.0)
-        .child(El::icon(icon, 12.0, fg));
+        .child(El::icon(icon, ICON_SM, fg));
     if let Some(text) = label {
         button = button.child(
-            El::text(text.to_owned(), 14.0, fg)
+            El::text(text.to_owned(), FS_MD, fg)
                 .medium()
                 .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         );
     }
     if enabled {
-        button.button(key, name).on_press(on_press)
+        crate::view::widgets::press::Pressable::new(key, name)
+            .frame(button)
+            .on_press(on_press)
     } else {
         button
     }
@@ -529,7 +532,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             "settings.percent",
             &[("percent", Arg::Usize(percent as usize))],
         ),
-        14.0,
+        FS_MD,
         fg_text(),
     )
     .size(Size::Fixed(56.0), Size::Fixed(20.0))
@@ -1014,26 +1017,30 @@ fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
     let key = format!("{kp}settings.appearance.advanced");
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let label = tr("newws.advanced");
-    row()
-        .button(key, label.clone())
+    crate::view::widgets::press::Pressable::new(key, label.clone())
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
-        .padding(Edges::xy(20.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(8)))
-        .on_press(|s: &mut State| s.toggle_appearance_advanced())
-        .child(
-            El::text(label, 14.0, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .then_if(hovered, |el| {
+                    el.fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
+                })
+                .child(
+                    El::text(label, FS_MD, fg_text())
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                )
+                .child(disclosure_chevron(
+                    "appearance.advanced.chevron",
+                    open,
+                    16.0,
+                    muted(),
+                )),
+            |s: &mut State| s.toggle_appearance_advanced(),
         )
-        .child(disclosure_chevron(
-            "appearance.advanced.chevron",
-            open,
-            16.0,
-            muted(),
-        ))
 }
 
 /// Sidebar width as a stepper/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
@@ -1044,7 +1051,7 @@ fn sidebar_width_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             "settings.value_px",
             &[("value", Arg::Str(&format!("{width:.0}")))],
         ),
-        13.0,
+        FS_BODY,
         fg_text(),
     )
     .medium()
@@ -1090,7 +1097,7 @@ fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> E
     };
     let value = El::text(
         crate::state::format_minutes_of_day(minutes),
-        13.0,
+        FS_BODY,
         fg_text(),
     )
     .medium()

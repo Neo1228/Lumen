@@ -1714,11 +1714,7 @@ fn local_misc(
                 emit(&json!({"text": text}), json_out, || print!("{text}"))
             }
         }
-        "terminal-daemon" => emit(
-            &json!({"running": false, "version": env!("CARGO_PKG_VERSION")}),
-            json_out,
-            || println!("terminal daemon: in-process, not running"),
-        ),
+        "terminal-daemon" => terminal_daemon(sub, parsed, dir, json_out),
         "webhooks" => {
             let path = dir.join("webhooks.json");
             let rows: Vec<Value> = std::fs::read_to_string(&path)
@@ -1747,6 +1743,96 @@ fn local_misc(
             "unavailable",
             format!("{top} {sub} is not available in this build"),
         )),
+    }
+}
+
+fn terminal_daemon(
+    sub: &str,
+    parsed: &spec::Parsed,
+    dir: &Path,
+    json_out: bool,
+) -> Result<i32, CliError> {
+    let failed = |err: String| CliError::coded("unavailable", err);
+    match sub {
+        "run" => {
+            lumen_state::run_terminal_daemon(dir).map_err(failed)?;
+            Ok(0)
+        }
+        "restart" => {
+            let sessions = lumen_state::terminal_daemon_status(dir)
+                .ok()
+                .map(|report| report.sessions.len());
+            if let Some(count) = sessions {
+                if count > 0 && !parsed.has("--yes") {
+                    return Err(invalid_argument(format!(
+                        "this stops {count} running terminal session(s); pass --yes to confirm"
+                    )));
+                }
+                lumen_state::stop_terminal_daemon(dir).map_err(failed)?;
+            }
+            emit(
+                &json!({"stopped": sessions.is_some(), "sessions": sessions.unwrap_or(0)}),
+                json_out,
+                || match sessions {
+                    Some(count) => println!(
+                        "terminal daemon stopped ({count} session(s)); the next terminal starts a new one"
+                    ),
+                    None => println!("terminal daemon: not running"),
+                },
+            )
+        }
+        _ => match lumen_state::terminal_daemon_status(dir) {
+            Ok(report) => {
+                let sessions: Vec<Value> = report
+                    .sessions
+                    .iter()
+                    .map(|info| {
+                        json!({
+                            "key": info.key,
+                            "pid": info.pid,
+                            "rows": info.rows,
+                            "cols": info.cols,
+                            "exited": info.exited,
+                            "attached": info.attached,
+                        })
+                    })
+                    .collect();
+                emit(
+                    &json!({
+                        "running": true,
+                        "pid": report.pid,
+                        "version": report.build,
+                        "protocol": report.protocol,
+                        "socket": report.socket,
+                        "sessions": sessions,
+                    }),
+                    json_out,
+                    || {
+                        println!(
+                            "terminal daemon: running, pid {}, version {}, {} session(s)",
+                            report.pid,
+                            report.build,
+                            report.sessions.len()
+                        );
+                        for info in &report.sessions {
+                            let state = if info.exited {
+                                "exited"
+                            } else if info.attached {
+                                "attached"
+                            } else {
+                                "detached"
+                            };
+                            println!("  {}  {state}", info.key);
+                        }
+                    },
+                )
+            }
+            Err(reason) => emit(
+                &json!({"running": false, "reason": reason}),
+                json_out,
+                || println!("terminal daemon: not running"),
+            ),
+        },
     }
 }
 

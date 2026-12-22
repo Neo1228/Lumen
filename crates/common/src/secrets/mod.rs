@@ -171,7 +171,11 @@ impl SecretStore {
     /// process: call it off the UI thread.
     #[must_use]
     pub fn open(data_dir: &Path) -> Self {
-        if std::env::var(BACKEND_ENV).is_ok_and(|value| value.trim().eq_ignore_ascii_case("file")) {
+        let chosen = std::env::var(BACKEND_ENV).unwrap_or_default();
+        let chosen = chosen.trim();
+        if chosen.eq_ignore_ascii_case("file")
+            || (!chosen.eq_ignore_ascii_case("native") && under_test_harness())
+        {
             return Self::file_only(data_dir);
         }
         let native = native_backend().filter(|backend| probe(backend.as_ref()));
@@ -325,6 +329,20 @@ pub fn owner_only(path: &Path) -> bool {
         let _ = path;
         true
     }
+}
+
+/// True inside a cargo test binary, whose file name ends in `-<16 hex digits>` in every target
+/// layout: tests must never read or write the developer's credential store.
+/// `LUMEN_SECRET_BACKEND=native` opts back in.
+fn under_test_harness() -> bool {
+    std::env::current_exe().is_ok_and(|exe| {
+        exe.file_stem()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.rsplit_once('-'))
+            .is_some_and(|(_, hash)| {
+                hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+    })
 }
 
 fn native_backend() -> Option<Box<dyn SecretBackend>> {
@@ -504,3 +522,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod harness_tests;

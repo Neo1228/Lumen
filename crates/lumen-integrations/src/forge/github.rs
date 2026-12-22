@@ -782,6 +782,10 @@ impl Forge for GitHubForge {
         super::lifecycle::github_update_branch(cwd, selector)
     }
 
+    fn check_log(&self, cwd: &Path, url: &str) -> Result<String, String> {
+        super::lifecycle::github_check_log(cwd, url)
+    }
+
     fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
         let checks = github_checks(cwd, selector).map_err(String::from)?;
         super::lifecycle::github_rerun_checks(cwd, &checks)

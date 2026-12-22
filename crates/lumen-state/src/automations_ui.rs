@@ -853,6 +853,10 @@ fn status_label(status: &RunStatus) -> &'static str {
         RunStatus::SkippedSleeping => "Skipped · sleeping",
         RunStatus::SkippedArchived => "Skipped · archived",
         RunStatus::Failed => "Failed",
+        RunStatus::Dispatching => "Launching",
+        RunStatus::Dispatched => "Launched",
+        RunStatus::DispatchFailed => "Launch failed",
+        RunStatus::Completed => "Completed",
         RunStatus::Other(_) => "Other",
     }
 }

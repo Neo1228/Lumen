@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use lumen_core::jobs::{Job, JobPoll};
 
+use crate::Confirm;
 use crate::State;
 use crate::i18n::{Arg, tr_args};
 use crate::status::StatusMessage;
@@ -190,6 +191,10 @@ impl State {
 
     /// Delete model `index` from disk, and stop using it.
     pub fn voice_model_delete(&mut self, index: u8) {
+        // A model is up to 1.6 GB to fetch again: the first press only arms.
+        if !self.settings_confirm(Confirm::VoiceModelRemove(index)) {
+            return;
+        }
         let Some(path) = self.voice_model_path(index) else {
             return;
         };

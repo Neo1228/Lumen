@@ -8,7 +8,11 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::terminal::terminal_body_with;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, edges, muted, over, red};
+use crate::view::theme::RADIUS_CHIP;
+use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, edges, muted, over, red, wash};
+use crate::view::theme::{FS_MD, ICON_MD, RADIUS_MD, RADIUS_SM, RADIUS_XS};
+use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{icon_button, is_hovered, overlay_root, spacer};
 
 const HEADER_H: f32 = 36.0;
@@ -180,7 +184,7 @@ fn soft_shadow(
                 )
                 .absolute(bounds.left - spread, bounds.top + dy - spread)
                 .radius(radius + spread)
-                .fill(Color::rgba(0, 0, 0, byte)),
+                .fill(crate::view::brand::black(byte)),
         );
     };
     for index in 0..LAYERS {
@@ -249,16 +253,13 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
     for (index, (key, icon, label_id, shortcut_id)) in entries.into_iter().enumerate() {
         let label = tr(label_id);
         let keys = shortcut_keys(&state.shortcut_label(shortcut_id));
-        let keys_w: f32 = keys.iter().map(|key| keycap_width(key)).sum::<f32>()
+        let keys_w: f32 = keys.iter().map(|key| shortcut_cap_width(key)).sum::<f32>()
             + 4.0 * keys.len().saturating_sub(1) as f32;
         let label_w = (column_w - 24.0 - 20.0 - 16.0 - keys_w).max(60.0);
         let shown = fit_text(&label, 14.0, label_w, false);
         let hovered = is_hovered(state, key);
         let fill = if hovered {
-            over(
-                Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 102),
-                t().background,
-            )
+            over(wash(t().secondary, 102), t().background)
         } else {
             Color::TRANSPARENT
         };
@@ -269,10 +270,10 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         for part in &keys {
             chips = chips.child(shortcut_keycap(part));
         }
-        let mut action = row()
-            .button(key.to_owned(), label.clone())
+        let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label.clone())
+            .frame(row())
             .size(Size::Fixed(column_w), Size::Fixed(32.0))
-            .radius(6.0)
+            .radius(RADIUS_SM)
             .padding(Edges::xy(12.0, 0.0))
             .gap(10.0)
             .align(Align::Center)
@@ -300,14 +301,11 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
             action
                 .child(El::icon(
                     crate::icons::svg(icon),
-                    14.0,
-                    over(
-                        Color::rgba(t().foreground.r, t().foreground.g, t().foreground.b, 230),
-                        t().background,
-                    ),
+                    ICON_MD,
+                    over(wash(t().foreground, 230), t().background),
                 ))
                 .child(
-                    El::text(shown, 14.0, t().foreground).size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    El::text(shown, FS_MD, t().foreground).size(Size::Grow(1.0), Size::Fixed(20.0)),
                 )
                 .child(chips),
         );
@@ -331,38 +329,28 @@ fn shortcut_keys(label: &str) -> Vec<String> {
     label.chars().map(|ch| ch.to_string()).collect()
 }
 
-fn keycap_width(text: &str) -> f32 {
+fn shortcut_cap_width(text: &str) -> f32 {
     let width = text_width_px(text, 12.0, false).max(text_width_px(text, 12.0, true));
     (width + 14.0).max(24.0)
 }
 
 /// `min-w-6 rounded border border-border/80 bg-secondary/70 px-1.5 py-0.5 text-xs font-medium`.
 fn shortcut_keycap(text: &str) -> El {
-    let width = keycap_width(text);
-    let fill = over(
-        Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 178),
-        t().background,
-    );
-    let border = over(
-        Color::rgba(
-            t().border.r,
-            t().border.g,
-            t().border.b,
-            (f32::from(t().border.a) * 0.8).round() as u8,
-        ),
-        fill,
-    );
-    row()
-        .size(Size::Fixed(width), Size::Fixed(22.0))
-        .radius(4.0)
-        .fill(fill)
-        .border(border, 1.0)
-        .center()
-        .child(
-            El::text(text.to_owned(), 12.0, t().muted_foreground)
-                .medium()
-                .size(Size::Fixed((width - 12.0).max(8.0)), Size::Fixed(18.0)),
-        )
+    let fill = over(wash(t().secondary, 178), t().background);
+    let alpha = (f32::from(t().border.a) * 0.8).round() as u8;
+    key_cap(
+        text,
+        KeyStyle {
+            height: 22.0,
+            font: FS_SMALL,
+            radius: RADIUS_XS,
+            pad_x: 6.5,
+            min_width: shortcut_cap_width(text),
+            fill,
+            border: over(wash(t().border, alpha), fill),
+            ink: t().muted_foreground,
+        },
+    )
 }
 
 /// The draggable top strip: the terminal tabs and the new-tab button on the left, maximize and
@@ -411,29 +399,31 @@ fn floating_header(state: &State, width: f32) -> El {
         let key = format!("floating.tab.{index}");
         let hovered = is_hovered(state, &key);
         let label = fit_text(&tab.title, FS_SMALL, (w - 20.0).max(12.0), false);
-        let mut cell = row()
-            .button(key, tab.title.clone())
-            .size(Size::Fixed(w), Size::Fixed(28.0))
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(6.0)
-            .radius(6.0)
-            .align(Align::Center)
-            .fill(if tab.active {
+        let mut cell = crate::view::widgets::press::Pressable::new(key, tab.title.clone())
+            .rest(if tab.active {
                 fg_u8(ALPHA_SOFT)
             } else if hovered {
                 fg_u8(ALPHA_ROW_HOVER)
             } else {
                 Color::TRANSPARENT
             })
-            .on_press(move |s: &mut State| {
-                s.focus_terminal();
-                s.terminal_select_tab(index);
-            });
+            .build(
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(28.0))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .gap(6.0)
+                    .radius(RADIUS_SM)
+                    .align(Align::Center),
+                move |s: &mut State| {
+                    s.focus_terminal();
+                    s.terminal_select_tab(index);
+                },
+            );
         if tab.exited {
             cell = cell.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(3.0)
+                    .radius(RADIUS_CHIP)
                     .fill(red()),
             );
         }
@@ -499,21 +489,18 @@ fn window_control(
 ) -> El {
     let hovered = is_hovered(state, key);
     let fill = if hovered { t().accent } else { t().secondary };
-    row()
-        .button(key.to_owned(), label.to_owned())
-        .on_press(press)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(8.0)
-        .fill(fill)
-        .border(over(t().border, fill), 1.0)
-        .center()
-        .child(El::icon(
-            svg,
-            14.0,
-            if hovered {
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, label, svg)
+            .icon_size(ICON_MD)
+            .ink(if hovered {
                 t().accent_foreground
             } else {
                 t().secondary_foreground
-            },
-        ))
+            })
+            .fill(fill)
+            .radius(RADIUS_MD),
+        press,
+    )
+    .border(over(t().border, fill), 1.0)
 }

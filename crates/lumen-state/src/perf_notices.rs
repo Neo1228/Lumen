@@ -6,6 +6,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use lumen_core::jobs::{Job, JobPoll};
+
 use crate::State;
 use crate::i18n::{Arg, tr, tr_args};
 use crate::notify::ToastKind;
@@ -25,6 +27,8 @@ const HIDDEN_TABS: usize = 8;
 #[derive(Debug, Default)]
 pub(crate) struct PerfNotices {
     next_check: Option<Instant>,
+    /// `df` of the data volume, running off the UI thread (a hung network mount blocks it).
+    disk_job: Option<Job<Option<(u64, u64)>>>,
     disk_shown: bool,
     history_shown: bool,
     tabs_shown: bool,
@@ -45,15 +49,54 @@ fn disk_space(path: &Path) -> Option<(u64, u64)> {
 }
 
 impl State {
-    /// Raise the due performance notices. Cheap: it returns at once between checks.
-    pub(crate) fn check_perf_notices(&mut self) -> bool {
-        if self.headless {
+    /// Collect the finished `df` and raise the disk notice when space is low.
+    fn poll_disk_notice(&mut self) -> bool {
+        let Some(job) = self.notify.perf.disk_job.take() else {
+            return false;
+        };
+        let space = match job.poll() {
+            JobPoll::Pending => {
+                self.notify.perf.disk_job = Some(job);
+                return false;
+            }
+            JobPoll::Done(space) => space,
+            JobPoll::Lost => None,
+        };
+        let Some((free, total)) = space else {
+            return false;
+        };
+        if self.notify.perf.disk_shown
+            || !(free < LOW_DISK_BYTES || free.saturating_mul(20) < total)
+        {
             return false;
         }
+        self.notify.perf.disk_shown = true;
+        let gigabytes = (free / (1024 * 1024 * 1024)).to_string();
+        let body = tr_args(
+            "settings_a.perf.disk_body",
+            &[("free", Arg::Str(&gigabytes))],
+        );
+        self.push_toast(
+            ToastKind::Job,
+            &tr("settings_a.notify.perf_disk"),
+            &body,
+            "perf-disk",
+            None,
+        );
+        true
+    }
+
+    /// Raise the due performance notices. Cheap: it returns at once between checks.
+    pub(crate) fn check_perf_notices(&mut self) -> bool {
+        // Scenes never read the host: free disk space is not theirs to show.
+        if self.headless || self.scene_fixed {
+            return false;
+        }
+        let mut raised = self.poll_disk_notice();
         let now = self.store.clock.now();
         let due = *self.notify.perf.next_check.get_or_insert(now + FIRST_CHECK);
         if now < due {
-            return false;
+            return raised;
         }
         self.notify.perf.next_check = Some(now + CHECK_EVERY);
         let prefs = self.settings_ui.prefs();
@@ -62,26 +105,9 @@ impl State {
             prefs.perf_history_notice,
             prefs.perf_tabs_notice,
         );
-        let mut raised = false;
-        if want_disk
-            && !self.notify.perf.disk_shown
-            && let Some((free, total)) = disk_space(&self.data_dir)
-            && (free < LOW_DISK_BYTES || free.saturating_mul(20) < total)
-        {
-            self.notify.perf.disk_shown = true;
-            let gigabytes = (free / (1024 * 1024 * 1024)).to_string();
-            let body = tr_args(
-                "settings_a.perf.disk_body",
-                &[("free", Arg::Str(&gigabytes))],
-            );
-            self.push_toast(
-                ToastKind::Job,
-                &tr("settings_a.notify.perf_disk"),
-                &body,
-                "perf-disk",
-                None,
-            );
-            raised = true;
+        if want_disk && !self.notify.perf.disk_shown && self.notify.perf.disk_job.is_none() {
+            let dir = self.data_dir.clone();
+            self.notify.perf.disk_job = Some(Job::spawn(move || disk_space(&dir)));
         }
         if want_history && !self.notify.perf.history_shown {
             let size = std::fs::metadata(self.data_dir.join("sessions.json"))

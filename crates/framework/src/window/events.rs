@@ -39,7 +39,7 @@ impl<S: 'static> WindowState<S> {
             }
         }
         match event {
-            WindowEvent::CloseRequested => exit = true,
+            WindowEvent::CloseRequested => self.request_close(),
             WindowEvent::HoveredFile(path) => {
                 let (x, y) = self.cursor;
                 if let Some(on_file_hover) = self.on_file_hover {

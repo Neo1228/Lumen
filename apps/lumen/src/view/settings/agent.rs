@@ -1,16 +1,20 @@
 //! Chat & agent, Editor and Terminal panes.
 
+use crate::view::theme::ALPHA_TINT;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM,
+};
 use lumen_provider::HarnessMode;
 
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    ApprovalMode, DictationEngine, DictationLanguage, PickerKind, SettingsField,
+    ApprovalMode, Confirm, DictationEngine, DictationLanguage, PickerKind, SettingsField,
     TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
@@ -19,7 +23,7 @@ use crate::view::settings::rows::{
     settings_toggle_row, taller,
 };
 use crate::view::settings_a_parts::bare_segments::bare_segment_row;
-use crate::view::theme::fg_text;
+use crate::view::theme::{fg_text, wash};
 use lumen_terminal::terminal::TerminalPalette;
 
 /// The Defaults group is drawn first in the Agents pane by [`super::agent_cli::agent_cli_rows`],
@@ -279,6 +283,12 @@ const VOICE_MODELS: [(u8, &str, &str); 2] = [
 
 fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = Vec::new();
+    // One download at a time: the other rows offer no Download meanwhile.
+    let downloading = VOICE_MODELS
+        .iter()
+        .any(|(index, ..)| state.voice_model_progress(*index).is_some());
+    let backends = state.dictation_backends();
+    let no_whisper = backends.probed && backends.whisper.is_none();
     for (index, title, desc) in VOICE_MODELS.iter().copied() {
         let key = format!("{kp}settings.voice.model.{index}");
         let is_downloaded = state.voice_model_installed(index);
@@ -292,7 +302,7 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         "chat_agents.voice.progress",
                         &[("percent", Arg::Usize(usize::from(percent)))],
                     ),
-                    12.5,
+                    FS_LABEL,
                     crate::view::theme::muted(),
                 )
                 .size(Size::Fixed(48.0), Size::Fixed(20.0)),
@@ -308,18 +318,12 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             controls.push(
                 El::text(
                     tr("settings_a.voice.in_use"),
-                    12.5,
+                    FS_LABEL,
                     crate::view::theme::green(),
                 )
                 .size(Size::Fixed(64.0), Size::Fixed(20.0)),
             );
-            controls.push(action_button(
-                state,
-                kp,
-                &format!("voice.model.delete.{index}"),
-                "settings.remove",
-                move |s: &mut State| s.voice_model_delete(index),
-            ));
+            controls.push(remove_model_button(state, kp, index));
         } else if is_downloaded {
             controls.push(action_button(
                 state,
@@ -328,14 +332,8 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 "settings.use",
                 move |s: &mut State| s.voice_model_use(index),
             ));
-            controls.push(action_button(
-                state,
-                kp,
-                &format!("voice.model.delete.{index}"),
-                "settings.remove",
-                move |s: &mut State| s.voice_model_delete(index),
-            ));
-        } else {
+            controls.push(remove_model_button(state, kp, index));
+        } else if !downloading {
             controls.push(action_button(
                 state,
                 kp,
@@ -349,11 +347,34 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             &format!("voice-model-{index}"),
-            settings_action_row(cols, &title_text, desc, controls),
+            settings_action_row(
+                cols,
+                &title_text,
+                if no_whisper {
+                    "nav_flows.voice.needs_whisper"
+                } else {
+                    desc
+                },
+                controls,
+            ),
         ));
         let _ = key;
     }
     rows
+}
+
+fn remove_model_button(state: &State, kp: &str, index: u8) -> El {
+    let armed = state
+        .settings_ui()
+        .confirm_armed(&Confirm::VoiceModelRemove(index));
+    danger_button(
+        state,
+        kp,
+        &format!("voice.model.delete.{index}"),
+        "settings.remove",
+        armed,
+        move |s: &mut State| s.voice_model_delete(index),
+    )
 }
 
 pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -1123,14 +1144,14 @@ fn scroll_mini_card(
     let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
     for line in desc_lines {
         desc_col = desc_col.child(
-            El::text(line, 11.0, crate::view::theme::muted())
+            El::text(line, FS_TINY, crate::view::theme::muted())
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
         );
     }
     let value_pill = row()
         .size(Size::Fixed(52.0), Size::Fixed(20.0))
-        .radius(6.0)
-        .fill(crate::theme_tokens::fg_u8(8))
+        .radius(RADIUS_SM)
+        .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
         .border(t().border, 1.0)
         .center()
         .child(
@@ -1153,7 +1174,7 @@ fn scroll_mini_card(
                             (inner_w - 62.0).max(8.0),
                             true,
                         ),
-                        12.0,
+                        FS_SMALL,
                         fg_text(),
                     )
                     .medium()
@@ -1179,9 +1200,9 @@ fn scroll_mini_card(
         (value + step).min(max)
     };
     let track_color = if hovered {
-        crate::theme_tokens::fg_u8(22)
+        crate::theme_tokens::fg_u8(ALPHA_TINT)
     } else {
-        crate::theme_tokens::fg_u8(14)
+        crate::theme_tokens::fg_u8(ALPHA_SOFT)
     };
     let slider = row()
         .key(key)
@@ -1241,9 +1262,9 @@ fn scroll_mini_card(
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(Edges::all(12.0))
         .gap(0.0)
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
-            Color::rgba(t().background.r, t().background.g, t().background.b, 128),
+            wash(t().background, 128),
             t().card,
         ))
         .border(t().border, 1.0)
@@ -1670,7 +1691,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             action_button(state, kp, "terminal.max.down", "−", |s| {
                 s.step_terminal_max_running(false)
             }),
-            El::text(prefs.terminal_max_running.to_string(), 13.0, fg_text())
+            El::text(prefs.terminal_max_running.to_string(), FS_BODY, fg_text())
                 .size(Size::Fixed(36.0), Size::Fixed(20.0)),
             action_button(state, kp, "terminal.max.up", "+", |s| {
                 s.step_terminal_max_running(true)
@@ -2077,7 +2098,7 @@ fn value_stepper_controls(
             .size(Size::Fixed(56.0), Size::Fixed(24.0))
             .center()
             .child(
-                El::text(value, 13.0, tone)
+                El::text(value, FS_BODY, tone)
                     .medium()
                     .size(Size::Fixed(54.0), Size::Fixed(20.0)),
             ),

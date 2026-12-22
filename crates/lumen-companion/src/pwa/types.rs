@@ -32,4 +32,5 @@ pub enum CompanionAction {
     Reply { session: String, text: String },
     Approval { id: u64, decision: String },
     OpenSession { id: String },
+    Stop { session: String },
 }

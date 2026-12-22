@@ -103,6 +103,12 @@ pub fn measure_text_weight(text: &str, size: f32, mono: bool, weight: FontWeight
     measure_text_weight_value(text, size, mono, weight.value())
 }
 
+/// [`measure_text_weight`] for a numeric CSS weight.
+#[must_use]
+pub fn measure_text_numeric(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    measure_text_weight_value(text, size, mono, weight)
+}
+
 fn measure_text_weight_value(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
     measure_text_weight_family(text, size, mono, weight, None)
 }
@@ -148,6 +154,53 @@ pub fn measure_stats() -> MeasureStats {
 /// Reset this thread's measure-cache counters (the cache itself is kept).
 pub fn reset_measure_stats() {
     lumen_input::TextMeasureCache::reset_stats();
+}
+
+/// Offset of a shaped run from the top left of its box. A single-line run in a
+/// box taller than its line sits on the box's centre line (capitals ride above
+/// the middle of a line box, so an odd spare rounds down the screen), and a
+/// centred label with a few px of measuring slack is centred on its glyphs.
+pub(crate) fn ink_offset(text: &TextPrimitive, buffer: &Buffer) -> (f32, f32) {
+    if text.wrap || text.content.contains('\n') {
+        return (0.0, 0.0);
+    }
+    let spare = text.rect.h - buffer.metrics().line_height;
+    let dy = (spare * 0.5).ceil().max(0.0);
+    let dx = buffer.layout_runs().next().map_or(0.0, |run| {
+        let slack = text.rect.w - run.line_w;
+        if !text.ellipsis && slack > 0.0 && slack <= text.ink_slack {
+            (slack * 0.5).round()
+        } else {
+            0.0
+        }
+    });
+    (dx, dy)
+}
+
+/// Where the capitals of a single-line UI text run are optically centred, in px
+/// below the top of its line box: baseline minus half the cap height of the
+/// face the renderer picks.
+#[must_use]
+pub fn cap_center(size: f32) -> f32 {
+    let size = safe_font_size(size);
+    let line_height = (size * lumen_ui::TEXT_LINE_HEIGHT_RATIO).ceil().max(size);
+    let mut fonts = font_system();
+    let attrs = Attrs::new().family(family_for(&fonts, false, None));
+    let mut buffer = Buffer::new(&mut fonts, Metrics::new(size, line_height));
+    buffer.set_text("H", &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut fonts, false);
+    let Some((baseline, font_id, weight)) = buffer.layout_runs().next().and_then(|run| {
+        let glyph = run.glyphs.first()?;
+        Some((run.line_y, glyph.font_id, glyph.font_weight))
+    }) else {
+        return line_height * 0.5;
+    };
+    let cap = fonts.get_font(font_id, weight).and_then(|font| {
+        let metrics = font.metrics();
+        let units = f32::from(metrics.units_per_em.max(1));
+        metrics.cap_height.map(|cap| cap * size / units)
+    });
+    cap.map_or(line_height * 0.5, |cap| baseline - cap * 0.5)
 }
 
 /// Shorten `text` with a trailing `…` so it renders within `max_width`.

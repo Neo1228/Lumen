@@ -170,6 +170,32 @@ pub(super) fn gitlab_rerun_checks(cwd: &Path, checks: &[CheckItem]) -> Result<St
     Ok(format!("Retrying {} job(s)", ids.len()))
 }
 
+/// Tail of the log of the GitHub Actions job behind a check's web address.
+///
+/// # Errors
+/// The address names no workflow job or `gh` failed.
+pub(super) fn github_check_log(cwd: &Path, url: &str) -> Result<String, String> {
+    let out = if let Some(job) = id_after(url, "/job/") {
+        run_gh(cwd, &["run", "view", "--job", &job, "--log"])?
+    } else if let Some(run) = id_after(url, "/actions/runs/") {
+        run_gh(cwd, &["run", "view", &run, "--log-failed"])?
+    } else {
+        return Err("this check has no GitHub Actions log".to_owned());
+    };
+    Ok(super::hosted::tail_lines(&out, super::hosted::LOG_LINES))
+}
+
+/// Tail of the trace of the GitLab CI job behind a check's web address.
+///
+/// # Errors
+/// The address names no job or `glab` failed.
+pub(super) fn gitlab_check_log(cwd: &Path, url: &str) -> Result<String, String> {
+    let job = id_after(url, "/-/jobs/").ok_or("this check has no GitLab job log")?;
+    let endpoint = format!("projects/:id/jobs/{job}/trace");
+    let out = run_glab(cwd, &["api", &endpoint]).map_err(String::from)?;
+    Ok(super::hosted::tail_lines(&out, super::hosted::LOG_LINES))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -13,6 +13,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::{ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK};
 use crate::view::theme::{
     ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num,
     code_str, code_text, divider, edges, fg_text, muted,
@@ -207,7 +208,9 @@ fn toggle(
         .label(help)
         .on_press(move |s: &mut State| s.bar_action(action));
     if on {
-        button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+        button = button
+            .border(fg_u8(ALPHA_FADED), 1.0)
+            .fill(fg_u8(ALPHA_SOFT));
     }
     button
 }
@@ -243,11 +246,18 @@ fn input_box(
     } else {
         fg_text()
     };
-    row()
-        .button(key, placeholder)
+    crate::view::widgets::press::Pressable::new(key, placeholder)
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(22.0))
         .radius(RADIUS_XS)
-        .border(if focused { fg_u8(110) } else { fg_u8(50) }, 1.0)
+        .border(
+            if focused {
+                fg_u8(ALPHA_MUTED)
+            } else {
+                fg_u8(ALPHA_TRACK)
+            },
+            1.0,
+        )
         .padding(Edges::xy(6.0, 0.0))
         .align(Align::Center)
         .child(El::mono(shown, 12.0, color).size(Size::Grow(1.0), Size::Fixed(16.0)))
@@ -455,7 +465,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
             row()
                 .size(Size::Fixed(chip_w), Size::Fixed(16.0))
                 .radius(RADIUS_XS)
-                .fill(fg_u8(46))
+                .fill(fg_u8(ALPHA_TRACK))
                 .center()
                 .child(
                     El::text(mode, FS_CAPTION, fg_text())
@@ -537,28 +547,33 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
     } else {
         left = left.child(spacer());
     }
-    let problems = row()
-        .button("editor.problems", tr("inspector.editor.problems"))
-        .label(tr("inspector.editor.toggle_problems"))
-        .size(Size::Fixed(problems_w), Size::Fixed(18.0))
-        .radius(RADIUS_XS)
-        .align(Align::Center)
-        .padding(Edges::xy(4.0, 0.0))
-        .child(
-            El::text(
-                problems_label,
-                FS_CAPTION,
-                if footer.errors > 0 {
-                    t().destructive
-                } else if footer.warnings > 0 {
-                    t().warning_text
-                } else {
-                    muted()
-                },
-            )
-            .size(Size::Fixed(problems_w - 8.0), Size::Fixed(14.0)),
-        )
-        .on_press(|s: &mut State| s.toggle_problems());
+    let problems = crate::view::widgets::press::Pressable::new(
+        "editor.problems",
+        tr("inspector.editor.problems"),
+    )
+    .build(
+        row()
+            .label(tr("inspector.editor.toggle_problems"))
+            .size(Size::Fixed(problems_w), Size::Fixed(18.0))
+            .radius(RADIUS_XS)
+            .align(Align::Center)
+            .padding(Edges::xy(4.0, 0.0))
+            .child(
+                El::text(
+                    problems_label,
+                    FS_CAPTION,
+                    if footer.errors > 0 {
+                        t().destructive
+                    } else if footer.warnings > 0 {
+                        t().warning_text
+                    } else {
+                        muted()
+                    },
+                )
+                .size(Size::Fixed(problems_w - 8.0), Size::Fixed(14.0)),
+            ),
+        |s: &mut State| s.toggle_problems(),
+    );
     Some(
         row()
             .key("editor.footer")
@@ -621,35 +636,37 @@ fn status_segment(
     let active = state.editor_status_picker() == Some(picker);
     let hovered = is_hovered(state, key);
     let shown = fit_text(label, FS_CAPTION, (width - 8.0).max(20.0), false);
-    row()
-        .button(
-            key,
-            tr_args(
-                "inspector.editor.segment_status",
-                &[("label", Arg::Str(label))],
-            ),
-        )
-        .label(tr_args(
-            "inspector.editor.change_segment",
+    crate::view::widgets::press::Pressable::new(
+        key,
+        tr_args(
+            "inspector.editor.segment_status",
             &[("label", Arg::Str(label))],
-        ))
-        .size(Size::Fixed(width), Size::Fixed(18.0))
-        .fill(if active {
-            fg_u8(ALPHA_SOFT)
-        } else if hovered {
-            fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
-        .radius(RADIUS_XS)
-        .center()
-        .child(El::text(
-            shown,
-            FS_CAPTION,
-            if active { fg_text() } else { muted() },
-        ))
-        .on_press(move |s: &mut State| s.toggle_editor_status_picker(picker))
+        ),
+    )
+    .rest(if active {
+        fg_u8(ALPHA_SOFT)
+    } else if hovered {
+        fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .label(tr_args(
+                "inspector.editor.change_segment",
+                &[("label", Arg::Str(label))],
+            ))
+            .size(Size::Fixed(width), Size::Fixed(18.0))
+            .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
+            .radius(RADIUS_XS)
+            .center()
+            .child(El::text(
+                shown,
+                FS_CAPTION,
+                if active { fg_text() } else { muted() },
+            )),
+        move |s: &mut State| s.toggle_editor_status_picker(picker),
+    )
 }
 
 /// One-line option bar shown above the footer while a status picker is open.
@@ -683,49 +700,53 @@ pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
         let hovered = is_hovered(state, &key);
         let shown = fit_text(label, FS_CAPTION, (w - 10.0).max(20.0), false);
         bar = bar.child(
-            row()
-                .button(
-                    key,
-                    tr_args(
-                        "inspector.editor.picker_option",
-                        &[("title", Arg::Str(&title)), ("label", Arg::Str(label))],
-                    ),
-                )
-                .size(Size::Fixed(w), Size::Fixed(22.0))
-                .fill(if *active {
-                    fg_u8(crate::view::theme::ALPHA_HOVER)
-                } else if hovered {
-                    fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(
-                    if *active {
-                        accent()
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                    1.0,
-                )
-                .radius(RADIUS_XS)
-                .center()
-                .child(El::text(
-                    shown,
-                    FS_CAPTION,
-                    if *active { fg_text() } else { muted() },
-                ))
-                .on_press(move |s: &mut State| s.editor_status_picker_pick(index)),
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args(
+                    "inspector.editor.picker_option",
+                    &[("title", Arg::Str(&title)), ("label", Arg::Str(label))],
+                ),
+            )
+            .rest(if *active {
+                fg_u8(crate::view::theme::ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(22.0))
+                    .border(
+                        if *active {
+                            accent()
+                        } else {
+                            Color::TRANSPARENT
+                        },
+                        1.0,
+                    )
+                    .radius(RADIUS_XS)
+                    .center()
+                    .child(El::text(
+                        shown,
+                        FS_CAPTION,
+                        if *active { fg_text() } else { muted() },
+                    )),
+                move |s: &mut State| s.editor_status_picker_pick(index),
+            ),
         );
     }
     let _ = width;
     bar.child(spacer()).child(
-        row()
-            .button("editor.status.close", tr("picker.close"))
-            .size(Size::Fixed(24.0), Size::Fixed(22.0))
-            .radius(RADIUS_XS)
-            .center()
-            .child(El::text("×", FS_SMALL, muted()))
-            .on_press(|s: &mut State| s.close_editor_status_picker()),
+        crate::view::widgets::press::Pressable::new("editor.status.close", tr("picker.close"))
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(22.0))
+                    .radius(RADIUS_XS)
+                    .center()
+                    .child(El::text("×", FS_SMALL, muted())),
+                |s: &mut State| s.close_editor_status_picker(),
+            ),
     )
 }
 
@@ -769,42 +790,47 @@ pub(super) fn problems_panel(state: &State, width: f32) -> El {
         };
         let message_w = (width - 20.0 - 64.0 - 24.0 - file_w).max(40.0);
         panel = panel.child(
-            row()
-                .button(
-                    format!("problem.{index}"),
-                    tr_args(
-                        "inspector.editor.go_to_problem",
-                        &[("n", Arg::Usize(index + 1))],
-                    ),
-                )
-                .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                .padding(Edges::xy(10.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                        .radius(4.0)
-                        .fill(severity_color(problem.severity)),
-                )
-                .child(El::mono(position, 12.0, muted()).size(Size::Fixed(56.0), Size::Fixed(16.0)))
-                .child(
-                    El::text(
-                        fit_text(&problem.message, FS_SMALL, message_w, false),
-                        FS_SMALL,
-                        fg_text(),
+            crate::view::widgets::press::Pressable::new(
+                format!("problem.{index}"),
+                tr_args(
+                    "inspector.editor.go_to_problem",
+                    &[("n", Arg::Usize(index + 1))],
+                ),
+            )
+            .build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
+                    .padding(Edges::xy(10.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(
+                        row()
+                            .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                            .radius(RADIUS_XS)
+                            .fill(severity_color(problem.severity)),
                     )
-                    .size(Size::Fixed(message_w), Size::Fixed(16.0)),
-                )
-                .children((file_w > 0.0).then(|| {
-                    El::text(
-                        fit_text(&problem.file, FS_CAPTION, file_w, false),
-                        FS_CAPTION,
-                        muted(),
+                    .child(
+                        El::mono(position, 12.0, muted())
+                            .size(Size::Fixed(56.0), Size::Fixed(16.0)),
                     )
-                    .size(Size::Fixed(file_w), Size::Fixed(14.0))
-                }))
-                .on_press(move |s: &mut State| s.jump_to_problem(index)),
+                    .child(
+                        El::text(
+                            fit_text(&problem.message, FS_SMALL, message_w, false),
+                            FS_SMALL,
+                            fg_text(),
+                        )
+                        .size(Size::Fixed(message_w), Size::Fixed(16.0)),
+                    )
+                    .children((file_w > 0.0).then(|| {
+                        El::text(
+                            fit_text(&problem.file, FS_CAPTION, file_w, false),
+                            FS_CAPTION,
+                            muted(),
+                        )
+                        .size(Size::Fixed(file_w), Size::Fixed(14.0))
+                    })),
+                move |s: &mut State| s.jump_to_problem(index),
+            ),
         );
     }
     panel
@@ -876,7 +902,7 @@ pub(super) fn completion_popup(view: &CompletionView, width: f32, x: f32, y: f32
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .radius(RADIUS_XS)
                 .fill(if row_item.selected {
-                    fg_u8(46)
+                    fg_u8(ALPHA_TRACK)
                 } else {
                     Color::TRANSPARENT
                 })

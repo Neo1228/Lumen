@@ -11,6 +11,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
+use crate::view::theme::{FS_LABEL, FS_LG, FS_TINY};
 
 /// Longest remote message text shown in a row.
 const MESSAGE_PREVIEW: usize = 420;
@@ -454,7 +455,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(tr("Add host"), 16.0, fg_text())
+            El::text(tr("Add host"), FS_LG, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(22.0)),
         );
@@ -464,7 +465,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             .size(Size::Fixed(inner_w), Size::Fixed(84.0))
             .gap(4.0)
             .child(
-                El::text(label.to_owned(), 12.5, crate::view::theme::muted())
+                El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
             )
             .child(text_field(
@@ -476,7 +477,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             ));
         if let Some(line) = lines.first() {
             col_el = col_el.child(
-                El::text(line.clone(), 11.0, crate::view::theme::muted())
+                El::text(line.clone(), FS_TINY, crate::view::theme::muted())
                     .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
             );
         }

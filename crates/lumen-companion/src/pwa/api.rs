@@ -112,6 +112,25 @@ pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
     Ok(Response::json_ok())
 }
 
+/// `POST /api/stop` with `{"session": ..}`: the phone's Escape for a running reply.
+pub(crate) fn stop(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let session = str_field(&value, "session").ok_or(HttpError::bad_request("missing session"))?;
+    if session.trim().is_empty() {
+        return Err(HttpError::bad_request("session required"));
+    }
+    check_session_id(session, "invalid session id", "session id too long")?;
+    let session = session.to_owned();
+    queue(
+        inner,
+        CliRequest::StopTurn {
+            session: session.clone(),
+        },
+    )?;
+    inner.actions.record(CompanionAction::Stop { session });
+    Ok(Response::json_ok())
+}
+
 pub(crate) fn open_session(inner: &Inner, req: &Request) -> ApiResult {
     let value = json_body(req)?;
     let id = str_field(&value, "id").ok_or(HttpError::bad_request("missing id"))?;

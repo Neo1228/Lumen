@@ -127,7 +127,13 @@ fn main() {
     let new_window = lumen_cli::open::wants_new_window(&args);
     if !headless {
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
-        let _ = lumen_platform::url_scheme::register_current(true);
+        // Off the launch path: registering spawns `reg` on Windows.
+        std::thread::spawn(|| {
+            let _ = lumen_platform::url_scheme::register_current(true);
+        });
+        // SIGTERM (logout, shutdown) and SIGHUP close the window the normal way, which flushes
+        // state and stops child processes.
+        lumen_core::shutdown::install();
     }
     let _desktop_lock = if headless {
         None
@@ -197,6 +203,7 @@ fn app_spec() -> AppSpec<State> {
     AppSpec::new("Lumen", state::DEFAULT_SIZE, State::desktop, view::view)
         .description("native Rust coding-agent workspace")
         .scenes(state::scenes())
+        .before_scene(State::begin_scene)
         .after_scene(State::clear_transient_status)
         .on_key(|state, key| {
             view::access::note_keyboard();
@@ -233,6 +240,7 @@ fn app_spec() -> AppSpec<State> {
         .on_focus_change(State::on_focus_key)
         .on_window_focus(State::set_window_focused)
         .window_command(State::take_window_command)
+        .on_close_request(State::allow_close)
         // macOS: the system menu bar is built from the same rows as the in-window bar.
         .native_menu(State::native_menu)
         .on_menu(State::native_menu_activate)

@@ -1,6 +1,7 @@
 //! Audio and video viewer: a card with the container metadata and a play button that hands the
 //! file to the OS default player.
 
+use crate::view::theme::ALPHA_GHOST;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
 use crate::state::i18n::Arg;
@@ -187,7 +188,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
     let mut controls = row().size(Size::Grow(1.0), Size::Fixed(24.0)).gap(8.0);
     controls = controls.child(
         small_button(state, &play_label, "viewer.media.play", button_w)
-            .border(fg_u8(60), 1.0)
+            .border(fg_u8(ALPHA_GHOST), 1.0)
             .label(play_aria)
             .on_press(|s: &mut State| {
                 s.media_play();
@@ -201,7 +202,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                 "viewer.media.stop",
                 button_w,
             )
-            .border(fg_u8(60), 1.0)
+            .border(fg_u8(ALPHA_GHOST), 1.0)
             .label(tr("editor_files.media.stop_label"))
             .on_press(|s: &mut State| {
                 s.media_stop();

@@ -388,6 +388,54 @@ pub fn tasks_from_pr_rows(source: &str, rows: &[PrRow]) -> Vec<ForgeTask> {
         .collect()
 }
 
+/// What the pull request dialog sends to a forge that creates through its API.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrCreate {
+    pub title: String,
+    pub body: String,
+    /// Target branch; `None` asks the host for its default.
+    pub base: Option<String>,
+    pub draft: bool,
+    /// Logins asked to review.
+    pub reviewers: Vec<String>,
+}
+
+/// Which lifecycle and review actions a forge offers; a button without its flag stays hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ForgeCaps {
+    pub close: bool,
+    pub reopen: bool,
+    /// Mark a draft ready (and back to draft).
+    pub draft: bool,
+    pub update_branch: bool,
+    pub rerun_checks: bool,
+    /// Review threads can be read, replied to and resolved.
+    pub threads: bool,
+    pub file_comment: bool,
+    /// Title and description (and the people the host allows) can be edited.
+    pub edit: bool,
+    /// The CI log behind a check can be read.
+    pub check_log: bool,
+}
+
+impl ForgeCaps {
+    /// Everything the GitHub and GitLab CLIs offer.
+    #[must_use]
+    pub const fn cli() -> Self {
+        Self {
+            close: true,
+            reopen: true,
+            draft: true,
+            update_branch: true,
+            rerun_checks: true,
+            threads: true,
+            file_comment: true,
+            edit: true,
+            check_log: true,
+        }
+    }
+}
+
 /// Forge-neutral operations shared by GitHub and GitLab.
 ///
 /// Every method blocks on a subprocess or HTTP call: callers must run it off the UI thread.
@@ -538,6 +586,20 @@ pub trait Forge: Send + Sync {
         body: &str,
         base: Option<&str>,
     ) -> Result<CreatedItem, String>;
+    /// Create a request with the dialog's draft flag and reviewers. The default ignores both;
+    /// forges that create through a REST API override it.
+    fn pr_create_with(&self, cwd: &Path, new: &PrCreate) -> Result<CreatedItem, String> {
+        self.pr_create(cwd, &new.title, &new.body, new.base.as_deref())
+    }
+    /// Which lifecycle and review actions the host offers.
+    fn capabilities(&self) -> ForgeCaps {
+        ForgeCaps::cli()
+    }
+    /// Tail of the CI log behind the check at web address `url`.
+    fn check_log(&self, cwd: &Path, url: &str) -> Result<String, String> {
+        let _ = (cwd, url);
+        Err("CI logs are not available for this host".to_owned())
+    }
     fn checks(&self, cwd: &Path, selector: &str) -> Result<Vec<CheckItem>, String>;
     fn comment(&self, cwd: &Path, selector: &str, body: &str) -> Result<(), String>;
     /// Post a comment on an issue (default: same endpoint as a pull request).

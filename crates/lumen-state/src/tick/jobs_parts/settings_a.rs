@@ -11,8 +11,8 @@ use super::{JobSlot, slot};
 
 pub(super) const SLOTS: &[JobSlot] = &[slot(
     "perf_notices",
-    &[],
-    &[],
+    &["PerfNotices.disk_job"],
+    &["poll_disk_notice"],
     None,
     perf_notices_tick,
     false,

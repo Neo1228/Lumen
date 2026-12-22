@@ -1,6 +1,8 @@
 //! The quick-commands menu (search, two-line rows with copy/edit/delete, "Add command…") and its
 //! add/edit and delete dialogs.
 
+use crate::view::theme::RADIUS_MD;
+use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
 use lumen_state::terminal_browser_parts::{
     QuickEditor, QuickEditorError, QuickEditorField, quick_matches,
 };
@@ -15,7 +17,7 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
-use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red};
+use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red, wash};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hit_target, is_hovered, popover_surface, switch_control,
 };
@@ -55,17 +57,17 @@ fn icon_button(
 ) -> El {
     let hovered = is_hovered(state, &key);
     hit_target(
-        row().button(key, label).on_press(press),
+        crate::view::widgets::press::Pressable::new(key, label).build(row(), press),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
-            .radius(4.0)
+            .radius(RADIUS_XS)
             .center()
             .fill(if hovered {
                 t().accent
             } else {
                 Color::TRANSPARENT
             })
-            .child(El::icon(svg, 12.0, if hovered { hot } else { muted() })),
+            .child(El::icon(svg, ICON_SM, if hovered { hot } else { muted() })),
     )
 }
 
@@ -99,10 +101,11 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         col()
             .size(Size::Fixed(inner), Size::Fixed(1.0))
             .padding(edges(7.0, 0.0, 7.0, 0.0))
-            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(over(
-                Color::rgba(t().border.r, t().border.g, t().border.b, t().border.a / 2),
-                t().popover,
-            )))
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(1.0))
+                    .fill(over(wash(t().border, t().border.a / 2), t().popover)),
+            )
     };
     let search = col()
         .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
@@ -114,11 +117,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                 .gap(8.0)
                 .align(Align::Center)
                 .radius(RADIUS_SM)
-                .fill(over(
-                    Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 77),
-                    t().popover,
-                ))
-                .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+                .fill(over(wash(t().secondary, 77), t().popover))
+                .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(
                     El::text_input("quick.search", query.clone(), FS_SMALL, fg_text())
                         .placeholder(tr("terminal_browser.quick.search"))
@@ -205,7 +205,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                 .child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                        .radius(7.0)
+                        .radius(RADIUS_MD)
                         .padding(Edges::xy(8.0, 0.0))
                         .gap(8.0)
                         .align(Align::Center)
@@ -233,7 +233,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                     } else {
                                         icons::svg(AppIcon::Play)
                                     },
-                                    12.0,
+                                    ICON_SM,
                                     muted(),
                                 ))
                                 .child(
@@ -271,7 +271,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .label(add.clone())
                         .focusable(true)
                         .size(Size::Grow(1.0), Size::Fixed(30.0))
-                        .radius(5.0)
+                        .radius(RADIUS_SM)
                         .padding(Edges::xy(8.0, 0.0))
                         .gap(8.0)
                         .align(Align::Center)
@@ -281,7 +281,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                             Color::TRANSPARENT
                         })
                         .on_press(|s: &mut State| s.quick_editor_new())
-                        .child(El::icon(icons::svg(AppIcon::Plus), 14.0, muted()))
+                        .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
                         .child(fixed_label(&add, FS_SMALL, muted(), 16.0)),
                 ),
         );

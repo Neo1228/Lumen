@@ -4,6 +4,7 @@
 //! `index_markdown`); each frame then builds the blocks that overlap the viewport. The cost of
 //! a frame follows the window, not the file.
 
+use crate::view::theme::FS_3XS;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -132,12 +133,12 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
     let inner_w = (width - 2.0 - FRONT_PAD_X * 2.0).max(20.0);
     let pre_h = (h - FRONT_CHROME_H).max(0.0);
     let (pre_bg, pre_border) = if crate::theme_tokens::is_dark() {
-        let wash = Color::rgba(255, 255, 255, 15);
+        let wash = crate::view::brand::white(15);
         let bg = over(wash, over(t().secondary.alpha(102), t().background));
         (bg, over(wash, bg))
     } else {
-        let bg = Color::rgb(0xf6, 0xf8, 0xfa);
-        (bg, over(Color::rgba(0, 0, 0, 20), bg))
+        let bg = crate::view::brand::FRONT_MATTER_FILL_LIGHT;
+        (bg, over(crate::view::brand::black(20), bg))
     };
     let mut card = col()
         .key("md.front")
@@ -165,22 +166,27 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
         )
         .clip()
         .child(
-            row()
-                .key("md.front.toggle")
-                .role("button")
-                .label(tr("editor_files.viewer.front_matter"))
-                .button("md.front.toggle", tr("editor_files.viewer.front_matter"))
-                .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.toggle_markdown_front_matter())
-                .child({
-                    let text = tr("editor_files.viewer.front_matter").to_uppercase();
-                    let fitted = fit_text(&text, 10.0, inner_w, true);
-                    let w = text_width_px(&fitted, 10.0, true).ceil().min(inner_w);
-                    El::text(fitted, 10.0, muted())
-                        .medium()
-                        .size(Size::Fixed(w), Size::Fixed(FRONT_LABEL_H))
-                }),
+            crate::view::widgets::press::Pressable::new(
+                "md.front.toggle",
+                tr("editor_files.viewer.front_matter"),
+            )
+            .frame(
+                row()
+                    .key("md.front.toggle")
+                    .role("button")
+                    .label(tr("editor_files.viewer.front_matter")),
+            )
+            .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
+            .align(Align::Center)
+            .on_press(|s: &mut State| s.toggle_markdown_front_matter())
+            .child({
+                let text = tr("editor_files.viewer.front_matter").to_uppercase();
+                let fitted = fit_text(&text, 10.0, inner_w, true);
+                let w = text_width_px(&fitted, 10.0, true).ceil().min(inner_w);
+                El::text(fitted, FS_3XS, muted())
+                    .medium()
+                    .size(Size::Fixed(w), Size::Fixed(FRONT_LABEL_H))
+            }),
         );
     let _ = state;
     if open {

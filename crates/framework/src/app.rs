@@ -138,6 +138,10 @@ pub struct AppSpec<S: 'static> {
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
     pub window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
+    /// Asked before the window closes or the app quits from the window, menu or a
+    /// [`WindowCommand::Close`]. Return `false` to stay open (for example to show a prompt about
+    /// unsaved work); request [`WindowCommand::Close`] again once the user has answered.
+    pub on_close_request: Option<fn(&mut S) -> bool>,
     /// macOS: the native menu bar. Polled (throttled) while the window is alive; the host builds
     /// and updates the system menu from it and routes a chosen row to [`AppSpec::on_menu`].
     /// Other platforms ignore it (the app keeps its own in-window menu).
@@ -161,6 +165,9 @@ pub struct AppSpec<S: 'static> {
     /// the status changes. Codes are listed in [`GLASS_BACKEND_CODES`](crate::GLASS_BACKEND_CODES)
     /// and [`GLASS_BLOCKER_CODES`](crate::GLASS_BLOCKER_CODES).
     pub on_window_glass_status: Option<fn(&mut S, lumen_input::GlassStatus)>,
+    /// Headless scenes only: run before the scene modifier, so the state can be cut off from
+    /// the machine (scans, probes, host names) before the scene builds on it.
+    pub before_scene: Option<fn(&mut S)>,
     /// Headless scenes only: run after the scene modifier so transient UI state can be reset.
     pub after_scene: Option<fn(&mut S)>,
 }
@@ -242,6 +249,7 @@ impl<S: 'static> AppSpec<S> {
             on_focus_change: None,
             on_window_focus: None,
             window_command: None,
+            on_close_request: None,
             native_menu: None,
             on_menu: None,
             on_native_menu: None,
@@ -249,6 +257,7 @@ impl<S: 'static> AppSpec<S> {
             on_window_glass: None,
             window_translucent_at_launch: None,
             on_window_glass_status: None,
+            before_scene: None,
             after_scene: None,
         }
     }
@@ -262,6 +271,12 @@ impl<S: 'static> AppSpec<S> {
     /// Named scene modifiers for `--scene NAME`.
     pub const fn scenes(mut self, scenes: SceneList<S>) -> Self {
         self.scenes = scenes;
+        self
+    }
+
+    /// Headless scenes only: called before the scene modifier (e.g. to stop live scans).
+    pub const fn before_scene(mut self, callback: fn(&mut S)) -> Self {
+        self.before_scene = Some(callback);
         self
     }
 
@@ -524,6 +539,12 @@ impl<S: 'static> AppSpec<S> {
     /// Poll for a window command the app wants (see [`WindowCommand`]).
     pub const fn window_command(mut self, callback: fn(&mut S) -> Option<WindowCommand>) -> Self {
         self.window_command = Some(callback);
+        self
+    }
+
+    /// Veto or allow a close request; see [`AppSpec::on_close_request`].
+    pub const fn on_close_request(mut self, callback: fn(&mut S) -> bool) -> Self {
+        self.on_close_request = Some(callback);
         self
     }
 

@@ -214,6 +214,7 @@ struct WindowState<S: 'static> {
     edge_resize: Option<ResizeDirection>,
     cursor_stale: bool,
     close_requested: bool,
+    on_close_request: Option<fn(&mut S) -> bool>,
     force_render: bool,
     /// Native menu bar and translucent-window state (see `menu`, `glass`).
     chrome: menu::Chrome<S>,

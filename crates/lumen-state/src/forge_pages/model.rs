@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use lumen_integrations::forge::{
-    CheckItem, ForgeTask, MergeMethod, PrDetail, PrFile, ProjectRow, ProjectSummary, ProjectTable,
-    ProjectViewSummary, Reaction, ReviewThread, TaskKind, TrackerMove,
+    CheckItem, ForgeCaps, ForgeTask, MergeMethod, PrDetail, PrFile, ProjectRow, ProjectSummary,
+    ProjectTable, ProjectViewSummary, Reaction, ReviewThread, TaskKind, TrackerMove,
 };
 
 use crate::git::{DiffLayout, DiffView};
@@ -577,6 +577,8 @@ pub struct PrPage {
     /// Workflow statuses a tracker issue can move to.
     pub moves: Vec<TrackerMove>,
     pub detail: Option<PrDetail>,
+    /// What the host of `detail` can do; unset until a page load answers.
+    pub caps: Option<ForgeCaps>,
     pub checks: Vec<CheckItem>,
     pub checks_error: Option<String>,
     pub loading: bool,
@@ -616,6 +618,7 @@ impl Default for PrPage {
             source: String::new(),
             moves: Vec::new(),
             detail: None,
+            caps: None,
             checks: Vec::new(),
             checks_error: None,
             loading: false,
@@ -678,6 +681,23 @@ pub struct ChecksPanel {
     pub loading: bool,
     pub error: Option<String>,
     pub(super) generation: u64,
+    /// Whether the host serves the CI log behind a check.
+    pub can_log: bool,
+    /// The log shown in place of the list.
+    pub log: Option<CheckLog>,
+    pub(super) log_generation: u64,
+}
+
+/// Tail of the CI log behind one check.
+#[derive(Clone, Debug, Default)]
+pub struct CheckLog {
+    pub name: String,
+    pub url: String,
+    pub loading: bool,
+    pub lines: Vec<String>,
+    pub error: Option<String>,
+    /// Lines scrolled up from the end.
+    pub back: usize,
 }
 
 /// All forge page state owned by [`State`].

@@ -1,5 +1,7 @@
 //! The terminal pane: toolbar, scrolled cell grid (coloured runs per row), cursor, search bar and hints.
 
+use crate::view::theme::{ALPHA_FADED, ICON_2XS, ICON_LG_PLUS, RADIUS_CARD, RADIUS_CHIP};
+use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_XS};
 use lumen_state::{GridRect, RenameView, SearchBarView, TerminalGrid, TerminalView};
 
 use crate::icons::{self, AppIcon};
@@ -12,7 +14,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, mod_key, mono_width_family, shorten, text_width_px};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim,
-    divider, edges, muted, over, red, yellow,
+    divider, edges, muted, over, red, wash, yellow,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, pane_focus_rim,
@@ -21,7 +23,7 @@ use crate::view::widgets::{
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
 fn terminal_font(state: &State) -> f32 {
-    state.settings_ui().prefs().terminal_font_size()
+    state.terminal_font_px()
 }
 
 /// Named monospace family chosen in Settings (`None`: built-in mono face).
@@ -30,7 +32,7 @@ fn terminal_family(state: &State) -> Option<&'static str> {
 }
 
 fn terminal_row_h(state: &State) -> f32 {
-    state.settings_ui().prefs().terminal_row_height()
+    state.terminal_row_px()
 }
 
 /// A monospace label in the terminal's chosen family.
@@ -87,7 +89,7 @@ pub(super) fn terminal_cell_colors(
         fg = inv_fg;
     }
     if cell.dim {
-        fg = over(Color::rgba(fg.r, fg.g, fg.b, 153), bg.unwrap_or(page));
+        fg = over(wash(fg, 153), bg.unwrap_or(page));
     }
     if cell.selected {
         bg = Some(over(selection_fill(), bg.unwrap_or(page)));
@@ -95,11 +97,14 @@ pub(super) fn terminal_cell_colors(
     match cell.highlight {
         Highlight::None => {}
         Highlight::Found => {
-            bg = Some(over(Color::rgba(0xe7, 0xc5, 0x47, 90), bg.unwrap_or(page)));
+            bg = Some(over(crate::view::brand::TERMINAL_MATCH, bg.unwrap_or(page)));
         }
         Highlight::Current => {
-            bg = Some(over(Color::rgba(0xf0, 0x8a, 0x24, 200), bg.unwrap_or(page)));
-            fg = Color::rgb(0x10, 0x10, 0x10);
+            bg = Some(over(
+                crate::view::brand::TERMINAL_MATCH_ACTIVE,
+                bg.unwrap_or(page),
+            ));
+            fg = crate::view::brand::TERMINAL_MATCH_INK;
         }
     }
     if cell.hidden {
@@ -339,29 +344,34 @@ pub(super) fn terminal_body_with(
     let card_h = height.max(100.0);
     let live = state.terminal_view();
     let flash = live.as_ref().is_some_and(|view| view.bell_flash);
-    let mut card = col()
-        .button(format!("{key_prefix}terminal.body"), tr("terminal.focus"))
-        .size(Size::Fixed(chat_w), Size::Fixed(card_h))
-        .fill(crate::theme_tokens::terminal_bg())
-        .border(
-            if flash {
-                yellow()
-            } else if key_prefix == "floating." {
-                // The floating panel already draws the frame.
-                Color::TRANSPARENT
+    let mut card = crate::view::widgets::press::Pressable::new(
+        format!("{key_prefix}terminal.body"),
+        tr("terminal.focus"),
+    )
+    .rest(crate::theme_tokens::terminal_bg())
+    .build(
+        col()
+            .size(Size::Fixed(chat_w), Size::Fixed(card_h))
+            .border(
+                if flash {
+                    yellow()
+                } else if key_prefix == "floating." {
+                    // The floating panel already draws the frame.
+                    Color::TRANSPARENT
+                } else {
+                    over(t().border, crate::theme_tokens::terminal_bg())
+                },
+                if flash { 2.0 } else { 1.0 },
+            )
+            .radius(if key_prefix == "floating." {
+                0.0
             } else {
-                over(t().border, crate::theme_tokens::terminal_bg())
-            },
-            if flash { 2.0 } else { 1.0 },
-        )
-        .radius(if key_prefix == "floating." {
-            0.0
-        } else {
-            crate::theme_tokens::SHELL_CARD_RADIUS
-        })
-        .gap(0.0)
-        .clip()
-        .on_press(|s: &mut State| s.focus_terminal());
+                crate::theme_tokens::SHELL_CARD_RADIUS
+            })
+            .gap(0.0)
+            .clip(),
+        |s: &mut State| s.focus_terminal(),
+    );
     let exited = live.as_ref().is_some_and(|view| view.exit.is_some())
         || (live.is_none() && state.terminal_screen().is_some_and(|screen| screen.3));
     let title = live.as_ref().and_then(|view| view.title.clone());
@@ -409,7 +419,7 @@ pub(super) fn terminal_body_with(
                 .size(Size::Fixed(chat_w), Size::Fixed(card_h))
                 .absolute(0.0, 0.0)
                 .layer(3)
-                .fill(Color::rgba(0xf0, 0xc8, 0x40, 36)),
+                .fill(crate::view::brand::TERMINAL_BELL_WASH),
         );
     }
     row()
@@ -490,7 +500,7 @@ fn terminal_toolbar(
     let title_budget =
         (left_budget - icon_w - 6.0 - if tabs.len() > 1 { 6.0 } else { 0.0 }).max(0.0);
     if rename.is_some() {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()));
+        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
         let field_w = (left_budget - icon_w - 6.0).clamp(80.0, 260.0);
         let rename = rename.filter(|_| field_w >= 80.0);
         if let Some(rename) = rename {
@@ -527,42 +537,47 @@ fn terminal_toolbar(
             toolbar = toolbar.child(field);
         }
     } else if tabs.len() <= 1 {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()));
+        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
         if title_budget >= 36.0 {
             let title_key = format!("{key_prefix}terminal.title");
             let hovered = is_hovered(state, &title_key);
             let shown = fit_text(&label, FS_TINY, title_budget - 20.0, false);
-            let title_row = row()
-                .button(title_key, tr("terminal.rename_title_aria"))
-                .size(Size::Fixed(title_budget), Size::Fixed(24.0))
-                .radius(RADIUS_SM)
-                .fill(if hovered {
-                    crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .padding(Edges::xy(4.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| {
+            let title_row = crate::view::widgets::press::Pressable::new(
+                title_key,
+                tr("terminal.rename_title_aria"),
+            )
+            .rest(if hovered {
+                crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(title_budget), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(4.0, 0.0))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .child(fixed_label_medium(
+                        &shown,
+                        FS_TINY,
+                        if hovered { t().foreground } else { muted() },
+                        16.0,
+                    ))
+                    .child(El::icon(
+                        icons::svg(AppIcon::Pencil),
+                        ICON_XS,
+                        if hovered { t().foreground } else { dim() },
+                    )),
+                |s: &mut State| {
                     s.focus_terminal();
                     s.terminal_rename_open();
-                })
-                .child(fixed_label_medium(
-                    &shown,
-                    FS_TINY,
-                    if hovered { t().foreground } else { muted() },
-                    16.0,
-                ))
-                .child(El::icon(
-                    icons::svg(AppIcon::Pencil),
-                    10.0,
-                    if hovered { t().foreground } else { dim() },
-                ));
+                },
+            );
             toolbar = toolbar.child(title_row);
         }
     } else {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()));
+        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
     }
     let tab_budget = title_budget;
     // The floating panel shows the tabs in its own header strip.
@@ -606,35 +621,37 @@ fn terminal_toolbar(
             let label = fit_text(&tab.title, FS_SMALL, label_budget, false);
             let key = format!("{key_prefix}terminal.tab.{index}");
             let hovered = is_hovered(state, &key);
-            let mut cell = row()
-                .button(
-                    key,
-                    tr_args("terminal.tab_aria", &[("title", Arg::Str(&tab.title))]),
-                )
-                .size(Size::Fixed(w), Size::Fixed(24.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(5.0)
-                .radius(RADIUS_SM)
-                .align(Align::Center)
-                .fill(if tab.active {
-                    crate::theme_tokens::fg_u8(ALPHA_SOFT)
-                } else if hovered {
-                    crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |s: &mut State| {
+            let mut cell = crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("terminal.tab_aria", &[("title", Arg::Str(&tab.title))]),
+            )
+            .rest(if tab.active {
+                crate::theme_tokens::fg_u8(ALPHA_SOFT)
+            } else if hovered {
+                crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .gap(5.0)
+                    .radius(RADIUS_SM)
+                    .align(Align::Center),
+                move |s: &mut State| {
                     s.focus_terminal();
                     s.terminal_select_tab(index);
-                });
+                },
+            );
             if tab.active {
-                cell = cell.border(crate::theme_tokens::fg_u8(80), 1.0);
+                cell = cell.border(crate::theme_tokens::fg_u8(ALPHA_FADED), 1.0);
             }
             if tab.exited {
                 cell = cell.child(
                     row()
                         .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                        .radius(3.0)
+                        .radius(RADIUS_CHIP)
                         .fill(red()),
                 );
             }
@@ -814,8 +831,8 @@ fn floating_toggle_button(state: &State, key_prefix: &str) -> El {
     let key = format!("{key_prefix}terminal.floating");
     let on = state.floating_terminal_open();
     let hovered = is_hovered(state, &key);
-    row()
-        .button(key, tr("terminal.floating_toggle_aria"))
+    crate::view::widgets::press::Pressable::new(key, tr("terminal.floating_toggle_aria"))
+        .frame(row())
         .checked(on)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .radius(RADIUS_MD)
@@ -829,7 +846,7 @@ fn floating_toggle_button(state: &State, key_prefix: &str) -> El {
         .center()
         .child(El::icon(
             icons::svg(AppIcon::PanelTopLeft),
-            13.0,
+            ICON_MD,
             if hovered || on {
                 t().foreground
             } else {
@@ -844,25 +861,27 @@ fn broadcast_button(state: &State, key_prefix: &str) -> El {
     let on = state.terminal_broadcast();
     let hovered = is_hovered(state, &key);
     let label = tr("terminal.broadcast");
-    row()
-        .button(key, tr("terminal.broadcast_aria"))
-        .checked(on)
-        .size(Size::Fixed(76.0), Size::Fixed(24.0))
-        .fill(if on {
+    crate::view::widgets::press::Pressable::new(key, tr("terminal.broadcast_aria"))
+        .rest(if on {
             t().accent
         } else if hovered {
             crate::theme_tokens::fg_u8(ALPHA_SOFT)
         } else {
             Color::TRANSPARENT
         })
-        .radius(crate::theme_tokens::RADIUS_SM)
-        .center()
-        .child(El::text(
-            label,
-            FS_SMALL,
-            if on { t().accent_foreground } else { muted() },
-        ))
-        .on_press(|s: &mut State| s.terminal_toggle_broadcast())
+        .build(
+            row()
+                .checked(on)
+                .size(Size::Fixed(76.0), Size::Fixed(24.0))
+                .radius(crate::theme_tokens::RADIUS_SM)
+                .center()
+                .child(El::text(
+                    label,
+                    FS_SMALL,
+                    if on { t().accent_foreground } else { muted() },
+                )),
+            |s: &mut State| s.terminal_toggle_broadcast(),
+        )
 }
 
 /// Rows the card shows between the toolbar and the hint row.
@@ -959,9 +978,13 @@ fn terminal_content(
                                 .size(Size::Fixed(36.0), Size::Fixed(36.0))
                                 .fill(over(divider(), crate::theme_tokens::terminal_bg()))
                                 .border(divider(), 1.0)
-                                .radius(8.0)
+                                .radius(RADIUS_MD)
                                 .center()
-                                .child(El::icon(icons::svg(AppIcon::Terminal), 18.0, muted())),
+                                .child(El::icon(
+                                    icons::svg(AppIcon::Terminal),
+                                    ICON_LG_PLUS,
+                                    muted(),
+                                )),
                         )
                         .child(
                             El::text(text, FS_SMALL, muted())
@@ -1085,7 +1108,7 @@ fn terminal_content(
                 top * grid_h,
             )
             // `.xterm-slider` has a 4px radius.
-            .radius(4.0)
+            .radius(RADIUS_XS)
             .key(format!("{key_prefix}terminal.thumb"))
             .role("scrollbar")
             .label(tr("terminal.scrollback_aria")),
@@ -1131,7 +1154,7 @@ fn history_picker_el(
         .size(Size::Fixed(field_w), Size::Fixed(26.0))
         .padding(Edges::xy(6.0, 0.0))
         .border(t().primary, 1.0)
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .align(Align::Center)
         .child(query);
     let caret_x = if query_shown.chars().count() < picker.query.chars().count() {
@@ -1152,7 +1175,7 @@ fn history_picker_el(
         .layer(4)
         .fill(over(t().card, page))
         .border(over(t().border, page), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(edges(8.0, 6.0, 8.0, 6.0))
         .gap(4.0)
         .child(
@@ -1181,7 +1204,7 @@ fn history_picker_el(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .padding(Edges::xy(6.0, 0.0))
-                .radius(4.0)
+                .radius(RADIUS_XS)
                 .align(Align::Center)
                 .fill(if selected {
                     over(t().accent, over(t().card, page))
@@ -1237,7 +1260,7 @@ fn paste_prompt_el(
         .layer(5)
         .fill(over(t().card, page))
         .border(yellow(), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(edges(12.0, 10.0, 12.0, 10.0))
         .gap(8.0)
         .child(El::text(title, FS_BODY, t().foreground))
@@ -1308,10 +1331,10 @@ fn exit_badge_el(
         .absolute(x, y)
         .layer(2)
         .fill(over(tone, crate::theme_tokens::terminal_bg()))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(icon), 8.0, t().accent_foreground))
+        .child(El::icon(icons::svg(icon), ICON_2XS, t().accent_foreground))
         .child(El::text(
             badge.exit.to_string(),
             FS_TINY,
@@ -1337,40 +1360,42 @@ fn jump_to_bottom(
     let x = (card_w - GRID_PAD_X - LANE_W - width - 8.0).max(8.0);
     let y = (grid_h - 32.0).max(0.0);
     let hovered = is_hovered(state, &key);
-    row()
-        .button(key, tr("terminal.jump_bottom"))
-        .size(Size::Fixed(width), Size::Fixed(24.0))
-        .absolute(x, y)
-        .layer(2)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, tr("terminal.jump_bottom"))
+        .rest(if hovered {
             over(t().accent, crate::theme_tokens::terminal_bg())
         } else {
             over(t().card, crate::theme_tokens::terminal_bg())
         })
-        .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
-        .radius(12.0)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .child(El::icon(
-            icons::svg(AppIcon::ArrowDown),
-            12.0,
-            t().foreground,
-        ))
-        .child(El::text(label, FS_SMALL, t().foreground).size(
-            Size::Fixed(
-                text_width_px(
-                    &tr_args(
-                        "a11y_i18n.plural.terminal.rows_below",
-                        &[("n", Arg::Usize(live.snapshot.offset))],
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .absolute(x, y)
+                .layer(2)
+                .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
+                .radius(RADIUS_CARD)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(El::icon(
+                    icons::svg(AppIcon::ArrowDown),
+                    ICON_SM,
+                    t().foreground,
+                ))
+                .child(El::text(label, FS_SMALL, t().foreground).size(
+                    Size::Fixed(
+                        text_width_px(
+                            &tr_args(
+                                "a11y_i18n.plural.terminal.rows_below",
+                                &[("n", Arg::Usize(live.snapshot.offset))],
+                            ),
+                            FS_SMALL,
+                            false,
+                        ) + 2.0,
                     ),
-                    FS_SMALL,
-                    false,
-                ) + 2.0,
-            ),
-            Size::Fixed(16.0),
-        ))
-        .on_press(|s: &mut State| s.terminal_jump_to_bottom())
+                    Size::Fixed(16.0),
+                )),
+            |s: &mut State| s.terminal_jump_to_bottom(),
+        )
 }
 
 /// The find bar, floating at the top right of the grid (it never resizes the PTY).
@@ -1439,7 +1464,7 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
         .layer(2)
         .fill(over(t().card, page))
         .border(over(t().border, page), 1.0)
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .padding(Edges::xy(8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
@@ -1528,35 +1553,37 @@ fn search_divider(base: Color) -> El {
 fn search_text_toggle(state: &State, key: &str, text: &str, label: &str, on: bool) -> El {
     let hovered = is_hovered(state, key);
     let filled = on || hovered;
-    row()
-        .button(key, label)
-        .checked(on)
-        .size(Size::Fixed(40.0), Size::Fixed(24.0))
-        .fill(if filled {
+    crate::view::widgets::press::Pressable::new(key, label)
+        .rest(if filled {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::text(
-            text,
-            FS_TINY,
-            if filled {
-                t().accent_foreground
-            } else {
-                muted()
-            },
-        ))
-        .on_press(|s: &mut State| s.terminal_search_toggle_all_tabs())
+        .build(
+            row()
+                .checked(on)
+                .size(Size::Fixed(40.0), Size::Fixed(24.0))
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .child(El::text(
+                    text,
+                    FS_TINY,
+                    if filled {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    },
+                )),
+            |s: &mut State| s.terminal_search_toggle_all_tabs(),
+        )
 }
 
 /// An option toggle of the find bar: a 24px icon button that keeps the accent fill while on.
 fn search_toggle(state: &State, svg: &'static str, key: &str, label: &str, on: bool) -> El {
     let hovered = is_hovered(state, key);
     let filled = on || hovered;
-    row()
-        .button(key, label)
+    crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
         .checked(on)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if filled {
@@ -1568,7 +1595,7 @@ fn search_toggle(state: &State, svg: &'static str, key: &str, label: &str, on: b
         .center()
         .child(El::icon(
             svg,
-            14.0,
+            ICON_MD,
             if filled {
                 t().accent_foreground
             } else {

@@ -2,7 +2,7 @@
 //! ready, update branch and re-run checks. Each runs the forge command off the UI thread and
 //! reloads the page when it ends.
 
-use lumen_integrations::forge::{ForgeKind, forge_for_cwd, parse_remote};
+use lumen_integrations::forge::{ForgeCaps, ForgeKind, TaskKind, forge_for_cwd, parse_remote};
 
 use crate::State;
 use crate::i18n::{Arg, display_arg, tr, tr_args};
@@ -34,14 +34,50 @@ impl PrLifecycle {
 }
 
 impl State {
-    /// Whether the open page's host (GitHub or GitLab) takes lifecycle commands.
-    pub fn forge_pr_lifecycle_supported(&self) -> bool {
-        self.forge
-            .pr
-            .detail
-            .as_ref()
-            .and_then(|detail| parse_remote(&detail.pr.url))
-            .is_some_and(|remote| matches!(remote.kind, ForgeKind::GitHub | ForgeKind::GitLab))
+    /// What the open page's host offers: its own answer once loaded, else judged by the web
+    /// address (GitHub and GitLab offer everything).
+    pub fn forge_pr_caps(&self) -> ForgeCaps {
+        let cli_host = self.forge_pr_cli_host();
+        let mut caps = self.forge.pr.caps.unwrap_or_else(|| {
+            if cli_host {
+                ForgeCaps::cli()
+            } else {
+                ForgeCaps::default()
+            }
+        });
+        // The API hosts change pull requests only, not issues.
+        if !cli_host && self.forge.pr.kind == TaskKind::Issue {
+            caps.close = false;
+            caps.reopen = false;
+            caps.edit = false;
+        }
+        caps
+    }
+
+    /// Whether the open page is on GitHub or GitLab.
+    pub(super) fn forge_pr_cli_host(&self) -> bool {
+        matches!(
+            self.forge_pr_host(),
+            Some(ForgeKind::GitHub | ForgeKind::GitLab)
+        )
+    }
+
+    /// The host of the open page, from its web address.
+    pub(super) fn forge_pr_host(&self) -> Option<ForgeKind> {
+        let detail = self.forge.pr.detail.as_ref()?;
+        parse_remote(&detail.pr.url).map(|remote| remote.kind)
+    }
+
+    /// Whether the open page's host can run `op`.
+    pub fn forge_pr_lifecycle_supported(&self, op: PrLifecycle) -> bool {
+        let caps = self.forge_pr_caps();
+        match op {
+            PrLifecycle::Close => caps.close,
+            PrLifecycle::Reopen => caps.reopen,
+            PrLifecycle::Ready => caps.draft,
+            PrLifecycle::UpdateBranch => caps.update_branch,
+            PrLifecycle::RerunChecks => caps.rerun_checks,
+        }
     }
 
     /// Run `op` on the open page's request or issue.

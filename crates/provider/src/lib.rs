@@ -76,7 +76,7 @@ pub use types::{
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
     ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment, ModelSpec, PreviewFile,
     PreviewHunk, PreviewLine, ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role,
-    ToolActivity,
+    ToolActivity, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

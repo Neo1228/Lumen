@@ -14,6 +14,10 @@ pub(super) enum PaintKind {
 pub(super) struct Style {
     pub(super) fill: PaintKind,
     pub(super) stroke: PaintKind,
+    /// Paint server id of `fill="url(#id)"`; `fill` then holds the fallback.
+    pub(super) fill_url: Option<String>,
+    /// Paint server id of `stroke="url(#id)"`.
+    pub(super) stroke_url: Option<String>,
     pub(super) stroke_width: f32,
     pub(super) line_cap: LineCap,
     pub(super) line_join: LineJoin,
@@ -30,6 +34,8 @@ impl Default for Style {
         Self {
             fill: PaintKind::Current,
             stroke: PaintKind::None,
+            fill_url: None,
+            stroke_url: None,
             stroke_width: 1.0,
             line_cap: LineCap::Round,
             line_join: LineJoin::Round,
@@ -69,8 +75,8 @@ impl Style {
             return;
         }
         match name {
-            "fill" => self.fill = parse_paint(value),
-            "stroke" => self.stroke = parse_paint(value),
+            "fill" => (self.fill, self.fill_url) = parse_paint_ref(value),
+            "stroke" => (self.stroke, self.stroke_url) = parse_paint_ref(value),
             "stroke-width" => {
                 if let Some(w) = parse_length(value).filter(|w| w.is_finite() && *w >= 0.0) {
                     self.stroke_width = w;
@@ -143,6 +149,22 @@ pub(super) fn property<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
         }
     }
     node.attribute(name)
+}
+
+/// A paint and, for `url(#id) fallback`, the referenced id.
+fn parse_paint_ref(value: &str) -> (PaintKind, Option<String>) {
+    let parsed = value
+        .strip_prefix("url(")
+        .and_then(|rest| rest.split_once(')'));
+    let Some((target, fallback)) = parsed else {
+        return (parse_paint(value), None);
+    };
+    let id = target.trim_matches(['"', '\'', ' ']).strip_prefix('#');
+    let fallback = match fallback.trim() {
+        "" => PaintKind::Current,
+        other => parse_paint(other),
+    };
+    (fallback, id.map(str::to_owned))
 }
 
 fn parse_paint(value: &str) -> PaintKind {

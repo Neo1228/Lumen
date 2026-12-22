@@ -8,6 +8,7 @@ use crate::view::inspector::viewer::viewer_code_body;
 use crate::view::inspector::viewer_markdown::viewer_markdown_preview;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_LABEL, FS_SMALL, RADIUS_SM, divider, edges, fg_text, muted,
 };
@@ -130,24 +131,26 @@ fn note_row(state: &State, note: &NoteEntry, width: f32) -> El {
     };
     let title = fit_text(&note.title, FS_SMALL, (width - 42.0).max(40.0), true);
     let file = note.file.clone();
-    row()
-        .button(key, note.title.clone())
-        .checked(selected)
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .fill(fill)
-        .radius(RADIUS_SM)
-        .padding(edges(8.0, 2.0, 8.0, 2.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| {
-            s.open_note(&file);
-        })
-        .child(El::icon(
-            icons::svg(AppIcon::FileText),
-            12.0,
-            if selected { fg_text() } else { muted() },
-        ))
-        .child(fixed_label(&title, FS_SMALL, fg_text(), 16.0))
+    crate::view::widgets::press::Pressable::new(key, note.title.clone())
+        .rest(fill)
+        .build(
+            row()
+                .checked(selected)
+                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                .radius(RADIUS_SM)
+                .padding(edges(8.0, 2.0, 8.0, 2.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(El::icon(
+                    icons::svg(AppIcon::FileText),
+                    ICON_SM,
+                    if selected { fg_text() } else { muted() },
+                ))
+                .child(fixed_label(&title, FS_SMALL, fg_text(), 16.0)),
+            move |s: &mut State| {
+                s.open_note(&file);
+            },
+        )
 }
 
 /// The open note split in two: the editor (or source view) on the left and its live Markdown

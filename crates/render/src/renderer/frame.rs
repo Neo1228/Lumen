@@ -282,10 +282,11 @@ impl Renderer {
                     let text = scene.texts.get(index)?;
                     let key = text_keys.get(index)?;
                     let cached = text_cache.get(key)?;
+                    let (dx, dy) = crate::text::ink_offset(text, &cached.buffer);
                     Some(TextArea {
                         buffer: &cached.buffer,
-                        left: text.rect.x,
-                        top: text.rect.y,
+                        left: text.rect.x + dx,
+                        top: text.rect.y + dy,
                         scale: 1.0,
                         bounds: spec.bounds,
                         default_color: TextColor::rgba(

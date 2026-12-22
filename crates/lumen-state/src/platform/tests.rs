@@ -84,6 +84,14 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
     assert_eq!(state.update_notes(), Some("fixes"));
     assert_eq!(state.update_stage(), &UpdateStage::None);
     assert!(state.update_pill().is_some());
+    // Checksums without a signature are refused until the user opts in.
+    state.download_update();
+    assert!(
+        matches!(state.update_stage(), UpdateStage::Blocked(_)),
+        "{:?}",
+        state.update_stage()
+    );
+    state.set_update_allow_unsigned(true);
     state.download_update();
     assert_eq!(state.update_stage(), &UpdateStage::Downloading);
     wait_until(&mut state, "download", |s| {

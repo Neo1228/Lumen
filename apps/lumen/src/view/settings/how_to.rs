@@ -5,7 +5,8 @@
 use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
-use crate::view::theme::{fg_text, muted, over};
+use crate::view::theme::{ICON_LG, RADIUS_PILL, RADIUS_SM};
+use crate::view::theme::{fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
 
 const BADGE_PX: f32 = 24.0;
@@ -29,7 +30,7 @@ pub(super) struct OpenButton<'a> {
 /// `color` at `percent` of its own opacity, composited over `base`.
 fn faded(color: Color, percent: u32, base: Color) -> Color {
     let alpha = (u32::from(color.a) * percent / 100).min(255) as u8;
-    over(Color::rgba(color.r, color.g, color.b, alpha), base)
+    over(wash(color, alpha), base)
 }
 
 fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
@@ -57,7 +58,7 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     let card = t().card;
     let badge = row()
         .size(Size::Fixed(BADGE_PX), Size::Fixed(BADGE_PX))
-        .radius(999.0)
+        .radius(RADIUS_PILL)
         .fill(faded(t().secondary, 30, card))
         .border(faded(t().border, 60, card), 1.0)
         .center()
@@ -134,23 +135,27 @@ fn open_button(open: &OpenButton<'_>, card_w: f32) -> (El, f32) {
     let on_press = open.on_press;
     let tile = row()
         .size(Size::Fixed(OPEN_ICON_PX), Size::Fixed(OPEN_ICON_PX))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(t().background)
         .border(faded(t().border, 100, t().background), 1.0)
         .center()
-        .child(El::icon(icons::svg(open.icon), 16.0, muted()));
-    let button = row()
-        .button(open.key.clone(), tr(open.title))
+        .child(El::icon(icons::svg(open.icon), ICON_LG, muted()));
+    let button = crate::view::widgets::press::Pressable::new(open.key.clone(), tr(open.title))
+        .frame(row())
         .size(Size::Grow(1.0), Size::Fixed(h))
         .align(Align::Center)
         .gap(STEP_GAP_PX)
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .padding(Edges::xy(OPEN_PAD_X_PX, 0.0))
         .fill(faded(t().secondary, 20, card))
         .border(faded(t().border, 60, card), 1.0)
         .on_press(move |s: &mut State| on_press(s))
         .child(tile)
         .child(text)
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), 16.0, muted()));
+        .child(El::icon(
+            icons::svg(AppIcon::ChevronRight),
+            ICON_LG,
+            muted(),
+        ));
     (button, h)
 }

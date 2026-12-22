@@ -5,22 +5,29 @@
 //! come from `State::app_menu_items`; shortcuts come from the keymap table and every row runs the
 //! same state action as its chord or palette row.
 
-use crate::icons::{self, AppIcon};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_HOVER, RADIUS_SM};
+use crate::view::widgets::menu::{MenuItem, menu_separator};
+
 use crate::state::i18n::Arg;
 use crate::state::{AppMenuId, AppMenuItem};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{text_width_px, text_width_px_weight};
+
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, dim, edges, fg_body, fg_text,
-    frame_divider, sidebar_surface,
+    FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface,
 };
 use crate::view::widgets::{fixed_label, is_hovered, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
 
 /// Height of the menu bar band above the 36px header.
 pub(in crate::view) const MENU_BAR_H: f32 = lumen_core::layout::MENU_BAR_H;
+/// The menu's title in the interface language.
+fn title_of(id: AppMenuId) -> String {
+    crate::state::i18n::tr_source(id.title())
+}
+
 const BAR_H: f32 = 25.0;
 const TITLE_H: f32 = 22.0;
 const TITLE_PAD_X: f32 = 8.0;
@@ -45,7 +52,11 @@ fn title_geometry() -> Vec<(AppMenuId, f32, f32)> {
     let mut x = left;
     let mut out = Vec::with_capacity(AppMenuId::ALL.len());
     for id in AppMenuId::ALL {
-        let width = (text_width_px(id.title(), FS_SMALL, false) + TITLE_PAD_X * 2.0).ceil();
+        // The open title is painted medium: size every title for that face.
+        let title = title_of(id);
+        let width = text_width_px_weight(&title, FS_SMALL, lumen_framework::FontWeight::Medium)
+            .max(text_width_px(&title, FS_SMALL, false))
+            + TITLE_PAD_X * 2.0;
         out.push((id, x, width));
         x += width + BAR_GAP;
     }
@@ -85,28 +96,31 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
         let mut item = row()
             .key(key)
             .role("menuitem")
-            .label(tr_args("appmenu.menu", &[("title", Arg::Str(id.title()))]))
+            .label(tr_args(
+                "appmenu.menu",
+                &[("title", Arg::Str(&title_of(id)))],
+            ))
             .access(AccessInfo::default().with_expanded(active))
             .focusable(true)
             .size(Size::Fixed(w), Size::Fixed(TITLE_H))
-            .radius(5.0)
+            .radius(RADIUS_SM)
             .center()
             .fill(if active {
-                fg_u8(30)
+                fg_u8(ALPHA_EDGE)
             } else if hovered {
-                fg_u8(16)
+                fg_u8(ALPHA_HOVER)
             } else {
                 Color::TRANSPARENT
             })
             .on_press(move |s: &mut State| s.toggle_app_menu_title(id));
         if active {
             item = item.child(
-                El::text(id.title(), FS_SMALL, fg_text())
+                El::text(title_of(id), FS_SMALL, fg_text())
                     .medium()
-                    .size(Size::Fixed(w - TITLE_PAD_X), Size::Fixed(16.0)),
+                    .size(Size::Fixed(w - TITLE_PAD_X * 2.0), Size::Fixed(16.0)),
             );
         } else {
-            item = item.child(fixed_label(id.title(), FS_SMALL, fg_body(), 16.0));
+            item = item.child(fixed_label(&title_of(id), FS_SMALL, fg_body(), 16.0));
         }
         bar = bar.child(item);
     }
@@ -153,7 +167,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
             .label(tr("appmenu.close"))
             .size(Size::Fixed(width), Size::Fixed(scrim_h))
             .absolute(0.0, MENU_BAR_H)
-            .fill(Color::rgba(0, 0, 0, MENU_SCRIM_ALPHA))
+            .fill(crate::view::brand::black(MENU_SCRIM_ALPHA))
             .on_press(|s: &mut State| s.close_app_menu()),
     );
     let active_root = state.app_menu_active();
@@ -162,7 +176,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         state,
         &items,
         &format!("appmenu.panel.{}", open.slug()),
-        &tr_args("appmenu.menu", &[("title", Arg::Str(open.title()))]),
+        &tr_args("appmenu.menu", &[("title", Arg::Str(&title_of(open)))]),
         panel_w,
         None,
         active_root,
@@ -219,9 +233,9 @@ fn menu_panel(
         .size(Size::Fixed(width), Size::Fixed(panel_height(items)));
     for (index, item) in items.iter().enumerate() {
         if item.separator_before {
-            panel = panel.child(separator());
+            panel = panel.child(menu_separator(SEP_H));
         }
-        panel = panel.child(menu_row(
+        panel = panel.child(entry_row(
             state,
             item,
             index,
@@ -234,19 +248,7 @@ fn menu_panel(
     panel
 }
 
-fn separator() -> El {
-    let line = if t().dark {
-        Color::rgba(255, 255, 255, 25)
-    } else {
-        Color::rgba(0, 0, 0, 18)
-    };
-    col()
-        .size(Size::Grow(1.0), Size::Fixed(SEP_H))
-        .padding(Edges::xy(0.0, 6.0))
-        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line))
-}
-
-fn menu_row(
+fn entry_row(
     state: &State,
     item: &AppMenuItem,
     index: usize,
@@ -255,72 +257,25 @@ fn menu_row(
     active: Option<usize>,
     has_open_submenu: bool,
 ) -> El {
-    let highlighted = item.enabled && (active == Some(index) || is_hovered(state, &item.key));
-    let base = if item.enabled {
-        t().popover_foreground
-    } else {
-        Color::rgba(
-            t().popover_foreground.r,
-            t().popover_foreground.g,
-            t().popover_foreground.b,
-            104,
-        )
-    };
-    let shortcut_text = if item.checked {
-        "\u{2713}".to_owned()
-    } else {
-        item.shortcut.clone()
-    };
-    let shortcut_w = if shortcut_text.is_empty() {
-        0.0
-    } else {
-        text_width_px(&shortcut_text, FS_CAPTION, false) + 1.0
-    };
-    let chevron_w = if item.submenu { 22.0 } else { 0.0 };
-    let label_w = (panel_w - 2.0 * PANEL_PAD - 20.0 - shortcut_w - chevron_w - 8.0).max(40.0);
-    let shown = fit_text(&item.label, FS_BODY, label_w, false);
     let path: Vec<usize> = match root_index {
         Some(root) => vec![root, index],
         None => vec![index],
     };
-    let mut row_el = row()
-        .key(item.key.clone())
-        .role("menuitem")
-        .label(item.label.clone())
-        .access({
-            let info = AccessInfo::default().with_disabled(!item.enabled);
-            if item.submenu {
-                info.with_expanded(has_open_submenu && active == Some(index))
-            } else {
-                info
-            }
-        })
-        .focusable(item.enabled && active.is_none_or(|current| current == index))
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(El::text(shown, FS_BODY, base).size(Size::Grow(1.0), Size::Fixed(18.0)));
-    if !shortcut_text.is_empty() {
-        row_el = row_el.child(
-            El::text(shortcut_text.clone(), FS_CAPTION, dim())
-                .size(Size::Fixed(shortcut_w.ceil()), Size::Fixed(16.0)),
-        );
+    let mut entry = MenuItem::new(
+        item.key.clone(),
+        &item.label,
+        panel_w - 2.0 * PANEL_PAD,
+        ROW_H,
+        FS_SMALL,
+    )
+    .shortcut(&item.shortcut)
+    .checked(item.checked)
+    .enabled(item.enabled);
+    if let Some(current) = active {
+        entry = entry.cursor(current == index);
     }
     if item.submenu {
-        row_el = row_el.child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, base));
+        entry = entry.submenu(has_open_submenu && active == Some(index));
     }
-    if item.enabled {
-        let path_owned = path.clone();
-        row_el = row_el.on_press(move |s: &mut State| s.app_menu_click(&path_owned));
-    }
-    if highlighted {
-        row_el = row_el.fill(if t().dark {
-            fg_u8(36)
-        } else {
-            Color::rgba(0, 0, 0, 20)
-        });
-    }
-    row_el
+    entry.build(state, move |s: &mut State| s.app_menu_click(&path))
 }

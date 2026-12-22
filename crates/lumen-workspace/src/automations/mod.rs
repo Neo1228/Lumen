@@ -23,7 +23,7 @@ mod zone;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub use history::history;
+pub use history::{history, record_outcome};
 pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck, workspace_for_run};
 pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
 pub use store::{add, add_with_options, load, remove, save, set_agent, set_enabled, update};
@@ -62,7 +62,7 @@ pub struct AutomationRun {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "String", into = "String")]
 pub enum RunStatus {
-    /// The precheck passed; the prompt was launched.
+    /// Legacy: the precheck passed (older builds recorded this before launching).
     Ready,
     /// The precheck failed; the prompt was not launched.
     SkippedPrecheck,
@@ -72,6 +72,14 @@ pub enum RunStatus {
     SkippedArchived,
     /// The run could not prepare its workspace (such as a fresh worktree failed to create).
     Failed,
+    /// The precheck passed and the launch is under way; replaced by `Dispatched` or `DispatchFailed`.
+    Dispatching,
+    /// The prompt reached its agent terminal or chat.
+    Dispatched,
+    /// The launch failed after the precheck passed (workspace gone, agent would not start).
+    DispatchFailed,
+    /// The launched agent finished its work.
+    Completed,
     Other(String),
 }
 
@@ -81,6 +89,10 @@ impl RunStatus {
     const SKIPPED_SLEEPING: &'static str = "skipped_sleeping";
     const SKIPPED_ARCHIVED: &'static str = "skipped_archived";
     const FAILED: &'static str = "failed";
+    const DISPATCHING: &'static str = "dispatching";
+    const DISPATCHED: &'static str = "dispatched";
+    const DISPATCH_FAILED: &'static str = "dispatch_failed";
+    const COMPLETED: &'static str = "completed";
 
     pub fn as_str(&self) -> &str {
         match self {
@@ -89,6 +101,10 @@ impl RunStatus {
             Self::SkippedSleeping => Self::SKIPPED_SLEEPING,
             Self::SkippedArchived => Self::SKIPPED_ARCHIVED,
             Self::Failed => Self::FAILED,
+            Self::Dispatching => Self::DISPATCHING,
+            Self::Dispatched => Self::DISPATCHED,
+            Self::DispatchFailed => Self::DISPATCH_FAILED,
+            Self::Completed => Self::COMPLETED,
             Self::Other(raw) => raw,
         }
     }
@@ -102,6 +118,10 @@ impl From<String> for RunStatus {
             Self::SKIPPED_SLEEPING => Self::SkippedSleeping,
             Self::SKIPPED_ARCHIVED => Self::SkippedArchived,
             Self::FAILED => Self::Failed,
+            Self::DISPATCHING => Self::Dispatching,
+            Self::DISPATCHED => Self::Dispatched,
+            Self::DISPATCH_FAILED => Self::DispatchFailed,
+            Self::COMPLETED => Self::Completed,
             _ => Self::Other(raw),
         }
     }

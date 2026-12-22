@@ -79,7 +79,7 @@ All numbers are release builds unless marked debug. They were measured on an 11-
 | `hello --snap --scale 2` (debug, 1 weight) | 272 ms | 111–146 ms |
 | `lumen --scene home --snap --scale 2` (debug, 4 weights) | 724 / 902 / 807 ms | 230 ms warm local (debug) before the idle/launch work, 200 ms after; CI perf budgets cover startup/snap regression |
 | `lumen --scene home --tree` (debug, warm) | 150 ms | 120 ms (cards and periodic loops no longer rebuild every tick) |
-| `lumen serve` idle CPU | 0.4% local debug (`scripts/ci/perf_budget.py`, budget <= 15%) | unchanged, now measured alongside startup/large-repo budgets |
+| `lumen serve` idle CPU | 0.4% local debug (`scripts/ci/perf_budget.py`, budget <= 5%, measured as a 10 s `/proc` CPU delta on Linux) | unchanged, now measured alongside startup/large-repo budgets |
 | Terminal blink with capture / unfocused / hidden | woke every 500 ms | paused while capture, unfocused or hidden; resumes on focus, hover, search or output |
 | Full pixel gate wall time (344 scenes, 4 parallel workers) | — | about 12 s |
 | `lumen status` (release) | 13–14 ms | about the same |
@@ -129,6 +129,25 @@ All numbers are release builds unless marked debug. They were measured on an 11-
 | `panic = "abort"` | Worker jobs rely on unwinding → forbidden |
 | Fat LTO | See above |
 | `strip = "symbols"` | No saving on macOS |
+
+## Idle cost (window focused or not)
+
+| Item | Before | After |
+| --- | --- | --- |
+| OS appearance probes (`defaults` / `gsettings` / `reg.exe`) | 3 child processes every 2 s, forever, on three threads | one worker thread: at start, on window focus, then every 60 s while focused; none while unfocused |
+| Ports scan (`lsof`) | every 6 s while the app is open | focused window only; every 30 s after two identical scans; an explicit refresh is immediate |
+| Foreground-process lookup (`ps` x2) | every 5 s on the UI thread while a terminal is visible | worker `Job`, focused window only |
+| Quiet loop wake, no open source | 750 ms | 750 ms focused, 2 s unfocused |
+| Focused caret with no input | blinks forever (a full-scene present every 530 ms) | solid after five cycles (5.3 s); any caret move restarts it |
+| Disk-space check (`df`) | UI thread, every 30 min | worker `Job` |
+| Cold-transcript spill write | UI thread | worker `Job`; messages leave memory once the file is written |
+| Bot avatar and terminal thumbnail decode | UI thread, on first paint | worker (`view_jobs`); the fallback shows until it lands |
+| OS preferred language | probed before the first frame | last answer read from `os-language`, refreshed on a worker |
+| SSH remote actions, skills install / update / check / import | UI thread, 15 s to minutes | `spawn_task`; remote actions hold a 30 s overall deadline |
+
+`scripts/ci/ui_thread_guard.sh` is a ratchet over `crates/lumen-state`: a file may not gain a process spawn, `.output()`, `ureq::`, `thread::sleep` or channel `.recv()` without raising `ui_thread_guard_baseline.txt` in the same change.
+
+Open: the terminal still wakes every 200 ms while visible and quiet (the PTY reader has no event-loop wake-up to replace the poll); a hot session's chat layout still rehashes every message on a rebuild.
 
 ## Regression guards
 

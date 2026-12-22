@@ -494,13 +494,28 @@ pub fn finish(
     })
 }
 
-/// Read a bot home's tool OAuth records; a missing or corrupt file is an empty map.
+/// Read a bot home's tool OAuth records. A missing file is an empty map. A file that cannot be
+/// parsed is copied to `tool-oauth.json.corrupt` first, so the next save cannot silently wipe
+/// the other servers' sign-ins.
 #[must_use]
 pub fn load_records(home: &Path) -> BTreeMap<String, ToolOAuthRecord> {
-    std::fs::read_to_string(home.join(OAUTH_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    let path = home.join(OAUTH_FILE);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        if path.exists() {
+            lumen_core::fsutil::preserve_corrupt(&path);
+        }
+        return BTreeMap::new();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|_| {
+        lumen_core::fsutil::preserve_corrupt(&path);
+        BTreeMap::new()
+    })
+}
+
+/// Serialise read-modify-write cycles of one bot home across threads and processes.
+fn lock_records(home: &Path) -> Option<lumen_core::fsutil::FileLock> {
+    let _ = std::fs::create_dir_all(home);
+    lumen_core::fsutil::FileLock::acquire(&home.join(".tool-oauth.lock"), Duration::from_secs(3))
 }
 
 /// Save one record into the bot home's `tool-oauth.json` (owner-only) and return the map.
@@ -511,6 +526,7 @@ pub fn save_record(
     home: &Path,
     record: &ToolOAuthRecord,
 ) -> Result<BTreeMap<String, ToolOAuthRecord>, String> {
+    let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
     let mut records = load_records(home);
     records.insert(record.server.clone(), record.clone());
     std::fs::create_dir_all(home).map_err(|err| err.to_string())?;
@@ -585,6 +601,7 @@ pub fn refresh_record(
 /// # Errors
 /// The file could not be written.
 pub fn forget(home: &Path, server: &str) -> Result<(), String> {
+    let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
     let mut records = load_records(home);
     if records.remove(server).is_none() {
         return Ok(());
@@ -700,5 +717,22 @@ mod tests {
         assert!(load_records(&home).is_empty());
         // Nothing to refresh.
         assert!(refresh_record(&home, &record.server, 100, true).is_err());
+    }
+
+    #[test]
+    fn a_corrupt_file_is_kept_aside_before_the_next_save() {
+        let home = TestDir::new("tool-oauth-corrupt");
+        let path = home.join(OAUTH_FILE);
+        std::fs::write(&path, "{\"https://a.test\": {broken").expect("write");
+        assert!(load_records(&home).is_empty());
+        let record = ToolOAuthRecord {
+            server: "https://b.test/mcp".into(),
+            ..ToolOAuthRecord::default()
+        };
+        save_record(&home, &record).expect("save");
+        let kept = std::fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&path))
+            .expect("corrupt copy");
+        assert!(kept.contains("broken"));
+        assert!(load_records(&home).contains_key("https://b.test/mcp"));
     }
 }

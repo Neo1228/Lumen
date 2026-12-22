@@ -12,7 +12,8 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
-use crate::view::theme::{control_border, fg_text, muted, over, red};
+use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM};
+use crate::view::theme::{control_border, fg_text, muted, over, red, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
 /// `AgentSkillSetupPanel` (inline variant): icon tile, status pill, error, description, action.
@@ -30,8 +31,8 @@ const RECHECK_H_PX: f32 = 32.0;
 /// The status pill: `rounded-full border px-2 py-0.5 text-[11px] font-medium` with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
     let card = t().card;
-    let fill = over(Color::rgba(base.r, base.g, base.b, 26), card);
-    let border = over(Color::rgba(base.r, base.g, base.b, 102), card);
+    let fill = over(wash(base, 26), card);
+    let border = over(wash(base, 102), card);
     let w = crate::view::widgets::badge_pill_width(text, 11.0, true, 8.0, true);
     let pill = crate::view::widgets::badge_pill(
         text,
@@ -55,26 +56,17 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let ready = missing.as_ref().is_some_and(Vec::is_empty);
     // `IntegrationStatusPill`: Tailwind emerald/amber, 500 for the dot, fill and border, 300 (dark)
     // or 700 (light) for the text.
-    let dark = t().dark;
     let (pill_text, tone, base) = if ready {
         (
             tr("settings.orchestration_status_ready"),
-            if dark {
-                Color::rgb(94, 233, 181)
-            } else {
-                Color::rgb(0, 122, 85)
-            },
-            Color::rgb(0, 188, 125),
+            crate::view::brand::STATUS_READY_INK.get(),
+            crate::view::brand::STATUS_READY,
         )
     } else {
         (
             tr("settings.orchestration_status_attention"),
-            if dark {
-                Color::rgb(255, 210, 48)
-            } else {
-                Color::rgb(187, 77, 0)
-            },
-            Color::rgb(254, 154, 0),
+            crate::view::brand::STATUS_ATTENTION_INK.get(),
+            crate::view::brand::STATUS_ATTENTION,
         )
     };
     let error = missing.filter(|list| !list.is_empty()).map(|list| {
@@ -149,11 +141,11 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let head_h = head_h.max(SKILL_TILE_PX).ceil();
     let tile = row()
         .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .fill(t().background)
         .border(over(t().border, t().background), 1.0)
         .center()
-        .child(El::icon(icons::svg(AppIcon::Workflow), 20.0, fg_text()));
+        .child(El::icon(icons::svg(AppIcon::Workflow), ICON_XL, fg_text()));
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(head_h))
         .align(Align::Center)
@@ -178,32 +170,26 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let label = tr("settings.orchestration_recheck");
     let label_w = text_width_px_weight(&label, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
     let button_w = 10.0 + 14.0 + 6.0 + label_w + 10.0;
-    let recheck = row()
-        .button(key, label.clone())
-        .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
-        .radius(6.0)
-        .fill(if hovered {
-            over(
-                Color::rgba(
-                    t().accent.r,
-                    t().accent.g,
-                    t().accent.b,
-                    if t().dark { 128 } else { 255 },
-                ),
-                t().card,
-            )
+    let recheck = crate::view::widgets::press::Pressable::new(key, label.clone())
+        .rest(if hovered {
+            over(wash(t().accent, if t().dark { 128 } else { 255 }), t().card)
         } else {
             Color::TRANSPARENT
         })
-        .padding(Edges::xy(10.0, 0.0))
-        .align(Align::Center)
-        .gap(6.0)
-        .on_press(|s: &mut State| s.orchestration_recheck())
-        .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, fg_text()))
-        .child(
-            El::text(label, 14.0, fg_text())
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        .build(
+            row()
+                .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .child(El::icon(icons::svg(AppIcon::Refresh), ICON_MD, fg_text()))
+                .child(
+                    El::text(label, FS_MD, fg_text())
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                ),
+            |s: &mut State| s.orchestration_recheck(),
         );
     let height = SKILL_PAD_Y_PX
         + SKILL_TOP_PX
@@ -277,13 +263,13 @@ fn starter_card(
     }
     let tile = row()
         .size(Size::Fixed(32.0), Size::Fixed(32.0))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(t().background)
         .border(over(t().border, t().background), 1.0)
         .center()
         .child(El::icon(
             icons::svg(starter_icon(starter.id)),
-            16.0,
+            ICON_LG,
             muted(),
         ));
     let tile_col = col()
@@ -295,22 +281,24 @@ fn starter_card(
             bottom: 0.0,
         })
         .child(tile);
-    let card = row()
-        .button(key, title.clone())
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(if hovered { t().accent } else { control_fill() })
-        .border(if hovered { t().ring } else { control_border() }, 1.0)
-        .radius(8.0)
-        .padding(Edges::xy(17.0, 9.0))
-        .gap(12.0)
-        .on_press(move |s: &mut State| s.orchestration_copy_starter(index))
-        .child(tile_col)
-        .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(text_h))
-                .gap(4.0)
-                .child(title_col)
-                .child(summary_col),
+    let card = crate::view::widgets::press::Pressable::new(key, title.clone())
+        .rest(if hovered { t().accent } else { control_fill() })
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .border(if hovered { t().ring } else { control_border() }, 1.0)
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(17.0, 9.0))
+                .gap(12.0)
+                .child(tile_col)
+                .child(
+                    col()
+                        .size(Size::Fixed(text_w), Size::Fixed(text_h))
+                        .gap(4.0)
+                        .child(title_col)
+                        .child(summary_col),
+                ),
+            move |s: &mut State| s.orchestration_copy_starter(index),
         );
     (card, natural)
 }

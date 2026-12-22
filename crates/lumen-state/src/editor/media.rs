@@ -657,24 +657,29 @@ impl State {
     }
 
     /// Copy the currently displayed frame (rotated, upright) to the system clipboard as PNG.
-    /// Returns false when no image is open or no clipboard writer is available.
+    /// Returns false when no image is open. The PNG encode and the clipboard helper (`osascript`,
+    /// PowerShell, `wl-copy`) run on a worker; the outcome is reported when it lands.
     pub fn copy_viewer_image(&mut self) -> bool {
         self.image_view_sync();
         let Some((width, height, rgba)) = self.viewer_image_display_rgba() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"));
             return false;
         };
-        let Some(png) = image_decode::encode_png(width, height, &rgba) else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"));
-            return false;
-        };
-        if write_image_to_clipboard(&png) {
-            self.status = StatusMessage::success(crate::i18n::tr("state.msg.image_copied"));
-            true
-        } else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"));
-            false
-        }
+        self.spawn_task(
+            "copy image",
+            move || {
+                image_decode::encode_png(width, height, &rgba)
+                    .is_some_and(|png| write_image_to_clipboard(&png))
+            },
+            |state, copied| {
+                state.status = if copied {
+                    StatusMessage::success(crate::i18n::tr("state.msg.image_copied"))
+                } else {
+                    StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"))
+                };
+            },
+        );
+        true
     }
 }
 

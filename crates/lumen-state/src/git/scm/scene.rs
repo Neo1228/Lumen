@@ -746,6 +746,7 @@ mod depth_scenes {
         pub(crate) fn scene_scm_pr(&mut self) {
             self.scene_depth(ScmView::Changes);
             self.scm.depth.pr = Some(PrDialog {
+                base_open: false,
                 title: "Add jitter to the retry backoff".to_owned(),
                 reviewers: "mina, jun".to_owned(),
                 draft: true,

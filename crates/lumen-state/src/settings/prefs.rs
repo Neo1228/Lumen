@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
+use lumen_terminal::daemon::Program;
 use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
@@ -735,7 +736,13 @@ impl Prefs {
                     prefs
                 }
             },
-            Err(_) => Self::default(),
+            Err(_) => {
+                // Oversized or unreadable: keep it aside too, a default must not overwrite it.
+                if path.exists() {
+                    lumen_core::fsutil::preserve_corrupt(&path);
+                }
+                Self::default()
+            }
         }
     }
 
@@ -1656,22 +1663,33 @@ impl State {
                 .as_ref()
                 .map(|shell| shell.args.iter().map(String::as_str).collect())
                 .unwrap_or_default();
-            return TerminalSession::spawn_with_env_config(
-                cwd, program, &args, &env, rows, cols, config,
-            );
+            let run = Program {
+                cwd,
+                program,
+                args: &args,
+                env: &env,
+                rows,
+                cols,
+            };
+            return self.spawn_program_session(&run, false, config);
         }
         if custom.is_empty() {
-            if env.is_empty() {
-                return TerminalSession::spawn_shell_with(cwd, rows, cols, config);
-            }
-            return TerminalSession::spawn_shell_with_env_config(cwd, rows, cols, &env, config);
+            return self.spawn_shell_session(cwd, (rows, cols), &env, config);
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_env_config(cwd, custom, args, &env, rows, cols, config)
+        let run = Program {
+            cwd,
+            program: custom,
+            args,
+            env: &env,
+            rows,
+            cols,
+        };
+        self.spawn_program_session(&run, false, config)
     }
 
     /// Push the palette and history length onto running shells so a preference change shows

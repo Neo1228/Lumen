@@ -5,7 +5,8 @@ use crate::icons::AppIcon;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, FS_TINY, muted, over};
+use crate::view::theme::{FS_SMALL, FS_TINY, muted, over, wash};
+use crate::view::theme::{ICON_MD, RADIUS_MD};
 use crate::view::widgets::{drop_shadow, is_hovered};
 use lumen_framework::{AccessInfo, Live};
 
@@ -24,7 +25,7 @@ fn find_button(
     let hovered = !disabled && is_hovered(state, key);
     let color = if disabled {
         let m = muted();
-        Color::rgba(m.r, m.g, m.b, 110)
+        wash(m, 110)
     } else {
         muted()
     };
@@ -41,11 +42,11 @@ fn find_button(
             Color::TRANSPARENT
         })
         .fade_fill()
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .center()
         .child(El::icon(
             crate::icons::svg(icon),
-            14.0,
+            ICON_MD,
             if hovered {
                 t().accent_foreground
             } else {
@@ -161,12 +162,9 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .label(tr("chat.find_title"))
         .size(Size::Fixed(width), Size::Fixed(FIND_H))
         .absolute(0.0, 0.0)
-        .fill(over(
-            Color::rgba(t().popover.r, t().popover.g, t().popover.b, 242),
-            page,
-        ))
+        .fill(over(wash(t().popover, 242), page))
         .border(over(t().border, page), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)

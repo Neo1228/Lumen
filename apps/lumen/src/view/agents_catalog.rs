@@ -1,6 +1,8 @@
 //! External CLI agent catalog: the launcher overlay (installed agents, install hints, per-agent
 //! launch settings, resumable Claude/Codex sessions) and the quick-failure card.
 
+use crate::view::theme::RADIUS_XS;
+use crate::view::theme::{FS_LG, FS_MD};
 use std::fmt::Write as _;
 
 use crate::icons::AppIcon;
@@ -133,7 +135,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             col()
                 .size(Size::Grow(1.0), Size::Fixed(42.0))
                 .gap(2.0)
-                .child(El::text(title.clone(), 16.0, fg_text()).semibold().size(
+                .child(El::text(title.clone(), FS_LG, fg_text()).semibold().size(
                     Size::Fixed(text_width_px(&title, 16.0, true) + 1.0),
                     Size::Fixed(20.0),
                 ))
@@ -408,7 +410,7 @@ fn dot(color: Color) -> El {
     row()
         .size(Size::Fixed(7.0), Size::Fixed(7.0))
         .fill(color)
-        .radius(3.5)
+        .radius(RADIUS_XS)
 }
 
 fn primary_button(
@@ -420,24 +422,26 @@ fn primary_button(
 ) -> El {
     let hovered = is_hovered(state, key);
     let color = if hovered {
-        over(Color::rgba(255, 255, 255, 36), t().primary)
+        over(crate::view::brand::white(36), t().primary)
     } else {
         t().primary
     };
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(26.0))
-        .fill(color)
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(press)
-        .child(
-            El::text(label, FS_SMALL, t().primary_foreground)
-                .medium()
-                .size(
-                    Size::Fixed(text_width_px(label, FS_SMALL, true) + 1.0),
-                    Size::Fixed(16.0),
+    crate::view::widgets::press::Pressable::new(key, label)
+        .rest(color)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(26.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(
+                    El::text(label, FS_SMALL, t().primary_foreground)
+                        .medium()
+                        .size(
+                            Size::Fixed(text_width_px(label, FS_SMALL, true) + 1.0),
+                            Size::Fixed(16.0),
+                        ),
                 ),
+            press,
         )
 }
 
@@ -546,26 +550,28 @@ fn settings_card(
             &[("cli", Arg::Str(cli.name)), ("label", Arg::Str(label))],
         );
         model_row = model_row.child(
-            row()
-                .button(key, chip_name)
-                .size(Size::Fixed(chip_w), Size::Fixed(24.0))
-                .fill(if selected {
+            crate::view::widgets::press::Pressable::new(key, chip_name)
+                .rest(if selected {
                     fg_u8(ALPHA_HOVER_STRONG)
                 } else if hovered {
                     fg_u8(ALPHA_HOVER / 2)
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(if selected { t().ring } else { control_border() }, 1.0)
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(move |s: &mut State| {
-                    s.set_agent_model(&chip_id, &chosen);
-                })
-                .child(
-                    El::text(label, FS_TINY, if selected { fg_text() } else { muted() })
-                        .medium()
-                        .size(Size::Fixed(chip_w - 8.0), Size::Fixed(15.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                        .border(if selected { t().ring } else { control_border() }, 1.0)
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(label, FS_TINY, if selected { fg_text() } else { muted() })
+                                .medium()
+                                .size(Size::Fixed(chip_w - 8.0), Size::Fixed(15.0)),
+                        ),
+                    move |s: &mut State| {
+                        s.set_agent_model(&chip_id, &chosen);
+                    },
                 ),
         );
     }
@@ -804,7 +810,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                 .gap(8.0)
                 .align(Align::Center)
                 .child(dot(red()))
-                .child(El::text(title_text, 14.0, red()).semibold().size(
+                .child(El::text(title_text, FS_MD, red()).semibold().size(
                     Size::Fixed(text_width_px(&failure.name, 14.0, true) + 60.0),
                     Size::Fixed(20.0),
                 ))

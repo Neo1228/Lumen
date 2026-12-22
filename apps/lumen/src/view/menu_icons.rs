@@ -255,6 +255,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
                 }
             }
             TabAction::Reopen => &UNDO,
+            TabAction::SetColor { .. } => &CIRCLE_DOT,
+            TabAction::CopyId { .. } => &COPY,
             _ => &CLOSE,
         },
         MenuAction::ToggleWorkspaceSleep(_) | MenuAction::SleepWorkspaceNested(_) => &MOON,
@@ -305,7 +307,11 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             TerminalAction::OpenLink(_) => &EXTERNAL,
             TerminalAction::Find => &SEARCH,
             TerminalAction::Clear | TerminalAction::Reset => &ERASER,
-            TerminalAction::SetTitle => &RENAME_FIELD,
+            TerminalAction::SetTitle | TerminalAction::ClearTitle => &RENAME_FIELD,
+            TerminalAction::CopyTerminalId
+            | TerminalAction::CopyPaneId
+            | TerminalAction::CopySessionId => &COPY,
+            TerminalAction::ForkAgentSession => &FORK,
             TerminalAction::History => &HISTORY,
             TerminalAction::ToggleBroadcast => &LINK,
             TerminalAction::EqualizePanes | TerminalAction::ToggleExpandPane => &COLUMNS,

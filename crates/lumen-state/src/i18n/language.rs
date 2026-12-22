@@ -662,10 +662,9 @@ pub fn detect_system_language() -> Language {
     if let Some(language) = env_language(&["LC_ALL", "LC_MESSAGES"]) {
         return language;
     }
-    static OS: std::sync::OnceLock<Option<Language>> = std::sync::OnceLock::new();
     // Snapshot, tree and script runs are tools: they render English unless `LC_ALL` says otherwise,
     // so a picture does not depend on the machine it was taken on.
-    if let Some(language) = *OS.get_or_init(|| {
+    if let Some(language) = *OS_LANGUAGE.get_or_init(|| {
         if crate::platform::launched_headless() {
             None
         } else {
@@ -675,6 +674,35 @@ pub fn detect_system_language() -> Language {
         return language;
     }
     env_language(&["LANG", "LANGUAGE"]).unwrap_or(Language::En)
+}
+
+/// The OS preferred language, asked at most once per process.
+static OS_LANGUAGE: std::sync::OnceLock<Option<Language>> = std::sync::OnceLock::new();
+
+/// Data-directory file holding the last OS preferred-language answer (empty: none).
+const OS_LANGUAGE_CACHE: &str = "os-language";
+
+/// Desktop startup: answer the OS language from the last run's cache, so launching does not wait
+/// for the probe, and refresh the cache on a worker (a changed OS language applies on the next
+/// launch). Without a cache the first lookup probes as before.
+pub(crate) fn seed_os_language(data_dir: &std::path::Path) {
+    if env_language(&["LC_ALL", "LC_MESSAGES"]).is_some() {
+        return;
+    }
+    let path = data_dir.join(OS_LANGUAGE_CACHE);
+    if let Ok(tag) = std::fs::read_to_string(&path) {
+        let _ = OS_LANGUAGE.set(Language::from_tag(tag.trim()));
+    }
+    let dir = data_dir.to_path_buf();
+    std::thread::spawn(move || {
+        let tag = os_language().map_or("", Language::code);
+        if std::fs::create_dir_all(&dir).is_ok() {
+            // Best effort: a missing cache only means the next launch probes again.
+            std::fs::write(&path, tag).is_ok()
+        } else {
+            false
+        }
+    });
 }
 
 fn env_language(keys: &[&str]) -> Option<Language> {

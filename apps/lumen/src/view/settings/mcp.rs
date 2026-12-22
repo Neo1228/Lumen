@@ -15,6 +15,10 @@ use crate::view::settings::rows::{
     settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT};
+use crate::view::theme::{
+    ALPHA_SOFT, FS_BODY, FS_LG, FS_MD, FS_SMALL, FS_TINY, ICON_LG, ICON_XL, RADIUS_MD,
+};
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
@@ -364,24 +368,24 @@ fn catalog_pill(
 ) -> El {
     let _ = width;
     let hovered = crate::view::widgets::is_hovered(state, key);
-    crate::view::widgets::badge_pill(
-        label,
-        12.0,
-        true,
-        fg_body(),
-        if hovered {
-            crate::theme_tokens::fg_u8(24)
-        } else {
-            crate::theme_tokens::fg_u8(14)
-        },
-        None,
-        10.0,
-        26.0,
-        13.0,
-        None,
-    )
-    .button(key.to_owned(), label.to_owned())
-    .on_press(on_press)
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .frame(crate::view::widgets::badge_pill(
+            label,
+            12.0,
+            true,
+            fg_body(),
+            if hovered {
+                crate::theme_tokens::fg_u8(ALPHA_TINT)
+            } else {
+                crate::theme_tokens::fg_u8(ALPHA_SOFT)
+            },
+            None,
+            10.0,
+            26.0,
+            13.0,
+            None,
+        ))
+        .on_press(on_press)
 }
 
 fn catalog_chip(
@@ -394,26 +398,26 @@ fn catalog_chip(
 ) -> El {
     let _ = width;
     let hovered = crate::view::widgets::is_hovered(state, key);
-    crate::view::widgets::badge_pill(
-        label,
-        13.0,
-        true,
-        if selected { t().background } else { fg_body() },
-        if selected {
-            t().foreground
-        } else if hovered {
-            t().accent
-        } else {
-            crate::theme_tokens::fg_u8(14)
-        },
-        None,
-        12.0,
-        28.0,
-        14.0,
-        None,
-    )
-    .button(key.to_owned(), label.to_owned())
-    .on_press(on_press)
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .frame(crate::view::widgets::badge_pill(
+            label,
+            13.0,
+            true,
+            if selected { t().background } else { fg_body() },
+            if selected {
+                t().foreground
+            } else if hovered {
+                t().accent
+            } else {
+                crate::theme_tokens::fg_u8(ALPHA_SOFT)
+            },
+            None,
+            12.0,
+            28.0,
+            14.0,
+            None,
+        ))
+        .on_press(on_press)
 }
 
 fn catalog_entry_row(
@@ -461,51 +465,54 @@ fn catalog_entry_row(
     let row_target = existing.map(|s| s.name.clone());
     let row_id = entry.id;
     let text_w = (width - 16.0 - 40.0 - 12.0 - 64.0 - 8.0).max(60.0);
-    row()
-        .button(key, entry.name)
-        .size(Size::Fixed(width), Size::Fixed(60.0))
-        .radius(8.0)
-        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(10)))
-        .align(Align::Center)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(12.0)
-        .on_press(move |s: &mut State| {
+    crate::view::widgets::press::Pressable::new(key, entry.name).build(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(60.0))
+            .radius(RADIUS_MD)
+            .then_if(hovered, |el| {
+                el.fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+            })
+            .align(Align::Center)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(12.0)
+            .child(
+                row()
+                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .radius(RADIUS_MD)
+                    .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+                    .border(t().border, 1.0)
+                    .center()
+                    .child(El::icon(
+                        crate::icons::svg(crate::icons::AppIcon::Plug),
+                        ICON_XL,
+                        fg_body(),
+                    )),
+            )
+            .child(
+                col()
+                    .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                    .justify(Justify::Center)
+                    .gap(0.0)
+                    .child(
+                        El::text(fit_text(entry.name, 14.0, text_w, false), FS_MD, fg_text())
+                            .medium()
+                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                    )
+                    .child(
+                        El::text(fit_text(entry.line, 12.0, text_w, false), FS_SMALL, dim())
+                            .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                    ),
+            )
+            .child(action),
+        move |s: &mut State| {
             if let Some(name) = &row_target {
                 s.mcp_catalog_close();
                 s.mcp_form_open(Some(name));
             } else {
                 s.mcp_catalog_add(row_id);
             }
-        })
-        .child(
-            row()
-                .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                .radius(8.0)
-                .fill(crate::theme_tokens::fg_u8(10))
-                .border(t().border, 1.0)
-                .center()
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Plug),
-                    20.0,
-                    fg_body(),
-                )),
-        )
-        .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(36.0))
-                .justify(Justify::Center)
-                .gap(0.0)
-                .child(
-                    El::text(fit_text(entry.name, 14.0, text_w, false), 14.0, fg_text())
-                        .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                )
-                .child(
-                    El::text(fit_text(entry.line, 12.0, text_w, false), 12.0, dim())
-                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-                ),
-        )
-        .child(action)
+        },
+    )
 }
 
 /// The "Add an MCP server" catalog dialog: search, category chips, catalog rows and custom server.
@@ -534,7 +541,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         })
         .gap(8.0)
         .child(
-            El::text(tr("settings_a.mcp.add_title"), 16.0, fg_text())
+            El::text(tr("settings_a.mcp.add_title"), FS_LG, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(24.0)),
         )
@@ -543,24 +550,27 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             let label = tr_args("settings_a.mcp.added_count", &[("n", Arg::Usize(count))]);
             let view = ui.catalog_view().to_owned();
             let selected = view == "mine";
-            row()
-                .button(format!("{kp}settings.mcp.catalog.added"), label.clone())
-                .then_if(count > 0, |el| {
-                    el.size(Size::Fixed(78.0), Size::Fixed(28.0))
-                        .radius(8.0)
-                        .fill(if selected {
-                            t().accent
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .border(t().border, 1.0)
-                        .center()
-                        .on_press(move |s: &mut State| {
-                            let next = if selected { "all" } else { "mine" };
-                            s.mcp_catalog_select_view(next);
-                        })
-                        .child(El::text(label, 12.0, fg_body()).medium().fit_content())
-                })
+            crate::view::widgets::press::Pressable::new(
+                format!("{kp}settings.mcp.catalog.added"),
+                label.clone(),
+            )
+            .frame(row())
+            .then_if(count > 0, |el| {
+                el.size(Size::Fixed(78.0), Size::Fixed(28.0))
+                    .radius(RADIUS_MD)
+                    .fill(if selected {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .border(t().border, 1.0)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        let next = if selected { "all" } else { "mine" };
+                        s.mcp_catalog_select_view(next);
+                    })
+                    .child(El::text(label, FS_SMALL, fg_body()).medium().fit_content())
+            })
         })
         .child(icon_button(
             state,
@@ -593,10 +603,10 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                 })
                 .fill(crate::view::settings::fields::control_fill())
                 .border(t().border, 1.0)
-                .radius(8.0)
+                .radius(RADIUS_MD)
                 .child(El::icon(
                     crate::icons::svg(crate::icons::AppIcon::Search),
-                    16.0,
+                    ICON_LG,
                     dim(),
                 ))
                 .child(text_field(
@@ -702,7 +712,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                     tr("settings_a.mcp.added_caption"),
                     ui.entries().len()
                 ),
-                11.0,
+                FS_TINY,
                 dim(),
             )
             .semibold()
@@ -720,7 +730,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             .collect();
         if servers.is_empty() {
             list = list.child(
-                El::text(tr("settings_a.mcp.no_added"), 13.0, dim())
+                El::text(tr("settings_a.mcp.no_added"), FS_BODY, dim())
                     .size(Size::Fixed(inner_w), Size::Fixed(24.0)),
             );
         } else {
@@ -736,58 +746,61 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                     let hovered = crate::view::widgets::is_hovered(state, &key);
                     let text_w = (cell_w - 16.0 - 40.0 - 12.0 - 64.0 - 8.0).max(60.0);
                     row_el = row_el.child(
-                        row()
-                            .button(key, name.clone())
-                            .size(Size::Fixed(cell_w), Size::Fixed(row_h))
-                            .radius(8.0)
-                            .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(10)))
-                            .align(Align::Center)
-                            .padding(Edges::xy(8.0, 0.0))
-                            .gap(12.0)
-                            .on_press(move |s: &mut State| s.mcp_form_open(Some(&row_name)))
-                            .child(
-                                row()
-                                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                                    .radius(8.0)
-                                    .fill(crate::theme_tokens::fg_u8(10))
-                                    .border(t().border, 1.0)
-                                    .center()
-                                    .child(El::icon(
-                                        crate::icons::svg(crate::icons::AppIcon::Plug),
-                                        20.0,
-                                        fg_body(),
-                                    )),
-                            )
-                            .child(
-                                col()
-                                    .size(Size::Fixed(text_w), Size::Fixed(38.0))
-                                    .justify(Justify::Center)
-                                    .gap(0.0)
-                                    .child(
-                                        El::text(
-                                            fit_text(&name, 14.0, text_w, false),
-                                            14.0,
-                                            fg_text(),
+                        crate::view::widgets::press::Pressable::new(key, name.clone()).build(
+                            row()
+                                .size(Size::Fixed(cell_w), Size::Fixed(row_h))
+                                .radius(RADIUS_MD)
+                                .then_if(hovered, |el| {
+                                    el.fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+                                })
+                                .align(Align::Center)
+                                .padding(Edges::xy(8.0, 0.0))
+                                .gap(12.0)
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                                        .radius(RADIUS_MD)
+                                        .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+                                        .border(t().border, 1.0)
+                                        .center()
+                                        .child(El::icon(
+                                            crate::icons::svg(crate::icons::AppIcon::Plug),
+                                            ICON_XL,
+                                            fg_body(),
+                                        )),
+                                )
+                                .child(
+                                    col()
+                                        .size(Size::Fixed(text_w), Size::Fixed(38.0))
+                                        .justify(Justify::Center)
+                                        .gap(0.0)
+                                        .child(
+                                            El::text(
+                                                fit_text(&name, 14.0, text_w, false),
+                                                FS_MD,
+                                                fg_text(),
+                                            )
+                                            .medium()
+                                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                                         )
-                                        .medium()
-                                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                                    )
-                                    .child(
-                                        El::text(
-                                            fit_text(&detail, 12.0, text_w, false),
-                                            12.0,
-                                            dim(),
-                                        )
-                                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-                                    ),
-                            )
-                            .child(catalog_pill(
-                                state,
-                                &format!("{kp}settings.mcp.mine.action.{}", server.name),
-                                &tr("settings_a.mcp.manage"),
-                                64.0,
-                                move |s| s.mcp_form_open(Some(&name)),
-                            )),
+                                        .child(
+                                            El::text(
+                                                fit_text(&detail, 12.0, text_w, false),
+                                                FS_SMALL,
+                                                dim(),
+                                            )
+                                            .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                                        ),
+                                )
+                                .child(catalog_pill(
+                                    state,
+                                    &format!("{kp}settings.mcp.mine.action.{}", server.name),
+                                    &tr("settings_a.mcp.manage"),
+                                    64.0,
+                                    move |s| s.mcp_form_open(Some(&name)),
+                                )),
+                            move |s: &mut State| s.mcp_form_open(Some(&row_name)),
+                        ),
                     );
                 }
                 list = list.child(row_el);
@@ -828,65 +841,67 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             list = list.child(
                 El::text(
                     format!("{} · 1", tr("settings_a.mcp.chip_custom")),
-                    11.0,
+                    FS_TINY,
                     dim(),
                 )
                 .semibold()
                 .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
             );
             list = list.child(
-                row()
-                    .button(
-                        format!("{kp}settings.mcp.custom.row"),
-                        tr("settings_a.mcp.custom_server"),
-                    )
-                    .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-                    .radius(8.0)
-                    .align(Align::Center)
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(12.0)
-                    .on_press(|s: &mut State| {
+                crate::view::widgets::press::Pressable::new(
+                    format!("{kp}settings.mcp.custom.row"),
+                    tr("settings_a.mcp.custom_server"),
+                )
+                .build(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(row_h))
+                        .radius(RADIUS_MD)
+                        .align(Align::Center)
+                        .padding(Edges::xy(8.0, 0.0))
+                        .gap(12.0)
+                        .child(
+                            row()
+                                .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                                .radius(RADIUS_MD)
+                                .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+                                .border(t().border, 1.0)
+                                .center()
+                                .child(El::icon(
+                                    crate::icons::svg(crate::icons::AppIcon::Link),
+                                    ICON_XL,
+                                    fg_body(),
+                                )),
+                        )
+                        .child(
+                            col()
+                                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                                .justify(Justify::Center)
+                                .gap(0.0)
+                                .child(
+                                    El::text(tr("settings_a.mcp.custom_server"), FS_MD, fg_text())
+                                        .medium()
+                                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                                )
+                                .child(
+                                    El::text(tr("settings_a.mcp.custom_line"), FS_SMALL, dim())
+                                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                                ),
+                        )
+                        .child(catalog_pill(
+                            state,
+                            &format!("{kp}settings.mcp.custom.add"),
+                            &tr("settings_a.mcp.add"),
+                            52.0,
+                            |s: &mut State| {
+                                s.mcp_catalog_close();
+                                s.mcp_form_open(None);
+                            },
+                        )),
+                    |s: &mut State| {
                         s.mcp_catalog_close();
                         s.mcp_form_open(None);
-                    })
-                    .child(
-                        row()
-                            .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                            .radius(8.0)
-                            .fill(crate::theme_tokens::fg_u8(10))
-                            .border(t().border, 1.0)
-                            .center()
-                            .child(El::icon(
-                                crate::icons::svg(crate::icons::AppIcon::Link),
-                                20.0,
-                                fg_body(),
-                            )),
-                    )
-                    .child(
-                        col()
-                            .size(Size::Grow(1.0), Size::Fixed(36.0))
-                            .justify(Justify::Center)
-                            .gap(0.0)
-                            .child(
-                                El::text(tr("settings_a.mcp.custom_server"), 14.0, fg_text())
-                                    .medium()
-                                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
-                            )
-                            .child(
-                                El::text(tr("settings_a.mcp.custom_line"), 12.0, dim())
-                                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                            ),
-                    )
-                    .child(catalog_pill(
-                        state,
-                        &format!("{kp}settings.mcp.custom.add"),
-                        &tr("settings_a.mcp.add"),
-                        52.0,
-                        |s: &mut State| {
-                            s.mcp_catalog_close();
-                            s.mcp_form_open(None);
-                        },
-                    )),
+                    },
+                ),
             );
         } else if entries.is_empty() && !show_custom {
             list = list.child(
@@ -895,7 +910,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                         "settings_a.mcp.no_match",
                         &[("query", Arg::Str(query.trim()))],
                     ),
-                    14.0,
+                    FS_MD,
                     dim(),
                 )
                 .size(Size::Fixed(inner_w), Size::Fixed(48.0)),
@@ -904,7 +919,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             list = list.child(
                 El::text(
                     format!("{} · {}", caption, entries.len() + usize::from(show_custom)),
-                    11.0,
+                    FS_TINY,
                     dim(),
                 )
                 .semibold()
@@ -935,58 +950,64 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                 rendered += 1;
                 let _ = rendered;
                 list = list.child(
-                    row()
-                        .button(
-                            format!("{kp}settings.mcp.custom.row"),
-                            tr("settings_a.mcp.custom_server"),
-                        )
-                        .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-                        .radius(8.0)
-                        .align(Align::Center)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(12.0)
-                        .on_press(|s: &mut State| {
-                            s.mcp_catalog_close();
-                            s.mcp_form_open(None);
-                        })
-                        .child(
-                            row()
-                                .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                                .radius(8.0)
-                                .fill(crate::theme_tokens::fg_u8(10))
-                                .border(t().border, 1.0)
-                                .center()
-                                .child(El::icon(
-                                    crate::icons::svg(crate::icons::AppIcon::Link),
-                                    20.0,
-                                    fg_body(),
-                                )),
-                        )
-                        .child(
-                            col()
-                                .size(Size::Grow(1.0), Size::Fixed(36.0))
-                                .justify(Justify::Center)
-                                .gap(4.0)
-                                .child(
-                                    El::text(tr("settings_a.mcp.custom_server"), 14.0, fg_text())
+                    crate::view::widgets::press::Pressable::new(
+                        format!("{kp}settings.mcp.custom.row"),
+                        tr("settings_a.mcp.custom_server"),
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(inner_w), Size::Fixed(row_h))
+                            .radius(RADIUS_MD)
+                            .align(Align::Center)
+                            .padding(Edges::xy(8.0, 0.0))
+                            .gap(12.0)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                                    .radius(RADIUS_MD)
+                                    .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
+                                    .border(t().border, 1.0)
+                                    .center()
+                                    .child(El::icon(
+                                        crate::icons::svg(crate::icons::AppIcon::Link),
+                                        ICON_XL,
+                                        fg_body(),
+                                    )),
+                            )
+                            .child(
+                                col()
+                                    .size(Size::Grow(1.0), Size::Fixed(36.0))
+                                    .justify(Justify::Center)
+                                    .gap(4.0)
+                                    .child(
+                                        El::text(
+                                            tr("settings_a.mcp.custom_server"),
+                                            FS_MD,
+                                            fg_text(),
+                                        )
                                         .medium()
                                         .size(Size::Grow(1.0), Size::Fixed(20.0)),
-                                )
-                                .child(
-                                    El::text(tr("settings_a.mcp.custom_line"), 12.0, dim())
-                                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                                ),
-                        )
-                        .child(catalog_pill(
-                            state,
-                            &format!("{kp}settings.mcp.custom.add"),
-                            &tr("settings_a.mcp.add"),
-                            52.0,
-                            |s: &mut State| {
-                                s.mcp_catalog_close();
-                                s.mcp_form_open(None);
-                            },
-                        )),
+                                    )
+                                    .child(
+                                        El::text(tr("settings_a.mcp.custom_line"), FS_SMALL, dim())
+                                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                                    ),
+                            )
+                            .child(catalog_pill(
+                                state,
+                                &format!("{kp}settings.mcp.custom.add"),
+                                &tr("settings_a.mcp.add"),
+                                52.0,
+                                |s: &mut State| {
+                                    s.mcp_catalog_close();
+                                    s.mcp_form_open(None);
+                                },
+                            )),
+                        |s: &mut State| {
+                            s.mcp_catalog_close();
+                            s.mcp_form_open(None);
+                        },
+                    ),
                 );
             }
         }
