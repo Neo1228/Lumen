@@ -416,6 +416,25 @@ fn default_query(kind: TaskKind) -> String {
     }
 }
 
+/// Providers hidden in Settings leave the source switch, except the one being shown.
+fn visible_task_providers(state: &State) -> Vec<TaskSourceFilter> {
+    let prefs = state.pane_prefs();
+    let source = state.forge_tasks().source;
+    TaskSourceFilter::PROVIDERS
+        .into_iter()
+        .filter(|provider| {
+            *provider == source
+                || match provider {
+                    TaskSourceFilter::GitHub => prefs.task_show_github,
+                    TaskSourceFilter::GitLab => prefs.task_show_gitlab,
+                    TaskSourceFilter::Linear => prefs.task_show_linear,
+                    TaskSourceFilter::Jira => prefs.task_show_jira,
+                    TaskSourceFilter::All => true,
+                }
+        })
+        .collect()
+}
+
 /// Label of the repository scope button.
 fn scope_label(state: &State) -> String {
     let tasks = state.forge_tasks();
@@ -518,7 +537,8 @@ fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
         );
     }
     let title_w = text_width_px(&tr("forge.tasks.title"), 16.0, true).ceil() + 2.0;
-    let x = (GUTTER + title_w + 6.0 + 4.0 + 6.0 + 4.0 * 24.0 + 6.0 + 6.0)
+    let switch_w = visible_task_providers(state).len() as f32 * 24.0;
+    let x = (GUTTER + title_w + 6.0 + 4.0 + 6.0 + switch_w + 6.0 + 6.0)
         .min((main_w - GUTTER - width).max(GUTTER));
     let y = HEADER_H - 2.0;
     let scrim = row()
@@ -707,6 +727,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let source = tasks.source;
     let k = |name: &str| format!("{key_prefix}{name}");
 
+    let visible_providers = visible_task_providers(state);
     // Header band: title, source switch, project, refresh and New.
     let mut group = row()
         .key(k("tasks.provider"))
@@ -715,13 +736,16 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             "forge.tasks.source_aria",
             &[("value", Arg::Str(source.label()))],
         ))
-        .size(Size::Fixed(4.0 * 24.0 + 6.0), Size::Fixed(CONTROL_H))
+        .size(
+            Size::Fixed(visible_providers.len() as f32 * 24.0 + 6.0),
+            Size::Fixed(CONTROL_H),
+        )
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(2.0))
         .gap(0.0)
         .align(Align::Center);
-    for provider in TaskSourceFilter::PROVIDERS {
+    for provider in visible_providers.iter().copied() {
         let key = k(&format!("tasks.provider.{}", provider_key(provider)));
         let active = source == provider;
         let hovered = is_hovered(state, &key);

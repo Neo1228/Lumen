@@ -4,7 +4,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::PrTab;
 use crate::state::i18n::Arg;
-use crate::state::{AutoMerge, MergeButton, MergeTone, ReviewKind};
+use crate::state::{AutoMerge, MergeButton, MergeTone, PrEditScope, PrLifecycle, ReviewKind};
 use crate::theme_tokens::mix_alpha;
 use crate::view::forge_checks::check_tone;
 use crate::view::i18n::{tr, tr_args};
@@ -331,6 +331,22 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         )
         .on_press(|s: &mut State| s.reload_forge_pr()),
     );
+    if pr.kind == lumen_integrations::forge::TaskKind::Issue
+        && state.forge_pr_lifecycle_supported()
+        && !pr.is_busy()
+        && let Some(detail) = pr.detail.as_ref()
+    {
+        let closed = detail.pr.state.to_ascii_lowercase().contains("clos");
+        let (op, label) = if closed {
+            (PrLifecycle::Reopen, tr("git.forge.pr.reopen"))
+        } else {
+            (PrLifecycle::Close, tr("git.forge.pr.close"))
+        };
+        top = top.child(
+            header_button(state, &label, &format!("{key_prefix}pr.life.{op:?}"), None)
+                .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
+        );
+    }
     if pr
         .detail
         .as_ref()
@@ -427,14 +443,19 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                             .size(Size::Fixed(author_w), Size::Fixed(16.0)),
                     ),
             )
-            .child(branch_chip(&fit_middle(
-                &status.base_ref,
-                12.0,
-                (inner * 0.2).max(40.0),
-                false,
-            )))
-            .child(El::icon(icons::svg(AppIcon::ArrowLeft), 14.0, muted()))
-            .child(branch_chip(&head_shown));
+            .then_if(
+                !status.base_ref.is_empty() || !status.head_ref.is_empty(),
+                |el| {
+                    el.child(branch_chip(&fit_middle(
+                        &status.base_ref,
+                        12.0,
+                        (inner * 0.2).max(40.0),
+                        false,
+                    )))
+                    .child(El::icon(icons::svg(AppIcon::ArrowLeft), 14.0, muted()))
+                    .child(branch_chip(&head_shown))
+                },
+            );
         header = header.child(meta);
         fixed_h += 35.0 + 34.0;
         let mut chips: Vec<String> = Vec::new();
@@ -521,6 +542,45 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         }
         header = header.child(tabs).child(hairline(divider(), 1.0));
         fixed_h += 39.0;
+        // Tracker issues (Linear, Jira): the statuses the issue can move to.
+        if !pr.source.is_empty() && !pr.moves.is_empty() {
+            let mut bar = row()
+                .key(format!("{key_prefix}pr.moves"))
+                .size(Size::Fixed(main_w), Size::Fixed(44.0))
+                .fill(if t().dark {
+                    Color::rgba(0, 0, 0, 77)
+                } else {
+                    Color::rgba(0, 0, 0, 8)
+                })
+                .padding(Edges::xy(gutter, 0.0))
+                .align(Align::Center)
+                .gap(8.0);
+            let lead = tr("git.forge.pr.move_to");
+            let lead_w = text_width(&lead, FS_BODY, false).ceil() + 1.0;
+            bar = bar.child(
+                El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(20.0)),
+            );
+            let mut room = inner - lead_w - 8.0;
+            for (index, target) in pr.moves.iter().enumerate() {
+                let w = text_width(&target.name, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+                if w > room {
+                    break;
+                }
+                room -= w;
+                let mut button = header_button(
+                    state,
+                    &target.name,
+                    &format!("{key_prefix}pr.move.{index}"),
+                    None,
+                );
+                if !pr.is_busy() {
+                    button = button.on_press(move |s: &mut State| s.forge_tracker_move(index));
+                }
+                bar = bar.child(button);
+            }
+            header = header.child(bar).child(hairline(divider(), 1.0));
+            fixed_h += 45.0;
+        }
         // Merge bar (44px, darker band): status dot and text, merge split button.
         if is_pr {
             let status = &detail.pr;
@@ -580,8 +640,40 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
                     Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
                     Size::Fixed(20.0),
-                ))
-                .child(spacer());
+                ));
+            if state.forge_pr_lifecycle_supported() && !pr.is_busy() {
+                // Left of the spacer: ready, update branch, close/reopen while the bar has room.
+                let mut room = main_w
+                    - gutter * 2.0
+                    - 8.0
+                    - text_width(&status_text, FS_BODY, false).ceil()
+                    - 320.0;
+                let lowered = status.state.to_ascii_lowercase();
+                let mut offers: Vec<(PrLifecycle, String)> = Vec::new();
+                if !lowered.contains("merge") && !lowered.contains("clos") {
+                    if detail.draft {
+                        offers.push((PrLifecycle::Ready, tr("git.forge.pr.ready")));
+                    }
+                    if decision.status == "behind" {
+                        offers.push((PrLifecycle::UpdateBranch, tr("git.forge.pr.update_branch")));
+                    }
+                    offers.push((PrLifecycle::Close, tr("git.forge.pr.close")));
+                } else if lowered.contains("clos") {
+                    offers.push((PrLifecycle::Reopen, tr("git.forge.pr.reopen")));
+                }
+                for (op, label) in offers {
+                    let w = text_width(&label, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+                    if w > room {
+                        break;
+                    }
+                    room -= w;
+                    bar = bar.child(
+                        header_button(state, &label, &format!("{key_prefix}pr.life.{op:?}"), None)
+                            .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
+                    );
+                }
+            }
+            bar = bar.child(spacer());
             match decision.auto {
                 AutoMerge::Hidden => {}
                 AutoMerge::Available | AutoMerge::Armed(_) | AutoMerge::Disabled(_) => {
@@ -771,7 +863,7 @@ fn pr_detail_sections(
     } else {
         (width - right_w - col_gap).max(200.0)
     };
-    let (left, left_h) = conversation_left(detail, left_w, key_prefix);
+    let (left, left_h) = conversation_left(state, detail, left_w, key_prefix);
     let (right, right_h) = conversation_right(state, detail, right_w, key_prefix);
     if narrow {
         page = page.child(left).child(blank(16.0)).child(right);
@@ -796,6 +888,7 @@ fn pr_detail_sections(
 
 /// Left conversation column: description card, comments list and the comment composer.
 fn conversation_left(
+    state: &State,
     detail: &lumen_integrations::forge::PrDetail,
     width: f32,
     key_prefix: &str,
@@ -819,7 +912,18 @@ fn conversation_left(
         wrap_to_width(detail.body.trim(), 14.0, (width - 34.0).max(80.0), false)
     };
     let desc_body_h = body_lines.len().max(1) as f32 * 23.0 + 32.0;
-    let desc_h = 2.0 + 44.0 + 1.0 + desc_body_h;
+    let body_reactions = super::forge_pr_edit::reaction_bar(
+        state,
+        crate::state::ReactSpot::Body,
+        &state.forge_pr().body_reactions,
+        state.forge_pr_edit_supported(),
+        (width - 34.0).max(60.0),
+        key_prefix,
+    );
+    let react_h = body_reactions.as_ref().map_or(0.0, |(_, h)| h + 12.0);
+    let desc_h = 2.0 + 44.0 + 1.0 + desc_body_h + react_h;
+    let desc_edit =
+        super::forge_pr_edit::edit_pencil(state, PrEditScope::Description, key_prefix, 28.0);
     let mut desc = col()
         .key(format!("{key_prefix}pr.description_card"))
         .size(Size::Fixed(width), Size::Fixed(desc_h))
@@ -840,12 +944,10 @@ fn conversation_left(
                         .size(Size::Fixed(w), Size::Fixed(16.0))
                 })
                 .child(spacer())
-                .child(
-                    row()
-                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                        .center()
-                        .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, muted())),
-                ),
+                .then_if(desc_edit.is_some(), |el| match desc_edit {
+                    Some(pencil) => el.child(pencil),
+                    None => el,
+                }),
         )
         .child(
             col()
@@ -863,8 +965,21 @@ fn conversation_left(
                 );
             }
             body_col
+        })
+        .then_if(body_reactions.is_some(), |el| match body_reactions {
+            Some((bar, bar_h)) => el.child(
+                row()
+                    .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
+                    .padding(edges(16.0, 0.0, 16.0, 12.0))
+                    .child(bar),
+            ),
+            None => el,
         });
     desc = desc.size(Size::Fixed(width), Size::Fixed(desc_h));
+    let (desc, desc_h) = match super::forge_pr_edit::description_editor(state, width, key_prefix) {
+        Some(editor) => editor,
+        None => (desc, desc_h),
+    };
     column = column.child(desc);
     total_h += desc_h;
     parts += 1.0;
@@ -912,7 +1027,7 @@ fn conversation_left(
             ))
             .gap(8.0);
         for (index, comment) in detail.comments.iter().enumerate() {
-            list = list.child(comment_block(comment, index, width, key_prefix));
+            list = list.child(comment_block(state, comment, index, width, key_prefix));
         }
         let list_h: f32 = list
             .children
@@ -991,13 +1106,19 @@ fn conversation_right(
     let mut heights: Vec<f32> = Vec::new();
 
     // Assignees.
+    let assignees_editor =
+        super::forge_pr_edit::list_editor(state, PrEditScope::Assignees, width, key_prefix);
     let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
     assignees = assignees.child(section_heading(
         &format!("{key_prefix}pr.assignees_heading"),
         &tr("git.forge.pr.assignees"),
         width,
+        super::forge_pr_edit::edit_pencil(state, PrEditScope::Assignees, key_prefix, 20.0),
     ));
-    if detail.assignees.is_empty() {
+    let assignees_editor_h = assignees_editor.as_ref().map(|(_, h)| *h);
+    if let Some((editor, _)) = assignees_editor {
+        assignees = assignees.child(editor);
+    } else if detail.assignees.is_empty() {
         assignees = assignees.child(
             El::text(tr("git.forge.pr.no_assignees"), FS_BODY, muted())
                 .fit_content()
@@ -1017,7 +1138,9 @@ fn conversation_right(
         }
         assignees = assignees.child(list);
     }
-    let assignees_h = if detail.assignees.is_empty() {
+    let assignees_h = if let Some(editor_h) = assignees_editor_h {
+        20.0 + 6.0 + editor_h
+    } else if detail.assignees.is_empty() {
         20.0 + 6.0 + 20.0
     } else {
         20.0 + 6.0
@@ -1027,14 +1150,20 @@ fn conversation_right(
     column = column.child(assignees.size(Size::Fixed(width), Size::Fixed(assignees_h)));
     heights.push(assignees_h);
 
-    // Reviewers.
+    // Reviewers (pull requests only).
+    let reviewers_editor =
+        super::forge_pr_edit::list_editor(state, PrEditScope::Reviewers, width, key_prefix);
     let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
     reviewers = reviewers.child(section_heading(
         &format!("{key_prefix}pr.reviewers_heading"),
         &tr("forge.pr.reviewers.heading"),
         width,
+        super::forge_pr_edit::edit_pencil(state, PrEditScope::Reviewers, key_prefix, 20.0),
     ));
-    if detail.reviewers.is_empty() {
+    let reviewers_editor_h = reviewers_editor.as_ref().map(|(_, h)| *h);
+    if let Some((editor, _)) = reviewers_editor {
+        reviewers = reviewers.child(editor);
+    } else if detail.reviewers.is_empty() {
         reviewers = reviewers.child(
             El::text(tr("forge.pr.reviewers.none"), FS_BODY, muted())
                 .fit_content()
@@ -1073,15 +1202,76 @@ fn conversation_right(
         }
         reviewers = reviewers.child(list);
     }
-    let reviewers_h = if detail.reviewers.is_empty() {
+    let reviewers_h = if let Some(editor_h) = reviewers_editor_h {
+        20.0 + 6.0 + editor_h
+    } else if detail.reviewers.is_empty() {
         20.0 + 6.0 + 20.0
     } else {
         20.0 + 6.0
             + detail.reviewers.len() as f32 * 24.0
             + detail.reviewers.len().saturating_sub(1) as f32 * 6.0
     };
-    column = column.child(reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)));
-    heights.push(reviewers_h);
+    if state.forge_pr().kind == lumen_integrations::forge::TaskKind::PullRequest {
+        column = column.child(reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)));
+        heights.push(reviewers_h);
+    }
+
+    // Labels.
+    let labels_editor =
+        super::forge_pr_edit::list_editor(state, PrEditScope::Labels, width, key_prefix);
+    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    labels = labels.child(section_heading(
+        &format!("{key_prefix}pr.labels_heading"),
+        &tr("git.forge.pr.labels"),
+        width,
+        super::forge_pr_edit::edit_pencil(state, PrEditScope::Labels, key_prefix, 20.0),
+    ));
+    let label_rows = labels_wrap(&detail.labels, width);
+    let labels_h = if let Some((editor, editor_h)) = labels_editor {
+        labels = labels.child(editor);
+        20.0 + 6.0 + editor_h
+    } else if detail.labels.is_empty() {
+        labels = labels.child(
+            El::text(tr("git.forge.pr.no_labels"), FS_BODY, muted())
+                .fit_content()
+                .height(Size::Fixed(20.0)),
+        );
+        20.0 + 6.0 + 20.0
+    } else {
+        let rows = label_rows.len() as f32;
+        let mut list = col()
+            .key(format!("{key_prefix}pr.labels"))
+            .role("list")
+            .label(tr("git.forge.pr.labels"))
+            .gap(6.0);
+        for (index, names) in label_rows.iter().enumerate() {
+            let mut line_el = row().size(Size::Fixed(width), Size::Fixed(22.0)).gap(6.0);
+            for (offset, name) in names.iter().enumerate() {
+                let shown = fit_text(name, FS_TINY, width - 14.0, false);
+                let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+                line_el = line_el.child(
+                    row()
+                        .key(format!("{key_prefix}pr.label.{}", index * 1000 + offset))
+                        .role("listitem")
+                        .label(name.clone())
+                        .size(Size::Fixed(w), Size::Fixed(22.0))
+                        .fill(over(t().input, canvas()))
+                        .border(divider(), 1.0)
+                        .radius(11.0)
+                        .center()
+                        .child(
+                            El::text(shown, FS_TINY, fg_text())
+                                .size(Size::Fixed(w - 14.0), Size::Fixed(16.0)),
+                        ),
+                );
+            }
+            list = list.child(line_el);
+        }
+        labels = labels.child(list);
+        20.0 + 6.0 + rows * 22.0 + (rows - 1.0).max(0.0) * 6.0
+    };
+    column = column.child(labels.size(Size::Fixed(width), Size::Fixed(labels_h)));
+    heights.push(labels_h);
 
     // Checks card.
     let card_w = width;
@@ -1098,7 +1288,9 @@ fn conversation_right(
     } else {
         (12.0 + 12.0 + 4.0 + text_width(&rerun_label, FS_TINY, true).ceil() + 12.0).ceil()
     };
-    let header_col_w = (card_w - 2.0 - 24.0 - 16.0 - 10.0 - 24.0 - 10.0 - rerun_w - 10.0).max(40.0);
+    let rerun_gap = if can_rerun { 10.0 } else { 0.0 };
+    let header_col_w =
+        (card_w - 2.0 - 24.0 - 16.0 - 10.0 - 24.0 - 10.0 - rerun_w - rerun_gap).max(40.0);
     let summary_shown = fit_text(&summary_label, FS_TINY, header_col_w, false);
     let mut card = col()
         .key(format!("{key_prefix}pr.checks_card"))
@@ -1148,7 +1340,7 @@ fn conversation_right(
                         .on_press(|s: &mut State| s.reload_forge_pr())
                         .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, muted())),
                 )
-                .child({
+                .then_if(can_rerun, |el| {
                     let mut rerun = row()
                         .button(format!("{key_prefix}pr.side.rerun"), rerun_label.clone())
                         .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
@@ -1157,7 +1349,7 @@ fn conversation_right(
                         .gap(4.0)
                         .align(Align::Center)
                         .padding(Edges::xy(6.0, 0.0))
-                        .on_press(|s: &mut State| s.reload_forge_pr())
+                        .on_press(|s: &mut State| s.forge_pr_lifecycle(PrLifecycle::RerunChecks))
                         .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, fg_text()));
                     if !rerun_icon_only {
                         let lw = text_width(&rerun_label, FS_TINY, true).ceil() + 2.0;
@@ -1167,7 +1359,7 @@ fn conversation_right(
                                 .size(Size::Fixed(lw), Size::Fixed(16.0)),
                         );
                     }
-                    rerun
+                    el.child(rerun)
                 }),
         )
         .child(
@@ -1233,8 +1425,27 @@ fn conversation_right(
     (column, h)
 }
 
-/// Uppercase 11px section heading with a right-aligned edit pencil.
-fn section_heading(key: &str, label: &str, width: f32) -> El {
+/// Label names laid out in rows of chips that fit `width`.
+fn labels_wrap(labels: &[String], width: f32) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut used = 0.0_f32;
+    for name in labels {
+        let shown = fit_text(name, FS_TINY, (width - 14.0).max(20.0), false);
+        let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+        if rows.is_empty() || used + w > width {
+            rows.push(Vec::new());
+            used = 0.0;
+        }
+        used += w + 6.0;
+        if let Some(last) = rows.last_mut() {
+            last.push(name.clone());
+        }
+    }
+    rows
+}
+
+/// Uppercase 11px section heading with a right-aligned edit pencil (when the page is editable).
+fn section_heading(key: &str, label: &str, width: f32, edit: Option<El>) -> El {
     let upper = label.to_uppercase();
     let upper_w = text_width(&upper, FS_TINY, true).ceil() + 2.0;
     row()
@@ -1248,7 +1459,10 @@ fn section_heading(key: &str, label: &str, width: f32) -> El {
                 .size(Size::Fixed(upper_w), Size::Fixed(16.0)),
         )
         .child(spacer())
-        .child(El::icon(icons::svg(AppIcon::Pencil), 13.0, muted()))
+        .then_if(edit.is_some(), |el| match edit {
+            Some(pencil) => el.child(pencil),
+            None => el,
+        })
 }
 
 /// 24px avatar + login row for assignees.
@@ -1355,6 +1569,7 @@ pub(super) fn short_stamp(raw: &str) -> String {
 }
 
 fn comment_block(
+    state: &State,
     comment: &lumen_integrations::forge::CommentItem,
     index: usize,
     width: f32,
@@ -1378,11 +1593,15 @@ fn comment_block(
     };
     let lines = wrap_to_width(&comment.body, 14.0, (width - 34.0).max(80.0), false);
     let body_h = lines.len().max(1) as f32 * 23.0 + 32.0;
-    let react_h = if comment.reactions.is_empty() {
-        0.0
-    } else {
-        32.0
-    };
+    let reactions = super::forge_pr_edit::reaction_bar(
+        state,
+        crate::state::ReactSpot::Comment(index),
+        &comment.reactions,
+        state.forge_pr_edit_supported() && !comment.url.is_empty(),
+        (width - 34.0).max(60.0),
+        key_prefix,
+    );
+    let react_h = reactions.as_ref().map_or(0.0, |(_, h)| h + 12.0);
     let total_h = 2.0 + 44.0 + 1.0 + body_h + react_h;
     let mut card = col()
         .key(format!("{key_prefix}pr.comment.{index}"))
@@ -1425,13 +1644,13 @@ fn comment_block(
             }
             body
         });
-    if !comment.reactions.is_empty() {
+    if let Some((bar, bar_h)) = reactions {
         card = card.child(
             row()
                 .key(format!("{key_prefix}pr.comment_reactions.{index}"))
-                .size(Size::Fixed(width - 2.0), Size::Fixed(react_h))
-                .padding(Edges::xy(16.0, 6.0))
-                .child(super::forge_pr_files::reaction_chips(&comment.reactions)),
+                .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
+                .padding(edges(16.0, 0.0, 16.0, 12.0))
+                .child(bar),
         );
     }
     card

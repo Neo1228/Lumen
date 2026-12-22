@@ -36,6 +36,7 @@ use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
+pub(crate) use self::actions::LINK_MENU_KEY;
 pub use self::actions::TerminalAction;
 pub use self::floating::FloatingBounds;
 pub(crate) use self::floating::FloatingTerminalState;
@@ -739,6 +740,29 @@ impl State {
         terminal.view_offset() != before
     }
 
+    /// Jump the view back to the live screen when the user types and the setting is on.
+    pub(super) fn terminal_snap_to_bottom(&mut self) {
+        if !self.pane_prefs().terminal_scroll_on_input {
+            return;
+        }
+        if let Some(session) = self.term.session.as_mut()
+            && session.view_offset() > 0
+        {
+            session.scroll_to_bottom();
+            self.term.dirty = true;
+        }
+    }
+
+    /// Selected terminal text as it goes on the clipboard: with "trim indentation on copy" the
+    /// leading whitespace every non-blank line shares is removed.
+    pub(crate) fn terminal_copy_payload(&self, text: String) -> String {
+        if self.pane_prefs().terminal_trim_indent_copy {
+            trim_shared_indent(&text)
+        } else {
+            text
+        }
+    }
+
     pub(super) fn terminal_send(&mut self, bytes: &[u8]) {
         self.sync_terminal_pane();
         if let Some(terminal) = self.term.session.as_mut() {
@@ -805,6 +829,7 @@ impl State {
             .and_then(TerminalSession::selected_text);
         match selected {
             Some(text) => {
+                let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     crate::i18n::tr_args(
@@ -914,6 +939,12 @@ impl State {
     /// bracketed when the program asked for it.
     pub(super) fn terminal_text(&mut self, text: &str) {
         self.term.preedit.clear();
+        self.terminal_snap_to_bottom();
+        // A JIS keyboard's yen key types U+00A5; shells want the backslash it stands for.
+        if self.pane_prefs().terminal_jis_yen && matches!(text, "\u{a5}" | "\u{ffe5}") {
+            self.terminal_send(b"\\");
+            return;
+        }
         let is_paste = text.chars().nth(1).is_some() || text.contains(['\n', '\r']);
         if is_paste {
             if text.contains(['\n', '\r']) {
@@ -981,6 +1012,28 @@ impl State {
         bells
     }
 
+    /// Status line and bell record for a terminal bell.
+    fn announce_terminal_bell(&mut self, focused: bool) {
+        if !focused {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
+        }
+        if !focused || !self.window_focused() {
+            let detail = self
+                .terminal_cwd_label()
+                .map(|cwd| {
+                    crate::i18n::tr_args(
+                        "state.msg.bell_in_cwd",
+                        &[(
+                            "cwd",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
+                        )],
+                    )
+                })
+                .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
+            self.record_terminal_bell(&detail);
+        }
+    }
+
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         if self.term.session.is_none()
@@ -1035,7 +1088,21 @@ impl State {
         let focused = self.terminal_input_active();
         let sync_focus = self.term.focus_reported != Some(focused);
         self.term.focus_reported = Some(focused);
+        let allow_osc52 = self.pane_prefs().terminal_allow_osc52;
+        let render = {
+            let prefs = self.pane_prefs();
+            lumen_terminal::terminal::RenderOptions {
+                bold_bright: prefs.terminal_bold_bright,
+                // Automatic keeps text readable (3:1); Custom asks for AA body text (4.5:1).
+                min_contrast: match prefs.terminal_contrast {
+                    0 => 3.0,
+                    2 => 4.5,
+                    _ => 0.0,
+                },
+            }
+        };
         if let Some(terminal) = self.term.session.as_mut() {
+            terminal.set_render_options(render);
             terminal.set_default_colors(defaults);
             terminal.set_colors(colors);
             if sync_focus {
@@ -1048,7 +1115,7 @@ impl State {
             }
             for text in terminal.take_clipboard() {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
-                if self.clipboard.set_text(&text) {
+                if allow_osc52 && self.clipboard.set_text(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
@@ -1067,24 +1134,7 @@ impl State {
             self.term.bell_serial = self.term.bell_serial.wrapping_add(1);
             changed = true;
             self.term.dirty = true;
-            if !focused {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
-            }
-            if !focused || !self.window_focused() {
-                let detail = self
-                    .terminal_cwd_label()
-                    .map(|cwd| {
-                        crate::i18n::tr_args(
-                            "state.msg.bell_in_cwd",
-                            &[(
-                                "cwd",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
-                            )],
-                        )
-                    })
-                    .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
-                self.record_terminal_bell(&detail);
-            }
+            self.announce_terminal_bell(focused);
         }
         if changed {
             self.refresh_search_on_output();

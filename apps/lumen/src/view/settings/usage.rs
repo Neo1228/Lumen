@@ -29,7 +29,7 @@ fn source_description(source: Source) -> &'static str {
 
 fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabled: bool) -> El {
     let title = source.label();
-    let description = source_description(source);
+    let description = tr(source_description(source));
     let control = switch_control_with(
         state,
         &format!("{kp}settings.usage.source.{}", source.as_str()),
@@ -38,7 +38,7 @@ fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabl
         move |s: &mut State, on: bool| s.set_agent_history_source(source, on),
     );
     let _ = kp;
-    settings_control_row(cols, title, description, control, 36.0, 20.0)
+    settings_control_row(cols, title, &description, control, 36.0, 20.0)
 }
 
 fn format_tokens(count: u64) -> String {
@@ -165,6 +165,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     let limits = state.agent_history_limits();
     let notice = state.agent_history_notice().to_owned();
     let mut rows: Vec<El> = Vec::new();
+    let analytics = state.pane_prefs().usage_analytics;
     let signed_in = state.pane_prefs().share_signed_in;
     rows.push(settings_group_marker_desc(
         "settings_a.usage.account_title",
@@ -312,7 +313,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             "usage-first-agent",
             settings_info_row("settings_a.usage.first_agent", String::new()),
         ));
-    } else {
+    } else if analytics {
         rows.push(settings_info_row(
             "settings_a.usage.analytics",
             tr_args(
@@ -376,31 +377,48 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         "Totals from enabled external agents, priced per model where a price is known.",
     ));
     let cache_percent = (usage.cache_share * 100.0).round() as i64;
-    rows.push(settings_info_row(
-        "Total usage",
-        format!(
-            "{} tokens · {} estimated · {} active days · {}% cached",
-            format_tokens(usage.totals.total()),
-            format_usd(usage.cost_usd),
-            usage.active_days,
-            cache_percent
-        ),
-    ));
-    if !usage.unpriced_models.is_empty() {
+    if !analytics {
         rows.push(settings_info_row(
-            "Unpriced models",
-            format!("Cost excludes: {}", usage.unpriced_models.join(", ")),
+            "settings_a.usage.analytics",
+            tr("settings_a.usage.analytics_off"),
+        ));
+    } else {
+        rows.push(settings_info_row(
+            "Total usage",
+            format!(
+                "{} {} · {} {} · {} {} · {}% {}",
+                format_tokens(usage.totals.total()),
+                tr("tokens"),
+                format_usd(usage.cost_usd),
+                tr("estimated"),
+                usage.active_days,
+                tr("active days"),
+                cache_percent,
+                tr("cached")
+            ),
         ));
     }
-    for provider in &usage.providers {
+    if analytics && !usage.unpriced_models.is_empty() {
+        rows.push(settings_info_row(
+            "Unpriced models",
+            format!(
+                "{}: {}",
+                tr("Cost excludes"),
+                usage.unpriced_models.join(", ")
+            ),
+        ));
+    }
+    for provider in usage.providers.iter().filter(|_| analytics) {
         rows.push(settings_info_row(
             "Provider usage",
             format!(
-                "{} · {} tokens · {} · {} events",
+                "{} · {} {} · {} · {} {}",
                 provider.source.label(),
                 format_tokens(provider.tokens.total()),
+                tr("tokens"),
                 format_usd(provider.cost_usd),
-                provider.events
+                provider.events,
+                tr("events")
             ),
         ));
     }
@@ -435,6 +453,5 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             ),
         ));
     }
-    let _ = tr;
     rows
 }

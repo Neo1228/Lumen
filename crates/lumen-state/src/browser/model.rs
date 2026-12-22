@@ -45,6 +45,26 @@ pub struct BrowserBookmark {
     pub title: String,
 }
 
+/// A tab Memory Saver unloaded: the page is closed in the browser and comes back from its URL
+/// when selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrozenTab {
+    /// Synthetic id shown in the tab list (`frozen:<n>`).
+    pub id: String,
+    pub url: String,
+    pub title: String,
+}
+
+/// A web link waiting for the "Ask each time" answer.
+#[derive(Clone, Debug)]
+pub struct LinkAsk {
+    pub url: String,
+    /// Opens `url` in the system browser.
+    pub opener: fn(&str) -> bool,
+    /// Keep the answer as the link routing setting.
+    pub remember: bool,
+}
+
 /// State shown by the browser panel and driven by browser worker tasks.
 #[derive(Clone, Debug)]
 pub struct BrowserUi {
@@ -124,6 +144,31 @@ pub struct BrowserUi {
     pub popup_seen: u64,
     /// A popup the panel is waiting to see as a tab.
     pub popup_wait: Option<PopupWait>,
+    /// Sequence number of the last page probe this panel reacted to.
+    pub probe_seen: u64,
+    /// Window point of a right click whose page probe has not come back yet.
+    pub probe_wait: Option<(f32, f32)>,
+    /// What the open page context menu was opened on.
+    pub page_menu: Option<lumen_integrations::browser::PageProbe>,
+    /// Zoom the user chose per origin; other sites use the default zoom setting.
+    pub zoom_sites: std::collections::BTreeMap<String, u16>,
+    /// Origin the current zoom was resolved for.
+    pub zoom_origin: String,
+    /// When each tab was last the page in view (Memory Saver).
+    pub tab_viewed: std::collections::BTreeMap<String, std::time::Instant>,
+    /// Tabs Memory Saver unloaded, newest last.
+    pub frozen_tabs: Vec<FrozenTab>,
+    pub frozen_seq: u32,
+    /// Last Memory Saver pass.
+    pub memory_checked: Option<std::time::Instant>,
+    /// Link waiting for the "Ask each time" answer.
+    pub link_ask: Option<LinkAsk>,
+    /// Sequence number of the last opened tab this panel reacted to.
+    pub tab_opened_seen: u64,
+    /// The next tab the browser opens is for the user: select it once it is listed.
+    pub tab_open_follow: bool,
+    /// A tab opened for the user that is not in the list yet.
+    pub tab_open_wait: Option<String>,
 }
 
 /// A window the page opened, until its tab shows up in the browser's tab list.
@@ -207,6 +252,19 @@ impl Default for BrowserUi {
             pick: None,
             popup_seen: 0,
             popup_wait: None,
+            probe_seen: 0,
+            probe_wait: None,
+            page_menu: None,
+            zoom_sites: std::collections::BTreeMap::new(),
+            zoom_origin: String::new(),
+            tab_viewed: std::collections::BTreeMap::new(),
+            frozen_tabs: Vec::new(),
+            frozen_seq: 0,
+            memory_checked: None,
+            link_ask: None,
+            tab_opened_seen: 0,
+            tab_open_follow: false,
+            tab_open_wait: None,
         }
     }
 }

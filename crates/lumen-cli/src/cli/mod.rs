@@ -10,6 +10,7 @@ mod ask;
 mod control;
 #[cfg(test)]
 mod control_tests;
+mod emulator;
 mod file;
 mod git;
 mod groups;

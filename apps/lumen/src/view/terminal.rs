@@ -742,10 +742,10 @@ fn terminal_toolbar(
         })
         .then_if(!tight, |row_el| {
             row_el
-                .child(
+                .children(state.floating_terminal_enabled().then(|| {
                     floating_toggle_button(state, key_prefix)
-                        .on_press(|s: &mut State| s.toggle_floating_terminal()),
-                )
+                        .on_press(|s: &mut State| s.toggle_floating_terminal())
+                }))
                 .child(
                     icon_button(
                         state,

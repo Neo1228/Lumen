@@ -286,7 +286,8 @@ pub(in crate::view) fn mini_button(
     width: f32,
     toast_hovered: bool,
 ) -> El {
-    let w = width.max(super::fit_path::text_width(label, FS_MICRO, true) + 12.0);
+    let label_w = super::fit_path::text_width(label, FS_MICRO, true);
+    let w = width.max(label_w + 12.0);
     let fill = if toast_hovered {
         mix_alpha(t().input, 60.0, t().input.a)
     } else if active {
@@ -311,7 +312,7 @@ pub(in crate::view) fn mini_button(
         .child(
             El::text(label, FS_MICRO, ink)
                 .medium()
-                .size(Size::Fixed(w), Size::Fixed(14.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(14.0)),
         )
 }
 

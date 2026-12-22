@@ -37,6 +37,9 @@ pub(crate) struct TerminalPointer {
     pub(super) autoscroll: i32,
     /// Where the last press landed in window coordinates (selection extends from there).
     last_press: Option<(f32, f32)>,
+    /// Link under a plain single press and where it landed: a release at the same spot is a
+    /// click on the link (Settings > Browser > Plain click).
+    press_link: Option<(String, (f32, f32))>,
 }
 
 /// A pointer position as a cell: `row` may be outside the screen while dragging.
@@ -123,9 +126,18 @@ impl State {
                 .as_ref()
                 .and_then(|s| s.link_at(row, hit.col))
         {
-            self.terminal_open_link(&link.target);
+            self.terminal_open_link_with(&link.target, mods.shift);
             return true;
         }
+        self.term.pointer.press_link = if clicks == 1 {
+            self.term
+                .session
+                .as_ref()
+                .and_then(|s| s.link_at(row, hit.col))
+                .map(|link| (link.target, (x, y)))
+        } else {
+            None
+        };
         let Some(session) = self.term.session.as_ref() else {
             return false;
         };
@@ -200,6 +212,13 @@ impl State {
             None => {}
         }
         let inside = grid.area().contains(x, y);
+        if inside
+            && self.pane_prefs().terminal_focus_follows_mouse
+            && !self.terminal_input_active()
+            && self.term.pointer.drag.is_none()
+        {
+            self.set_focus(crate::types::FocusArea::Terminal);
+        }
         let cell = inside.then_some((hit.row, hit.col));
         if self.term.pointer.last_cell == cell {
             return false;
@@ -241,6 +260,7 @@ impl State {
                 .as_ref()
                 .and_then(TerminalSession::selected_text);
             if let Some(text) = selected.filter(|text| !text.is_empty()) {
+                let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 if self.clipboard_set(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
@@ -252,6 +272,9 @@ impl State {
                     ));
                 }
             }
+        }
+        if drag == Drag::Select {
+            self.terminal_plain_click_link(x, y);
         }
         if drag != Drag::Report {
             return;
@@ -322,12 +345,73 @@ impl State {
         true
     }
 
+    /// A release where a plain press landed on a link, without a drag: do what the Plain click
+    /// setting says (actions menu, open the link, or nothing beyond the selection).
+    fn terminal_plain_click_link(&mut self, x: f32, y: f32) {
+        let Some((target, (px, py))) = self.term.pointer.press_link.take() else {
+            return;
+        };
+        if (x - px).abs() > 3.0 || (y - py).abs() > 3.0 {
+            return;
+        }
+        match self.pane_prefs().browser_plain_click {
+            0 => self.terminal_open_link_menu(x, y, target),
+            1 => self.terminal_open_link_with(&target, false),
+            _ => {}
+        }
+    }
+
+    /// A middle click on a web link in the terminal (Settings > Browser > Middle click). True
+    /// when it was handled; other middle clicks fall through to the tab handling.
+    pub fn terminal_middle_click(&mut self, x: f32, y: f32) -> bool {
+        let setting = self.pane_prefs().browser_middle_click;
+        if setting >= 2 {
+            return false;
+        }
+        self.sync_terminal_pane();
+        let Some(grid) = self.terminal_grid_if_live() else {
+            return false;
+        };
+        if !grid.area().contains(x, y) {
+            return false;
+        }
+        let hit = grid_cell(&grid, x, y);
+        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.term.session.as_ref()) else {
+            return false;
+        };
+        if session.modes().reports_mouse() {
+            return false;
+        }
+        let Some(target) = session.link_at(row, hit.col).map(|link| link.target) else {
+            return false;
+        };
+        let lower = target.to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return false;
+        }
+        if setting == 0 {
+            self.terminal_open_link_menu(x, y, target);
+        } else {
+            self.terminal_open_link_with(&target, false);
+        }
+        true
+    }
+
     /// Open a clicked link: web links in the browser, `file://` in the Lumen viewer. Other
     /// schemes (a program can write any OSC 8 target) are refused.
     pub(crate) fn terminal_open_link(&mut self, target: &str) {
+        self.terminal_open_link_with(target, false);
+    }
+
+    /// [`Self::terminal_open_link`] for a click made with Shift held (`shift_held`).
+    pub(crate) fn terminal_open_link_with(&mut self, target: &str, shift_held: bool) {
         let lower = target.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
-            let opened = (self.term.link_opener)(target);
+            let opened = self.open_web_link(target, self.term.link_opener, shift_held);
+            if self.browser_ui.link_ask.is_some() {
+                // The "Ask each time" dialog is open; its answer reports the result.
+                return;
+            }
             self.status = StatusMessage::from(if opened {
                 crate::i18n::tr_args(
                     "state.msg.opened_target",

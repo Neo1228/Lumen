@@ -170,6 +170,8 @@ pub struct AutomationDraft {
     pub timezone: String,
     pub catchup: CatchUp,
     pub fresh_worktree: bool,
+    /// Agent CLI id that runs the prompt; empty runs it in a Lumen chat.
+    pub agent: String,
     pub field: AutomationField,
     pub error: Option<String>,
 }
@@ -191,6 +193,7 @@ impl AutomationDraft {
             timezone: "UTC".to_owned(),
             catchup: CatchUp::Skip,
             fresh_worktree: false,
+            agent: String::new(),
             field: AutomationField::Name,
             error: None,
         }
@@ -452,6 +455,7 @@ impl State {
         draft.time = field(&format_time(hour, minute));
         draft.custom = field(&cron);
         draft.fresh_worktree = item.fresh_worktree;
+        draft.agent = item.agent.clone();
         self.pages.automations.editor = Some(draft);
         self.pages.automations.selected = Some(item.id);
     }
@@ -569,6 +573,7 @@ impl State {
         let precheck = draft.precheck.text().to_owned();
         let schedule = draft.schedule_text();
         let fresh = draft.fresh_worktree;
+        let agent = draft.agent.clone();
         let editing = draft.id.clone();
         let result = match &editing {
             Some(id) => lumen_workspace::automations::update(
@@ -591,7 +596,9 @@ impl State {
                 fresh,
             ),
         }
-        .and_then(|item| {
+        .and_then(|mut item| {
+            lumen_workspace::automations::set_agent(&mut self.automations, &item.id, &agent)?;
+            item.agent = agent.clone();
             lumen_workspace::automations::save(&self.automations)?;
             Ok(item)
         });
@@ -816,6 +823,7 @@ impl State {
                 enabled: true,
                 last_run_unix: Some(now - 7 * 3600),
                 fresh_worktree: true,
+                agent: String::new(),
             },
             Automation {
                 id: "triage-issues".to_owned(),
@@ -827,6 +835,7 @@ impl State {
                 enabled: true,
                 last_run_unix: Some(now - 42 * 60),
                 fresh_worktree: false,
+                agent: String::new(),
             },
             Automation {
                 id: "weekly-release-notes".to_owned(),
@@ -838,6 +847,7 @@ impl State {
                 enabled: false,
                 last_run_unix: Some(now - 3 * 86_400),
                 fresh_worktree: false,
+                agent: String::new(),
             },
         ];
         if items.iter().all(|item| item.id != "flaky-test-sweep") {
@@ -851,6 +861,7 @@ impl State {
                 enabled: false,
                 last_run_unix: None,
                 fresh_worktree: true,
+                agent: String::new(),
             });
         }
         let _ = std::fs::create_dir_all(&self.data_dir);
@@ -859,61 +870,7 @@ impl State {
             items,
         };
         let _ = lumen_workspace::automations::save(&self.automations);
-        let run = |id: &str, started: u64, status: &str, detail: &str| {
-            serde_json::json!({
-                "automation_id": id,
-                "started_unix": started,
-                "status": status,
-                "detail": detail,
-            })
-            .to_string()
-        };
-        let lines = [
-            run(
-                "nightly-audit",
-                now - 30 * 3600,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-                ),
-            ),
-            run(
-                "triage-issues",
-                now - 18 * 3600,
-                "skipped_precheck",
-                "precheck failed (exit code 1): no package.json",
-            ),
-            run(
-                "weekly-release-notes",
-                now - 3 * 86_400,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Draft release notes from merged pull requests."
-                ),
-            ),
-            run(
-                "nightly-audit",
-                now - 7 * 3600,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-                ),
-            ),
-            run(
-                "triage-issues",
-                now - 3 * 3600,
-                "failed",
-                "fresh worktree failed: fatal: not a git repository",
-            ),
-            run(
-                "triage-issues",
-                now - 42 * 60,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Label new issues and route them to the right owner."
-                ),
-            ),
-        ];
+        let lines = scene_run_lines(&workspace, now);
         let _ = std::fs::write(
             self.data_dir.join("automations.runs.jsonl"),
             format!("{}\n", lines.join("\n")),

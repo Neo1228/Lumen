@@ -135,6 +135,7 @@ pub fn add_with_options(
         enabled: false,
         last_run_unix: None,
         fresh_worktree,
+        agent: String::new(),
     };
     store.items.push(automation.clone());
     Ok(automation)
@@ -191,6 +192,21 @@ pub fn update(
     item.precheck = precheck.trim().to_string();
     item.fresh_worktree = fresh_worktree;
     Ok(item.clone())
+}
+
+/// Set the agent CLI that runs an automation (`""` for a Lumen chat).
+pub fn set_agent(
+    store: &mut AutomationStore,
+    selector: &str,
+    agent: &str,
+) -> Result<(), WorkspaceError> {
+    let index = find_index(store, selector)?;
+    let item = store
+        .items
+        .get_mut(index)
+        .ok_or_else(|| format!("automation not found: {selector}"))?;
+    item.agent = agent.trim().to_string();
+    Ok(())
 }
 
 /// Enable or disable an automation selected by id or unique name.

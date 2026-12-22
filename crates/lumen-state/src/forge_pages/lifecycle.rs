@@ -1,0 +1,93 @@
+//! Lifecycle actions of the open pull/merge request or issue page: close, reopen, draft and
+//! ready, update branch and re-run checks. Each runs the forge command off the UI thread and
+//! reloads the page when it ends.
+
+use lumen_integrations::forge::{ForgeKind, forge_for_cwd, parse_remote};
+
+use crate::State;
+use crate::i18n::{Arg, display_arg, tr, tr_args};
+use crate::status::StatusMessage;
+
+/// What a lifecycle button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrLifecycle {
+    Close,
+    Reopen,
+    /// Mark a draft ready for review.
+    Ready,
+    /// Bring the branch up to date with its base.
+    UpdateBranch,
+    /// Re-run the failed checks.
+    RerunChecks,
+}
+
+impl PrLifecycle {
+    fn working(self) -> String {
+        tr(match self {
+            Self::Close => "git.forge.pr.working_close",
+            Self::Reopen => "git.forge.pr.working_reopen",
+            Self::Ready => "git.forge.pr.working_ready",
+            Self::UpdateBranch => "git.forge.pr.working_update",
+            Self::RerunChecks => "git.forge.pr.working_rerun",
+        })
+    }
+}
+
+impl State {
+    /// Whether the open page's host (GitHub or GitLab) takes lifecycle commands.
+    pub fn forge_pr_lifecycle_supported(&self) -> bool {
+        self.forge
+            .pr
+            .detail
+            .as_ref()
+            .and_then(|detail| parse_remote(&detail.pr.url))
+            .is_some_and(|remote| matches!(remote.kind, ForgeKind::GitHub | ForgeKind::GitLab))
+    }
+
+    /// Run `op` on the open page's request or issue.
+    pub fn forge_pr_lifecycle(&mut self, op: PrLifecycle) {
+        let selector = self.forge.pr.selector.trim().to_owned();
+        if selector.is_empty() || self.forge.pr.action.is_some() {
+            return;
+        }
+        self.forge.pr.confirm_merge = false;
+        self.forge.pr.action = Some(op.working());
+        self.forge.pr.action_error = None;
+        let cwd = self.cwd.clone();
+        let kind = self.forge.pr.kind;
+        let task_selector = selector.clone();
+        self.spawn_task(
+            "forge lifecycle",
+            move || -> Result<String, String> {
+                let forge = forge_for_cwd(&cwd)?;
+                match op {
+                    PrLifecycle::Close => forge.set_open(&cwd, &task_selector, kind, false),
+                    PrLifecycle::Reopen => forge.set_open(&cwd, &task_selector, kind, true),
+                    PrLifecycle::Ready => forge.set_draft(&cwd, &task_selector, false),
+                    PrLifecycle::UpdateBranch => forge.update_branch(&cwd, &task_selector),
+                    PrLifecycle::RerunChecks => forge.rerun_checks(&cwd, &task_selector),
+                }
+            },
+            move |s, result| {
+                s.forge.pr.action = None;
+                if s.forge.pr.selector != selector {
+                    return;
+                }
+                match result {
+                    Ok(text) => {
+                        s.status = StatusMessage::info(text);
+                        s.forge.pr.action_error = None;
+                        s.reload_forge_pr();
+                    }
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(err.clone());
+                        s.status = StatusMessage::error(tr_args(
+                            "git.forge.pr.action_failed",
+                            &[("err", Arg::Str(&display_arg(&err)))],
+                        ));
+                    }
+                }
+            },
+        );
+    }
+}

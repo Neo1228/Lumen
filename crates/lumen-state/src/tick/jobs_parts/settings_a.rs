@@ -9,4 +9,15 @@
 )]
 use super::{JobSlot, slot};
 
-pub(super) const SLOTS: &[JobSlot] = &[];
+pub(super) const SLOTS: &[JobSlot] = &[slot(
+    "perf_notices",
+    &[],
+    &[],
+    None,
+    perf_notices_tick,
+    false,
+)];
+
+fn perf_notices_tick(state: &mut crate::State) -> bool {
+    state.check_perf_notices()
+}

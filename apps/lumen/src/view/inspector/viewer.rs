@@ -1013,16 +1013,24 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     {
         return body;
     }
-    let markdown = lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
+    let notebook = state.viewer_notebook_lines();
+    let markdown =
+        notebook.is_some() || lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
     if state.inspector().viewer_preview && markdown && !viewer.is_binary {
-        return viewer_markdown_preview(state, &viewer.lines, width, body_h);
+        return match notebook.as_deref() {
+            Some(lines) => viewer_markdown_preview(state, lines, width, body_h),
+            None => viewer_markdown_preview(state, &viewer.lines, width, body_h),
+        };
     }
     if state.inspector().viewer_split_preview
         && !state.inspector().edit_mode
         && markdown
         && !viewer.is_binary
     {
-        return viewer_split_preview_body(state, &viewer.lines, width, body_h);
+        return match notebook.as_deref() {
+            Some(lines) => viewer_split_preview_body(state, lines, width, body_h),
+            None => viewer_split_preview_body(state, &viewer.lines, width, body_h),
+        };
     }
     if state.viewer_table_active() {
         return viewer_table_body(state, width, body_h);

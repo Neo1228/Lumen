@@ -548,6 +548,27 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             kp,
             State::set_browser_user_agent,
         ),
+    ]);
+    if prefs.browser_user_agent == 2 {
+        rows.push(settings_action_row(
+            cols,
+            "terminal_browser.identity.custom_label",
+            "terminal_browser.identity.custom_desc",
+            vec![
+                text_field(
+                    state,
+                    kp,
+                    SettingsField::BrowserUserAgent,
+                    "terminal_browser.identity.custom_placeholder",
+                    if cols.stacked { field_w } else { 208.0 },
+                ),
+                action_button(state, kp, "browser.ua.save", "Save", |s| {
+                    s.settings_save_browser_custom_user_agent();
+                }),
+            ],
+        ));
+    }
+    rows.extend([
         anchored(
             state,
             kp,
@@ -929,9 +950,13 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .align(Align::Center)
                 .child(
-                    El::text("Default", 12.5, crate::view::theme::fg_text())
-                        .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(
+                        tr("settings_a.browser.profile_default"),
+                        12.5,
+                        crate::view::theme::fg_text(),
+                    )
+                    .medium()
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
                 );
             list = list.child(default_row);
             for name in profiles {

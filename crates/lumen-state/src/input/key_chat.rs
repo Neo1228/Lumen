@@ -254,6 +254,10 @@ impl State {
     }
 
     fn escape_key(&mut self) {
+        // The "Ask each time" link dialog sits over everything; Escape declines it.
+        if self.browser_link_ask_cancel() {
+            return;
+        }
         // An active IME composition is cancelled before the Escape chain runs.
         if !self.search_preedit.is_empty() {
             self.search_preedit.clear();

@@ -111,7 +111,7 @@ pub fn github_pr_files(cwd: &Path, number: u64) -> Result<Vec<PrFile>, Integrati
 
 const THREADS_QUERY: &str = r"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid comments(first:100){nodes{url reactionGroups{content reactors{totalCount}}}} reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path line originalLine comments(first:50){nodes{id url body createdAt author{login} reactionGroups{content reactors{totalCount}}}}}}}}}";
 
-fn reactions_of(groups: Option<&Value>) -> Vec<Reaction> {
+pub(super) fn reactions_of(groups: Option<&Value>) -> Vec<Reaction> {
     groups
         .and_then(Value::as_array)
         .map(|groups| {
@@ -130,7 +130,7 @@ fn reactions_of(groups: Option<&Value>) -> Vec<Reaction> {
         .unwrap_or_default()
 }
 
-fn text_of(value: &Value, key: &str) -> String {
+pub(super) fn text_of(value: &Value, key: &str) -> String {
     value
         .get(key)
         .and_then(Value::as_str)

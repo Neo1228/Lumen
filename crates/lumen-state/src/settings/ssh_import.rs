@@ -1,5 +1,6 @@
 //! Import of saved hosts from the user's `~/.ssh/config`: every concrete `Host` alias becomes a
-//! saved remote host (its `HostName` and `Port` when set), so the list needs no retyping.
+//! saved remote host (its `User` and `Port` when set; ssh resolves the rest of the block from the
+//! alias), so the list needs no retyping.
 
 use super::experimental::{MAX_REMOTE_HOSTS, RemoteHost, valid_host};
 use crate::State;
@@ -41,11 +42,15 @@ pub(super) fn parse_ssh_config(text: &str) -> Vec<RemoteHost> {
                 }
             }
             "match" => current.clear(),
-            "hostname" => {
-                let name = value.trim().trim_matches('"');
-                if valid_host(name) {
-                    for &index in &current {
-                        hosts[index].host = name.to_owned();
+            // The saved host stays the alias, so ssh applies the whole block (HostName,
+            // IdentityFile, ProxyJump...); a `User` becomes the login in front of it.
+            "user" => {
+                let login = value.trim().trim_matches('"');
+                for &index in &current {
+                    let alias = hosts[index].label.clone();
+                    let candidate = format!("{login}@{alias}");
+                    if valid_host(&candidate) {
+                        hosts[index].host = candidate;
                     }
                 }
             }
@@ -126,7 +131,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_aliases_with_hostname_and_port() {
+    fn parses_aliases_with_user_and_port() {
         let text = "Host build gpu\n  HostName 10.0.0.5\n  Port 2200\n  User me\n\nHost *\n  ServerAliveInterval 30\n\nHost !bad web?\nHost edge # comment\nHostName=edge.internal\n";
         let hosts = parse_ssh_config(text);
         let names: Vec<(&str, &str, u16)> = hosts
@@ -136,9 +141,9 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                ("build", "10.0.0.5", 2200),
-                ("gpu", "10.0.0.5", 2200),
-                ("edge", "edge.internal", SSH_DEFAULT_PORT),
+                ("build", "me@build", 2200),
+                ("gpu", "me@gpu", 2200),
+                ("edge", "edge", SSH_DEFAULT_PORT),
             ]
         );
     }

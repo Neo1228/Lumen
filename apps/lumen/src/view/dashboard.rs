@@ -60,7 +60,8 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
 }
 
 pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
-    let cards = state.dashboard_cards();
+    let cards = state.dashboard_visible_cards();
+    let all_cards = state.dashboard_cards().len();
     // Lanes and cards take part in drags: register this frame's keys.
     state.kanban_reset(Board::Dashboard);
     for card in &cards {
@@ -89,6 +90,10 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
 
+    if all_cards > 0 {
+        blocks.push(dashboard_toolbar(state, width));
+        total += TOOLBAR_H + 12.0;
+    }
     let summary = summary_line(state, &cards);
     blocks.push(
         row()
@@ -105,7 +110,27 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     );
     total += 28.0 + 12.0;
 
-    if cards.is_empty() {
+    if cards.is_empty() && all_cards > 0 {
+        blocks.push(
+            col()
+                .key("dashboard.no_matches")
+                .size(Size::Fixed(width), Size::Fixed(120.0))
+                .center()
+                .gap(8.0)
+                .child(fixed_label(
+                    &fit_text(
+                        &tr("a11y_i18n.dashboard.no_matches"),
+                        FS_BODY,
+                        width - 24.0,
+                        false,
+                    ),
+                    FS_BODY,
+                    muted(),
+                    20.0,
+                )),
+        );
+        total += 120.0 + 12.0;
+    } else if cards.is_empty() {
         blocks.push(
             col()
                 .key("dashboard.empty")

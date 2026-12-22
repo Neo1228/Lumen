@@ -84,7 +84,9 @@ button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
 const $ = (id) => document.getElementById(id);
 async function api(path, opts) {
   const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
-  const res = await fetch(path, init);
+  let res;
+  try { res = await fetch(path, init); }
+  catch (_) { throw new Error('Cannot reach Lumen. Retrying…'); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     // A revoked or expired device: leave at once, do not keep polling.
@@ -123,7 +125,7 @@ function renderState(state) {
 }
 async function refresh() {
   try { renderState(await api('/api/state')); }
-  catch (_) {}
+  catch (err) { $('status').textContent = 'offline'; }
 }
 async function sendReply() {
   const session = $('session').value.trim();
@@ -199,7 +201,11 @@ function connectEvents() {
   });
 }
 let phoneFitted = false;
+let terminalBusy = false;
 async function refreshTerminal() {
+  // The poll fires every 1.5 s: never stack requests behind a slow or dead connection.
+  if (terminalBusy) return;
+  terminalBusy = true;
   try {
     const data = await api('/api/terminal');
     const pre = $('terminal');
@@ -217,6 +223,7 @@ async function refreshTerminal() {
     const title = active && active.title ? active.title + ' · ' : '';
     $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '') + (data.exited ? ' · exited' : '');
   } catch (err) { $('terminal-meta').textContent = err.message; }
+  finally { terminalBusy = false; }
 }
 async function terminalAction(path, body) {
   try {

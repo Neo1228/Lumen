@@ -49,11 +49,13 @@ mod fixup_parts;
 mod floating_terminal;
 mod forge_checks;
 mod forge_pages;
+mod forge_pr_edit;
 mod forge_pr_files;
 mod forge_projects;
 mod git_parts;
 mod glass;
 mod history;
+mod history_cli;
 mod i18n;
 mod image_lightbox;
 mod inbox;
@@ -328,6 +330,11 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     }
     if let Some(overlay) = settings::remote::remote_dialog_overlay(state, width, height) {
         root = root.child(overlay);
+    }
+    if let Some(ask) = state.browser_link_ask() {
+        root = root.child(terminal_browser_parts::link_ask_dialog::overlay(
+            state, ask, width, height,
+        ));
     }
     if let Some(overlay) = context_menu_overlay(state) {
         root = root.child(overlay);

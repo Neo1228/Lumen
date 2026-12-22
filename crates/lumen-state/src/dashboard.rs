@@ -64,6 +64,8 @@ impl DashboardLane {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DashboardCard {
     pub path: String,
+    /// Main checkout of the card's project (the project filter matches it).
+    pub root: String,
     pub name: String,
     pub repo: String,
     pub branch: String,
@@ -85,6 +87,10 @@ pub struct DashboardCard {
 #[derive(Debug, Default)]
 pub(crate) struct DashboardState {
     pub selected: Option<String>,
+    /// Typed search over names, branches, projects and states.
+    pub query: String,
+    /// Project (main checkout path) the board is limited to.
+    pub project: Option<String>,
     pub overrides: HashMap<String, DashboardLane>,
     pub error: Option<String>,
 }
@@ -175,6 +181,7 @@ impl State {
                     .map_or_else(|| "no activity".to_owned(), |ts| age_label(now, ts));
                 out.push(DashboardCard {
                     path: row.path.clone(),
+                    root: group.root.clone(),
                     name: row.name.clone(),
                     repo: group.name.clone(),
                     branch: row.branch.clone(),

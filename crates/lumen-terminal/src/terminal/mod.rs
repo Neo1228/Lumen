@@ -35,6 +35,7 @@ mod images;
 mod input;
 mod marks;
 mod palette;
+mod predict;
 mod program_status;
 mod search;
 pub mod shell;
@@ -46,6 +47,9 @@ mod tests;
 mod tests_corpus;
 #[cfg(test)]
 mod tests_images;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests_predict;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_programs;
@@ -77,6 +81,7 @@ pub use input::{
 };
 pub use marks::{MarkKind, ShellCommand, ShellEvent};
 pub use palette::{TerminalColors, TerminalPalette};
+pub use predict::{PredictMode, PredictStyle};
 pub use program_status::{
     BlockedKind, Osc7501Scanner, PROGRAM_STATUS_MAX_BODY_BYTES, PROGRAM_STATUS_OSC_PREFIX,
     PROGRAM_STATUS_QUERY_REPLY, PROGRAM_STATUS_RUNTIME_CAPABILITY, ProgramState,
@@ -280,6 +285,8 @@ pub struct TerminalSession {
     /// The shell has been observed owning its own foreground process group at least once. Until
     /// then a transient startup child must not read as a running foreground job.
     foreground_ready: AtomicBool,
+    /// Predictive local echo (only active for a terminal marked remote).
+    predict: predict::Predictor,
 }
 
 // The PTY master, child and screen model are trait objects or locked state without `Debug`; the
@@ -551,7 +558,24 @@ impl TerminalSession {
             last_output: Instant::now(),
             killed: false,
             foreground_ready: AtomicBool::new(false),
+            predict: predict::Predictor::default(),
         })
+    }
+
+    /// Mark the terminal as running on a remote host (an `ssh` or `mosh` session). Only remote
+    /// terminals predict typed text, see [`Self::set_prediction`].
+    pub fn set_remote(&mut self, remote: bool) {
+        self.predict.set_remote(remote);
+    }
+
+    /// Choose when typed text is drawn before the remote host echoes it, and how it is marked.
+    pub fn set_prediction(&mut self, mode: PredictMode, style: PredictStyle) {
+        self.predict.set_prediction(mode, style);
+    }
+
+    /// Cells of the real screen the predictor needs.
+    fn predict_probe(&self) -> predict::Probe {
+        self.emu().predict_probe()
     }
 
     fn emu(&self) -> impl std::ops::DerefMut<Target = Emulator> + '_ {
@@ -572,6 +596,10 @@ impl TerminalSession {
             let mut emu = self.emu();
             emu.scroll(Scroll::Bottom);
             emu.term.selection = None;
+        }
+        if self.predict.active() {
+            let probe = self.predict_probe();
+            self.predict.on_input(bytes, &probe, Instant::now());
         }
         self.send(bytes);
     }
@@ -685,6 +713,12 @@ impl TerminalSession {
         }
         if self.exit.is_none() && self.reap() {
             changed = true;
+        }
+        if self.predict.has_pending() {
+            let before = self.predict.pending_len();
+            let probe = self.predict_probe();
+            self.predict.reconcile(&probe, Instant::now());
+            changed |= self.predict.pending_len() != before;
         }
         if !self.exited
             && self.exit.is_some()
@@ -823,6 +857,13 @@ impl TerminalSession {
         *lock(&self.shared.palette) = colors;
         self.emu().set_colors(colors);
         self.shared.changed();
+    }
+
+    /// Set the bold-bright and minimum-contrast colouring (idempotent).
+    pub fn set_render_options(&self, options: RenderOptions) {
+        if self.emu().set_render_options(options) {
+            self.shared.changed();
+        }
     }
 
     /// The colour scheme the terminal currently uses.
@@ -969,7 +1010,35 @@ impl TerminalSession {
     /// The viewed screen with the selection, `overlay` (search hits, hovered link) and cursor.
     /// Rows nothing changed in share their allocation with the previous snapshot.
     pub fn snapshot(&self, overlay: &Overlay<'_>) -> Snapshot {
-        self.emu().snapshot(overlay)
+        let mut snapshot = self.emu().snapshot(overlay);
+        if snapshot.offset == 0 {
+            self.draw_predictions(&mut snapshot);
+        }
+        snapshot
+    }
+
+    /// Draw the unconfirmed typed text onto `snapshot` (rows are copied, never shared with the
+    /// cached screen).
+    fn draw_predictions(&self, snapshot: &mut Snapshot) {
+        let cells = self.predict.visible(Instant::now());
+        if cells.is_empty() {
+            return;
+        }
+        let style = self.predict.style();
+        for predicted in &cells {
+            let Some(shared) = snapshot.cells.get_mut(usize::from(predicted.row)) else {
+                continue;
+            };
+            let mut row = shared.to_vec();
+            predict::mark_row(&mut row, predicted, style);
+            *shared = Arc::from(row);
+        }
+        if let (Some((row, col)), Some(cursor)) =
+            (self.predict.visible_cursor(), snapshot.cursor.as_mut())
+            && cursor.row == row
+        {
+            cursor.col = col;
+        }
     }
 
     /// The viewed screen as cells, without overlays.

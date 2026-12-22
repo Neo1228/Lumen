@@ -449,6 +449,7 @@ impl State {
 
     pub(crate) fn accounts_ensure_loaded_at(&mut self) {
         self.accounts_ensure_loaded();
+        self.cli_accounts_ensure_loaded();
     }
 
     /// Name of the active profile (`Default` until profiles load).

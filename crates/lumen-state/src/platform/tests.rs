@@ -167,6 +167,21 @@ fn headless_daemon_can_start_the_control_endpoint() {
 }
 
 #[test]
+fn terminal_send_without_a_terminal_is_an_error() {
+    let dir = lumen_core::testutil::short_temp_dir();
+    let mut state = State::headless_with_data_dir(dir.join("d"));
+    state.start_headless_control_endpoint();
+    let err = drive(&mut state, |data| {
+        let mut client = Client::connect(data).expect("connect");
+        client
+            .call("terminal.send", json!({"text": "ls"}))
+            .expect_err("no terminal open")
+            .to_string()
+    });
+    assert!(err.contains("not_found"), "{err}");
+}
+
+#[test]
 fn ipc_serves_status_sessions_notes_and_queues_prompts() {
     let (_dir, mut state) = with_ipc("ipc");
     let results = drive(&mut state, |data| {

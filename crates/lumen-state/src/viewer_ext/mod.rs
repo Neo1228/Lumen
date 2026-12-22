@@ -15,6 +15,7 @@ use crate::State;
 mod keys;
 mod media;
 mod mermaid;
+mod notebook;
 mod pdf;
 
 pub use media::MediaSnapshot;

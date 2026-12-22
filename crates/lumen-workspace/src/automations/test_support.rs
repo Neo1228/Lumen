@@ -18,6 +18,7 @@ pub(super) fn dummy() -> Automation {
         enabled: false,
         last_run_unix: None,
         fresh_worktree: false,
+        agent: String::new(),
     }
 }
 

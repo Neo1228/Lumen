@@ -293,25 +293,26 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         small: true,
         ..cols
     };
-    let open_owned: Vec<(&str, String, bool, u8)> = [
-        "settings.only_new_emulator_tabs",
-        "settings.every_emulator_tab",
-    ]
-    .iter()
-    .enumerate()
-    .map(|(i, label)| {
+    let open_options: [(&'static str, &'static str, bool, u8); 3] = [
         (
-            *label,
-            format!("settings.mobile.open.{i}"),
-            prefs.mobile_emulator_open as usize == i,
-            i as u8,
-        )
-    })
-    .collect();
-    let open_opts: Vec<(&str, &str, bool, u8)> = open_owned
-        .iter()
-        .map(|(label, key, sel, v)| (*label, key.as_str(), *sel, *v))
-        .collect();
+            "settings_b.emulator.opening_last",
+            "settings.mobile.open.0",
+            prefs.mobile_emulator_open == 0,
+            0,
+        ),
+        (
+            "settings_b.emulator.opening_ask",
+            "settings.mobile.open.1",
+            prefs.mobile_emulator_open == 1,
+            1,
+        ),
+        (
+            "settings_b.emulator.opening_specific",
+            "settings.mobile.open.2",
+            prefs.mobile_emulator_open == 2,
+            2,
+        ),
+    ];
     let mut rows = vec![
         settings_group_marker_desc(
             "settings.mobile_emulator",
@@ -327,32 +328,30 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             State::set_mobile_emulator_enabled,
         ),
     ];
-    let default_device = state
-        .settings_ui()
-        .workflow()
-        .mobile_emulator_default_device
-        .as_str();
-    let device_options: [(&'static str, &'static str, bool, &'static str); 2] = [
-        (
-            "Automatic", // i18n-ignore
-            "settings.mobile.device.automatic",
-            default_device == "automatic",
-            "automatic",
-        ),
-        (
-            "Ask every time", // i18n-ignore
-            "settings.mobile.device.ask",
-            default_device == "ask",
-            "ask",
-        ),
-    ];
     if prefs.mobile_emulator_enabled {
+        rows.push(anchored(
+            state,
+            kp,
+            "mobile-emulator-availability",
+            settings_action_row(
+                cols,
+                "settings_b.emulator.availability",
+                &state.emulator_status_text(),
+                vec![action_button(
+                    state,
+                    kp,
+                    "mobile.emulator.refresh",
+                    "settings.refresh",
+                    State::emulator_refresh,
+                )],
+            ),
+        ));
         rows.push(settings_select_row(
             state,
             small,
             "settings.when_opening",
-            "settings.only_new_emulator_tabs_on_this_computer_use_the",
-            &open_opts,
+            "settings_b.emulator.opening_desc",
+            &open_options,
             "mobile_emulator_open",
             kp,
             State::set_mobile_emulator_open,
@@ -361,35 +360,7 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             kp,
             "mobile-emulator-default",
-            settings_select_row(
-                state,
-                small,
-                "Default emulator device", // i18n-ignore
-                "Choose which emulator device Lumen opens by default.", // i18n-ignore
-                &device_options,
-                "mobile_emulator_default_device",
-                kp,
-                State::settings_set_mobile_emulator_default_device,
-            ),
-        ));
-        rows.push(anchored(
-            state,
-            kp,
-            "mobile-emulator-availability",
-            settings_info_row(
-                "Emulator availability", // i18n-ignore
-                "Check whether Xcode, simctl, serve-sim, and emulator devices are ready. No emulator devices detected." // i18n-ignore
-                    .to_owned(),
-            ),
-        ));
-        rows.push(settings_switch_row(
-            state,
-            cols,
-            "settings.copy_from_android_to_this_computer",
-            "settings.sync_copied_android_text_to_the_computer_clipboard",
-            prefs.mobile_copy_android,
-            &format!("{kp}settings.mobile.copy_android"),
-            State::set_mobile_copy_android,
+            emulator_device_row(state, small, kp),
         ));
     }
     rows.push(anchored(

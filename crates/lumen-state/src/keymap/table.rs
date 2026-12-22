@@ -881,6 +881,13 @@ mod rows {
         // by default stays unbound here; the user can bind it in Settings.
         bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
         bindable(
+            "sidebar.childWorkspaces.toggle",
+            "Toggle child workspaces",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable(
             "sidebar.sleepingWorkspaces.toggle",
             "Toggle sleeping workspaces",
             Global,

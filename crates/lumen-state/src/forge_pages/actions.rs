@@ -3,7 +3,10 @@
 use lumen_core::tabs::TabKind;
 #[cfg(any(test, feature = "test-support"))]
 use lumen_integrations::forge::ForgeTask;
-use lumen_integrations::forge::{CheckItem, MergeMethod, PrDetail, TaskKind, forge_for_cwd};
+use lumen_integrations::forge::{
+    CheckItem, MergeMethod, PrDetail, TaskKind, TrackerIssue, forge_for_cwd, is_tracker,
+    tracker_comment, tracker_issue, tracker_move,
+};
 
 use super::model::{
     ChecksPanel, PrPage, TaskKindFilter, TaskSourceFilter, TaskStateFilter, TasksPage,
@@ -70,6 +73,10 @@ impl State {
         let Some(task) = self.forge.tasks.visible_tasks().into_iter().nth(index) else {
             return;
         };
+        if task.kind == TaskKind::Issue && is_tracker(&task.source) && !task.id.is_empty() {
+            self.open_forge_tracker_issue(&task.source, &task.id);
+            return;
+        }
         match task.kind {
             TaskKind::PullRequest => {
                 if let Some(number) = task.number {
@@ -290,7 +297,10 @@ impl State {
                 StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_pr_view_selector"));
             return;
         }
-        if self.forge.pr.selector != selector || self.forge.pr.kind != TaskKind::PullRequest {
+        if self.forge.pr.selector != selector
+            || self.forge.pr.kind != TaskKind::PullRequest
+            || !self.forge.pr.source.is_empty()
+        {
             self.forge.pr = PrPage {
                 kind: TaskKind::PullRequest,
                 selector: selector.to_owned(),
@@ -309,7 +319,10 @@ impl State {
         if selector.is_empty() {
             return;
         }
-        if self.forge.pr.selector != selector || self.forge.pr.kind != TaskKind::Issue {
+        if self.forge.pr.selector != selector
+            || self.forge.pr.kind != TaskKind::Issue
+            || !self.forge.pr.source.is_empty()
+        {
             self.forge.pr = PrPage {
                 kind: TaskKind::Issue,
                 selector: selector.to_owned(),
@@ -403,6 +416,35 @@ impl State {
         self.forge.pr.confirm_merge = false;
         self.forge.pr.files.load = super::PrLoad::Idle;
         self.forge.pr.draft = None;
+        self.forge.pr.react_picker = None;
+        self.forge.pr.reactions_loaded = false;
+        if is_tracker(&self.forge.pr.source) {
+            let source = self.forge.pr.source.clone();
+            let key = selector.clone();
+            self.spawn_task(
+                "forge tracker issue",
+                move || tracker_issue(&source, &key),
+                move |s, result: Result<TrackerIssue, String>| {
+                    if s.forge.pr.generation != generation {
+                        return;
+                    }
+                    s.forge.pr.loading = false;
+                    match result {
+                        Ok(issue) => {
+                            s.forge.pr.detail = Some(issue.detail);
+                            s.forge.pr.moves = issue.moves;
+                            s.forge.pr.error = None;
+                        }
+                        Err(err) => {
+                            s.forge.pr.detail = None;
+                            s.forge.pr.moves.clear();
+                            s.forge.pr.error = Some(err);
+                        }
+                    }
+                },
+            );
+            return;
+        }
         let cwd = self.cwd.clone();
         let kind = self.forge.pr.kind;
         self.spawn_task(
@@ -436,6 +478,7 @@ impl State {
                                 s.forge.pr.checks_error = Some(err);
                             }
                         }
+                        s.load_pr_reactions();
                         if s.forge.pr.kind == TaskKind::PullRequest {
                             s.load_pr_threads();
                             if s.forge.pr.tab == super::PrTab::Files {
@@ -522,6 +565,9 @@ impl State {
         if self.forge.pr.tab != tab {
             self.forge.pr.tab = tab;
             self.forge.pr.scroll = 0.0;
+            // The editors live on the Conversation tab; keys must not stay captured behind it.
+            self.forge.pr.editor = None;
+            self.forge.pr.react_picker = None;
             self.pr_tab_entered(tab);
         }
     }
@@ -561,9 +607,13 @@ impl State {
         let cwd = self.cwd.clone();
         let task_selector = selector.clone();
         let is_issue = self.forge.pr.kind == TaskKind::Issue;
+        let tracker = Some(self.forge.pr.source.clone()).filter(|s| is_tracker(s));
         self.spawn_task(
             "forge comment",
             move || -> Result<(), String> {
+                if let Some(source) = tracker {
+                    return tracker_comment(&source, &task_selector, &body);
+                }
                 let forge = forge_for_cwd(&cwd)?;
                 if is_issue {
                     forge.issue_comment(&cwd, &task_selector, &body)

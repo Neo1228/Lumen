@@ -209,3 +209,28 @@ fn table_edit_is_refused_when_the_table_is_capped() {
     );
     drop(dir);
 }
+
+#[test]
+fn a_notebook_opens_as_a_rendered_preview_and_other_json_stays_source() {
+    let (mut state, dir) = fresh_state("notebook-preview");
+    let work = dir.join("workspace");
+    fs::write(
+        work.join("a.ipynb"),
+        r##"{"nbformat":4,"cells":[{"cell_type":"markdown","source":"# Hi"}]}"##,
+    )
+    .expect("notebook");
+    fs::write(work.join("b.json"), r#"{"nbformat":4}"#).expect("json");
+    state.open_file("a.ipynb");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "a.ipynb")
+    });
+    assert!(state.viewer_preview, "the notebook shows rendered");
+    let lines = state.viewer_notebook_lines().expect("converted");
+    assert_eq!(lines.first().map(String::as_str), Some("# Hi"));
+    state.open_file("b.json");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "b.json")
+    });
+    assert!(!state.viewer_preview && state.viewer_notebook_lines().is_none());
+    drop(dir);
+}

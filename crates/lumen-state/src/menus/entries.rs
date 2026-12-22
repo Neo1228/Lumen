@@ -27,8 +27,27 @@ impl State {
         reason = "one scene fixture / exhaustive menu router and fixture data"
     )]
     fn keyed_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        if key == crate::browser::PAGE_MENU_KEY {
+            return Some(self.page_menu_entries());
+        }
+        if key == crate::terminal::LINK_MENU_KEY {
+            return Some(self.terminal_link_menu_entries());
+        }
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
+        }
+        // The floating terminal's trigger: the status bar button and the terminal toolbar toggle.
+        if key == "status.floating" || key.ends_with("terminal.floating") {
+            return Some(vec![
+                entry(
+                    &crate::i18n::tr("terminal_browser.floating.reset_layout"),
+                    MenuAction::ResetFloatingTerminalLayout,
+                ),
+                after_separator(entry(
+                    &crate::i18n::tr("terminal_browser.floating.hide"),
+                    MenuAction::HideFloatingTerminal,
+                )),
+            ]);
         }
         if key == "tab.new" {
             return Some(self.new_tab_menu_entries());
@@ -41,6 +60,9 @@ impl State {
         }
         if let Some(rows) = self.repo_header_menu_entries(key) {
             return Some(rows);
+        }
+        if key == "section.workspaces.toggle" {
+            return Some(self.projects_section_menu_entries());
         }
         if key == "rail.account" {
             let (done, total) = self.setup_guide_progress();
@@ -183,8 +205,10 @@ impl State {
     fn repo_header_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         let index: usize = key.strip_prefix("workspaces.repo.")?.parse().ok()?;
         let group = self.workspace_list_view().groups.into_iter().nth(index)?;
+        let root = group.root.clone();
+        let groups = self.workspace_list_view().groups;
+        let (first, last) = (index == 0, index + 1 >= groups.len());
         Some(vec![
-            entry("New workspace", MenuAction::NewWorkspace),
             entry(
                 if group.collapsed {
                     "Expand"
@@ -194,6 +218,10 @@ impl State {
                 MenuAction::ToggleWorkspaceGroup(group.root),
             ),
             after_separator(entry("Settings", MenuAction::OpenSettings)),
+            MenuEntry {
+                destructive: true,
+                ..entry("Remove Project", MenuAction::RemoveProject(root))
+            },
         ])
     }
 
@@ -247,18 +275,7 @@ impl State {
         } else {
             "Sleep"
         };
-        let status_items = ["Todo", "In progress", "In review", "Done"]
-            .into_iter()
-            .map(|label| {
-                entry(
-                    label,
-                    MenuAction::SetWorkspaceStatus {
-                        path: path.clone(),
-                        status: label.to_lowercase().replace(' ', "-"),
-                    },
-                )
-            })
-            .collect();
+        let status_items = workspace_status_items(&path);
         let open_in_items = self
             .open_in_apps()
             .into_iter()
@@ -323,6 +340,20 @@ impl State {
                     !hidden_reason,
                 )
             },
+        ]);
+        if !nested.is_empty() {
+            rows.push(MenuEntry {
+                destructive: true,
+                ..disabled_unless(
+                    entry(
+                        &crate::i18n::tr("sidebar_home.menu.delete_nested"),
+                        MenuAction::RemoveWorkspaceNested(path.clone()),
+                    ),
+                    !row.main && !row.locked,
+                )
+            });
+        }
+        rows.extend([
             after_separator(entry(
                 "Edit Details…",
                 MenuAction::EditWorkspaceDetails(path.clone()),
@@ -351,11 +382,61 @@ impl State {
                 submenu: lineage_items,
                 ..entry("Parent & Children", MenuAction::OpenLineageSubmenu)
             },
-            MenuEntry {
-                submenu: group_items,
-                ..entry("Project Group", MenuAction::OpenGroupSubmenu)
+        ]);
+        Some(rows)
+    }
+
+    /// Rows of the Parent & Children submenu of the worktree at `path`.
+    fn lineage_menu_items(&self, path: &str) -> Vec<MenuEntry> {
+        let parent_candidates = self.workspace_parent_candidates(path);
+        let has_candidates = !parent_candidates.is_empty();
+        let parent_items: Vec<MenuEntry> = parent_candidates
+            .into_iter()
+            .map(|(candidate, name)| {
+                entry(
+                    &name,
+                    MenuAction::SetWorkspaceParent {
+                        path: path.to_owned(),
+                        parent: Some(candidate),
+                    },
+                )
+            })
+            .collect();
+        let mut rows = vec![
+            entry(
+                "New Child Worktree…",
+                MenuAction::NewChildWorkspace(path.to_owned()),
+            ),
+            disabled_unless(
+                MenuEntry {
+                    submenu: parent_items,
+                    ..entry("Set Parent Worktree…", MenuAction::OpenSubmenu)
+                },
+                has_candidates,
+            ),
+        ];
+        rows.push(entry(
+            if self.child_workspaces_hidden() {
+                "Show Child Worktrees"
+            } else {
+                "Hide Child Worktrees"
             },
-        ])
+            MenuAction::ToggleChildWorkspaces,
+        ));
+        if self.workspace_parent(path).is_some() {
+            rows.push(entry(
+                "Open Parent Worktree",
+                MenuAction::OpenParentWorkspace(path.to_owned()),
+            ));
+            rows.push(entry(
+                "Remove from Parent",
+                MenuAction::SetWorkspaceParent {
+                    path: path.to_owned(),
+                    parent: None,
+                },
+            ));
+        }
+        rows
     }
 
     /// `msg.hit.<index>.<session id>.…` / `msg.act.<index>.<session id>.…` of the active session.
@@ -372,7 +453,14 @@ impl State {
         let has_text = !message.text.trim().is_empty();
         let user = message.role == RoleKind::User;
         let assistant = message.role == RoleKind::Assistant;
-        Some(vec![
+        let mut rows = Vec::new();
+        if self.has_chat_selection() {
+            rows.push(entry(
+                "Add selection to chat",
+                MenuAction::QuoteChatSelection,
+            ));
+        }
+        rows.extend([
             disabled_unless(
                 entry("Copy message", MenuAction::CopyMessage(index)),
                 has_text,
@@ -389,7 +477,8 @@ impl State {
                 ),
                 assistant,
             ),
-        ])
+        ]);
+        Some(rows)
     }
 
     fn terminal_menu_entries(&self) -> Vec<MenuEntry> {

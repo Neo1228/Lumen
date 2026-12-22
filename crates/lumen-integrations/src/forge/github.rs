@@ -292,7 +292,7 @@ pub fn github_pr_list_filtered(
     Ok(parse_pr_list(&stdout))
 }
 
-fn non_empty_selector(selector: &str) -> Result<&str, IntegrationsError> {
+pub(super) fn non_empty_selector(selector: &str) -> Result<&str, IntegrationsError> {
     let trimmed = selector.trim();
     if trimmed.is_empty() {
         Err("pull request selector is required".to_owned().into())
@@ -463,7 +463,7 @@ pub fn github_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
             "view",
             selector,
             "--json",
-            "number,title,state,url,body,author,comments",
+            "number,title,state,url,body,author,comments,labels,assignees",
         ],
     )?;
     let value: Value = serde_json::from_str(&stdout)
@@ -473,7 +473,15 @@ pub fn github_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
     }
     let raw: RawPr = serde_json::from_value(value.clone())
         .map_err(|err| format!("invalid gh issue view JSON: {err}"))?;
-    let extra: RawPrDetailExtra = serde_json::from_value(value)
+    let listed = |key: &str| -> Vec<Value> {
+        value
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (labels, assignees) = (listed("labels"), listed("assignees"));
+    let extra: RawPrDetailExtra = serde_json::from_value(value.clone())
         .map_err(|err| format!("invalid gh issue view JSON: {err}"))?;
     let comments = objects::<RawComment>(extra.comments.unwrap_or_default())
         .into_iter()
@@ -485,6 +493,8 @@ pub fn github_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
         body: extra.body,
         author: extra.author.login,
         comments,
+        labels: names(&labels, "name"),
+        assignees: names(&assignees, "login"),
         ..PrDetail::default()
     })
 }
@@ -726,6 +736,57 @@ pub fn github_issue_create(
 pub struct GitHubForge;
 
 impl Forge for GitHubForge {
+    fn edit(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: super::TaskKind,
+        edit: &super::PrEdit,
+    ) -> Result<String, String> {
+        super::edit::github_edit(cwd, selector, kind, edit)
+    }
+
+    fn react(
+        &self,
+        cwd: &Path,
+        target: &super::ReactTarget,
+        content: &str,
+    ) -> Result<String, String> {
+        super::edit::github_react(cwd, target, content)
+    }
+
+    fn reactions(
+        &self,
+        cwd: &Path,
+        _kind: super::TaskKind,
+        number: u64,
+    ) -> Result<Vec<(String, Vec<super::Reaction>)>, String> {
+        super::edit::github_reactions(cwd, number)
+    }
+
+    fn set_open(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: super::TaskKind,
+        open: bool,
+    ) -> Result<String, String> {
+        super::lifecycle::github_set_open(cwd, selector, kind, open)
+    }
+
+    fn set_draft(&self, cwd: &Path, selector: &str, draft: bool) -> Result<String, String> {
+        super::lifecycle::github_set_draft(cwd, selector, draft)
+    }
+
+    fn update_branch(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        super::lifecycle::github_update_branch(cwd, selector)
+    }
+
+    fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let checks = github_checks(cwd, selector).map_err(String::from)?;
+        super::lifecycle::github_rerun_checks(cwd, &checks)
+    }
+
     fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<super::PrFile>, String> {
         super::review::github_pr_files(cwd, number).map_err(String::from)
     }

@@ -348,13 +348,16 @@ impl State {
         };
         let width = self.viewer_pane_width();
         let max_chars = (((width - 64.0) / (13.0 * 0.605)).max(16.0)) as usize;
+        let notebook = self.viewer_notebook_lines();
         let markdown = self.viewer_preview
             && !viewer.is_binary
-            && (viewer.path.to_lowercase().ends_with(".md")
+            && (notebook.is_some()
+                || viewer.path.to_lowercase().ends_with(".md")
                 || viewer.path.to_lowercase().ends_with(".markdown"));
         let row_h = self.editor_row_height();
         let total_h = if markdown {
-            let blocks = lumen_core::markdown::parse_blocks(&viewer.lines.join("\n"));
+            let text = notebook.map_or_else(|| viewer.lines.join("\n"), |lines| lines.join("\n"));
+            let blocks = lumen_core::markdown::parse_blocks(&text);
             blocks
                 .iter()
                 .map(|block| {

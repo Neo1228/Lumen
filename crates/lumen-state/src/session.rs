@@ -512,6 +512,35 @@ impl State {
         true
     }
 
+    /// Quote the selected chat text into the composer as a block quote. False without a selection.
+    pub fn quote_chat_selection(&mut self) -> bool {
+        let Some(selected) = self.chat_selection_text() else {
+            return false;
+        };
+        let quoted: Vec<String> = selected
+            .trim()
+            .lines()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    ">".to_owned()
+                } else {
+                    format!("> {line}")
+                }
+            })
+            .collect();
+        if quoted.is_empty() {
+            return false;
+        }
+        let mut text = format!("{}\n\n", quoted.join("\n"));
+        text.push_str(&self.draft);
+        self.cursor = text.len() - self.draft.len();
+        self.draft = text;
+        self.draft_dirty = true;
+        self.clear_chat_selection();
+        self.set_focus(FocusArea::Chat);
+        true
+    }
+
     /// Rewind the active session to just before user message `index`: later messages move to the
     /// rewind backup and the message text returns to the composer. False if `index` is not a user message.
     pub fn rewind_to_message(&mut self, index: usize) -> bool {

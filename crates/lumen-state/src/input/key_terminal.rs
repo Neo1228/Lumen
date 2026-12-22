@@ -168,6 +168,7 @@ impl State {
 
     /// Encode `key` for the program's current modes and send it.
     fn terminal_send_key(&mut self, key: Key, mods: Mods) {
+        self.terminal_snap_to_bottom();
         let Some(modes) = self.term.session.as_ref().map(|session| session.modes()) else {
             return;
         };
@@ -389,7 +390,9 @@ impl State {
                 _ => false,
             };
         }
-        if mods.alt && !mods.cmd && !self.terminal_exited() {
+        // "Option as Alt: Off" keeps the Option key for typing composed characters.
+        let option_as_alt = self.pane_prefs().terminal_option_as_alt != 3;
+        if mods.alt && !mods.cmd && option_as_alt && !self.terminal_exited() {
             self.terminal_send_key(Key::Char(ch), mods_of(mods));
             return true;
         }

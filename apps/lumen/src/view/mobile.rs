@@ -106,7 +106,11 @@ fn button(
         )
         .center()
         .on_press(press)
-        .child(El::text(fit_text(label, FS_BODY, width - 20.0, false), FS_BODY, ink).medium())
+        .child(
+            El::text(fit_text(label, FS_BODY, width - 20.0, false), FS_BODY, ink)
+                .medium()
+                .fit_content(),
+        )
 }
 
 fn eyebrow(state: &State, step: Option<(u8, &str)>) -> El {

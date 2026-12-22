@@ -45,6 +45,7 @@ mod wire;
 
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio,
+    transcribe_audio_with_prompt,
 };
 pub use config::{DataDirEnv, config_problems, lumen_data_dir, lumen_data_dir_for};
 pub use images::{
@@ -55,8 +56,8 @@ pub use mcp::{
     McpConfig, McpError, McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, McpServerConfig,
     count_noun, discover_mcp_config_paths, get_mcp_prompt, list_mcp_prompts, list_mcp_resources,
     load_mcp_config_from_paths, map_prompt_arguments, mcp_config_summary, parse_mcp_config,
-    pending_workspace_mcp, pending_workspace_mcp_in, read_mcp_resource, trust_workspace_mcp,
-    trust_workspace_mcp_in, untrust_workspace_mcp, untrust_workspace_mcp_in,
+    pending_workspace_mcp, pending_workspace_mcp_in, read_mcp_resource, set_shared_processes,
+    trust_workspace_mcp, trust_workspace_mcp_in, untrust_workspace_mcp, untrust_workspace_mcp_in,
 };
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,

@@ -13,7 +13,7 @@ use crate::view::text::fit_text;
 
 fn minutes_label(minutes: u32) -> String {
     if minutes == 0 {
-        "Off".to_owned()
+        tr("Off")
     } else if minutes >= 60 {
         format!("{} h", minutes / 60)
     } else {
@@ -99,13 +99,13 @@ fn sc_ai_recipe_card(
                 .size(Size::Fixed(text_w), Size::Fixed(38.0))
                 .gap(0.0)
                 .child(
-                    El::text(title.to_string(), 13.0, crate::view::theme::fg_text())
+                    El::text(tr(title), 13.0, crate::view::theme::fg_text())
                         .medium()
                         .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                 )
                 .child(
                     El::text(
-                        fit_text(desc, 11.0, text_w, false),
+                        fit_text(&tr(desc), 11.0, text_w, false),
                         11.0,
                         crate::view::theme::muted(),
                     )
@@ -127,10 +127,8 @@ fn sc_ai_recipe_card(
                 })),
         );
     } else {
-        let edit_id = id.to_owned();
-        let reset_id = id.to_owned();
         let summary = if template == "{basePrompt}" && args.is_empty() {
-            "Default".to_owned()
+            tr("Default")
         } else {
             fit_text(template, 11.0, 160.0, false)
         };
@@ -141,7 +139,6 @@ fn sc_ai_recipe_card(
                 .justify(Justify::End)
                 .child(El::text(summary, 11.0, crate::view::theme::muted())),
         );
-        let _ = (edit_id, reset_id);
         let edit_id = id.to_owned();
         header = header.child(action_button(
             state,
@@ -161,7 +158,7 @@ fn sc_ai_recipe_card(
                 .align(Align::Center)
                 .gap(8.0)
                 .child(
-                    El::text("Arguments".to_string(), 12.5, crate::view::theme::muted())
+                    El::text(tr("settings.arguments"), 12.5, crate::view::theme::muted())
                         .size(Size::Fixed(label_w), Size::Fixed(18.0)),
                 )
                 .child(text_field(

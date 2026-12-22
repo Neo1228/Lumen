@@ -77,6 +77,25 @@ impl ItemStatus {
     }
 }
 
+/// Most comments one item keeps.
+pub const COMMENTS_CAP: usize = 100;
+/// Longest comment, in characters.
+pub const COMMENT_MAX: usize = 2_000;
+/// Most links one item keeps.
+pub const LINKS_CAP: usize = 20;
+/// Longest link, in characters.
+pub const LINK_MAX: usize = 300;
+
+/// One comment on an item, from the owner or a bot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemComment {
+    pub at: u64,
+    /// Who wrote it (`you`, or a bot name).
+    pub author: String,
+    pub text: String,
+}
+
 /// One work item.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -90,6 +109,59 @@ pub struct Item {
     pub source: String,
     pub created_at: u64,
     pub updated_at: u64,
+    /// Who is on it: empty (nobody), `you`, or a bot name.
+    pub assignee: String,
+    /// Due day as Unix seconds at 00:00 UTC (0 = none).
+    pub due: u64,
+    /// Web links related to the item.
+    pub links: Vec<String>,
+    pub comments: Vec<ItemComment>,
+}
+
+/// Unix seconds at 00:00 UTC of a `YYYY-MM-DD` day; `None` when it is not a real date.
+#[must_use]
+pub fn parse_day(text: &str) -> Option<u64> {
+    let mut parts = text.trim().split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let longest = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=longest).contains(&day) {
+        return None;
+    }
+    // Days from civil (proleptic Gregorian), epoch 1970-01-01.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days).ok().map(|d| d * 86_400)
+}
+
+/// `YYYY-MM-DD` of Unix seconds (UTC); the inverse of [`parse_day`].
+#[must_use]
+pub fn day_text(secs: u64) -> String {
+    let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
+    let era = days.div_euclid(146_097);
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// The items board of one bot home folder.
@@ -150,6 +222,7 @@ impl<'a> ItemsBoard<'a> {
             source: clip(normalize(source), 80),
             created_at: now,
             updated_at: now,
+            ..Item::default()
         };
         items.push(item.clone());
         self.save(&items).map_err(|err| err.to_string())?;

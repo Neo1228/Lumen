@@ -59,8 +59,23 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
 
+    blocks.push(crate::view::history_cli::mode_row(state, width));
+    total += crate::view::history_cli::MODE_ROW_H + GAP;
     blocks.push(search_row(state, width));
     total += SEARCH_H + GAP;
+    if state.history_cli_mode() {
+        let (mut cli, cli_h) = crate::view::history_cli::cli_blocks(state, width);
+        blocks.append(&mut cli);
+        total += cli_h + 8.0;
+        let body = col()
+            .key("history.body")
+            .role("list")
+            .label(tr("chat_agents.history_cli.list_label"))
+            .size(Size::Fixed(width), Size::Fixed(total))
+            .gap(GAP)
+            .children(blocks);
+        return (body, total);
+    }
     let (filters, filters_h) = filter_row(state, width);
     blocks.push(filters);
     total += filters_h + GAP;
@@ -133,7 +148,11 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
 
 fn search_row(state: &State, width: f32) -> El {
     let query = state.history_query().to_owned();
-    let placeholder = tr("history.search_placeholder");
+    let placeholder = if state.history_cli_mode() {
+        tr("chat_agents.history_cli.search_placeholder")
+    } else {
+        tr("history.search_placeholder")
+    };
     let shown = if query.is_empty() {
         placeholder.to_owned()
     } else {

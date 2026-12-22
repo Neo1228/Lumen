@@ -111,9 +111,9 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings_a.share.show_button_title",
                 "settings_a.share.show_button_desc",
-                prefs.share_show_artifacts_button,
+                prefs.show_artifacts_button,
                 &format!("{kp}settings.share.show_button"),
-                State::set_share_show_artifacts_button,
+                State::set_show_artifacts_button,
             ),
         ),
         anchored(

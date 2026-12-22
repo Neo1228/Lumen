@@ -6,18 +6,29 @@ use super::support::*;
 use crate::*;
 
 #[test]
-fn deleting_the_selected_voice_model_clears_the_selection() {
-    let (mut state, _dir) = fresh_state("voice-model-delete");
+fn voice_models_are_used_and_deleted_from_disk_not_from_flags() {
+    let (mut state, dir) = fresh_state("voice-model-delete");
+    // Nothing is installed, so "use" has no effect and no model is reported ready.
     state.voice_model_use(2);
-    assert_eq!(state.pane_prefs().voice_model_downloaded, 2);
-    assert_eq!(state.pane_prefs().voice_model_selected, 2);
+    assert!(!state.voice_model_installed(2));
+    assert!(!state.voice_model_in_use(2));
+    // An installed file of the published size can be used, then deleted.
+    let path = state.voice_model_path(2).expect("model path");
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    let file = fs::File::create(&path).expect("file");
+    file.set_len(1_624_555_275).expect("sparse model");
+    assert!(state.voice_model_installed(2));
+    state.voice_model_use(2);
+    assert!(state.voice_model_in_use(2));
+    assert_eq!(
+        state.settings_ui().prefs().dictation_whisper_model,
+        path.to_string_lossy()
+    );
     state.voice_model_delete(2);
-    assert_eq!(state.pane_prefs().voice_model_downloaded, 255);
-    assert_eq!(state.pane_prefs().voice_model_selected, 0);
-    state.voice_model_use(3);
-    state.voice_model_delete(1);
-    assert_eq!(state.pane_prefs().voice_model_downloaded, 3);
-    assert_eq!(state.pane_prefs().voice_model_selected, 3);
+    assert!(!path.exists());
+    assert!(!state.voice_model_in_use(2));
+    assert_eq!(state.settings_ui().prefs().dictation_whisper_model, "");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

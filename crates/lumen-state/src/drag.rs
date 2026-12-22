@@ -74,21 +74,56 @@ impl FloatingEdge {
 pub(crate) enum WorkspaceDrag {
     /// Pressed on `path` at `start`; not yet past the drag slop.
     Pressed { path: String, start: (f32, f32) },
-    /// Dragging: `over` is the workspace card under the pointer (a reorder target).
-    Moving { path: String, over: Option<String> },
+    /// Dragging: `over` is the workspace card under the pointer and `zone` the part of it the
+    /// pointer is on (a reorder or nest target).
+    Moving {
+        path: String,
+        over: Option<String>,
+        zone: WorkspaceDropZone,
+    },
+    /// Pressed on the header of the project at `root`; not yet past the drag slop.
+    ProjectPressed { root: String, start: (f32, f32) },
+    /// Dragging a project header: `over` is the project header under the pointer and whether the
+    /// drop lands behind it (`true`) or in front of it.
+    ProjectMoving {
+        root: String,
+        over: Option<(String, bool)>,
+    },
+}
+
+/// Where on a workspace card a drop lands: just above it, nested under it or just below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceDropZone {
+    /// The top gutter: put the dragged card in front of the target.
+    #[default]
+    Before,
+    /// The card body: make the dragged worktree a child of the target.
+    Nest,
+    /// The bottom gutter: put the dragged card behind the target.
+    After,
 }
 
 impl WorkspaceDrag {
     pub(crate) fn path(&self) -> &str {
         match self {
             Self::Pressed { path, .. } | Self::Moving { path, .. } => path,
+            Self::ProjectPressed { root, .. } | Self::ProjectMoving { root, .. } => root,
         }
     }
 
+    /// The workspace card under the pointer (a project drag has none).
     pub(crate) fn over(&self) -> Option<&str> {
         match self {
-            Self::Pressed { .. } => None,
             Self::Moving { over, .. } => over.as_deref(),
+        }
+    }
+
+    pub(crate) fn zone(&self) -> WorkspaceDropZone {
+        match self {
+            Self::Moving { zone, .. } => *zone,
+            Self::Pressed { .. } | Self::ProjectPressed { .. } | Self::ProjectMoving { .. } => {
+                WorkspaceDropZone::Before
+            }
         }
     }
 }

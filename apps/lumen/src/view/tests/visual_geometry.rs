@@ -11,8 +11,8 @@ fn scene(name: &str) -> Runtime<State> {
 }
 
 fn rect_of(line: &str) -> (f32, f32, f32, f32) {
-    let start = line.find('[').expect("rect start");
-    let end = line.find(']').expect("rect end");
+    let end = line.rfind(']').expect("rect end");
+    let start = line[..end].rfind('[').expect("rect start");
     let mut parts = line[start + 1..end].split_whitespace();
     let mut pos = parts.next().expect("pos").split(',');
     let x: f32 = pos.next().expect("x").parse().expect("x number");

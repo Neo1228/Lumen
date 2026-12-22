@@ -10,6 +10,7 @@ use crate::State;
 use crate::accounts::AccountsState;
 use crate::artifacts::ArtifactsState;
 use crate::automations_ui::AutomationsUi;
+use crate::cli_accounts::CliAccountsState;
 use crate::dashboard::DashboardState;
 use crate::history::HistoryState;
 use crate::skills::SkillsState;
@@ -112,6 +113,7 @@ pub(crate) struct Pages {
     pub(crate) artifacts: ArtifactsState,
     pub(crate) skills: SkillsState,
     pub(crate) accounts: AccountsState,
+    pub(crate) cli_accounts: CliAccountsState,
     pub(crate) automations: AutomationsUi,
     pub(crate) dashboard: DashboardState,
 }
@@ -235,13 +237,22 @@ impl State {
                 self.close_page();
                 true
             }
-            KeyInput::Text(text) if matches!(kind, PageKind::History | PageKind::Skills) => {
+            KeyInput::Text(text)
+                if matches!(
+                    kind,
+                    PageKind::History | PageKind::Skills | PageKind::Dashboard
+                ) =>
+            {
                 let clean: String = text.chars().filter(|ch| !ch.is_control()).collect();
                 if clean.is_empty() {
                     return true;
                 }
-                if kind == PageKind::History {
-                    let mut query = self.pages.history.query.clone();
+                if kind == PageKind::Dashboard {
+                    let mut query = self.dashboard_query().to_owned();
+                    query.push_str(&clean);
+                    self.dashboard_set_query(&query);
+                } else if kind == PageKind::History {
+                    let mut query = self.history_query().to_owned();
                     query.push_str(&clean);
                     self.history_set_query(&query);
                 } else {
@@ -251,9 +262,18 @@ impl State {
                 }
                 true
             }
-            KeyInput::Backspace if matches!(kind, PageKind::History | PageKind::Skills) => {
-                if kind == PageKind::History {
-                    let mut query = self.pages.history.query.clone();
+            KeyInput::Backspace
+                if matches!(
+                    kind,
+                    PageKind::History | PageKind::Skills | PageKind::Dashboard
+                ) =>
+            {
+                if kind == PageKind::Dashboard {
+                    let mut query = self.dashboard_query().to_owned();
+                    query.pop();
+                    self.dashboard_set_query(&query);
+                } else if kind == PageKind::History {
+                    let mut query = self.history_query().to_owned();
                     query.pop();
                     self.history_set_query(&query);
                 } else {

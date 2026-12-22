@@ -60,6 +60,31 @@ impl ForgeRemote {
             format!("{}/{}", self.owner, self.repo)
         }
     }
+
+    /// Web page of commit `sha` on the host, when the host family has a known layout.
+    pub fn commit_url(&self, sha: &str) -> Option<String> {
+        let sha = sha.trim();
+        if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let host = &self.host;
+        let project = self.project_path();
+        match self.kind {
+            ForgeKind::GitHub | ForgeKind::Gitea => {
+                Some(format!("https://{host}/{project}/commit/{sha}"))
+            }
+            ForgeKind::GitLab => Some(format!("https://{host}/{project}/-/commit/{sha}")),
+            ForgeKind::Bitbucket => Some(format!("https://{host}/{project}/commits/{sha}")),
+            ForgeKind::AzureDevOps => {
+                let (project_name, repo) = self.repo.split_once('/')?;
+                Some(format!(
+                    "https://{host}/{}/{project_name}/_git/{repo}/commit/{sha}",
+                    self.owner
+                ))
+            }
+            ForgeKind::Unknown => None,
+        }
+    }
 }
 
 /// Classify a host name (lower-case, without port) into a forge family.
@@ -108,11 +133,10 @@ fn split_owner_repo(host_kind: ForgeKind, path: &str) -> (String, String) {
             );
         }
     }
-    match path.split_once('/') {
-        Some((owner, rest)) => {
-            let repo = rest.rsplit('/').next().unwrap_or(rest);
-            (owner.trim_start_matches('/').to_owned(), clean_repo(repo))
-        }
+    // The repository is the last segment; everything before it is the owner, which keeps GitLab
+    // subgroups (`group/sub/repo`) whole.
+    match path.rsplit_once('/') {
+        Some((owner, repo)) => (owner.trim_matches('/').to_owned(), clean_repo(repo)),
         None => (String::new(), clean_repo(path)),
     }
 }
@@ -190,4 +214,32 @@ pub fn detect_remote(cwd: &Path) -> Option<ForgeRemote> {
         return None;
     }
     parse_remote(&out.stdout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitlab_subgroups_stay_in_the_owner() {
+        let remote = parse_remote("git@gitlab.com:group/sub/team/repo.git")
+            .unwrap_or_else(|| panic!("remote parses"));
+        assert_eq!(remote.owner, "group/sub/team");
+        assert_eq!(remote.repo, "repo");
+        assert_eq!(
+            remote.commit_url("abc123").as_deref(),
+            Some("https://gitlab.com/group/sub/team/repo/-/commit/abc123")
+        );
+    }
+
+    #[test]
+    fn commit_urls_follow_the_host_layout() {
+        let github = parse_remote("https://github.com/acme/widgets.git")
+            .unwrap_or_else(|| panic!("remote parses"));
+        assert_eq!(
+            github.commit_url("0a1b").as_deref(),
+            Some("https://github.com/acme/widgets/commit/0a1b")
+        );
+        assert_eq!(github.commit_url("--web"), None);
+    }
 }

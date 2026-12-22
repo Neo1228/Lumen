@@ -96,7 +96,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
-| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback) | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets` |
+| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), the shared outbound HTTP proxy for every `ureq` agent | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
 | `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache | `lib.rs` |
 | `lumen-agent-core` | `crates/agent-core` | Shared platform types: workspace, agent spec, tool call, policy decision, run status, cost unit | `lib.rs` |
 | `lumen-agent-policy` | `crates/agent-policy` | Pure default-deny policy engine: path scope, blocked paths, egress host allowlist, secret redaction | `lib.rs` |
@@ -119,7 +119,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
-| `lumen-platform` | `crates/lumen-platform` | Signed self-updater, opt-in telemetry, crash reports, local control endpoint (IPC) and MCP server mode | `updater`, `telemetry`, `crash`, `ipc`, `mcp`, `http` |
+| `lumen-platform` | `crates/lumen-platform` | Signed self-updater, opt-in telemetry, crash reports, local control endpoint (IPC), MCP server mode and mobile emulator control (`xcrun simctl`, `adb`) behind `lumen emulator` | `updater`, `telemetry`, `crash`, `ipc`, `mcp`, `http`, `emulator` |
 | `lumen-remote` | `crates/remote` | russh SSH server: host key, password, `authorized_keys`, channel output queue | `server`, `auth`, `files` |
 | `lumen-agent-console` | `apps/agent-console` | Agent platform console app: policy, approvals, cost, run observation | `src` |
 | `lumen` | `apps/lumen` | Desktop app: CLI dispatch, `AppSpec` wiring, view, theme, icons | `main.rs`, `view/`, `theme_tokens.rs`, `icons.rs` |

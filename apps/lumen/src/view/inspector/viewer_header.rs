@@ -142,12 +142,13 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         0.0
     };
     let footer_note = viewer_meta_note(state);
-    let preview_markdown = state.inspector().viewer.is_some_and(|viewer| {
-        !viewer.is_binary && {
-            let lower = viewer.path.to_lowercase();
-            lower.ends_with(".md") || lower.ends_with(".markdown")
-        }
-    });
+    let preview_markdown = state.viewer_notebook_lines().is_some()
+        || state.inspector().viewer.is_some_and(|viewer| {
+            !viewer.is_binary && {
+                let lower = viewer.path.to_lowercase();
+                lower.ends_with(".md") || lower.ends_with(".markdown")
+            }
+        });
     let editable = state
         .inspector()
         .viewer

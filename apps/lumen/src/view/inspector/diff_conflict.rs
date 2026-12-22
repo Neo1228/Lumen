@@ -164,22 +164,25 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         let hovered = is_hovered(state, key);
         let w = text_width(&label, FS_TINY, true) + 20.0;
         row2 = row2.child(
-            row()
-                .button(key, &label)
-                .size(Size::Fixed(w), Size::Fixed(22.0))
-                .border(over(t().input, inspector_surface()), 1.0)
-                .fill(if hovered {
-                    mix_alpha(t().input, 50.0, t().input.a)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.conflict_stage_file())
-                .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
-                    Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
-                    Size::Fixed(16.0),
-                )),
+            header_action(
+                state,
+                "scm.conflict.keep-deletion",
+                &tr("git.conflict.keep_deletion"),
+            )
+            .on_press(|s: &mut State| {
+                if let Some(path) = s.conflict().map(|v| v.path.clone()) {
+                    s.scm_conflict_keep_deletion(&path);
+                }
+            }),
+        );
+    } else if can_stage {
+        row2 = row2.child(
+            header_action(
+                state,
+                "scm.conflict.stage",
+                &tr("inspector.conflict.stage_file"),
+            )
+            .on_press(|s: &mut State| s.conflict_stage_file()),
         );
     }
     col()

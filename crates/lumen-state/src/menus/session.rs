@@ -59,6 +59,9 @@ impl State {
         if self.browser_context(x, y) {
             return;
         }
+        if self.terminal_right_click_paste(x, y, key.as_deref()) {
+            return;
+        }
         if key
             .as_deref()
             .is_some_and(super::entries::is_menu_free_chrome)
@@ -69,6 +72,18 @@ impl State {
         self.menu.context_return = Some(self.focus_snapshot());
         self.terminal_context_opened(x, y, key.as_deref());
         self.context_menu = Some(ContextMenuState { x, y, key });
+    }
+
+    /// Open the menu of element `key` at `(x, y)` without any of the click routing of
+    /// [`Self::handle_context`].
+    pub(crate) fn open_context_menu_at(&mut self, x: f32, y: f32, key: &str) {
+        self.menu.levels = MenuLevels::default();
+        self.menu.context_return = Some(self.focus_snapshot());
+        self.context_menu = Some(ContextMenuState {
+            x,
+            y,
+            key: Some(key.to_owned()),
+        });
     }
 
     /// Close the menu and give focus back to where it was before it opened.

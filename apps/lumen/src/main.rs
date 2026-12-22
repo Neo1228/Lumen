@@ -221,8 +221,10 @@ fn app_spec() -> AppSpec<State> {
             view::access::note_pointer();
             state.handle_pointer_down_ext(down);
         })
-        .on_pointer_middle(|state, _x, _y, key| {
-            state.handle_middle_click(key.as_deref());
+        .on_pointer_middle(|state, x, y, key| {
+            if !state.terminal_middle_click(x, y) {
+                state.handle_middle_click(key.as_deref());
+            }
         })
         .on_pointer_up(State::handle_pointer_up)
         .on_context(State::handle_context)

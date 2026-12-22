@@ -3684,7 +3684,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.workspaces.mark_waiting", "Sizi bekliyor"),
     ("shell.workspaces.mark_working", "çalışıyor"),
     ("shell.workspaces.missing", "klasör eksik"),
-    ("shell.workspaces.more", "{n} daha · grupları daralt"),
+    ("shell.workspaces.more", "{n} daha"),
     ("shell.workspaces.needs_you", "Sizi bekliyor"),
     ("shell.workspaces.new", "Yeni çalışma alanı"),
     ("shell.workspaces.none_found", "Çalışma alanı bulunamadı"),

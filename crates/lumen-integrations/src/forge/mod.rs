@@ -15,6 +15,7 @@ use std::time::Duration;
 mod adf;
 mod azure_devops;
 mod bitbucket;
+mod edit;
 mod format;
 mod gitea;
 mod github;
@@ -24,6 +25,7 @@ mod identity;
 mod jira;
 mod jira_api;
 mod json;
+mod lifecycle;
 mod linear;
 mod linear_api;
 mod net;
@@ -32,12 +34,16 @@ mod project;
 mod remote;
 mod review;
 mod review_gitlab;
+mod tracker;
 
 use serde::{Deserialize, Serialize};
 
 pub use adf::{adf_to_text, text_to_adf};
 pub use azure_devops::AzureDevOpsClient;
 pub use bitbucket::BitbucketClient;
+pub use edit::{
+    PrEdit, REACTIONS, ReactTarget, diff_names, gitlab_award_name, parse_names, parse_people,
+};
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{
@@ -431,6 +437,60 @@ pub trait Forge: Send + Sync {
     ) -> Result<String, String> {
         let _ = (cwd, number, enable, method);
         Err("auto-merge is not available for this host".to_owned())
+    }
+    /// Change the title, description, labels, assignees or requested reviewers of a
+    /// pull/merge request or issue.
+    fn edit(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        edit: &PrEdit,
+    ) -> Result<String, String> {
+        let _ = (cwd, selector, kind, edit);
+        Err("editing is not available for this host".to_owned())
+    }
+    /// Toggle the viewer's reaction `content` (one of [`REACTIONS`]) on a request, an issue or one
+    /// of their comments.
+    fn react(&self, cwd: &Path, target: &ReactTarget, content: &str) -> Result<String, String> {
+        let _ = (cwd, target, content);
+        Err("reactions are not available for this host".to_owned())
+    }
+    /// Reactions of request or issue `number` and of its comments, by web address.
+    fn reactions(
+        &self,
+        cwd: &Path,
+        kind: TaskKind,
+        number: u64,
+    ) -> Result<Vec<(String, Vec<Reaction>)>, String> {
+        let _ = (cwd, kind, number);
+        Ok(Vec::new())
+    }
+    /// Close (`open == false`) or reopen a pull/merge request or issue.
+    fn set_open(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        open: bool,
+    ) -> Result<String, String> {
+        let _ = (cwd, selector, kind, open);
+        Err("closing and reopening is not available for this host".to_owned())
+    }
+    /// Turn a pull/merge request back into a draft (`draft`) or mark it ready for review.
+    fn set_draft(&self, cwd: &Path, selector: &str, draft: bool) -> Result<String, String> {
+        let _ = (cwd, selector, draft);
+        Err("draft state is not available for this host".to_owned())
+    }
+    /// Bring the request's branch up to date with its base branch.
+    fn update_branch(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let _ = (cwd, selector);
+        Err("updating the branch is not available for this host".to_owned())
+    }
+    /// Re-run the failed checks of a request.
+    fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let _ = (cwd, selector);
+        Err("re-running checks is not available for this host".to_owned())
     }
     /// Resolve or reopen a review thread.
     fn pr_resolve_thread(

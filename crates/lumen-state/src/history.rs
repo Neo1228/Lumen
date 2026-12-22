@@ -77,6 +77,8 @@ pub(crate) struct SessionMeta {
 #[derive(Debug, Default)]
 pub(crate) struct HistoryState {
     pub(crate) query: String,
+    /// List agent CLI sessions instead of Lumen chats.
+    pub(crate) cli: bool,
     pub(crate) workspace: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) errors_only: bool,
@@ -207,6 +209,9 @@ impl State {
     }
 
     pub fn history_query(&self) -> &str {
+        if self.pages.history.cli {
+            return &self.agent_history.query;
+        }
         &self.pages.history.query
     }
 
@@ -314,10 +319,18 @@ impl State {
     }
 
     pub fn history_set_query(&mut self, query: &str) {
+        if self.pages.history.cli {
+            self.set_agent_history_query(query.to_owned());
+            return;
+        }
         self.pages.history.query = query.to_owned();
     }
 
     pub fn history_clear_query(&mut self) {
+        if self.pages.history.cli {
+            self.set_agent_history_query(String::new());
+            return;
+        }
         self.pages.history.query.clear();
     }
 

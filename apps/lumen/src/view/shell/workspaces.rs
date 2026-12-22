@@ -74,7 +74,17 @@ pub(in crate::view) fn workspaces_section(
         .label(tr("shell.workspaces.title"))
         .gap(0.0);
     let mut list_h = 0.0_f32;
-    let mut flat = 0usize;
+    // Card keys carry the row's place in the whole list, so a scrolled list keeps them stable.
+    let group_starts: Vec<usize> = section
+        .view
+        .groups
+        .iter()
+        .scan(0usize, |start, group| {
+            let at = *start;
+            *start += group.rows.len();
+            Some(at)
+        })
+        .collect();
     let (dragged_path, over_path) = state.workspace_drag_paths();
     for line in &section.lines {
         match *line {
@@ -85,8 +95,7 @@ pub(in crate::view) fn workspaces_section(
                 }
             }
             WorkspaceLine::Row(gi, ri) => {
-                let index = flat;
-                flat += 1;
+                let index = group_starts.get(gi).copied().unwrap_or(0) + ri;
                 if let Some(row_view) = section
                     .view
                     .groups
@@ -111,15 +120,20 @@ pub(in crate::view) fn workspaces_section(
     block = block.child(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
     if section.view.total == 0 {
         block = block.child(empty_row(state, section, inner));
-    } else if section.hidden > 0 {
-        block = block.child(note_row(
-            &tr_args(
+    } else if section.hidden > 0 || section.above > 0 {
+        let note = if section.hidden > 0 {
+            tr_args(
                 "shell.workspaces.more",
                 &[("n", Arg::Usize(section.hidden))],
-            ),
+            )
+        } else {
+            tr("sidebar_home.workspaces.back_to_top")
+        };
+        block = block.child(note_row(
+            &note,
             "workspaces.more",
             inner,
-            Some(|s: &mut State| s.toggle_all_workspace_groups()),
+            Some(|s: &mut State| s.page_workspaces()),
         ));
     }
     vec![block]
@@ -396,6 +410,7 @@ fn group_header(
         true,
     );
     let root = group.root.clone();
+    let new_root = group.root.clone();
     let letters = monogram(&group.name);
     let letters_w = crate::view::text::text_width_px_weight(&letters, 10.0, FontWeight::SemiBold);
     let badge = row()
@@ -452,12 +467,34 @@ fn group_header(
             ))
         });
     let new_hovered = is_hovered(state, &new_key);
+    // A carried project header dims in place and a line marks where it would land.
+    let drag = state.project_drag();
+    let carried = drag.is_some_and(|(dragged, _)| dragged == group.root);
+    let drop_line = drag
+        .and_then(|(_, over)| over)
+        .filter(|(target, _)| *target == group.root)
+        .map(|(_, after)| after);
     row()
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_GROUP_H))
         .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .align(Align::Center)
         .gap(2.0)
-        .child(toggle)
+        .child(if carried {
+            toggle.fill(fg_u8(ALPHA_HOVER))
+        } else {
+            toggle
+        })
+        .children(drop_line.map(|after| {
+            crate::view::widgets::drag::DropIndicator::line(
+                &format!("ws.project.drop.{index}"),
+                crate::view::widgets::drag::ResizeOrientation::Horizontal,
+                inner,
+                2.0,
+            )
+            .position(0.0, if after { GROUP_ROW_H - 2.0 } else { 0.0 })
+            .color(t().primary)
+            .build()
+        }))
         .then_if(hovered, |el| {
             el.child(
                 row()
@@ -466,7 +503,7 @@ fn group_header(
                     .radius(crate::view::theme::RADIUS_MD)
                     .then_if(new_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                     .center()
-                    .on_press(|s: &mut State| s.open_new_workspace())
+                    .on_press(move |s: &mut State| s.new_workspace_in_project(&new_root))
                     .child(El::icon(
                         icons::svg(AppIcon::Plus),
                         12.0,
@@ -845,6 +882,10 @@ fn workspace_card(
     drop_target: bool,
 ) -> El {
     let open_key = format!("ws.open.{index}");
+    // A child worktree sits one step in under its parent.
+    let indent = row_view.depth as f32 * 12.0;
+    let full_inner = inner;
+    let inner = (inner - indent).max(60.0);
     let hovered = is_hovered(state, &open_key);
     let two_line = crate::state::row_two_line(row_view);
     let card_h = crate::state::card_height(row_view);
@@ -1038,7 +1079,7 @@ fn workspace_card(
     let mut card = row()
         .key(format!("ws.card.{index}"))
         .size(Size::Grow(1.0), Size::Fixed(card_h + WORKSPACE_CARD_GAP))
-        .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
+        .padding(edges(indent, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .child(main);
     if let Some(serial) = state.workspace_reveal_serial(&row_view.path) {
         card = card.child(workspace_reveal_glow(
@@ -1050,16 +1091,38 @@ fn workspace_card(
         ));
     }
     if drop_target {
-        card = card.child(
-            crate::view::widgets::drag::DropIndicator::line(
-                &format!("ws.drop.{index}"),
-                crate::view::widgets::drag::ResizeOrientation::Horizontal,
-                inner,
-                2.0,
-            )
-            .color(t().primary)
-            .build(),
-        );
+        use crate::state::WorkspaceDropZone;
+        let primary = t().primary;
+        card = match state.workspace_drag_zone() {
+            WorkspaceDropZone::Nest => card.child(
+                row()
+                    .key(format!("ws.nest.{index}"))
+                    .role("presentation")
+                    .size(Size::Fixed(inner), Size::Fixed(card_h))
+                    .absolute(0.0, 0.0)
+                    .radius(RADIUS_LG)
+                    .fill(Color::rgba(primary.r, primary.g, primary.b, 32))
+                    .border(primary, 1.0),
+            ),
+            zone => card.child(
+                crate::view::widgets::drag::DropIndicator::line(
+                    &format!("ws.drop.{index}"),
+                    crate::view::widgets::drag::ResizeOrientation::Horizontal,
+                    full_inner,
+                    2.0,
+                )
+                .position(
+                    0.0,
+                    if zone == WorkspaceDropZone::After {
+                        card_h + WORKSPACE_CARD_GAP - 2.0
+                    } else {
+                        0.0
+                    },
+                )
+                .color(primary)
+                .build(),
+            ),
+        };
     }
     card
 }

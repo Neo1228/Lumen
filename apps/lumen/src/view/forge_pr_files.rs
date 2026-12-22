@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use lumen_integrations::forge::{Reaction, ReviewThread, ThreadComment};
+use lumen_integrations::forge::{ReviewThread, ThreadComment};
 
 use super::forge_pages::{LINE_H, error_box, line, short_stamp};
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{DiffLayout, PrDraftTarget, PrFileView, PrLoad, ScmKind};
+use crate::state::{DiffLayout, PrDraftTarget, PrFileView, PrLoad, ReactSpot, ScmKind};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::{fit_middle, text_width};
 use crate::view::inspector::source_control::git_color;
@@ -29,7 +29,7 @@ const BLOCK_GAP: f32 = 8.0;
 const DRAFT_H: f32 = 64.0;
 const ACTION_H: f32 = 28.0;
 
-fn reaction_word(content: &str) -> &str {
+pub(super) fn reaction_word(content: &str) -> &str {
     match content {
         "THUMBS_UP" | "+1" | "thumbsup" => "+1",
         "THUMBS_DOWN" | "-1" | "thumbsdown" => "-1",
@@ -41,33 +41,6 @@ fn reaction_word(content: &str) -> &str {
         "EYES" => "eyes",
         other => other,
     }
-}
-
-/// A row of reaction chips (`+1 2`), 20px high.
-pub(super) fn reaction_chips(reactions: &[Reaction]) -> El {
-    let mut total = 0.0_f32;
-    let mut chips = row().gap(6.0).align(Align::Center);
-    for reaction in reactions {
-        let text = format!("{} {}", reaction_word(&reaction.content), reaction.count);
-        let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
-        total += w + 6.0;
-        chips = chips.child(
-            row()
-                .size(Size::Fixed(w), Size::Fixed(20.0))
-                .fill(over(t().input, canvas()))
-                .radius(10.0)
-                .center()
-                .label(tr_args(
-                    "a11y_i18n.plural.forge.pr.reactions",
-                    &[("n", Arg::Usize(reaction.count as usize))],
-                ))
-                .child(
-                    El::text(text.clone(), FS_TINY, muted())
-                        .size(Size::Fixed(w - 12.0), Size::Fixed(16.0)),
-                ),
-        );
-    }
-    chips.size(Size::Fixed((total - 6.0).max(0.0)), Size::Fixed(20.0))
 }
 
 fn small_button(
@@ -147,7 +120,12 @@ fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El {
         ))
 }
 
-fn comment_block(comment: &ThreadComment, width: f32) -> (El, f32) {
+fn comment_block(
+    state: &State,
+    comment: &ThreadComment,
+    width: f32,
+    key_prefix: &str,
+) -> (El, f32) {
     let author = if comment.author.is_empty() {
         tr("forge.comment_unknown")
     } else {
@@ -160,11 +138,15 @@ fn comment_block(comment: &ThreadComment, width: f32) -> (El, f32) {
     };
     let lines = wrap_to_width(&comment.body, FS_BODY, (width - 24.0).max(80.0), false);
     let body_h = lines.len().max(1) as f32 * LINE_H;
-    let react_h = if comment.reactions.is_empty() {
-        0.0
-    } else {
-        26.0
-    };
+    let reactions = super::forge_pr_edit::reaction_bar(
+        state,
+        ReactSpot::Thread(comment.id.clone()),
+        &comment.reactions,
+        state.forge_pr_edit_supported() && !comment.id.is_empty(),
+        (width - 24.0).max(40.0),
+        key_prefix,
+    );
+    let react_h = reactions.as_ref().map_or(0.0, |(_, bar_h)| bar_h + 6.0);
     let h = META_H + body_h + react_h + 8.0;
     let mut block = col()
         .size(Size::Fixed(width), Size::Fixed(h))
@@ -179,12 +161,12 @@ fn comment_block(comment: &ThreadComment, width: f32) -> (El, f32) {
     for text in lines {
         block = block.child(line(text, FS_BODY, fg_text(), LINE_H));
     }
-    if !comment.reactions.is_empty() {
+    if let Some((bar, bar_h)) = reactions {
         block = block.child(
             row()
-                .size(Size::Fixed(width - 24.0), Size::Fixed(26.0))
+                .size(Size::Fixed(width - 24.0), Size::Fixed(bar_h + 6.0))
                 .padding(edges(0.0, 6.0, 0.0, 0.0))
-                .child(reaction_chips(&comment.reactions)),
+                .child(bar),
         );
     }
     (block, h)
@@ -309,7 +291,7 @@ pub(super) fn thread_card(
     let mut body = col().size(Size::Fixed(width - 2.0), Size::Auto).gap(0.0);
     if open {
         for comment in &thread.comments {
-            let (block, bh) = comment_block(comment, width - 2.0);
+            let (block, bh) = comment_block(state, comment, width - 2.0, key_prefix);
             body = body.child(block);
             h += bh;
         }

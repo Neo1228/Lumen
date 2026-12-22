@@ -12,6 +12,9 @@ use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 use lumen_core::tabs::TabKind;
 
+/// Context key of the link actions menu a plain click opens.
+pub(crate) const LINK_MENU_KEY: &str = "terminal.link";
+
 /// Longest custom title kept, in chars.
 pub(super) const MAX_TITLE_CHARS: usize = 40;
 
@@ -21,6 +24,8 @@ pub enum TerminalAction {
     Copy,
     Paste,
     SelectAll,
+    /// Quote the selected terminal text into the chat composer.
+    AddToChat,
     /// The link under the pointer when the menu opened.
     OpenLink(String),
     CopyLink(String),
@@ -93,6 +98,12 @@ impl State {
         }
         let first_clipboard = rows.len();
         rows.push(row("Copy", action(TerminalAction::Copy), selected, false));
+        rows.push(row(
+            "Add to Chat",
+            action(TerminalAction::AddToChat),
+            selected,
+            false,
+        ));
         rows.push(row(
             "Select All",
             action(TerminalAction::SelectAll),
@@ -223,6 +234,33 @@ impl State {
         rows
     }
 
+    /// The actions of a plain click on a link: open it or copy it.
+    pub(crate) fn terminal_link_menu_entries(&self) -> Vec<MenuEntry> {
+        let Some(link) = &self.term.context_link else {
+            return Vec::new();
+        };
+        vec![
+            row(
+                "Open Link",
+                MenuAction::Terminal(TerminalAction::OpenLink(link.clone())),
+                true,
+                false,
+            ),
+            row(
+                "Copy Link",
+                MenuAction::Terminal(TerminalAction::CopyLink(link.clone())),
+                true,
+                false,
+            ),
+        ]
+    }
+
+    /// Show the link actions menu at window (`x`, `y`) for `link`.
+    pub(crate) fn terminal_open_link_menu(&mut self, x: f32, y: f32, link: String) {
+        self.term.context_link = Some(link);
+        self.open_context_menu_at(x, y, LINK_MENU_KEY);
+    }
+
     /// The context menu opened at window (`x`, `y`): remember the link under the pointer so the
     /// menu can offer it.
     pub(crate) fn terminal_context_opened(&mut self, x: f32, y: f32, key: Option<&str>) {
@@ -243,11 +281,30 @@ impl State {
         self.term.context_link = session.link_at(row, hit.col).map(|link| link.target);
     }
 
+    /// A secondary press on the terminal grid pastes the clipboard when "Right-click to paste" is
+    /// on. True when it did, so the context menu stays closed.
+    pub(crate) fn terminal_right_click_paste(&mut self, x: f32, y: f32, key: Option<&str>) -> bool {
+        if !self.pane_prefs().terminal_right_click_paste
+            || !key.is_some_and(|key| key.contains("terminal."))
+        {
+            return false;
+        }
+        let Some(grid) = self.reported_terminal_grid() else {
+            return false;
+        };
+        if !grid.area().contains(x, y) {
+            return false;
+        }
+        self.terminal_paste_clipboard();
+        true
+    }
+
     pub(crate) fn run_terminal_action(&mut self, action: TerminalAction) {
         match action {
             TerminalAction::Copy => self.terminal_copy_selection(),
             TerminalAction::Paste => self.terminal_paste_clipboard(),
             TerminalAction::SelectAll => self.terminal_select_all(),
+            TerminalAction::AddToChat => self.terminal_add_selection_to_chat(),
             TerminalAction::OpenLink(target) => self.terminal_open_link(&target),
             TerminalAction::CopyLink(target) => {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
@@ -352,6 +409,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
             return;
         };
+        let text = self.terminal_copy_payload(text);
         let count = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             crate::i18n::tr_args(
@@ -364,6 +422,29 @@ impl State {
         } else {
             crate::status::copy_failed().to_owned()
         });
+    }
+
+    /// Quote the selection into the composer draft as a Markdown block quote and focus it.
+    fn terminal_add_selection_to_chat(&mut self) {
+        let Some(text) = self
+            .term
+            .session
+            .as_ref()
+            .and_then(TerminalSession::selected_text)
+            .filter(|text| !text.trim().is_empty())
+        else {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            return;
+        };
+        let mut quote = String::new();
+        for line in text.trim_end().lines() {
+            quote.push_str("> ");
+            quote.push_str(line);
+            quote.push('\n');
+        }
+        quote.push('\n');
+        self.focus_composer();
+        self.insert_draft(&quote);
     }
 
     /// Paste the clipboard into the shell (bracketed when the program asked for it). A
@@ -624,7 +705,7 @@ impl State {
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
         let config = self.settings_ui.prefs().terminal_config();
-        let session = match TerminalSession::spawn_with_env_config(
+        let mut session = match TerminalSession::spawn_with_env_config(
             cwd, program, &args, &env, rows, cols, config,
         ) {
             Ok(session) => session,
@@ -640,6 +721,9 @@ impl State {
                 return Err(err);
             }
         };
+        session.set_remote(is_remote_program(program));
+        let (predict, style) = self.terminal_prediction();
+        session.set_prediction(predict, style);
         self.exit_edit_mode();
         self.bench.show_in_primary(TabKind::Terminal);
         self.picker = PickerKind::None;
@@ -684,5 +768,30 @@ impl State {
             .session
             .as_ref()
             .and_then(TerminalSession::exit_info)
+    }
+}
+
+/// Whether `program` opens a session on another machine (`ssh`, `mosh`), by file name.
+fn is_remote_program(program: &str) -> bool {
+    let name = Path::new(program)
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(name.as_str(), "ssh" | "mosh" | "mosh-client")
+}
+
+#[cfg(test)]
+mod remote_program_tests {
+    use super::is_remote_program;
+
+    #[test]
+    fn ssh_and_mosh_are_remote() {
+        assert!(is_remote_program("ssh"));
+        assert!(is_remote_program("/usr/bin/ssh"));
+        assert!(is_remote_program("ssh.exe"));
+        assert!(is_remote_program("mosh"));
+        assert!(!is_remote_program("zsh"));
+        assert!(!is_remote_program("sshfs-helper"));
     }
 }

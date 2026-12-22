@@ -46,6 +46,10 @@ pub enum ConfirmKind {
     DeleteWorkspace {
         path: String,
     },
+    /// Delete a worktree together with every worktree nested below it.
+    DeleteWorkspaceTree {
+        path: String,
+    },
     RenameWorkspace {
         path: String,
     },
@@ -1042,6 +1046,40 @@ impl State {
         });
     }
 
+    /// Ask before removing a worktree and every worktree nested below it. This one always asks:
+    /// it names how many worktrees go, so the "don't ask again" choice does not cover it.
+    pub fn open_confirm_delete_workspace_nested(&mut self, path: &str) {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let count = self.workspace_descendants(path).len();
+        let title = tr_args(
+            "sidebar_home.workspaces.delete_tree_title",
+            &[("name", Arg::Str(&name))],
+        );
+        let body = tr_args(
+            "sidebar_home.workspaces.delete_tree_body",
+            &[("name", Arg::Str(&name)), ("n", Arg::Usize(count))],
+        );
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::DeleteWorkspaceTree {
+                path: path.to_owned(),
+            },
+            title,
+            body,
+            confirm_label: tr("overlay.action.delete"),
+            destructive: true,
+            input: None,
+            input_cursor: 0,
+            focus: ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
     pub(crate) fn workspace_removal_skips_confirm(&self) -> bool {
         self.overlay_dialogs.persisted.skip_remove_workspace
     }
@@ -1311,6 +1349,7 @@ impl State {
                 }
                 self.remove_workspace_row(&path);
             }
+            ConfirmKind::DeleteWorkspaceTree { path } => self.remove_workspace_tree(&path),
             ConfirmKind::RenameWorkspace { path } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 let (notes, color, links) = confirm

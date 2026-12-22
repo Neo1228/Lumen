@@ -3684,7 +3684,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.workspaces.mark_waiting", "Wartet auf Aufmerksamkeit"),
     ("shell.workspaces.mark_working", "in Arbeit"),
     ("shell.workspaces.missing", "Ordner fehlt"),
-    ("shell.workspaces.more", "{n} weitere · Gruppen einklappen"),
+    ("shell.workspaces.more", "{n} weitere"),
     ("shell.workspaces.needs_you", "Braucht Aufmerksamkeit"),
     ("shell.workspaces.new", "Neuer Arbeitsbereich"),
     ("shell.workspaces.none_found", "Keine Arbeitsbereiche gefunden"),

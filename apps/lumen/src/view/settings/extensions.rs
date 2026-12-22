@@ -56,7 +56,12 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         let active = filter == id;
         let name = tr(label);
         let text = name;
-        let w = (crate::view::text::text_width_px(&text, 13.0, true) + 20.0).ceil();
+        let text_w = crate::view::text::text_width_px_weight(
+            &text,
+            13.0,
+            lumen_framework::FontWeight::Medium,
+        ) + 1.0;
+        let w = (text_w + 20.0).ceil();
         tab_group_w += w + 2.0;
         let key = format!("{kp}settings.plugins.filter.{id}");
         let target = id.to_owned();
@@ -82,7 +87,8 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                             inactive
                         },
                     )
-                    .medium(),
+                    .medium()
+                    .size(Size::Fixed(text_w), Size::Fixed(18.0)),
                 ),
         );
     }

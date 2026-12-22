@@ -780,7 +780,7 @@ fn browser_bookmark_button(state: &State) -> El {
 }
 
 /// One compact library-drawer toggle in the tab list header.
-fn browser_lib_button(state: &State, key: &str, glyph: &str, label: &str, active: bool) -> El {
+fn browser_lib_button(state: &State, key: &str, glyph: AppIcon, label: &str, active: bool) -> El {
     let hovered = is_hovered(state, key);
     let key_owned = key.to_owned();
     row()
@@ -799,6 +799,9 @@ fn browser_lib_button(state: &State, key: &str, glyph: &str, label: &str, active
         .child(El::text(
             glyph,
             FS_SMALL,
+        .child(El::icon(
+            icons::svg(glyph),
+            14.0,
             if active { fg_text() } else { muted() },
         ))
         .on_press(move |s: &mut State| match key_owned.as_str() {
@@ -1363,21 +1366,21 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
         .child(browser_lib_button(
             state,
             "browser.tabs.history",
-            "◷",
+            AppIcon::History,
             &tr("browser.menu.history"),
             ui.overlay == BrowserOverlay::History,
         ))
         .child(browser_lib_button(
             state,
             "browser.tabs.bookmarks",
-            "★",
+            AppIcon::Star,
             &tr("browser.menu.bookmarks"),
             ui.overlay == BrowserOverlay::Bookmarks,
         ))
         .child(browser_lib_button(
             state,
             "browser.tabs.downloads",
-            "↓",
+            AppIcon::ArrowDown,
             &tr("browser.menu.downloads"),
             ui.overlay == BrowserOverlay::Downloads,
         ))
@@ -1425,9 +1428,12 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
         } else {
             title
         };
-        let title = fit_text(title, FS_SMALL, TABS_W - 24.0, active);
+        let title = fit_text(title, FS_SMALL, TABS_W - 24.0 - 48.0, active);
         let url = fit_middle(&target.url, FS_TINY, TABS_W - 24.0);
         let id = target.id.clone();
+        let close_id = target.id.clone();
+        let close_key = format!("browser.tab.close.{index}");
+        let close_hovered = is_hovered(state, &close_key);
         let letter = ui.favicon_letter_for(&target.title, &target.url);
         tabs = tabs.child(
             col()
@@ -1444,12 +1450,12 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                     Color::TRANSPARENT
                 })
                 .justify(Justify::Center)
-                .padding(edges(12.0, 4.0, 12.0, 4.0))
+                .padding(edges(12.0, 2.0, 12.0, 2.0))
                 .gap(1.0)
                 .on_press(move |s: &mut State| s.browser_select_tab(&id))
                 .child(
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(16.0))
+                        .size(Size::Grow(1.0), Size::Fixed(24.0))
                         .gap(5.0)
                         .align(Align::Center)
                         .child(favicon_tile(&letter, 14.0))
@@ -1457,6 +1463,20 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                             El::text(title, FS_SMALL, if active { fg_text() } else { fg_body() })
                                 .medium()
                                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        )
+                        .child(
+                            row()
+                                .button(close_key, tr("terminal_browser.tab.close"))
+                                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                .radius(RADIUS_SM)
+                                .fill(if close_hovered {
+                                    fg_u8(ALPHA_HOVER)
+                                } else {
+                                    Color::TRANSPARENT
+                                })
+                                .center()
+                                .child(El::icon(icons::svg(AppIcon::Close), 10.0, muted()))
+                                .on_press(move |s: &mut State| s.browser_close_tab(&close_id)),
                         ),
                 )
                 .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0))),

@@ -394,6 +394,17 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         crate::keepawake::KeepAwakeMode::Busy => tr("shell.status.keepawake_busy"),
         crate::keepawake::KeepAwakeMode::Off => tr("shell.status.keepawake_off"),
     };
+    // The floating terminal toggle (right-click: reset position/size, hide).
+    if state.floating_terminal_enabled() && state.pane_prefs().floating_terminal_status_button {
+        bar = bar.child(icon_button(
+            state,
+            "status.floating",
+            icons::svg(AppIcon::PanelTopLeft),
+            tr("terminal.floating_toggle_aria"),
+            state.floating_terminal_open(),
+            |s: &mut State| s.toggle_floating_terminal(),
+        ));
+    }
     bar = bar.child(icon_button(
         state,
         "status.caffeinate",

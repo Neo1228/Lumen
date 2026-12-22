@@ -463,13 +463,14 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "settings_ui",
-        &[],
+        &["EmulatorUi.pending"],
         &[
             "poll_settings_ui",
             "poll_settings_mobile",
             "poll_auto_fetch",
+            "poll_emulator",
         ],
-        None,
+        Some(emulator_pending),
         poll_settings_ui,
         false,
     ),
@@ -483,8 +484,12 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "dictation",
-        &["DictationPipeline.rx"],
-        &["poll_dictation"],
+        &[
+            "DictationPipeline.rx",
+            "DictationState.model_job",
+            "ModelJob.job",
+        ],
+        &["poll_dictation", "poll_voice_model_job"],
         Some(dictation_pending),
         poll_dictation,
         true,
@@ -721,6 +726,10 @@ fn poll_nav(state: &mut State) -> bool {
 
 fn poll_settings_ui(state: &mut State) -> bool {
     state.poll_settings_ui()
+}
+
+fn emulator_pending(state: &State) -> bool {
+    state.emulator_probe_pending()
 }
 
 fn poll_dictation(state: &mut State) -> bool {

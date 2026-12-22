@@ -88,8 +88,10 @@ pub(super) fn run_group(args: &[String], dir: Option<&Path>) -> Result<i32, CliE
         "serve" => serve(sub, &parsed, &dir, json_out),
         "reference" => reference(sub, &parsed, &dir, json_out),
         "account" | "auth" | "profile" | "pair" | "extension" | "agent-context" | "webhooks"
-        | "workspace" | "terminal-daemon" | "speech" | "chat" | "claude-teams" | "emulator"
-        | "clipboard" => local_misc(top, sub, &parsed, &dir, json_out),
+        | "workspace" | "terminal-daemon" | "speech" | "chat" | "claude-teams" | "clipboard" => {
+            local_misc(top, sub, &parsed, &dir, json_out)
+        }
+        "emulator" => super::emulator::run(sub, &parsed, &dir, json_out),
         "linear" | "jira" | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs"
         | "sheets" | "contacts" => integrations(top, sub, &parsed, &dir, json_out),
         other => Err(invalid_argument(format!(
@@ -923,6 +925,12 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                 .map(|entry| entry.path.display().to_string())
                 .unwrap_or(requested);
             let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+            if !state.pane_prefs().share_allow_publish {
+                return Err(CliError::coded(
+                    "permission",
+                    "publishing skill links is off; turn on Settings > Skills > Allow agents and the Lumen CLI to publish skill links",
+                ));
+            }
             let shown = state
                 .skills_share_path(&path)
                 .ok_or_else(|| CliError::coded("io", "could not publish the skill bundle"))?;

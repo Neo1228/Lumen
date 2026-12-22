@@ -95,9 +95,9 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 cols,
                 "Show Skills button",
                 "Show the Skills shortcut in the sidebar.",
-                prefs.share_show_skills_button,
+                prefs.show_skills_button,
                 &format!("{kp}settings.share.show_skills_button"),
-                State::set_share_show_skills_button,
+                State::set_show_skills_button,
             ),
         ),
         anchored(
