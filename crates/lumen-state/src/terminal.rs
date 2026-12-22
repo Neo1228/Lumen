@@ -829,6 +829,9 @@ impl State {
         self.sync_terminal_pane();
         let cols = cols.clamp(30, 240);
         let rows = rows.clamp(6, 80);
+        if self.term.mobile_viewport.is_none() {
+            self.term.mobile_previous_grid = Some(self.terminal_grid_size());
+        }
         self.term.mobile_viewport = Some(MobileViewport {
             cols,
             rows,
@@ -857,11 +860,23 @@ impl State {
     /// Explicit desktop restore: drop any mobile lease and return the terminal to the pane grid
     /// on the next poll.
     pub(crate) fn terminal_restore_for_desktop(&mut self) -> bool {
-        let held = self.term.mobile_viewport.take().is_some();
+        let held = self.term.mobile_viewport.is_some();
         if held {
-            self.term.dirty = true;
+            self.restore_mobile_viewport();
         }
         held
+    }
+
+    /// Drop the phone grid and put the PTY back on the desktop grid captured when the lease began.
+    fn restore_mobile_viewport(&mut self) {
+        self.term.mobile_viewport = None;
+        if let Some((rows, cols)) = self.term.mobile_previous_grid.take() {
+            self.term.grid = (rows, cols);
+            if let Some(session) = self.term.session.as_mut() {
+                session.resize(rows, cols);
+            }
+            self.term.dirty = true;
+        }
     }
 
     /// `(cols, rows, holds_after_leave, restoring_at)` for the IPC viewport query.
@@ -986,7 +1001,7 @@ impl State {
             .mobile_viewport
             .is_some_and(|fit| fit.restore_at.is_some_and(|at| Instant::now() >= at))
         {
-            self.term.mobile_viewport = None;
+            self.restore_mobile_viewport();
         }
         let mut changed = false;
         if self
@@ -1284,6 +1299,8 @@ pub(crate) struct TerminalState {
     /// The agent the active tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
     pub(crate) mobile_viewport: Option<MobileViewport>,
+    /// Desktop grid captured when the first mobile lease began (headless restore has no pane report).
+    pub(crate) mobile_previous_grid: Option<(u16, u16)>,
 }
 
 impl Default for TerminalState {
@@ -1321,6 +1338,7 @@ impl Default for TerminalState {
             recent_images: Vec::new(),
             agent: None,
             mobile_viewport: None,
+            mobile_previous_grid: None,
         }
     }
 }
@@ -1349,6 +1367,7 @@ impl TerminalState {
         self.rename.reset();
         self.bell_flash = None;
         self.mobile_viewport = None;
+        self.mobile_previous_grid = None;
     }
 
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
