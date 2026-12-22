@@ -254,15 +254,20 @@ pub(in crate::view) fn hunk_header(
     action: El,
     action_w: f32,
 ) -> El {
+    // The same 6px left / 4px right inset as the file summary row above, so the hunk's
+    // Skip/Allow pair lines up with the file's Deny file/Allow file pair.
+    const PAD_LEFT: f32 = 6.0;
+    const PAD_RIGHT: f32 = 4.0;
+    const GAP: f32 = 8.0;
     let counts = format!("+{added} −{removed}");
     let counts_w = super::fit_path::text_width(&counts, FS_MICRO, false) + 1.0;
-    let budget = (width - counts_w - action_w - 8.0 * 2.0 - 8.0 * 2.0 - 2.0).max(40.0);
+    let budget = (width - counts_w - action_w - GAP * 2.0 - PAD_LEFT - PAD_RIGHT - 2.0).max(40.0);
     let shown = crate::view::text::fit_mono_head(header, 11.0, budget);
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_HUNK_H))
         .fill(mix_alpha(t().callout_note, 12.0, 255))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(8.0)
+        .padding(edges(PAD_LEFT, 0.0, PAD_RIGHT, 0.0))
+        .gap(GAP)
         .align(Align::Center)
         .child(El::mono(shown, 11.0, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)))
         .child(

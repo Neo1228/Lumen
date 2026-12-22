@@ -350,6 +350,11 @@ pub const METHODS: &[Method] = &[
         about: "close the active terminal tab",
     },
     Method {
+        name: "terminal.selectTab",
+        cap: Some(Cap::Open),
+        about: "switch the active terminal tab {index}",
+    },
+    Method {
         name: "terminal.resize",
         cap: Some(Cap::Open),
         about: "lease a mobile terminal viewport {cols, rows}",
