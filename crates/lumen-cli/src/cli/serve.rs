@@ -128,6 +128,7 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         Err(err) => return Err(CliError::coded("io", err)),
     };
     let mut state = State::headless_with_data_dir(data_dir.clone());
+    state.start_headless_control_endpoint();
     let stop = Arc::new(AtomicBool::new(false));
     let interactive = std::io::stdin().is_terminal();
     if interactive {
