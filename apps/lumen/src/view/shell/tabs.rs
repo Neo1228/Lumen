@@ -6,7 +6,9 @@ use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
+use crate::view::text::{
+    distribute_tab_widths, fit_text_exact, tab_desired_width, tab_title_width, text_width,
+};
 use crate::view::theme::{
     ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
     muted, tab_active_for,
@@ -284,7 +286,7 @@ pub(super) fn tab_label_row_styled(
                 .then_if(active, El::medium)
                 .then_if(italic, El::italic)
                 .size(
-                    Size::Fixed(text_width(title, FS_SMALL, active) + 1.0),
+                    Size::Fixed(tab_title_width(title, active)),
                     Size::Fixed(16.0),
                 ),
         )

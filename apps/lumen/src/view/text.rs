@@ -3,11 +3,19 @@
 use crate::view::theme::{FS_SMALL, TAB_MAX_W_PX, TAB_MIN_W_PX};
 use unicode_segmentation::UnicodeSegmentation;
 
+/// Painted width of a tab title at the weight the pill uses (Medium when active, Regular when not).
+pub(super) fn tab_title_width(title: &str, active: bool) -> f32 {
+    let weight = if active {
+        lumen_framework::FontWeight::Medium
+    } else {
+        lumen_framework::FontWeight::Regular
+    };
+    text_width_px_weight(title, FS_SMALL, weight)
+}
+
 pub(super) fn tab_desired_width(title: &str, active: bool) -> f32 {
-    // Tab pill: px-2 plus a 1px transparent border per side, 12px icon + 4px gap,
-    // label + 4px gap, 16px close button.
-    (18.0 + 12.0 + 4.0 + text_width(title, FS_SMALL, active) + 4.0 + 16.0)
-        .clamp(TAB_MIN_W_PX, TAB_MAX_W_PX)
+    // Tab pill: 8px padding each side, 12px icon + 4px gap, label + 4px gap, 24px close slot.
+    (60.0 + tab_title_width(title, active)).clamp(TAB_MIN_W_PX, TAB_MAX_W_PX)
 }
 
 /// Flex `flex-1 max-w-max min-w-[88px]` distribution from a zero basis: short tabs keep

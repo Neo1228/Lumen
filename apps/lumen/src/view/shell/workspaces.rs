@@ -396,15 +396,18 @@ fn group_header(
         true,
     );
     let root = group.root.clone();
+    let letters = monogram(&group.name);
+    let letters_w = crate::view::text::text_width_px_weight(&letters, 10.0, FontWeight::SemiBold);
     let badge = row()
+        .key(format!("workspaces.repo.badge.{index}"))
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .radius(3.5)
         .fill(monogram_fill())
         .center()
         .child(
-            El::text(monogram(&group.name), 10.0, monogram_ink())
+            El::text(letters, 10.0, monogram_ink())
                 .semibold()
-                .size(Size::Fixed(15.0), Size::Fixed(14.0)),
+                .size(Size::Fixed(letters_w), Size::Fixed(14.0)),
         );
     let show_chevron = hovered || group.collapsed;
     let toggle = row()
