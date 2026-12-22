@@ -153,6 +153,20 @@ fn drive<T: Send + 'static>(
 }
 
 #[test]
+fn headless_daemon_can_start_the_control_endpoint() {
+    let dir = lumen_core::testutil::short_temp_dir();
+    let mut state = State::headless_with_data_dir(dir.join("d"));
+    state.start_headless_control_endpoint();
+    let reply = drive(&mut state, |data| {
+        let mut client = Client::connect(data).expect("connect");
+        client
+            .call("terminal.viewport", json!({}))
+            .expect("viewport call")
+    });
+    assert!(reply.get("cols").is_some(), "{reply:?}");
+}
+
+#[test]
 fn ipc_serves_status_sessions_notes_and_queues_prompts() {
     let (_dir, mut state) = with_ipc("ipc");
     let results = drive(&mut state, |data| {
