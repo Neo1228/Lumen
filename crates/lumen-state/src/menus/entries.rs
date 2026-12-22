@@ -210,6 +210,10 @@ impl State {
         let (first, last) = (index == 0, index + 1 >= groups.len());
         Some(vec![
             entry(
+                "New workspace",
+                MenuAction::NewWorkspaceInProject(root.clone()),
+            ),
+            entry(
                 if group.collapsed {
                     "Expand"
                 } else {
@@ -217,12 +221,65 @@ impl State {
                 },
                 MenuAction::ToggleWorkspaceGroup(group.root),
             ),
+            disabled_unless(
+                after_separator(entry(
+                    "Move Project Up",
+                    MenuAction::MoveProject {
+                        root: root.clone(),
+                        delta: -1,
+                    },
+                )),
+                !first,
+            ),
+            disabled_unless(
+                entry(
+                    "Move Project Down",
+                    MenuAction::MoveProject {
+                        root: root.clone(),
+                        delta: 1,
+                    },
+                ),
+                !last,
+            ),
+            after_separator(entry(
+                "Copy Path",
+                MenuAction::CopyWorkspacePath(root.clone()),
+            )),
+            entry(
+                super::file_ops::reveal_label(),
+                MenuAction::RevealInFileManager(root.clone()),
+            ),
             after_separator(entry("Settings", MenuAction::OpenSettings)),
             MenuEntry {
                 destructive: true,
                 ..entry("Remove Project", MenuAction::RemoveProject(root))
             },
         ])
+    }
+
+    /// Menu of the Projects section header: add a project, create a workspace and restore the
+    /// projects removed from the sidebar.
+    fn projects_section_menu_entries(&self) -> Vec<MenuEntry> {
+        let mut rows = vec![
+            entry("Add project", MenuAction::AddProject),
+            entry("New workspace", MenuAction::NewWorkspace),
+        ];
+        for (index, (root, name)) in self.removed_projects().into_iter().enumerate() {
+            let label = crate::i18n::tr_args(
+                "sidebar_home.menu.restore_project",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            );
+            let row = entry(&label, MenuAction::RestoreProject(root));
+            rows.push(if index == 0 {
+                after_separator(row)
+            } else {
+                row
+            });
+        }
+        rows
     }
 
     /// Menu of the tab strip's new-tab button: create actions first, then the workspace views.
@@ -293,25 +350,26 @@ impl State {
                 MenuAction::OpenSettings,
             )))
             .collect();
-        let copy_items = vec![
-            entry("Path", MenuAction::CopyWorkspacePath(path.clone())),
-            entry("Worktree Name", MenuAction::CopyWorkspaceName(path.clone())),
-            entry("Branch", MenuAction::CopyWorkspaceBranch(path.clone())),
-        ];
-        let lineage_items = vec![
-            entry("New Child Worktree…", MenuAction::NewWorkspace),
-            disabled_unless(
-                entry("Set Parent Worktree…", MenuAction::OpenSubmenu),
-                false,
-            ),
-        ];
-        let group_items = vec![disabled_unless(
-            entry("New group from project", MenuAction::OpenSubmenu),
-            false,
+        let copy_items = workspace_copy_items(&path);
+        let lineage_items = self.lineage_menu_items(&path);
+        let nested = self.workspace_descendants(&path);
+        let mut rows = vec![disabled_unless(
+            entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
+            !hidden_reason || row.sleeping,
         )];
-        Some(vec![
+        if !nested.is_empty() && !row.sleeping {
+            rows.push(disabled_unless(
+                entry(
+                    &crate::i18n::tr("sidebar_home.menu.sleep_nested"),
+                    MenuAction::SleepWorkspaceNested(path.clone()),
+                ),
+                self.can_sleep_any_of(
+                    std::iter::once(path.as_str()).chain(nested.iter().map(String::as_str)),
+                ),
+            ));
+        }
+        rows.extend([
             disabled_unless(
-            ),
                 entry(
                     if row.unread {
                         "Mark Read"
@@ -737,5 +795,33 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             "Command Palette",
             MenuAction::Editor(EditorMenuAction::CommandPalette),
         )),
+    ]
+}
+
+/// "Move to Status" submenu rows of the workspace at `path`.
+fn workspace_status_items(path: &str) -> Vec<MenuEntry> {
+    ["Todo", "In progress", "In review", "Done"]
+        .into_iter()
+        .map(|label| {
+            entry(
+                label,
+                MenuAction::SetWorkspaceStatus {
+                    path: path.to_owned(),
+                    status: label.to_lowercase().replace(' ', "-"),
+                },
+            )
+        })
+        .collect()
+}
+
+/// "Copy" submenu rows of the workspace at `path`.
+fn workspace_copy_items(path: &str) -> Vec<MenuEntry> {
+    vec![
+        entry("Path", MenuAction::CopyWorkspacePath(path.to_owned())),
+        entry(
+            "Worktree Name",
+            MenuAction::CopyWorkspaceName(path.to_owned()),
+        ),
+        entry("Branch", MenuAction::CopyWorkspaceBranch(path.to_owned())),
     ]
 }
