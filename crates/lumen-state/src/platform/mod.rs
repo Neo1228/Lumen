@@ -129,6 +129,15 @@ impl State {
         crash::crumb("app", "started");
     }
 
+    /// Start the local control endpoint for a headless daemon (`lumen serve`) so the companion
+    /// terminal mirror and CLI can drive the same state. Desktop-only services (crash guard,
+    /// install record, consent dialog) are not started here.
+    pub fn start_headless_control_endpoint(&mut self) {
+        if self.platform.ipc.is_none() && std::env::var_os("LUMEN_NO_IPC").is_none() {
+            self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
+        }
+    }
+
     /// Per-tick work: forwarded IPC calls, the update download job, scheduled checks and the
     /// telemetry flush. Cheap when idle; looks at its inputs at most every 100 ms.
     pub(crate) fn platform_tick(&mut self) -> bool {

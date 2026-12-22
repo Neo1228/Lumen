@@ -84,7 +84,7 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
 ```
 
-- Starts a full `State` with external polling enabled: CLI queue, companion approvals, and scheduled automations.
+- Starts a full `State` with external polling enabled: CLI queue, companion approvals, and scheduled automations. It also starts the local control endpoint, so the paired PWA terminal mirror and `lumen` CLI can drive the daemon.
 - Serves the companion web app in front of that state.
 - `--approvals ask` (default) lets a paired device answer approvals. `auto` and `deny` are also accepted and stored like `/approvals`.
 - Holds `serve.lock` in the data directory. Only one daemon runs per data directory.
