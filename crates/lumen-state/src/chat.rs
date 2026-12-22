@@ -760,7 +760,7 @@ impl State {
                 .iter()
                 .position(|session| &session.id == session_id)
             {
-                self.select_session(index);
+                self.keeping_route(|state| state.select_session(index));
             } else {
                 let notice = crate::i18n::tr_args(
                     "state.msg.queued_session_not_found_session_routed_to_active_session",

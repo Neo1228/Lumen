@@ -472,7 +472,8 @@ impl Ctx<'_> {
             (ConflictChoice::Theirs, "theirs"),
             (ConflictChoice::Both, "both"),
         ] {
-            let label = choice.label();
+            let label = crate::state::i18n::tr_source(choice.label());
+            let label = label.as_str();
             let key = format!("scm.conflict.{block_index}|{suffix}");
             let hovered = is_hovered(self.state, &key) && !resolving;
             let w = text_width(label, FS_TINY, true) + 18.0;

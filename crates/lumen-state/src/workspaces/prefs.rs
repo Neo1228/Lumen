@@ -68,6 +68,10 @@ pub(crate) struct Prefs {
     /// its worktrees stay on disk.
     #[serde(default)]
     pub(crate) removed_projects: BTreeSet<String>,
+    /// Folders the user opened as projects. A git checkout is found by the scan itself; this
+    /// keeps a plain folder listed too.
+    #[serde(default)]
+    pub(crate) folders: BTreeSet<String>,
 }
 
 /// A top-level sidebar section that folds: its header stays, its rows hide.

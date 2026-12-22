@@ -37,6 +37,7 @@ use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_SM,
     RADIUS_XS, accent, dim, divider, edges, fg_text, muted, over, red, sidebar_surface, yellow,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
     ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
 };
@@ -343,7 +344,7 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
     let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .size(Size::Fixed(width), Size::Fixed(24.0))
         .fill(if active {
             fg_u8(ALPHA_PRESSED)
         } else {
@@ -367,7 +368,7 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
 }
 
 /// One row of image tool buttons.
-pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
+pub(super) fn image_tool_row(state: &State, key: &str, buttons: Vec<El>) -> El {
     let mut row = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
@@ -375,7 +376,7 @@ pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
         .gap(4.0)
         .align(Align::Center);
     for button in buttons {
-        row = row.child(button);
+        row = row.child(button.hover_wash(state));
     }
     row
 }
@@ -500,13 +501,13 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
     ];
     let tool_rows = if narrow_tools {
         vec![
-            image_tool_row("viewer.image.tools", zoom_buttons),
-            image_tool_row("viewer.image.tools.actions", action_buttons),
+            image_tool_row(state, "viewer.image.tools", zoom_buttons),
+            image_tool_row(state, "viewer.image.tools.actions", action_buttons),
         ]
     } else {
         let mut all = zoom_buttons;
         all.extend(action_buttons);
-        vec![image_tool_row("viewer.image.tools", all)]
+        vec![image_tool_row(state, "viewer.image.tools", all)]
     };
     let transport = if animated {
         let play_label = if view.playing {

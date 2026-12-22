@@ -155,7 +155,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
 pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
     let secs = now.saturating_sub(ts);
     if secs < 60 {
-        return "now".to_owned();
+        return crate::state::i18n::tr_source("now");
     }
     let minutes = secs / 60;
     if minutes < 60 {

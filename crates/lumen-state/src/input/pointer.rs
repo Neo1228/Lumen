@@ -725,7 +725,7 @@ impl State {
             }
             return;
         }
-        if self.pages.open.is_some()
+        if self.page_hosted()
             && x > left_total
             && (widths.inspector <= 0.0 || x < self.viewport.0 - widths.inspector)
         {
@@ -763,7 +763,8 @@ impl State {
         if x <= left_total {
             return;
         }
-        if self.dock().is_split() {
+        // A page covers the workbench: panes hidden under it must not take the wheel.
+        if self.page().is_none() && self.dock().is_split() {
             let geometry = self.dock_geometry_abs();
             if let Some((group, _)) = geometry
                 .groups

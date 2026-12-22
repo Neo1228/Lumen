@@ -417,7 +417,7 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
                     AppIcon::Refresh
                 },
                 "browser.reload_stop",
-                ui.primary_load_label(),
+                &crate::state::i18n::tr_source(ui.primary_load_label()),
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_toggle_load()),
@@ -1170,7 +1170,7 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
             let cap = (((h - 37.0 - 16.0 - 36.0 - 8.0) / 36.0).floor().max(1.0) as usize).min(12);
             for (index, download) in ui.downloads.iter().rev().take(cap).enumerate() {
                 let label = fit_text(
-                    &download.label(),
+                    &crate::state::browser_download_text(download),
                     FS_SMALL,
                     (inner_w - 8.0).max(60.0),
                     false,
@@ -1544,7 +1544,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         browser_load_failure(state, failure, width)
     } else if failed {
         let reason = fit_text(
-            &ui.status.describe(),
+            &crate::state::browser_status_text(&ui.status),
             FS_CAPTION,
             (width - 48.0).max(80.0),
             false,
@@ -1714,7 +1714,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .as_deref()
         .is_some_and(|notice| !notice.trim().is_empty());
     if let Some(download) = ui.download_notice() {
-        let label = download.label();
+        let label = crate::state::browser_download_text(download);
         let banner_w = (width - 20.0).clamp(80.0, 440.0);
         let shown = fit_text(&label, FS_TINY, (banner_w - 72.0).max(80.0), false);
         let banner_y = (height - if notice_present { 60.0 } else { 32.0 }).max(10.0);
@@ -2450,9 +2450,10 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
             .iter()
             .map(|preset| (preset.id, preset.name)),
     );
-    let entries: Vec<(&str, &str, f32, bool)> = presets_iter
-        .map(|(id, label)| {
-            let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
+    let entries: Vec<(&str, String, f32, bool)> = presets_iter
+        .map(|(id, name)| {
+            let label = crate::state::i18n::tr_source(name);
+            let width = (text_width_px(&label, FS_CAPTION, false) + 20.0)
                 .clamp(56.0, 160.0)
                 .ceil();
             let active = if id == "off" {
@@ -2482,7 +2483,7 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
         presets = presets.child(
             crate::view::widgets::press::Pressable::new(
                 key,
-                tr_args("browser.emulate", &[("label", Arg::Str(label))]),
+                tr_args("browser.emulate", &[("label", Arg::Str(&label))]),
             )
             .rest(if active {
                 fg_u8(ALPHA_HOVER)

@@ -9,19 +9,16 @@ use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
 use crate::view::forge_pages::pr_page;
 use crate::view::i18n::tr;
-use crate::view::inbox::inbox_page;
 use crate::view::mention_popup::mention_popup;
 use crate::view::pickers::{composer_popover, picker_is_dialog, picker_row, picker_total_height};
 use crate::view::prelude::*;
 use crate::view::queue_panel::{queue_panel, queue_panel_height};
-use crate::view::settings::settings_page;
 use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
 use crate::view::shell::editor_pane::{diff_pane, editor_pane};
 use crate::view::shell::header::app_header;
 use crate::view::shell::tabs::group_tab_strip;
 use crate::view::slash_popup::slash_popup;
-use crate::view::tasks_page::tasks_page;
 use crate::view::terminal::{terminal_body, terminal_body_with};
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{
@@ -268,27 +265,12 @@ pub(in crate::view) fn primary_pane_body(
                 ),
             )
         }
-        CenterTab::Settings => {
-            let widths = state.layout_widths();
-            let menu = crate::view::app_menu::menu_bar_height(state);
-            settings_page(
-                state,
-                pane_w,
-                pane_h,
-                "",
-                (
-                    widths.rail + widths.sidebar + pane_pos.0,
-                    menu + crate::theme_tokens::APP_HEADER_H + 1.0 + pane_pos.1,
-                ),
-            )
-        }
-        CenterTab::Inbox => inbox_page(state, pane_w, pane_h, ""),
-        CenterTab::Tasks => tasks_page(state, pane_w, pane_h, ""),
         CenterTab::PullRequest => pr_page(state, pane_w, pane_h, ""),
         CenterTab::Editor => editor_pane(state, pane_w, pane_h),
         CenterTab::Diff => diff_pane(state, pane_w, pane_h),
         // The browser panel is an overlay over this pane.
-        CenterTab::Browser => col()
+        // Settings, Inbox and Tasks are pages: the window shows them instead of this pane.
+        CenterTab::Browser | CenterTab::Settings | CenterTab::Inbox | CenterTab::Tasks => col()
             .size(Size::Fixed(pane_w), Size::Fixed(pane_h))
             .fill(canvas()),
     }
@@ -364,29 +346,15 @@ pub(in crate::view) fn group_pane(
                         },
                     ))
             }
-            TabKind::Settings => {
-                let widths = state.layout_widths();
-                let menu = crate::view::app_menu::menu_bar_height(state);
-                settings_page(
-                    state,
-                    pane_w,
-                    body_h,
-                    &pane_prefix,
-                    (
-                        widths.rail + widths.sidebar + pane_pos.0,
-                        menu + crate::theme_tokens::APP_HEADER_H
-                            + 1.0
-                            + pane_pos.1
-                            + crate::theme_tokens::TAB_STRIP_H
-                            + 1.0,
-                    ),
-                )
-            }
-            TabKind::Inbox => inbox_page(state, pane_w, body_h, &pane_prefix),
-            TabKind::Tasks => tasks_page(state, pane_w, body_h, &pane_prefix),
             TabKind::PullRequest => pr_page(state, pane_w, body_h, &pane_prefix),
-            // Centre-only tabs never reach a split pane; an empty body keeps the match total.
-            TabKind::Editor(_) | TabKind::Diff | TabKind::Browser => col()
+            // Centre-only tabs and destinations never reach a split pane; an empty body keeps
+            // the match total.
+            TabKind::Editor(_)
+            | TabKind::Diff
+            | TabKind::Browser
+            | TabKind::Settings
+            | TabKind::Inbox
+            | TabKind::Tasks => col()
                 .size(Size::Fixed(pane_w), Size::Fixed(body_h))
                 .fill(canvas()),
             TabKind::Session(id) => group_session_body(state, group_id, &id, pane_w, body_h),

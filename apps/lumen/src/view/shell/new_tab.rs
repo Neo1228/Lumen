@@ -8,13 +8,14 @@ use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::fit_text;
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
 };
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
+use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{
     drop_shadow, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
@@ -195,75 +196,26 @@ fn agent_shortcut(state: &State, row: &NewTabRow) -> String {
     }
 }
 
-fn menu_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El {
-    let hovered = is_hovered(state, &item.key);
-    let row_key = item.key.clone();
-    let label = if item.kind == NewTabRowKind::Header {
-        item.label.clone()
-    } else {
-        fit_text(&item.label, FS_BODY, width - 16.0 - 14.0 - 8.0 - 14.0, true)
-    };
+fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El {
     if item.kind == NewTabRowKind::Header {
         return row()
             .key(item.key.clone())
             .size(Size::Fixed(width), Size::Fixed(26.0))
             .padding(Edges::xy(8.0, 0.0))
             .align(Align::Center)
-            .child(fixed_label_medium(&label, FS_3XS, dim(), LINE_H_MICRO));
+            .child(fixed_label_medium(&item.label, FS_3XS, dim(), LINE_H_MICRO));
     }
     let shortcut = agent_shortcut(state, item);
-    let shortcut_w = if shortcut.is_empty() {
-        0.0
-    } else {
-        text_width_px(&shortcut, FS_SMALL, false) + 1.0
-    };
-    let mut el = row()
-        .key(item.key.clone())
-        .role("menuitem")
-        .label(if item.detail.is_empty() {
-            item.label.clone()
-        } else {
-            format!("{} · {}", item.label, item.detail)
-        })
-        .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .fill(row_fill(selected || hovered))
-        .on_press(move |s: &mut State| s.new_tab_click_row(&row_key))
-        .child(row_glyph(item))
-        .child(fixed_label_medium(
-            &label,
-            FS_BODY,
-            fg_text(),
-            LINE_H_BODY_CONST,
-        ));
-    if !item.detail.is_empty() {
-        let detail = fit_text(
-            &item.detail,
-            FS_TINY,
-            (width - 16.0 - 14.0 - 8.0 - 14.0 - 8.0 - shortcut_w).max(24.0),
-            false,
-        );
-        el = el.child(fixed_label(&detail, FS_TINY, dim(), LINE_H_SMALL));
-    }
-    el = el.child(spacer());
-    if !shortcut.is_empty() {
-        el = el.child(
-            El::text(shortcut, FS_SMALL, muted())
-                .size(Size::Fixed(shortcut_w), Size::Fixed(LINE_H_SMALL)),
-        );
-    }
+    let row_key = item.key.clone();
+    let mut entry = MenuItem::new(item.key.clone(), &item.label, width, ROW_H, FS_BODY)
+        .leading(row_glyph(item))
+        .detail(&item.detail)
+        .shortcut(&shortcut)
+        .highlighted(selected);
     if item.submenu {
-        el = el.child(El::icon(
-            icons::svg(AppIcon::ChevronRight),
-            ICON_MD,
-            fg_text(),
-        ));
+        entry = entry.submenu(false);
     }
-    el
+    entry.build(state, move |s: &mut State| s.new_tab_click_row(&row_key))
 }
 
 const LINE_H_BODY_CONST: f32 = 18.0;
@@ -458,7 +410,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         if !is_header && (selected || submenu_here) {
             selected_row_top = current_top;
         }
-        list = list.child(menu_row(state, row, selected, row_w));
+        list = list.child(launch_row(state, row, selected, row_w));
         current_top += if is_header { 26.0 } else { ROW_H + ROW_GAP };
     }
     panel = panel.child(list);

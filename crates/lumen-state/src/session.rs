@@ -53,10 +53,10 @@ impl State {
 
     pub fn select_session(&mut self, index: usize) {
         if index < self.sessions.len() {
-            let left = self.active_session().map(|session| session.id.clone());
+            let from = self.place();
             let entered = self.sessions[index].id.clone();
             self.hydrate_session(&entered);
-            self.note_session_left(left, &entered);
+            self.drop_page();
             self.active = index;
             self.set_focused_group(PRIMARY_GROUP);
             self.picker = PickerKind::None;
@@ -81,6 +81,7 @@ impl State {
                 }
             }
             self.sync_open_tabs();
+            self.note_navigation(from);
             self.save();
         }
     }
@@ -132,11 +133,12 @@ impl State {
             unread: false,
         };
         let new_id = session.id.clone();
-        let left = self.active_session().map(|session| session.id.clone());
-        self.note_session_left(left, &new_id);
+        let from = self.place();
+        self.drop_page();
         self.sessions.insert(0, session);
         self.active = 0;
         self.bench.show_in_primary(TabKind::Session(new_id.clone()));
+        self.note_navigation(from);
         self.sync_open_tabs();
         self.searching = false;
         self.search.clear();
@@ -661,7 +663,12 @@ impl State {
             let removed = self.sessions.remove(index);
             self.bench.close(&TabKind::Session(removed.id.clone()));
             self.active = index.min(self.sessions.len().saturating_sub(1));
-            self.select_center_chat();
+            // A delete from a page (History) must not pull the user off it.
+            if self.page().is_none() {
+                self.select_center_chat();
+            } else {
+                self.sync_open_tabs();
+            }
             self.keep_deleted(index, removed, batch);
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
             self.picker = PickerKind::None;

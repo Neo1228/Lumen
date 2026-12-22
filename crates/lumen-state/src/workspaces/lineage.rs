@@ -222,6 +222,37 @@ impl State {
         self.open_new_workspace_in(Some(Path::new(root)), None);
     }
 
+    /// Name of the launch folder the fresh home offers to open as a project: not the home
+    /// directory or a file-system root, which are no project.
+    #[must_use]
+    pub fn launch_folder_name(&self) -> Option<String> {
+        if !self.cwd.is_dir() || crate::util::home_dir().as_deref() == Some(self.cwd.as_path()) {
+            return None;
+        }
+        self.cwd.parent()?;
+        Some(self.cwd.file_name()?.to_string_lossy().into_owned())
+    }
+
+    /// The home button: the launch folder becomes a project.
+    pub fn open_launch_folder(&mut self) {
+        let folder = self.cwd.clone();
+        self.set_workspace(&folder);
+        self.remember_folder_project(&folder);
+    }
+
+    /// The person opened `path` as a project: list it even without git, and list it again if
+    /// it was removed.
+    pub(crate) fn remember_folder_project(&mut self, path: &Path) {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let root = canonical.to_string_lossy().into_owned();
+        let prefs = &mut self.nav.list.prefs;
+        prefs.removed_projects.remove(&root);
+        prefs.folders.insert(root);
+        self.save_nav_prefs();
+        self.request_workspace_scan();
+        self.setup_note_repo_added();
+    }
+
     /// Project header menu: remove the project from the sidebar. The folder and its worktrees
     /// stay on disk; the project holding the open workspace cannot be removed.
     pub(crate) fn remove_project(&mut self, root: &str) {

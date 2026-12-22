@@ -86,10 +86,6 @@ small-target|ctrl.model|18x24
 small-target|edit.gutter.#|40x20
 small-target|newws.create_more|36x20
 small-target|newws.setup|36x20
-small-target|onboarding.notifications.desktop|36x20
-small-target|onboarding.notifications.sound|36x20
-small-target|onboarding.step.#|24x18
-small-target|onboarding.step.#|40x18
 small-target|picker.account|150x20
 small-target|pr.file.#.viewed|14x24
 small-target|quick.edit.enter|36x20
@@ -107,7 +103,6 @@ small-target|scm.diff.row.#|842x20
 small-target|search.match.#.#|334x22
 small-target|search.replace.match.#.#|24x20
 small-target|settings.accounts.auto_switch|36x20
-small-target|settings.agents.surface.per_agent|678x20
 small-target|settings.auto_save|36x20
 small-target|settings.automations.show_button|36x20
 small-target|settings.bots.cleanup|36x20

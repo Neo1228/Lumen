@@ -71,7 +71,7 @@ pub(super) const fn permission_note() -> &'static str {
     if cfg!(target_os = "macos") {
         "Banners are sent through osascript. macOS may ask you to allow notifications the first time; review them in System Settings › Notifications."
     } else if cfg!(target_os = "windows") {
-        "Toasts are sent through Windows Notification Center with PowerShell. Check Focus assist and Settings › Notifications if banners stay hidden."
+        "Toasts are sent through Windows Notification Center with PowerShell. Check Focus assist and Windows Settings › Notifications if banners stay hidden."
     } else if cfg!(all(unix, not(target_os = "macos"))) {
         "Banners are sent with notify-send to your desktop notification service. The panel or focus assist may hide them."
     } else {

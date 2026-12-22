@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::PageKind;
 use lumen_core::dock::PRIMARY_GROUP;
-use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
@@ -94,16 +94,15 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
-        self.bench.show_in_primary(TabKind::Inbox);
-        self.sync_open_tabs();
+        self.close_context_menu();
+        self.route_to_page(PageKind::Inbox);
         self.save();
     }
 
     pub fn toggle_inbox(&mut self) {
         self.set_focused_group(PRIMARY_GROUP);
         if self.center_tab() == CenterTab::Inbox {
-            self.close_special_tab(TabKind::Inbox);
-            self.save();
+            self.close_page();
         } else {
             self.open_inbox();
         }

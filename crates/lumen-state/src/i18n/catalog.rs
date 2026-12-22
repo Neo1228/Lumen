@@ -5264,7 +5264,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inbox.paired.empty",
-        source: "No paired clients. Pair a phone from Settings → Mobile.",
+        source: "No paired clients. Pair a phone from {settings_mobile}.",
     },
     Message {
         id: "inbox.paired.never_seen",
@@ -5280,7 +5280,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inbox.title",
-        source: "Activity",
+        source: "Inbox",
     },
     Message {
         id: "inbox.toggle_aria",
@@ -7280,7 +7280,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.agent_hooks.body",
-        source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from Settings → Agents at any time. Original files are restored byte-for-byte on uninstall.",
+        source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from {settings_agent} at any time. Original files are restored byte-for-byte on uninstall.",
     },
     Message {
         id: "overlay.agent_hooks.cancel",
@@ -7776,7 +7776,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.update.no_channel_body",
-        source: "Set a releases URL in Settings → About to check for new versions.",
+        source: "Set a releases URL in {settings_about} to check for new versions.",
     },
     Message {
         id: "overlay.update.opened_browser",
@@ -15044,7 +15044,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_model_missing",
-        source: "Whisper model not found at {path}. Check the path in Settings > Voice.",
+        source: "Whisper model not found at {path}. Check the path in {settings_voice}.",
     },
     Message {
         id: "state.dictation.local_no_binary",
@@ -15052,7 +15052,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_no_model",
-        source: "Local Whisper has no model path. Set the Whisper model path in Settings > Voice.",
+        source: "Local Whisper has no model path. Set the Whisper model path in {settings_voice}.",
     },
     Message {
         id: "state.dictation.local_start_failed",
@@ -19256,7 +19256,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.settings.turn_diffs_off",
-        source: "Changed-files summaries are hidden. Turn them back on in Settings > Agent",
+        source: "Changed-files summaries are hidden. Turn them back on in {settings_editor}",
     },
     Message {
         id: "state.settings.turn_diffs_on",
@@ -19360,7 +19360,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.tour.off",
-        source: "The product tour is turned off in Settings → Experimental.",
+        source: "The product tour is turned off in {settings_advanced}.",
     },
     Message {
         id: "state.window.already_open",
@@ -19384,7 +19384,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.window.multi_off",
-        source: "Multiple windows are turned off in Settings → Experimental.",
+        source: "Multiple windows are turned off in {settings_advanced}.",
     },
     Message {
         id: "state.window.no_free_workspace",
@@ -19416,7 +19416,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "stats.agent_no_sources",
-        source: "Enable agent sources in Settings → Lumen Account to collect local usage.",
+        source: "Enable agent sources in {settings_account} to collect local usage.",
     },
     Message {
         id: "stats.agent_provider_row",

@@ -32,162 +32,177 @@ pub const SEARCH_RESULT_LIMIT: usize = 12;
 pub enum SettingsPane {
     General,
     Appearance,
+    Notifications,
+    Shortcuts,
+    Privacy,
+    Account,
     Agent,
     Accounts,
     Bots,
-    Mcp,
-    Plugins,
-    Automations,
-    Editor,
-    Terminal,
-    Git,
+    Voice,
     Projects,
     Repository,
-    Notifications,
-    Shortcuts,
+    Git,
+    Tasks,
+    Editor,
+    Terminal,
+    Integrations,
+    Mcp,
+    Plugins,
+    Browser,
+    Remote,
     Mobile,
-    Privacy,
     Advanced,
     About,
-    Skills,
-    Artifacts,
-    Usage,
-    QuickCommands,
-    Tasks,
-    Browser,
-    ComputerUse,
-    Voice,
-    Remote,
-    Orchestration,
-    Sharing,
-    Experimental,
-    Integrations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsGroup {
-    Top,
-    Agents,
-    ChatVoice,
-    Orchestration,
-    Automations,
-    BrowserUse,
-    ShareSkills,
-    Connections,
-    Workspace,
     App,
+    Agents,
+    Workspace,
+    EditorTerminal,
+    Connections,
+    Advanced,
 }
 
 impl SettingsGroup {
-    pub const ALL: [Self; 10] = [
-        Self::Top,
-        Self::Agents,
-        Self::ChatVoice,
-        Self::Orchestration,
-        Self::Automations,
-        Self::BrowserUse,
-        Self::ShareSkills,
-        Self::Connections,
-        Self::Workspace,
+    pub const ALL: [Self; 6] = [
         Self::App,
+        Self::Agents,
+        Self::Workspace,
+        Self::EditorTerminal,
+        Self::Connections,
+        Self::Advanced,
     ];
 
-    /// The group's heading; the first group has none.
-    pub const fn title(self) -> Option<&'static str> {
+    /// The group's heading.
+    pub const fn title(self) -> &'static str {
         match self {
-            Self::Top => None,
-            Self::Agents => Some("Agents"),
-            Self::ChatVoice => Some("Chat & voice"),
-            Self::Orchestration => Some("Orchestration"),
-            Self::Automations => Some("Automations"),
-            Self::BrowserUse => Some("Browser & computer use"),
-            Self::ShareSkills => Some("Share Skills"),
-            Self::Connections => Some("Connections"),
-            Self::Workspace => Some("Workspace"),
-            Self::App => Some("App"),
+            Self::App => "App",
+            Self::Agents => "Agents & models",
+            Self::Workspace => "Workspace",
+            Self::EditorTerminal => "Editor & terminal",
+            Self::Connections => "Connections",
+            Self::Advanced => "Advanced",
         }
     }
 }
 
+/// Names of panes that merged into another: the pane that holds their settings now, and the row
+/// each one starts at there. Old deep links, commands and saved scripts keep working.
+pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
+    (
+        "usage",
+        "Lumen Account",
+        SettingsPane::Account,
+        "usage-account",
+    ),
+    (
+        "sharing",
+        "Shared links",
+        SettingsPane::Account,
+        "share-publish",
+    ),
+    (
+        "skills",
+        "Share Skills",
+        SettingsPane::Account,
+        "share-allow",
+    ),
+    (
+        "artifacts",
+        "Artifacts",
+        SettingsPane::Account,
+        "artifacts-open",
+    ),
+    (
+        "automations",
+        "Automations",
+        SettingsPane::Agent,
+        "automations",
+    ),
+    (
+        "orchestration",
+        "Orchestration",
+        SettingsPane::Agent,
+        "orchestration-depth",
+    ),
+    (
+        "computer-use",
+        "Computer Use",
+        SettingsPane::Browser,
+        "computer-use",
+    ),
+    (
+        "quick-commands",
+        "Quick commands",
+        SettingsPane::Terminal,
+        "quick-list",
+    ),
+    (
+        "experimental",
+        "Experimental",
+        SettingsPane::Advanced,
+        "flag-pet",
+    ),
+];
+
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 24] = [
         Self::General,
-        Self::Plugins,
-        Self::Agent,
-        Self::Accounts,
-        Self::Bots,
-        Self::Voice,
-        Self::Mcp,
-        Self::Usage,
-        Self::Orchestration,
-        Self::Automations,
-        Self::Browser,
-        Self::ComputerUse,
-        Self::Skills,
-        Self::Integrations,
-        Self::Remote,
-        Self::Mobile,
-        Self::Sharing,
-        Self::Projects,
-        Self::Editor,
-        Self::Terminal,
-        Self::QuickCommands,
-        Self::Git,
-        Self::Repository,
-        Self::Tasks,
-        Self::Artifacts,
         Self::Appearance,
         Self::Notifications,
         Self::Shortcuts,
         Self::Privacy,
+        Self::Account,
+        Self::Agent,
+        Self::Accounts,
+        Self::Bots,
+        Self::Voice,
+        Self::Projects,
+        Self::Repository,
+        Self::Git,
+        Self::Tasks,
+        Self::Editor,
+        Self::Terminal,
+        Self::Integrations,
+        Self::Mcp,
+        Self::Plugins,
+        Self::Browser,
+        Self::Remote,
+        Self::Mobile,
         Self::Advanced,
-        Self::Experimental,
         Self::About,
     ];
-
-    /// Sidebar label when it differs from the pane title.
-    pub const fn nav_title(self) -> &'static str {
-        match self {
-            Self::Accounts => "AI Accounts",
-            _ => self.title(),
-        }
-    }
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
+            Self::Notifications => "Notifications",
+            Self::Shortcuts => "Keyboard shortcuts",
+            Self::Privacy => "Privacy & security",
+            Self::Account => "Account & sharing",
             Self::Agent => "Agents",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
-            Self::Mcp => "MCP servers",
-            Self::Plugins => "Plugins",
-            Self::Automations => "Automations",
-            Self::Editor => "Editor",
-            Self::Terminal => "Terminal",
-            Self::Git => "Git & source control",
+            Self::Voice => "Voice",
             Self::Projects => "Workspaces & input",
             Self::Repository => "Repository",
-            Self::Notifications => "Notifications",
-            Self::Shortcuts => "Keyboard shortcuts",
+            Self::Git => "Git & source control",
+            Self::Tasks => "Task sources",
+            Self::Editor => "Editor",
+            Self::Terminal => "Terminal",
+            Self::Integrations => "Integrations",
+            Self::Mcp => "MCP servers",
+            Self::Plugins => "Plugins",
+            Self::Browser => "Browser & computer use",
+            Self::Remote => "Remote Lumen servers",
             Self::Mobile => "Mobile",
-            Self::Privacy => "Privacy & security",
             Self::Advanced => "Advanced",
             Self::About => "About",
-            Self::Skills => "Share Skills",
-            Self::Artifacts => "Artifacts",
-            Self::Usage => "Lumen Account",
-            Self::QuickCommands => "Quick commands",
-            Self::Tasks => "Task sources",
-            Self::Browser => "Browser & computer use",
-            Self::ComputerUse => "Computer Use",
-            Self::Voice => "Voice",
-            Self::Remote => "Remote Lumen servers",
-            Self::Orchestration => "Orchestration",
-            Self::Sharing => "Shared links",
-            Self::Experimental => "Experimental",
-            Self::Integrations => "Integrations",
         }
     }
 
@@ -196,44 +211,32 @@ impl SettingsPane {
         Some(match self {
             Self::General => return None,
             Self::Appearance => "settings_a.appearance.pane_desc",
-            Self::Agent => {
-                "Default options, what's allowed for chat and agents, and provider accounts."
-            }
-            Self::Accounts => "settings_a.accounts.pane_desc",
-            Self::Bots => "Your AI teammate with a name, memory and automations.",
-            Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
-            Self::Plugins => "Install and manage plugins.",
-            Self::Automations => "Prompts that run on a schedule.",
-            Self::Editor => "Font, wrapping, keybindings and formatting for files and diffs.",
-            Self::Terminal => "Shells, renderer, sessions, and terminal behavior.",
-            Self::Git => "Branch naming, base refs, and what Git shows in a chat.",
-            Self::Projects => "Workspaces cleanup, projects and input behavior.",
-            Self::Repository => "Base branch, setup script and file copies for this repository.",
             Self::Notifications => "Native desktop notifications for agent and terminal events.",
             Self::Shortcuts => "",
-            Self::Mobile => "Control terminals and agents from your phone.",
             Self::Privacy => "Account sign-in, diagnostics, and sharing.",
-            Self::Advanced => "Diagnostics, the data folder and low-level options.",
-            Self::About => "Version, build and licences.",
-            Self::Skills => {
-                "Share your skills with an unlisted link. Anyone who has it can install them."
-            }
-            Self::Artifacts => "Files agents produced and how they preview.",
-            Self::Usage => {
-                "Share work instantly and reach your desktop from Lumen Mobile wherever you are."
-            }
-            Self::QuickCommands => "Saved terminal commands you can run in one click.",
+            Self::Account => "Your Lumen account, shared links, skill links, artifacts and usage.",
+            Self::Agent => "Default options, automations, orchestration and provider accounts.",
+            Self::Accounts => "settings_a.accounts.pane_desc",
+            Self::Bots => "Your AI teammate with a name, memory and automations.",
+            Self::Voice => "",
+            Self::Projects => "Workspaces cleanup, projects and input behavior.",
+            Self::Repository => "Base branch, setup script and file copies for this repository.",
+            Self::Git => "Branch naming, base refs, and what Git shows in a chat.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."
             }
-            Self::Browser => "Home page, link routing, and session cookies.",
-            Self::ComputerUse => "Let agents inspect and operate app windows when you ask.",
-            Self::Voice => "",
-            Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
-            Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
-            Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
-            Self::Experimental => "New features that are still taking shape. Give them a try.",
+            Self::Editor => "Font, wrapping, keybindings and formatting for files and diffs.",
+            Self::Terminal => "Shells, renderer, sessions, quick commands, and terminal behavior.",
             Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
+            Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
+            Self::Plugins => "Install and manage plugins.",
+            Self::Browser => "Home page, link routing, session cookies, and computer use.",
+            Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
+            Self::Mobile => "Control terminals and agents from your phone.",
+            Self::Advanced => {
+                "Diagnostics, the data folder, experimental features and low-level options."
+            }
+            Self::About => "Version, build and licences.",
         })
     }
 
@@ -241,74 +244,101 @@ impl SettingsPane {
         match self {
             Self::General => "general",
             Self::Appearance => "appearance",
+            Self::Notifications => "notifications",
+            Self::Shortcuts => "shortcuts",
+            Self::Privacy => "privacy",
+            Self::Account => "account",
             Self::Agent => "agent",
             Self::Accounts => "accounts",
             Self::Bots => "bots",
-            Self::Mcp => "mcp",
-            Self::Plugins => "plugins",
-            Self::Automations => "automations",
-            Self::Editor => "editor",
-            Self::Terminal => "terminal",
-            Self::Git => "git",
+            Self::Voice => "voice",
             Self::Projects => "projects",
             Self::Repository => "repository",
-            Self::Notifications => "notifications",
-            Self::Shortcuts => "shortcuts",
+            Self::Git => "git",
+            Self::Tasks => "tasks",
+            Self::Editor => "editor",
+            Self::Terminal => "terminal",
+            Self::Integrations => "integrations",
+            Self::Mcp => "mcp",
+            Self::Plugins => "plugins",
+            Self::Browser => "browser",
+            Self::Remote => "remote",
             Self::Mobile => "mobile",
-            Self::Privacy => "privacy",
             Self::Advanced => "advanced",
             Self::About => "about",
-            Self::Skills => "skills",
-            Self::Artifacts => "artifacts",
-            Self::Usage => "usage",
-            Self::QuickCommands => "quick-commands",
-            Self::Tasks => "tasks",
-            Self::Browser => "browser",
-            Self::ComputerUse => "computer-use",
-            Self::Voice => "voice",
-            Self::Remote => "remote",
-            Self::Orchestration => "orchestration",
-            Self::Sharing => "sharing",
-            Self::Experimental => "experimental",
-            Self::Integrations => "integrations",
         }
     }
 
-    /// The pane named `text` (its slug or title, any case).
+    /// The command palette's id for opening this pane.
+    pub(crate) const fn command_id(self) -> &'static str {
+        match self {
+            Self::General => "settings.pane.general",
+            Self::Appearance => "settings.pane.appearance",
+            Self::Notifications => "settings.pane.notifications",
+            Self::Shortcuts => "settings.pane.shortcuts",
+            Self::Privacy => "settings.pane.privacy",
+            Self::Account => "settings.pane.account",
+            Self::Agent => "settings.pane.agent",
+            Self::Accounts => "settings.pane.accounts",
+            Self::Bots => "settings.pane.bots",
+            Self::Voice => "settings.pane.voice",
+            Self::Projects => "settings.pane.projects",
+            Self::Repository => "settings.pane.repository",
+            Self::Git => "settings.pane.git",
+            Self::Tasks => "settings.pane.tasks",
+            Self::Editor => "settings.pane.editor",
+            Self::Terminal => "settings.pane.terminal",
+            Self::Integrations => "settings.pane.integrations",
+            Self::Mcp => "settings.pane.mcp",
+            Self::Plugins => "settings.pane.plugins",
+            Self::Browser => "settings.pane.browser",
+            Self::Remote => "settings.pane.remote",
+            Self::Mobile => "settings.pane.mobile",
+            Self::Advanced => "settings.pane.advanced",
+            Self::About => "settings.pane.about",
+        }
+    }
+
+    /// The pane named `text` (its slug or title, or those of a pane merged into it; any case).
     pub fn parse(text: &str) -> Option<Self> {
+        Self::parse_link(text).map(|(pane, _)| pane)
+    }
+
+    /// Like [`Self::parse`], with the row to scroll to when `text` names a merged pane.
+    pub fn parse_link(text: &str) -> Option<(Self, Option<&'static str>)> {
         let text = text.trim();
-        Self::ALL.into_iter().find(|pane| {
+        let current = Self::ALL.into_iter().find(|pane| {
             pane.slug().eq_ignore_ascii_case(text) || pane.title().eq_ignore_ascii_case(text)
-        })
+        });
+        if let Some(pane) = current {
+            return Some((pane, None));
+        }
+        SETTINGS_ALIASES
+            .iter()
+            .find(|(slug, title, _, _)| {
+                slug.eq_ignore_ascii_case(text) || title.eq_ignore_ascii_case(text)
+            })
+            .map(|&(_, _, pane, anchor)| (pane, Some(anchor)))
     }
 
     pub const fn group(self) -> SettingsGroup {
         match self {
-            Self::General | Self::Plugins => SettingsGroup::Top,
-            Self::Agent | Self::Accounts | Self::Bots => SettingsGroup::Agents,
-            Self::Voice | Self::Mcp | Self::Usage => SettingsGroup::ChatVoice,
-            Self::Orchestration => SettingsGroup::Orchestration,
-            Self::Automations => SettingsGroup::Automations,
-            Self::Browser | Self::ComputerUse => SettingsGroup::BrowserUse,
-            Self::Skills => SettingsGroup::ShareSkills,
-            Self::Integrations | Self::Remote | Self::Mobile | Self::Sharing => {
-                SettingsGroup::Connections
-            }
-            Self::Projects
-            | Self::Editor
-            | Self::Terminal
-            | Self::QuickCommands
-            | Self::Git
-            | Self::Repository
-            | Self::Tasks
-            | Self::Artifacts => SettingsGroup::Workspace,
-            Self::Appearance
+            Self::General
+            | Self::Appearance
             | Self::Notifications
             | Self::Shortcuts
             | Self::Privacy
-            | Self::Advanced
-            | Self::Experimental
-            | Self::About => SettingsGroup::App,
+            | Self::Account => SettingsGroup::App,
+            Self::Agent | Self::Accounts | Self::Bots | Self::Voice => SettingsGroup::Agents,
+            Self::Projects | Self::Repository | Self::Git | Self::Tasks => SettingsGroup::Workspace,
+            Self::Editor | Self::Terminal => SettingsGroup::EditorTerminal,
+            Self::Integrations
+            | Self::Mcp
+            | Self::Plugins
+            | Self::Browser
+            | Self::Remote
+            | Self::Mobile => SettingsGroup::Connections,
+            Self::Advanced | Self::About => SettingsGroup::Advanced,
         }
     }
 }
@@ -545,7 +575,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "extensions trust enable disable",
     ),
     entry(
-        P::Automations,
+        P::Agent,
         "automations",
         "Automations",
         "schedule cron run history",
@@ -1004,13 +1034,13 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "integration connect atlassian site email api token task provider",
     ),
     entry(
-        P::QuickCommands,
+        P::Terminal,
         "quick-list",
         "Saved commands",
         "snippets terminal run shell paste enter",
     ),
     entry(
-        P::QuickCommands,
+        P::Terminal,
         "quick-add",
         "Add quick command",
         "new snippet label save terminal",
@@ -1052,67 +1082,67 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "automatic cleanup idle worktrees",
     ),
     entry(
-        P::Artifacts,
+        P::Account,
         "artifact-preview",
         "Preview size",
         "bytes kilobytes limit read file",
     ),
     entry(
-        P::Artifacts,
+        P::Account,
         "artifact-limit",
         "Artifacts listed",
         "count limit most recent edited files",
     ),
     entry(
-        P::Artifacts,
+        P::Account,
         "artifacts-open",
         "Open artifacts",
         "page list edited files preview",
     ),
     entry(
-        P::Skills,
+        P::Account,
         "skills-list",
         "Skills and commands",
         "enable disable slash prompt custom",
     ),
     entry(
-        P::Skills,
+        P::Account,
         "skills-open",
         "Open skills",
         "page catalogue new create refresh",
     ),
     entry(
-        P::Orchestration,
+        P::Agent,
         "orchestration-parallel",
         "Parallel tasks",
         "concurrency workers agents limit",
     ),
     entry(
-        P::Artifacts,
-        "share-artifact-links",
+        P::Account,
+        "share-publish",
         "Allow publishing public artifact links",
         "artifacts sharing links publish public team",
     ),
     entry(
-        P::Sharing,
+        P::Account,
         "share-destination",
         "Share destination",
         "export file companion link gist github s3 bucket upload",
     ),
     entry(
-        P::Sharing,
+        P::Account,
         "share-links",
         "Shared links",
         "published links revoke copy manage sessions skills artifacts",
     ),
     entry(
-        P::Skills,
+        P::Account,
         "skills-import",
         "Import skills from link",
         "install bundle url git trust preview provenance",
     ),
     entry(
-        P::Usage,
+        P::Account,
         "usage-source-claude",
         "Usage and session history sources",
         "stats usage claude codex opencode gemini copilot cursor tokens cost rate limits history search session import resume privacy",
@@ -2109,6 +2139,14 @@ impl State {
         }
     }
 
+    /// Whatever Settings owned lets go when the route leaves it.
+    pub(crate) fn settings_leave(&mut self) {
+        self.settings_blur();
+        self.settings_ui.open_select = None;
+        self.settings_ui.nav_open = false;
+        self.settings_ui.confirm = None;
+    }
+
     pub fn settings_blur(&mut self) {
         let was = self.settings_ui.focus.take();
         if was == Some(SettingsField::WorkspaceDir) {
@@ -2220,26 +2258,14 @@ impl State {
         }
     }
 
-    /// Settings is the active centre tab: it fills the window below the title bar and the app
-    /// chrome (rail, sidebar, tabs, inspector, status bar) is hidden.
+    /// Settings is the route.
     pub fn settings_fullscreen(&self) -> bool {
-        self.center_tab() == CenterTab::Settings
-    }
-
-    /// Whether a Settings tab is showing (the centre or the active tab of a dock pane).
-    pub(super) fn settings_visible(&self) -> bool {
-        use lumen_core::tabs::TabKind;
-        self.center_tab() == CenterTab::Settings
-            || self.dock().leaf_groups().into_iter().any(|group| {
-                self.dock()
-                    .group(group)
-                    .is_some_and(|model| model.active == TabKind::Settings)
-            })
+        self.page() == Some(crate::PageKind::Settings)
     }
 
     /// A settings text field owns the keyboard.
     pub(crate) fn settings_field_active(&self) -> bool {
-        self.settings_ui.focus.is_some() && (self.settings_visible() || self.bots.templates.open)
+        self.settings_ui.focus.is_some() && (self.settings_fullscreen() || self.bots.templates.open)
     }
 
     fn edit_settings_field(&mut self, edit: impl FnOnce(&mut TextField)) -> bool {
@@ -2820,13 +2846,24 @@ impl State {
                 let rows = self.settings_ui.prefs.terminal_scrollback().to_string();
                 self.settings_set_text(SettingsField::TerminalScrollback, &rows);
             }
+            SettingsPane::Account => {
+                self.artifacts_refresh();
+                self.refresh_skills();
+                self.open_agent_history();
+            }
             SettingsPane::Advanced => {
                 let url = self.pane_prefs().http_proxy_url.clone();
                 let bypass = self.pane_prefs().http_proxy_bypass.clone();
                 self.settings_set_text(SettingsField::HttpProxyUrl, &url);
                 self.settings_set_text(SettingsField::HttpProxyBypass, &bypass);
             }
-            SettingsPane::Agent => self.accounts_reload(),
+            SettingsPane::Agent => {
+                self.accounts_reload();
+                self.orchestration_refresh();
+                self.settings_set_text(SettingsField::OrchestrationPrompt, "");
+                self.orchestration_sync_depth_field();
+                self.orchestration_recheck();
+            }
             SettingsPane::Accounts => {
                 self.settings_set_text(SettingsField::AccountSearch, "");
                 self.accounts_reload();
@@ -2835,9 +2872,6 @@ impl State {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();
             }
-            SettingsPane::Artifacts | SettingsPane::Sharing => self.artifacts_refresh(),
-            SettingsPane::Usage => self.open_agent_history(),
-            SettingsPane::Skills => self.refresh_skills(),
             SettingsPane::Git => {
                 self.refresh_git_facts();
                 let prefix = self.settings_ui.workflow.branch_prefix.clone();
@@ -2854,12 +2888,6 @@ impl State {
                 self.settings_set_text(SettingsField::BrowserHome, &home);
                 let agent = self.pane_prefs().browser_custom_user_agent.clone();
                 self.settings_set_text(SettingsField::BrowserUserAgent, &agent);
-            }
-            SettingsPane::Orchestration => {
-                self.orchestration_refresh();
-                self.settings_set_text(SettingsField::OrchestrationPrompt, "");
-                self.orchestration_sync_depth_field();
-                self.orchestration_recheck();
             }
             _ => {}
         }

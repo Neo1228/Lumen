@@ -15,7 +15,9 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
     edges, fg_text, inline_code, muted, red, wash,
 };
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_XS};
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_XS};
+use crate::view::widgets::ElExt as _;
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 
@@ -53,7 +55,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let card_h = paint.geometry.card_h();
     let banner_h = paint.geometry.banner_h;
     let field = composer_field(state, &paint);
-    let effort = state.settings().effort.label().to_owned();
+    let effort = crate::state::i18n::tr_source(state.settings().effort.label());
     let model_raw = state.model_label();
     // Border 1 + `p-1.5` 6 on each side.
     let inner_w = chat_w - 2.0 * CARD_BORDER_PAD_PX;
@@ -448,35 +450,30 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
         // Icon, name, optional size and remove button all sit inside the chip: icon 12, remove 20,
         // padding 8 and a 4px gap between neighbours; the size column drops out when tight.
         let show_size = chip_w >= 140.0;
-        let fixed = 12.0 + 20.0 + 8.0 + 4.0 * 2.0 + if show_size { 36.0 + 4.0 } else { 0.0 };
+        let fixed = 12.0 + 24.0 + 8.0 + 4.0 * 2.0 + if show_size { 36.0 + 4.0 } else { 0.0 };
         let name_w = (chip_w - fixed).max(16.0);
         let name = fit_text(&image.name, FS_TINY, name_w, false);
         let remove_key = format!("composer.image.remove.{index}");
-        let hovered = is_hovered(state, &remove_key);
-        let remove = crate::view::widgets::press::Pressable::new(
-            remove_key,
-            tr_args(
-                "chat.composer.remove_image",
-                &[("name", Arg::Str(&image.name))],
-            ),
-        )
-        .rest(if hovered {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                .radius(RADIUS_LG)
-                .center()
-                .child(El::text("×", FS_SMALL, dim())),
+        let remove = crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &remove_key,
+                &tr_args(
+                    "chat.composer.remove_image",
+                    &[("name", Arg::Str(&image.name))],
+                ),
+                icons::svg(AppIcon::Close),
+            )
+            .icon_size(ICON_XS)
+            .ink(dim())
+            .radius(RADIUS_LG),
             move |s: &mut State| s.remove_pending_image(index),
         );
         line = line.child(
             row()
                 .key(format!("composer.image.{index}"))
                 .role("listitem")
+                .focusable(true)
                 .label(tr_args(
                     "chat.composer.image_aria",
                     &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
@@ -489,6 +486,7 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .border(t().chat_inline_code_border, 1.0)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| s.open_pending_image(index))
+                .hover_wash(state)
                 .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
                 .child(
                     El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),

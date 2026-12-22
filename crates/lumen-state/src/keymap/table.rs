@@ -394,14 +394,14 @@ mod rows {
         ),
         bindable(
             "history.back",
-            "Session history back",
+            "Go back",
             Navigation,
             &["Mod+Alt+Left"],
             &["Alt+Left"],
         ),
         bindable(
             "history.forward",
-            "Session history forward",
+            "Go forward",
             Navigation,
             &["Mod+Alt+Right"],
             &["Alt+Right"],

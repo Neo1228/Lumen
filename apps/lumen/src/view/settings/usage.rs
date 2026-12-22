@@ -132,7 +132,7 @@ fn session_row(
         kp,
         &format!("usage.session.{index}.resume"),
         "Resume",
-        format!("Resume {}", title),
+        tr_args("korean.settings.resume", &[("title", Arg::Str(&title))]),
         move |s| {
             let _ = s.resume_agent_history_session(index);
         },
@@ -142,7 +142,10 @@ fn session_row(
         kp,
         &format!("usage.session.{index}.import"),
         "Import",
-        format!("Import {} into a new chat", title),
+        tr_args(
+            "korean.settings.import_into_a_new_chat",
+            &[("title", Arg::Str(&title))],
+        ),
         move |s| {
             let _ = s.import_agent_session(index);
         },
@@ -152,7 +155,10 @@ fn session_row(
         kp,
         &format!("usage.session.{index}.copy"),
         "Copy",
-        format!("Copy resume command for {}", title),
+        tr_args(
+            "korean.settings.copy_resume_command_for",
+            &[("title", Arg::Str(&title))],
+        ),
         move |s| {
             let _ = s.copy_agent_session_resume(index);
         },
@@ -160,15 +166,10 @@ fn session_row(
     settings_action_row(cols, &title, &description, vec![resume, import, copy])
 }
 
-pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let prefs = state.agent_history_prefs();
-    let usage = state.agent_history_usage();
-    let sessions = state.agent_history_sessions();
-    let limits = state.agent_history_limits();
-    let notice = state.agent_history_notice().to_owned();
-    let mut rows: Vec<El> = Vec::new();
-    let analytics = state.pane_prefs().usage_analytics;
+/// The Lumen account card and what signing in includes.
+pub(super) fn account_rows(state: &State, kp: &str) -> Vec<El> {
     let signed_in = state.pane_prefs().share_signed_in;
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings_a.usage.account_title",
         "settings_a.usage.account_desc",
@@ -194,7 +195,6 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             },
         )]
     };
-    let account_text_w = (cols.content_w - 48.0 - 12.0 - 130.0).max(60.0);
     rows.push(anchored(
         state,
         kp,
@@ -202,7 +202,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         row()
             .size(Size::Grow(1.0), Size::Fixed(76.0))
             .align(Align::Center)
-            .padding(Edges::xy(20.0, 0.0))
+            .padding(Edges::xy(16.0, 0.0))
             .gap(12.0)
             .child(
                 row()
@@ -224,37 +224,29 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                     .gap(2.0)
                     .child(
                         El::text(
-                            crate::view::text::fit_text(
-                                &tr(if signed_in {
-                                    "settings_a.account_signin.signed_in"
-                                } else {
-                                    "settings_a.usage.account_title"
-                                }),
-                                14.0,
-                                account_text_w,
-                                true,
-                            ),
+                            tr(if signed_in {
+                                "settings_a.account_signin.signed_in"
+                            } else {
+                                "settings_a.usage.account_title"
+                            }),
                             FS_MD,
                             crate::view::theme::fg_text(),
                         )
                         .medium()
+                        .ellipsis()
                         .size(Size::Grow(1.0), Size::Fixed(20.0)),
                     )
                     .child(
                         El::text(
-                            crate::view::text::fit_text(
-                                &tr(if signed_in {
-                                    "settings_a.account_signin.signed_desc"
-                                } else {
-                                    "settings_a.usage.account_desc"
-                                }),
-                                12.5,
-                                account_text_w,
-                                false,
-                            ),
+                            tr(if signed_in {
+                                "settings_a.account_signin.signed_desc"
+                            } else {
+                                "settings_a.usage.account_desc"
+                            }),
                             FS_LABEL,
                             crate::view::theme::muted(),
                         )
+                        .ellipsis()
                         .size(Size::Grow(1.0), Size::Fixed(17.0)),
                     ),
             )
@@ -268,6 +260,18 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     ] {
         rows.push(settings_info_row(feature, String::new()));
     }
+    rows
+}
+
+/// Usage analytics, session history sources, provider limits and recent sessions.
+pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.agent_history_prefs();
+    let usage = state.agent_history_usage();
+    let sessions = state.agent_history_sessions();
+    let limits = state.agent_history_limits();
+    let notice = state.agent_history_notice().to_owned();
+    let mut rows: Vec<El> = Vec::new();
+    let analytics = state.pane_prefs().usage_analytics;
     rows.push(settings_group_marker_desc(
         "settings_a.usage.stats_title",
         "settings_a.usage.stats_desc",
@@ -450,9 +454,9 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     if sessions.len() > LISTED_SESSIONS {
         rows.push(settings_info_row(
             "More sessions",
-            format!(
-                "{} more sessions are indexed for search.",
-                sessions.len() - LISTED_SESSIONS
+            tr_args(
+                "korean.settings.more_sessions_are_indexed_for_search",
+                &[("n", Arg::Usize(sessions.len() - LISTED_SESSIONS))],
             ),
         ));
     }

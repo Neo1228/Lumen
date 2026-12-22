@@ -56,6 +56,27 @@ pub fn id_for_source(source: &str) -> Option<&'static str> {
     catalog().iter().find(|m| m.source == source).map(|m| m.id)
 }
 
+/// The localized `Settings > Pane` of every `{settings_<slug>}` placeholder `template` holds.
+/// A cross-reference is built from the pane's own title, so it cannot name a pane that is gone.
+fn settings_paths(language: Language, template: &str) -> Vec<(String, String)> {
+    if !template.contains("{settings_") {
+        return Vec::new();
+    }
+    crate::settings::SettingsPane::ALL
+        .into_iter()
+        .map(|pane| (format!("settings_{}", pane.slug()), pane))
+        .filter(|(name, _)| template.contains(&format!("{{{name}}}")))
+        .map(|(name, pane)| {
+            let title = id_for_source(pane.title())
+                .and_then(lookup)
+                .map_or(pane.title(), |message| message.template(language));
+            let root =
+                lookup("agents.settings").map_or("Settings", |message| message.template(language));
+            (name, format!("{root} > {title}"))
+        })
+        .collect()
+}
+
 /// Render one catalog message in `language`.
 pub fn try_text(
     language: Language,
@@ -64,13 +85,23 @@ pub fn try_text(
 ) -> Result<String, FormatError> {
     let message =
         lookup(id).ok_or_else(|| FormatError::Malformed(format!("unknown message id {id}")))?;
+    let fill = |template: &str| {
+        let paths = settings_paths(language, template);
+        let mut all = args.to_vec();
+        all.extend(
+            paths
+                .iter()
+                .map(|(name, path)| (name.as_str(), Arg::Str(path))),
+        );
+        render(language, template, &all)
+    };
     // A plugin's language pack overlays the built-in text of its language.
     if let Some(template) = crate::plugin_language::lookup(language.code(), id)
-        && let Ok(text) = render(language, &template, args)
+        && let Ok(text) = fill(&template)
     {
         return Ok(text);
     }
-    render(language, message.template(language), args)
+    fill(message.template(language))
 }
 
 /// Render one catalog message in `language`, falling back to its id if the catalog or the
@@ -96,6 +127,18 @@ pub fn tr(id: &str) -> String {
 
 /// Render any displayable value as an argument string.
 ///
+/// Render one catalog message in the current language, filling each named placeholder with the
+/// display form of its value, so paths, names and counts read exactly as the caller prints them.
+pub fn tr_with(id: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
+    let values: Vec<String> = args.iter().map(|(_, value)| value.to_string()).collect();
+    let args: Vec<(&str, Arg<'_>)> = args
+        .iter()
+        .zip(&values)
+        .map(|((name, _), value)| (*name, Arg::Str(value)))
+        .collect();
+    tr_args(id, &args)
+}
+
 /// State status messages often format a field, a path or a count for one placeholder; this keeps
 /// that conversion in one place so call sites stay concise and allocation-correct.
 pub fn display_arg(value: &impl std::fmt::Display) -> String {

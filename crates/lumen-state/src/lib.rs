@@ -239,6 +239,9 @@ pub use self::browser::{
     BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
     FrozenTab, LinkAsk,
 };
+pub use self::browser::{
+    download_text as browser_download_text, status_text as browser_status_text,
+};
 pub use self::chat_extras::{
     COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
 };
@@ -364,13 +367,14 @@ pub use self::settings::{
     EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
     LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpCatalogEntry, McpEntry, McpForm,
     McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi,
-    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
-    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
-    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
-    TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme,
-    TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
-    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
-    parse_terminal_scheme, quote_word, search_settings, split_words,
+    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry,
+    SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi,
+    TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT,
+    TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES,
+    TerminalFontFamily, TerminalScheme, TerminalSchemeColors, ThemeFile, ToolProbe,
+    WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml, parse_ghostty_conf,
+    parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme, quote_word,
+    search_settings, split_words,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -1252,6 +1256,17 @@ impl State {
     pub(crate) fn active_session_mut(&mut self) -> Option<&mut Session> {
         let index = self.active_index();
         self.sessions.get_mut(index)
+    }
+
+    /// A session title as the interface shows it: the placeholder title of an empty session is
+    /// stored in English and reads in the interface language.
+    #[must_use]
+    pub fn display_session_title(title: &str) -> String {
+        if title == NEW_SESSION_TITLE {
+            i18n::tr("shell.tabs.new_session")
+        } else {
+            title.to_owned()
+        }
     }
 
     pub(crate) fn session_title(&self) -> &str {

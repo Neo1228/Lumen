@@ -39,8 +39,13 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
-        self.bench.show_in_primary(tab);
-        self.sync_open_tabs();
+        if tab == TabKind::Tasks {
+            self.close_context_menu();
+            self.route_to_page(crate::PageKind::Tasks);
+        } else {
+            self.show_tab(tab);
+            self.sync_open_tabs();
+        }
         self.save();
     }
 
@@ -64,8 +69,7 @@ impl State {
 
     pub fn toggle_tasks(&mut self) {
         if self.center_tab() == CenterTab::Tasks {
-            self.close_special_tab(TabKind::Tasks);
-            self.save();
+            self.close_page();
         } else {
             self.open_tasks();
         }
@@ -205,7 +209,7 @@ impl State {
         self.forge.pr.action = None;
         self.forge.pr.action_error = None;
         self.forge.pr.confirm_merge = false;
-        self.bench.show_in_primary(TabKind::PullRequest);
+        self.show_tab(TabKind::PullRequest);
         self.sync_open_tabs();
     }
 

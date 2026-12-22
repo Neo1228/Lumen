@@ -42,7 +42,7 @@ pub(in crate::view) fn group_tab_meta(
             .find(|session| &session.id == id)
             .map(|session| {
                 (
-                    session.title.clone(),
+                    State::display_session_title(&session.title),
                     format!("session.{id}"),
                     AppIcon::MessageSquare,
                 )

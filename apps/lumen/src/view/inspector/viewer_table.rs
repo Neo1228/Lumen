@@ -10,24 +10,26 @@ use crate::view::theme::{ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT};
 use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::hairline;
 
-const TABLE_ROW_H: f32 = 22.0;
+const TABLE_ROW_H: f32 = 24.0;
 /// Height of the toolbar above an editable grid.
 const TABLE_TOOL_H: f32 = 28.0;
 /// Text box of a cell: 11.5px type on a 16px line, centred in the row.
 const TABLE_CELL_H: f32 = 16.0;
 
 /// One toolbar button of the editable table.
-fn table_tool(label: String, key: &str, enabled: bool) -> El {
+fn table_tool(state: &State, label: String, key: &str, enabled: bool) -> El {
     // The label is painted medium: measure the widest weight so it always fits.
     let text_w = crate::view::text::text_width_px(&label, FS_SMALL, true) + 1.0;
     let width = (text_w + 16.0).max(26.0);
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .size(Size::Fixed(width), Size::Fixed(24.0))
         .radius(RADIUS_XS)
         .center()
+        .hover_wash(state)
         .child(
             El::text(label, FS_SMALL, if enabled { fg_text() } else { muted() })
                 .medium()
@@ -47,21 +49,26 @@ fn table_toolbar(state: &State, width: f32) -> El {
         .align(Align::Center);
     bar = bar
         .child(
-            table_tool(tr("inspector.table.add_row"), "table.add_row", true).on_press(
+            table_tool(state, tr("inspector.table.add_row"), "table.add_row", true).on_press(
                 |s: &mut State| {
                     s.table_add_row();
                 },
             ),
         )
         .child(
-            table_tool(tr("inspector.table.add_column"), "table.add_column", true).on_press(
-                |s: &mut State| {
-                    s.table_add_column();
-                },
-            ),
+            table_tool(
+                state,
+                tr("inspector.table.add_column"),
+                "table.add_column",
+                true,
+            )
+            .on_press(|s: &mut State| {
+                s.table_add_column();
+            }),
         )
         .child(
             table_tool(
+                state,
                 tr("inspector.table.remove_row"),
                 "table.remove_row",
                 selected,
@@ -72,6 +79,7 @@ fn table_toolbar(state: &State, width: f32) -> El {
         )
         .child(
             table_tool(
+                state,
                 tr("inspector.table.remove_column"),
                 "table.remove_column",
                 selected,
@@ -84,6 +92,7 @@ fn table_toolbar(state: &State, width: f32) -> El {
     if width >= 360.0 {
         bar = bar.child(
             table_tool(
+                state,
                 if dirty {
                     tr("inspector.viewer.save")
                 } else {
@@ -98,7 +107,7 @@ fn table_toolbar(state: &State, width: f32) -> El {
         );
     }
     bar.child(
-        table_tool(tr("inspector.viewer.raw"), "table.raw", true)
+        table_tool(state, tr("inspector.viewer.raw"), "table.raw", true)
             .on_press(|s: &mut State| s.toggle_table_view()),
     )
 }
@@ -253,7 +262,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                     crate::view::widgets::press::Pressable::new(key, shorten(text, 24))
                         .frame(row())
                         .checked(is_selected)
-                        .size(Size::Fixed(col_w - 4.0), Size::Fixed(TABLE_CELL_H + 4.0))
+                        .size(Size::Fixed(col_w - 4.0), Size::Fixed(TABLE_ROW_H))
                         .radius(RADIUS_XS)
                         .padding(Edges::xy(4.0, 0.0))
                         .align(Align::Center);

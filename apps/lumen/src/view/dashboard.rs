@@ -1,5 +1,5 @@
-//! Agent dashboard: workspace cards grouped into state buckets (Needs you, Working, Idle, Done)
-//! with move controls between buckets, open-workspace action and reset to live state.
+//! Agent dashboard: workspace cards grouped into state buckets (Needs you, Working, Idle, Done).
+//! A card opens its workspace, an agent row opens its agent, "Move to…" changes the bucket.
 
 mod agent_rows;
 
@@ -10,14 +10,14 @@ use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
     yellow,
 };
-use crate::view::theme::{ICON_SM, RADIUS_CHIP};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, icon_button, is_hovered, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
 
 const LANE_GAP: f32 = 10.0;
@@ -98,7 +98,8 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
         .child(
             row()
                 .key("dashboard.search")
-                .role("text")
+                .role("textbox")
+                .focusable(true)
                 .label(placeholder)
                 .size(Size::Fixed(search_w), Size::Fixed(TOOLBAR_H))
                 .fill(t().input)
@@ -163,6 +164,14 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
             card.lane.key(),
             &card.path,
         );
+        for position in 0..card.agent_rows.len() {
+            state.kanban_card(
+                &format!("dashboard.agent.open.{index}.{position}"),
+                Board::Dashboard,
+                card.lane.key(),
+                &card.path,
+            );
+        }
     }
     let drag = state
         .kanban_drag()
@@ -379,12 +388,9 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
 }
 
 fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32) -> El {
-    let path = card.path.clone();
-    let left_path = card.path.clone();
-    let right_path = card.path.clone();
     let open_path = card.path.clone();
-    let reset_path = card.path.clone();
-    let hovered = is_hovered(state, &format!("dashboard.card.{index}"));
+    let hovered = is_hovered(state, &format!("dashboard.card.{index}"))
+        || is_hovered(state, &format!("dashboard.card.body.{index}"));
     let selected = state.dashboard_selected() == Some(card.path.as_str());
     let carried = state
         .kanban_drag()
@@ -427,7 +433,6 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         )
     };
     let status_w = 72.0_f32.min((width - 24.0) * 0.48);
-    let open_w = 48.0_f32.min((width - 68.0).max(24.0));
     let card_label = tr_args(
         "dashboard.card_aria",
         &[
@@ -456,15 +461,15 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .clip()
         .padding(edges(8.0, 6.0, 8.0, 6.0))
         .gap(2.0)
+        .role("listitem")
+        .label(card_label)
         .child(
             crate::view::widgets::press::Pressable::new(
                 format!("dashboard.card.body.{}", index),
-                card_label,
+                tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
             )
             .build(
                 row()
-                    .role("listitem")
-                    .checked(selected)
                     .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 40.0))
                     .align(Align::Start)
                     .gap(2.0)
@@ -546,94 +551,64 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                     ),
                             ),
                     ),
-                move |s: &mut State| s.dashboard_select(Some(path.clone())),
+                move |s: &mut State| {
+                    s.dashboard_open(&open_path);
+                },
             ),
         );
     let card_col = match agent_rows::section(state, index, card, width - 16.0) {
         Some(rows) => card_col.child(rows),
         None => card_col,
     };
-    card_col.child(
-        row()
-            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-            .align(Align::Center)
-            .gap(2.0)
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ArrowLeft,
-                    &format!("dashboard.move.left.{index}"),
-                    &tr_args(
-                        "dashboard.move_left_aria",
-                        &[("name", Arg::Str(&card.name))],
-                    ),
-                    12.0,
-                    muted(),
-                )
-                .on_press(move |s: &mut State| {
-                    s.dashboard_select(Some(left_path.clone()));
-                    s.dashboard_move(&left_path, -1);
-                }),
-            )
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ArrowRight,
-                    &format!("dashboard.move.right.{index}"),
-                    &tr_args(
-                        "dashboard.move_right_aria",
-                        &[("name", Arg::Str(&card.name))],
-                    ),
-                    12.0,
-                    muted(),
-                )
-                .on_press(move |s: &mut State| {
-                    s.dashboard_select(Some(right_path.clone()));
-                    s.dashboard_move(&right_path, 1);
-                }),
-            )
-            .then_if(card.moved, |el| {
-                el.child(
-                    crate::view::widgets::press::Pressable::new(
-                        format!("dashboard.reset.{index}"),
-                        tr_args("dashboard.reset_aria", &[("name", Arg::Str(&card.name))]),
-                    )
-                    .build(
-                        row()
-                            .size(Size::Fixed(44.0), Size::Fixed(24.0))
-                            .center()
-                            .child(fixed_label_medium(
-                                &tr("dashboard.reset"),
-                                FS_TINY,
-                                muted(),
-                                16.0,
-                            )),
-                        move |s: &mut State| {
-                            s.dashboard_reset_card(&reset_path);
-                        },
-                    ),
-                )
-            })
-            .child(spacer())
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    format!("dashboard.open.{index}"),
-                    tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
-                )
-                .rest(t().accent)
-                .build(
-                    row()
-                        .size(Size::Fixed(open_w), Size::Fixed(24.0))
-                        .radius(RADIUS_MD)
-                        .center()
-                        .child(
-                            El::icon(icons::svg(AppIcon::FolderOpen), ICON_SM, fg_text())
-                                .size(Size::Fixed(11.0), Size::Fixed(11.0)),
-                        ),
-                    move |s: &mut State| {
-                        s.dashboard_open(&open_path);
-                    },
-                ),
+    card_col.child(card_footer(state, index, card, width - 16.0))
+}
+
+/// The line under a card: "Move to…", the single-press alternative to dragging it.
+fn card_footer(state: &State, index: usize, card: &DashboardCard, width: f32) -> El {
+    let footer = row()
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .align(Align::Center)
+        .child(spacer());
+    // An archived card stays where it is.
+    if card.archived {
+        return footer;
+    }
+    let key = format!("dashboard.move.{index}");
+    let label = fit_text(
+        &tr("sidebar_home.dashboard.move_to"),
+        FS_TINY,
+        (width - 16.0).max(16.0),
+        true,
+    );
+    let button_w = (text_width_px(&label, FS_TINY, true) + 16.0)
+        .ceil()
+        .min(width);
+    let path = card.path.clone();
+    let hovered = is_hovered(state, &key);
+    footer.child(
+        crate::view::widgets::press::Pressable::new(
+            key,
+            tr_args(
+                "sidebar_home.dashboard.move_to_aria",
+                &[("name", Arg::Str(&card.name))],
             ),
+        )
+        .access(lumen_framework::AccessInfo::default().with_menu_popup())
+        .rest(if hovered {
+            crate::theme_tokens::fg_u8(ALPHA_SOFT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                .radius(RADIUS_MD)
+                .center()
+                .child(fixed_label_medium(&label, FS_TINY, muted(), 16.0)),
+            move |s: &mut State| {
+                let (x, y) = s.input().pointer;
+                s.dashboard_open_lane_menu(&path, x, y);
+            },
+        ),
     )
 }

@@ -15,6 +15,7 @@ use crate::view::theme::{
     red,
 };
 use crate::view::theme::{ICON_MD, RADIUS_LG, RADIUS_XS};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{
     self, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
@@ -90,7 +91,8 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
                             17.0,
                         )),
                     |s: &mut State| s.show_settings_pane(SettingsPane::Accounts),
-                ),
+                )
+                .hover_wash(state),
             );
         return (body, 360.0);
     }

@@ -526,6 +526,7 @@ pub(in crate::view) fn user_actions_item(
         row()
             .key(format!("msg.hit.{index}.{session_id}.actions"))
             .role("presentation")
+            .label(tr("chat.composer.aria"))
             .size(Size::Fixed(chat_w), Size::Fixed(height))
             .padding(edges(0.0, 4.0, 0.0, 0.0))
             .on_press(|s: &mut State| s.focus_composer())

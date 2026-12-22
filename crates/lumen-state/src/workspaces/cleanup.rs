@@ -338,11 +338,17 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
                 ));
             }
             if let Some(behind) = behind.filter(|n| *n > 0) {
-                tags.push(tag(format!("{behind} behind"), EvidenceTone::Neutral));
+                tags.push(tag(
+                    crate::i18n::tr_with("korean.git.behind", &[("n", &behind)]),
+                    EvidenceTone::Neutral,
+                ));
             }
         }
         (None, _) if !evidence.merged && evidence.remote != RemoteBranch::Missing => {
-            tags.push(tag("No upstream".to_owned(), EvidenceTone::Warn));
+            tags.push(tag(
+                crate::i18n::tr_source("No upstream"),
+                EvidenceTone::Warn,
+            ));
         }
         (None, _) => {}
     }
@@ -460,7 +466,7 @@ impl State {
                     selected: candidate.selected,
                     cursor: position == cleanup.cursor && !confirming,
                     safe: candidate.safe(),
-                    blocked: candidate.locked.then(|| "Locked".to_owned()),
+                    blocked: candidate.locked.then(|| crate::i18n::tr_source("Locked")),
                     tags: tags_for(candidate, now),
                     age: candidate
                         .evidence

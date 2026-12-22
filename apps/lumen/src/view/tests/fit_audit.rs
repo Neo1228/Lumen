@@ -619,6 +619,16 @@ pub(super) fn audit_runtime(
         if !pressable_button || (hit.rect.w >= 23.5 && hit.rect.h >= 23.5) {
             continue;
         }
+        // A full-size control scrolled half under the bottom of its viewport is not small.
+        let scrolled_out = hit.clip.is_some_and(|clip| {
+            hit.shape.w >= 23.5
+                && hit.shape.h >= 23.5
+                && hit.rect.h < hit.shape.h
+                && (hit.rect.y + hit.rect.h - (clip.y + clip.h)).abs() < 0.5
+        });
+        if scrolled_out {
+            continue;
+        }
         at.set(hit.rect);
         let cx = hit.rect.x + hit.rect.w * 0.5;
         let cy = hit.rect.y + hit.rect.h * 0.5;

@@ -158,7 +158,7 @@ fn as_refs<'a>(owned: &'a [(&'a str, String, bool, u8)]) -> Vec<(&'a str, &'a st
 /// Computer Use pane: agent desktop control, permission helper rows and the kill switch.
 pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
-    let mut rows = Vec::new();
+    let mut rows = vec![settings_group_marker("a11y_i18n.settings.computer_use")];
     let current_os = lumen_computer::TargetOs::current();
     rows.push(anchored(
         state,
@@ -975,7 +975,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                         .child(crate::view::widgets::icon_pill_button(
                             state,
                             format!("settings.browser.profile.remove.{name}"),
-                            || "Remove".to_owned(),
+                            || tr("Remove"),
                             crate::icons::AppIcon::Close,
                             24.0,
                             true,
@@ -1153,7 +1153,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                             .child(crate::view::widgets::icon_pill_button(
                                 state,
                                 format!("settings.browser.permission.remove.{origin}"),
-                                || "Remove".to_owned(),
+                                || tr("Remove"),
                                 crate::icons::AppIcon::Close,
                                 24.0,
                                 true,

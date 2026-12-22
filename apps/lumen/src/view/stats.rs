@@ -114,7 +114,7 @@ fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
         .map(|option| {
             let option = *option;
             ToolPill::new(
-                option.short_label(),
+                crate::state::i18n::tr_source(option.short_label()),
                 format!("stats.range.{}", option.short_label()),
                 48.0,
                 option == range,

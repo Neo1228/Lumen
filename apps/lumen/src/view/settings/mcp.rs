@@ -499,8 +499,12 @@ fn catalog_entry_row(
                             .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                     )
                     .child(
-                        El::text(fit_text(entry.line, 12.0, text_w, false), FS_SMALL, dim())
-                            .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                        El::text(
+                            fit_text(&tr(entry.line), 12.0, text_w, false),
+                            FS_SMALL,
+                            dim(),
+                        )
+                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
                     ),
             )
             .child(action),

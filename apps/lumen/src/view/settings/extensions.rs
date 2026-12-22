@@ -404,7 +404,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
 /// Automation rows.
 pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let content_w = cols.content_w;
-    let mut rows = vec![settings_group_marker("")];
+    let mut rows = vec![settings_group_marker("shell.rail.automations")];
     rows.push(crate::view::settings::rows::settings_switch_row(
         state,
         cols,

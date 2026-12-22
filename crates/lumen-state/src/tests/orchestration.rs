@@ -9,8 +9,8 @@ fn settings_edit_and_persist_orchestration_config() {
     let (mut state, _dir) = fresh_state("orch-settings");
     let defaults = state.orchestration_config();
     assert_eq!(defaults.max_concurrent, 3);
-    state.settings_select_pane(SettingsPane::Orchestration);
-    assert_eq!(state.settings_ui().pane(), SettingsPane::Orchestration);
+    state.settings_select_pane(SettingsPane::Agent);
+    assert_eq!(state.settings_ui().pane(), SettingsPane::Agent);
     state.orchestration_step(OrchestrationNumber::Concurrency, 2);
     state.orchestration_step(OrchestrationNumber::Retries, 1);
     state.orchestration_step(OrchestrationNumber::Depth, -2);

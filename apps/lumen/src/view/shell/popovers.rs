@@ -181,6 +181,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         true,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(|s: &mut State| s.refresh_ports()),
                 ),
         );
@@ -283,6 +284,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_open_forward_url(id)),
                 )
                 .child(
@@ -293,6 +295,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_edit_forward(id)),
                 )
                 .child(
@@ -303,6 +306,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         red(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_remove_forward(id)),
                 ),
         );
@@ -406,6 +410,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.open_port(port_number)),
                 )
                 .child(
@@ -419,6 +424,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_copy_address(port_number)),
                 )
                 .child(
@@ -429,6 +435,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_open_forward(Some(port_number))),
                 )
                 .child(
@@ -439,6 +446,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         red(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.kill_port(port_number)),
                 ),
         );

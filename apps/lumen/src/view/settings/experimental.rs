@@ -19,7 +19,7 @@ const PANE_FLAGS: [FeatureFlag; 8] = [
 ];
 
 pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("")];
+    let mut rows = vec![settings_group_marker("a11y_i18n.settings.experimental")];
     for flag in PANE_FLAGS {
         let anchor = format!("flag-{}", flag.id());
         if !flag.supported() {

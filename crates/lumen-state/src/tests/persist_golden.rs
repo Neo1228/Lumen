@@ -172,7 +172,15 @@ fn golden_store_reloads_every_persisted_field() {
     assert_eq!(reloaded.muted_workspaces, state.muted_workspaces);
     assert_eq!(reloaded.workspace_meta, state.workspace_meta);
     assert_eq!(reloaded.inbox, state.inbox);
-    assert_eq!(reloaded.tabs().tabs, state.tabs().tabs);
+    // The legacy Settings tab of the fixture is a route now, so it does not come back.
+    let kept: Vec<TabKind> = state
+        .tabs()
+        .tabs
+        .iter()
+        .filter(|tab| **tab != TabKind::Settings)
+        .cloned()
+        .collect();
+    assert_eq!(reloaded.tabs().tabs, kept);
     assert!(reloaded.dock().is_split());
     assert_eq!(reloaded.dock().root_ratio(), 0.375);
     // The draft lives in its sidecar, not in the store.

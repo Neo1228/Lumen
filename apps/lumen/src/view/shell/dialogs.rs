@@ -545,14 +545,16 @@ fn cleanup_review_panel(
         .gap(10.0)
         .align(Align::Center)
         .child(
-            crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all")).build(
-                row()
-                    .checked(view.all_selected)
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .center()
-                    .child(checkbox(view.all_selected, view.total == 0)),
-                |s: &mut State| s.cleanup_toggle_all(),
-            ),
+            crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
+                .build(
+                    row()
+                        .checked(view.all_selected)
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .center()
+                        .child(checkbox(view.all_selected, view.total == 0)),
+                    |s: &mut State| s.cleanup_toggle_all(),
+                )
+                .hover_wash(state),
         )
         .child(
             El::text(tr("cleanup.title"), FS_BODY + 1.0, fg_text())
@@ -1042,6 +1044,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                     view.focus == QuickField::Label,
                     false,
                 )
+                .hover_wash(state)
                 .on_press(|s: &mut State| s.quick_manage_toggle_scope()),
             )
             .child(
@@ -1055,6 +1058,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                     view.focus == QuickField::Label,
                     false,
                 )
+                .hover_wash(state)
                 .on_press(|s: &mut State| s.quick_manage_toggle_action()),
             ),
         26.0,
@@ -1075,6 +1079,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                     view.focus == QuickField::Label,
                     view.new_tab,
                 )
+                .hover_wash(state)
                 .on_press(|s: &mut State| s.quick_manage_toggle_new_tab()),
             )
             .then_if(
@@ -1088,10 +1093,11 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                     row_el.child(
                         option_button(
                             "quick.agent",
-                            tr("quick.agent_value").replace("{agent}", &agent),
+                            tr_args("quick.agent_value", &[("agent", Arg::Str(&agent))]),
                             view.focus == QuickField::Label,
                             false,
                         )
+                        .hover_wash(state)
                         .on_press(|s: &mut State| {
                             s.quick_manage_set_agent(
                                 if s.quick_manage_view().is_some_and(|view| {

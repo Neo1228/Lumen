@@ -349,7 +349,7 @@ impl State {
             return false;
         };
         self.term.session = Some(session);
-        self.bench.show_in_primary(TabKind::Terminal);
+        self.show_tab(TabKind::Terminal);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             self.tick();
@@ -373,10 +373,10 @@ impl State {
     pub fn show_center(&mut self, center: crate::types::CenterTab) {
         use crate::types::CenterTab;
         let tab = match center {
-            CenterTab::Settings => TabKind::Settings,
-            CenterTab::Inbox => TabKind::Inbox,
+            CenterTab::Settings => return self.route_to_page(crate::PageKind::Settings),
+            CenterTab::Inbox => return self.route_to_page(crate::PageKind::Inbox),
+            CenterTab::Tasks => return self.route_to_page(crate::PageKind::Tasks),
             CenterTab::Terminal => TabKind::Terminal,
-            CenterTab::Tasks => TabKind::Tasks,
             CenterTab::PullRequest => TabKind::PullRequest,
             CenterTab::Diff => TabKind::Diff,
             CenterTab::Browser => TabKind::Browser,
@@ -390,7 +390,7 @@ impl State {
                 _ => return,
             },
         };
-        self.bench.show_in_primary(tab);
+        self.show_tab(tab);
     }
 
     /// Replace the primary strip with `tabs` (the split panes stay).

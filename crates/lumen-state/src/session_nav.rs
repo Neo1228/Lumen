@@ -1,23 +1,31 @@
-//! Back/forward history over the sessions the user selected (like a browser's page history).
+//! The one back/forward history, over every place the window showed: chat sessions and the
+//! destinations that cover them (like a browser's page history).
 
-use crate::State;
+use crate::{PageKind, State};
 
 /// Oldest entries are dropped beyond this many.
 pub(crate) const MAX_HISTORY: usize = 50;
 
-/// Session ids, not indices: deleting or re-sorting sessions must not repoint an entry.
+/// Somewhere the user was. Sessions are ids, not indices: deleting or re-sorting sessions must
+/// not repoint an entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Chat(String),
+    Page(PageKind),
+}
+
 #[derive(Default)]
 pub(crate) struct SessionNav {
-    pub(crate) back: Vec<String>,
-    forward: Vec<String>,
-    /// Set while `go_back_session` / `go_forward_session` select, so they are not recorded as visits.
+    pub(crate) back: Vec<Place>,
+    forward: Vec<Place>,
+    /// Set while `go_back` / `go_forward` navigate, so that is not recorded as a visit.
     replaying: bool,
 }
 
 impl SessionNav {
-    /// Record a visit: `from` was left for another session.
-    fn visit(&mut self, from: String) {
-        if self.replaying {
+    /// Record a visit: `from` was left for another place.
+    fn visit(&mut self, from: Place) {
+        if self.replaying || matches!(&from, Place::Chat(id) if id.is_empty()) {
             return;
         }
         if self.back.last() != Some(&from) {
@@ -31,66 +39,99 @@ impl SessionNav {
 }
 
 impl State {
-    /// Called by `select_session` with the id of the session being left.
+    /// The place on screen now.
+    pub(crate) fn place(&self) -> Place {
+        self.page().map_or_else(
+            || {
+                Place::Chat(
+                    self.active_session()
+                        .map(|session| session.id.clone())
+                        .unwrap_or_default(),
+                )
+            },
+            Place::Page,
+        )
+    }
+
+    /// Record that `from` was left, unless navigation ended where it began.
+    pub(crate) fn note_navigation(&mut self, from: Place) {
+        if from != self.place() {
+            self.session_nav.visit(from);
+        }
+    }
+
+    /// Called when a tab switch changes the chat session.
     pub(crate) fn note_session_left(&mut self, left: Option<String>, entered: &str) {
         if let Some(left) = left
             && left != entered
         {
-            self.session_nav.visit(left);
+            self.session_nav.visit(Place::Chat(left));
         }
     }
 
-    pub fn can_go_back_session(&self) -> bool {
+    pub fn can_go_back(&self) -> bool {
         self.session_nav
             .back
             .iter()
-            .any(|id| self.session_index(id).is_some())
+            .any(|place| self.place_exists(place))
     }
 
-    pub fn can_go_forward_session(&self) -> bool {
+    pub fn can_go_forward(&self) -> bool {
         self.session_nav
             .forward
             .iter()
-            .any(|id| self.session_index(id).is_some())
+            .any(|place| self.place_exists(place))
     }
 
-    pub fn go_back_session(&mut self) {
-        self.replay_session(true);
+    pub fn go_back(&mut self) {
+        self.replay(true);
     }
 
-    pub fn go_forward_session(&mut self) {
-        self.replay_session(false);
+    pub fn go_forward(&mut self) {
+        self.replay(false);
     }
 
     fn session_index(&self, id: &str) -> Option<usize> {
         self.sessions.iter().position(|session| session.id == id)
     }
 
-    /// Move to the nearest history entry that still exists; the session left goes on the other stack.
-    fn replay_session(&mut self, backwards: bool) {
-        let current = self.active_session().map(|session| session.id.clone());
+    fn place_exists(&self, place: &Place) -> bool {
+        match place {
+            Place::Chat(id) => self.session_index(id).is_some(),
+            Place::Page(_) => true,
+        }
+    }
+
+    /// Move to the nearest history entry that still exists; the place left goes on the other stack.
+    fn replay(&mut self, backwards: bool) {
+        let current = self.place();
         loop {
             let stack = if backwards {
                 &mut self.session_nav.back
             } else {
                 &mut self.session_nav.forward
             };
-            let Some(id) = stack.pop() else {
+            let Some(target) = stack.pop() else {
                 return;
             };
-            let Some(index) = self.session_index(&id) else {
+            if target == current || !self.place_exists(&target) {
                 continue;
-            };
-            if let Some(current) = current {
-                let other = if backwards {
-                    &mut self.session_nav.forward
-                } else {
-                    &mut self.session_nav.back
-                };
-                other.push(current);
             }
+            let other = if backwards {
+                &mut self.session_nav.forward
+            } else {
+                &mut self.session_nav.back
+            };
+            other.push(current);
             self.session_nav.replaying = true;
-            self.select_session(index);
+            match target {
+                Place::Chat(id) => {
+                    if let Some(index) = self.session_index(&id) {
+                        self.select_session(index);
+                    }
+                }
+                Place::Page(kind) => self.open_page(kind),
+            }
             self.session_nav.replaying = false;
             return;
         }

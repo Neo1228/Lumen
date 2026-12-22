@@ -876,7 +876,7 @@ impl State {
                 continue;
             }
             for m in &file.matches {
-                total += 22.0;
+                total += 24.0;
                 if preview_on && self.search_preview_for(m).is_some() {
                     total += 18.0;
                 }

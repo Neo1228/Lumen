@@ -689,7 +689,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
         }
         let mut card = crate::view::widgets::group_card(
             format!("{key_prefix}settings.card.{slug}"),
-            &title,
+            &tr(&title),
             outer_w,
             0.0,
         )
@@ -724,7 +724,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
                 row()
                     .key(format!("{key_prefix}settings.group.{slug}"))
                     .heading(2)
-                    .label(title.clone())
+                    .label(tr(&title))
                     .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
                     .align(Align::Center)
                     .child(fixed_label_semibold(
@@ -808,7 +808,7 @@ fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<E
         row()
             .key(format!("{key_prefix}settings.group.{}", slug(&title)))
             .heading(2)
-            .label(title.clone())
+            .label(tr(&title))
             .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
             .align(Align::Center)
             .child(fixed_label_semibold(

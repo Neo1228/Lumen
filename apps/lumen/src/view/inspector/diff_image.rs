@@ -13,6 +13,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_TINY, accent, divider, fg_text, muted};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
 
 const CAPTION_H: f32 = 26.0;
@@ -97,8 +98,9 @@ pub(super) fn image_diff_panel(
                 .fit_content(),
         );
 
-    let mode_button =
-        |label: String, key: &str, active: bool| -> El { image_tool(label, key, active) };
+    let mode_button = |label: String, key: &str, active: bool| -> El {
+        image_tool(label, key, active).hover_wash(state)
+    };
     let mut bar = row()
         .key("diff.image.toolbar")
         .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - 1.0))

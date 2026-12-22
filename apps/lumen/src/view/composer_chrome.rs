@@ -218,13 +218,19 @@ pub(super) fn mode_chip(state: &State) -> El {
     )
 }
 
+/// Width of the pill's effort segment: its word, but never narrower than the 24px press target
+/// a short word such as the Korean one would otherwise leave.
+fn effort_segment_w(effort: &str) -> f32 {
+    (text_width_px(effort, FS_SMALL, true).ceil() + 1.0).max(24.0)
+}
+
 /// Natural width of the model pill for `model` and `effort`.
 pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
     let model_w = text_width_px(model, FS_SMALL, true).ceil() + 1.0;
     let effort_w = if effort.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(effort, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(effort)
     };
     PILL_INSET_PX * 2.0
         + PILL_GLYPH_PX
@@ -244,7 +250,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     let raw_effort_w = if effort_raw.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(effort_raw, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(effort_raw)
     };
     let effort_shown = if effort_raw.is_empty() {
         String::new()
@@ -261,7 +267,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     let effort_w = if effort_shown.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(&effort_shown)
     };
     let room = (max_w - fixed - effort_w).max(24.0);
     let model = fit_text(model_raw, FS_SMALL, room, true);
@@ -310,7 +316,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 ))
                 .focusable(true)
                 .size(
-                    Size::Fixed(text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0),
+                    Size::Fixed(effort_segment_w(&effort_shown)),
                     Size::Fixed(PILL_H_PX),
                 )
                 .align(Align::Center)

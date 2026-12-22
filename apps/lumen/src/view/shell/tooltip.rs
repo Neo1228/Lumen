@@ -15,7 +15,7 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         return state
             .sessions()
             .get(index)
-            .map(|session| session.title.clone());
+            .map(|session| State::display_session_title(&session.title));
     }
     if let Some(index) = key
         .strip_prefix("ws.open.")
@@ -67,7 +67,8 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         && let Ok(id) = id.parse::<u32>()
         && let Some(run) = state.agents().iter().find(|run| run.id == id)
     {
-        return Some(format!("{} #{} · {}", run.role.label(), run.id, run.title));
+        let role = crate::state::i18n::tr_source(run.role.label());
+        return Some(format!("{role} #{} · {}", run.id, run.title));
     }
     None
 }
@@ -95,7 +96,7 @@ fn workspace_tooltip(state: &State, index: usize) -> Option<String> {
             "shell.workspaces.pr_aria",
             &[
                 ("label", Arg::Str(&pr.label())),
-                ("state", Arg::Str(pr.state_label())),
+                ("state", Arg::Str(&pr.state_text())),
                 ("checks", Arg::Str(&checks)),
             ],
         ));
@@ -150,6 +151,6 @@ fn tab_title(state: &State, key: &str) -> Option<String> {
         rest => rest
             .strip_prefix("session.")
             .and_then(|id| state.sessions().iter().find(|session| session.id == id))
-            .map(|session| session.title.clone()),
+            .map(|session| State::display_session_title(&session.title)),
     }
 }

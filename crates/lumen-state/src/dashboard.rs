@@ -44,25 +44,10 @@ impl DashboardLane {
             Self::Done => "Done",
         }
     }
-
-    pub fn next(self) -> Self {
-        match self {
-            Self::NeedsYou => Self::Working,
-            Self::Working => Self::Idle,
-            Self::Idle => Self::Done,
-            Self::Done => Self::NeedsYou,
-        }
-    }
-
-    pub fn previous(self) -> Self {
-        match self {
-            Self::NeedsYou => Self::Done,
-            Self::Working => Self::NeedsYou,
-            Self::Idle => Self::Working,
-            Self::Done => Self::Idle,
-        }
-    }
 }
+
+/// Menu key of a card's lane menu: the prefix and the workspace path.
+pub(crate) const LANE_MENU_PREFIX: &str = "dashboard.lanes.";
 
 /// One agent/workspace card on the board.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,23 +159,27 @@ impl State {
                     crate::i18n::tr_source(lane.label())
                 };
                 let agent_detail = if row.agents > 0 {
-                    let noun = if row.agents == 1 { "agent" } else { "agents" };
-                    format!("{} {noun}", row.agents)
+                    let id = if row.agents == 1 {
+                        "korean.dashboard.agent"
+                    } else {
+                        "agents.others_n"
+                    };
+                    crate::i18n::tr_with(id, &[("n", &row.agents)])
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
                     crate::i18n::tr("state.lane.no_agent")
                 };
                 let branch = if row.branch.is_empty() {
-                    "detached".to_owned()
+                    crate::i18n::tr_source("detached")
                 } else {
                     row.branch.clone()
                 };
                 let detail = format!("{branch} · {} · {agent_detail}", group.name);
-                let activity = row
-                    .activity
-                    .or(row.last_commit)
-                    .map_or_else(|| "no activity".to_owned(), |ts| age_label(now, ts));
+                let activity = row.activity.or(row.last_commit).map_or_else(
+                    || crate::i18n::tr_source("no activity"),
+                    |ts| age_label(now, ts),
+                );
                 let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
                 out.push(DashboardCard {
                     agent_rows,
@@ -296,31 +285,17 @@ impl State {
         true
     }
 
-    /// Move the card at `path` one bucket right (`delta > 0`) or left (`delta < 0`).
-    pub fn dashboard_move(&mut self, path: &str, delta: i32) -> bool {
-        let Some(card) = self
-            .dashboard_cards()
-            .into_iter()
-            .find(|card| card.path == path)
-        else {
-            return false;
-        };
-        if card.archived {
-            return false;
-        }
-        let next = if delta < 0 {
-            card.lane.previous()
-        } else {
-            card.lane.next()
-        };
-        self.dashboard_move_to(path, next)
-    }
-
     /// Return a card to the bucket its live agent state derives.
     pub fn dashboard_reset_card(&mut self, path: &str) -> bool {
         self.pages.dashboard.overrides.remove(path);
         self.pages.dashboard.selected = Some(path.to_owned());
         true
+    }
+
+    /// Open the "Move to…" menu of the card at `path` at `(x, y)`.
+    pub fn dashboard_open_lane_menu(&mut self, path: &str, x: f32, y: f32) {
+        self.dashboard_select(Some(path.to_owned()));
+        self.handle_context(x, y, Some(format!("{LANE_MENU_PREFIX}{path}")));
     }
 
     /// Open the workspace of a card.

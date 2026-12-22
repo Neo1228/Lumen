@@ -803,7 +803,11 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                             "settings.motion.reduced",
                             ReduceMotion::Reduced,
                         ),
-                        ("settings.full", "settings.motion.full", ReduceMotion::Full),
+                        (
+                            "settings.motion.full_label",
+                            "settings.motion.full",
+                            ReduceMotion::Full,
+                        ),
                     ],
                 ),
                 kp,

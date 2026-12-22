@@ -459,7 +459,7 @@ fn account_chip(state: &State) -> Option<El> {
         })
         .build(
             row()
-                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(20.0))
+                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(6.0, 0.0))
                 .align(Align::Center)
@@ -550,7 +550,13 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     let current = state.settings().effort;
     let label_w = stops
         .iter()
-        .map(|e| text_width_px(e.label(), FS_BODY + 1.0, true))
+        .map(|e| {
+            text_width_px(
+                &crate::state::i18n::tr_source(e.label()),
+                FS_BODY + 1.0,
+                true,
+            )
+        })
         .fold(0.0_f32, f32::max)
         .ceil()
         + 1.0;
@@ -564,9 +570,13 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
         .gap(8.0)
         .align(Align::Center)
         .child(
-            El::text(current.label(), FS_BODY + 1.0, fg_text())
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+            El::text(
+                crate::state::i18n::tr_source(current.label()),
+                FS_BODY + 1.0,
+                fg_text(),
+            )
+            .medium()
+            .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         )
         .child(slider(state, stops, current, track_w, spacing))
 }
@@ -648,7 +658,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
             row()
                 .key(format!("effort.{effort:?}"))
                 .role("radio")
-                .label(effort.label())
+                .label(crate::state::i18n::tr_source(effort.label()))
                 .checked(effort == current)
                 .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))
                 .absolute(left, 0.0)

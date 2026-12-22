@@ -15,6 +15,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
@@ -1085,22 +1086,24 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         let use_key = format!("bots.templates.use.{}", template.id);
         let use_label = tr("Use");
         item = item.child(
-            crate::view::widgets::press::Pressable::new(use_key, use_label.clone()).build(
-                row()
-                    .size(Size::Fixed(44.0), Size::Fixed(24.0))
-                    .border(control_border(), 1.0)
-                    .radius(RADIUS_MD)
-                    .center()
-                    .child(
-                        El::text(use_label, FS_SMALL, fg_text())
-                            .medium()
-                            .size(Size::Fixed(24.0), Size::Fixed(16.0)),
-                    ),
-                move |s: &mut State| {
-                    s.bots_select_template(id);
-                    s.bots_use_selected_template();
-                },
-            ),
+            crate::view::widgets::press::Pressable::new(use_key, use_label.clone())
+                .build(
+                    row()
+                        .size(Size::Fixed(44.0), Size::Fixed(24.0))
+                        .border(control_border(), 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(
+                            El::text(use_label, FS_SMALL, fg_text())
+                                .medium()
+                                .size(Size::Fixed(24.0), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| {
+                        s.bots_select_template(id);
+                        s.bots_use_selected_template();
+                    },
+                )
+                .hover_wash(state),
         );
     }
     item

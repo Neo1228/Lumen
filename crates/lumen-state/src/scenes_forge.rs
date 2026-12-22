@@ -319,7 +319,7 @@ impl State {
         pr.error = None;
         pr.checks_error = None;
         pr.loading = false;
-        self.bench.show_in_primary(TabKind::PullRequest);
+        self.show_tab(TabKind::PullRequest);
         self.sync_open_tabs();
     }
 

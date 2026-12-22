@@ -1,5 +1,5 @@
 //! The "Getting started" dialog: a header with the title and "Hide checklist", a left list of the
-//! eight milestones in two groups (Setup 1-6, Milestones 7-8, each with a done count) and, to
+//! eleven milestones in two groups (Setup 1-9, Milestones 10-11, each with a done count) and, to
 //! the right, the selected step with what the app sees and the button that does it.
 
 use crate::icons::{self, AppIcon};
@@ -9,7 +9,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::shell::dialogs::{ButtonVariant, dialog_frame, footer_button};
+use crate::view::shell::dialogs::dialog_frame;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::edges;
 use crate::view::theme::{
@@ -17,6 +17,7 @@ use crate::view::theme::{
     muted, over,
 };
 use crate::view::theme::{FS_XL, ICON_MD, ICON_SM, ICON_XL, RADIUS_LG};
+use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
     hairline, is_hovered, spacer,
@@ -37,6 +38,9 @@ fn glyph(svg: SetupAction) -> &'static str {
     match svg {
         SetupAction::OpenNotifications => icons::svg(AppIcon::Inbox),
         SetupAction::ChooseModel => icons::svg(AppIcon::Bot),
+        SetupAction::OpenAppearance => icons::svg(AppIcon::Eye),
+        SetupAction::OpenAgentSurface => icons::svg(AppIcon::SquareTerminal),
+        SetupAction::OpenCodeHosts => icons::svg(AppIcon::Github),
         SetupAction::OpenSkills => icons::svg(AppIcon::ListChecks),
         SetupAction::OpenIntegrations => icons::svg(AppIcon::Plug),
         SetupAction::OpenRepoSettings => icons::svg(AppIcon::Settings),
@@ -60,7 +64,7 @@ pub(in crate::view) fn setup_guide_dialog(
     let inner_w = panel_w - 2.0;
     let view_h = panel_h - 2.0 - HEAD_H - 1.0;
     // The two columns keep their full height; a shorter panel scrolls them.
-    let body_h = view_h.max(420.0 - 2.0 - HEAD_H - 1.0);
+    let body_h = view_h.max(nav_height(view.steps.len()) + 38.0);
     let nav_w = if panel_w < 760.0 { 140.0 } else { NAV_W };
     let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
@@ -169,7 +173,12 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         )
 }
 
-/// A group label (`SETUP 1/6`) above its rows.
+/// Height of the milestone list: two group labels, the gap between the groups and the rows.
+fn nav_height(rows: usize) -> f32 {
+    2.0 * GROUP_H + 11.0 + rows as f32 * NAV_ROW_H + (rows as f32 + 2.0) * NAV_GAP
+}
+
+/// A group label (`SETUP 1/9`) above its rows.
 fn group_label(title: &str, done: usize, total: usize) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(GROUP_H))
@@ -240,7 +249,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
         let key = format!("setup.step.{}", step.milestone.slug());
         let hovered = is_hovered(state, &key);
         let milestone = step.milestone;
-        let title = tr(&format!("setup.{}.title", milestone.slug()));
+        let title = tr(&milestone.text_id("title"));
         column = column.child(
             crate::view::widgets::press::Pressable::new(key, title.clone())
                 .rest(if step.selected {
@@ -291,9 +300,8 @@ fn wrapped(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El,
 }
 
 fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> El {
-    let slug = view.selected.slug();
-    let title = tr(&format!("setup.{slug}.title"));
-    let desc = tr(&format!("setup.{slug}.desc"));
+    let title = tr(&view.selected.text_id("title"));
+    let desc = tr(&view.selected.text_id("desc"));
     let (desc_el, desc_h) = wrapped(&desc, FS_BODY, muted(), width, 20.0);
     let (status_text, status_color, status_icon) = if view.selected_done {
         (tr("setup.done"), green(), icons::svg(AppIcon::Check))
@@ -327,20 +335,23 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
             ));
         }
     }
-    let action_label = tr(&format!("setup.{slug}.action"));
+    let action_label = tr(&view.selected.text_id("action"));
     let milestone = view.selected;
-    let action = footer_button(
-        state,
-        "setup.act",
-        &action_label,
-        if view.selected_done {
+    // Sized by the kit itself, so a long label keeps the 12px padding.
+    let mut spec = ButtonSpec::new("setup.act", &action_label)
+        .variant(if view.selected_done {
             ButtonVariant::Ghost
         } else {
             ButtonVariant::Primary
-        },
-        true,
-        move |s: &mut State| s.setup_guide_act(milestone),
-    );
+        })
+        .font(FS_SMALL)
+        .radius(RADIUS_MD);
+    if view.selected_done {
+        spec = spec.ink(muted());
+    }
+    let action = Button::new(spec)
+        .on_press(move |s: &mut State| s.setup_guide_act(milestone))
+        .build(state);
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(edges(0.0, 5.0, 0.0, 0.0))

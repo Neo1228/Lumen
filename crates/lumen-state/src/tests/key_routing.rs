@@ -269,7 +269,7 @@ fn escape_closes_things_in_a_fixed_order() {
     state.clear_chat_selection();
     assert_eq!(state.escape_target(), expected[2]);
     state.show_center(CenterTab::Inbox);
-    assert_eq!(state.escape_target(), EscapeTarget::Inbox);
+    assert_eq!(state.escape_target(), EscapeTarget::Page);
     state.show_center(CenterTab::Terminal);
     assert_eq!(state.escape_target(), EscapeTarget::TerminalTab);
     // Terminal focus needs a visible terminal: with the centre back on the chat it is the split

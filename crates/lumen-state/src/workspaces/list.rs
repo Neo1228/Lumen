@@ -394,6 +394,35 @@ struct ScanRules {
     managed_base: Option<PathBuf>,
     /// The workspace the app is in: always shown, whatever its source says.
     current: PathBuf,
+    /// Plain folders opened as projects (`ListPrefs::folders`).
+    folders: std::collections::BTreeSet<String>,
+    /// Branch text of a plain folder.
+    no_git: String,
+}
+
+/// A folder without git, listed as a project of one workspace.
+fn folder_project(root: PathBuf, rules: &ScanRules) -> Option<ScanRepo> {
+    if !rules.folders.contains(root.to_string_lossy().as_ref()) {
+        return None;
+    }
+    let entry = WorktreeEntry {
+        path: root.clone(),
+        head: String::new(),
+        branch: Some(rules.no_git.clone()),
+        detached: false,
+        bare: false,
+        locked: false,
+        prunable: false,
+    };
+    Some(ScanRepo {
+        root,
+        base: String::new(),
+        items: vec![ScanItem {
+            entry,
+            evidence: Evidence::default(),
+        }],
+        hidden: Vec::new(),
+    })
 }
 
 fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
@@ -410,10 +439,9 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
         {
             continue;
         }
-        let Ok(entries) = worktree_scan::list(&canonical) else {
-            continue;
-        };
+        let entries = worktree_scan::list(&canonical).unwrap_or_default();
         let Some(first) = entries.first() else {
+            repos.extend(folder_project(canonical, rules));
             continue;
         };
         let root = std::fs::canonicalize(&first.path).unwrap_or_else(|_| first.path.clone());
@@ -556,6 +584,7 @@ impl State {
                     .map(|member| PathBuf::from(&member.path)),
             );
         }
+        paths.extend(self.nav.list.prefs.folders.iter().map(PathBuf::from));
         paths.extend(self.recent_workspaces.iter().map(PathBuf::from));
         let mut seen = std::collections::HashSet::new();
         paths.retain(|path| seen.insert(path.clone()));
@@ -593,6 +622,8 @@ impl State {
                 visibility: self.worktree_visibility(),
                 managed_base: self.managed_base(),
                 current: std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+                folders: self.nav.list.prefs.folders.clone(),
+                no_git: crate::i18n::tr("sidebar_home.workspace.no_git"),
             };
             self.nav.list.job = Some(Job::spawn(move || scan(&paths, &rules)));
         }
@@ -1590,6 +1621,8 @@ impl State {
     /// Bring the workspace the app is in into view: show the Active list without a search
     /// filter, unfold its repository group and the Projects section, and open the sidebar.
     pub fn reveal_active_workspace(&mut self) {
+        // The workspace list belongs to the chat route.
+        self.close_page();
         self.search.clear();
         self.searching = false;
         self.search_cache.borrow_mut().take();

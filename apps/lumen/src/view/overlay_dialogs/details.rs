@@ -7,6 +7,7 @@ use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::control_border;
 use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
 
@@ -451,7 +452,11 @@ fn empty_hint(inner_w: f32) -> El {
 }
 
 /// The `Add PR #12` row under the search field, or the reason a typed reference is refused.
-fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, f32) {
+fn query_result(
+    state: &State,
+    details: &crate::state::WorkspaceDetails,
+    inner_w: f32,
+) -> (El, f32) {
     let parsed = crate::state::parse_reference(&details.link_query, details.link_tab);
     match (&details.link_error, parsed) {
         (Some(message), _) => (
@@ -478,6 +483,7 @@ fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, 
                     .gap(8.0)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.confirm_link_add())
+                    .hover_wash(state)
                     .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
                     .child(
                         El::text(
@@ -777,7 +783,7 @@ pub(super) fn workspace_details_overlay(
             dynamic = h;
         }
     } else {
-        let (result, h) = query_result(details, inner_w);
+        let (result, h) = query_result(state, details, inner_w);
         flow.add(result, h);
         dynamic = h;
         if !details.links.is_empty() {

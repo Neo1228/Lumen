@@ -37,6 +37,7 @@ fn scrim(width: f32, height: f32) -> El {
     row()
         .key("scm.menu.scrim")
         .role("presentation")
+        .label(tr("shell.popovers.close_menu"))
         .size(Size::Fixed(width), Size::Fixed(height))
         .on_press(|s: &mut State| s.scm_close_menu())
         .absolute(0.0, 0.0)
@@ -58,7 +59,7 @@ fn menu_label(action: ScmAction, fallback: &'static str) -> String {
         ScmAction::UndoCommit => tr("git.menu.undo"),
         ScmAction::RebaseBase => tr("git.menu.rebase"),
         ScmAction::CreatePr => tr("git.menu.pr"),
-        _ => fallback.to_owned(),
+        _ => crate::state::i18n::tr_source(fallback),
     }
 }
 
@@ -517,6 +518,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
             "scm.dconfirm.scrim"
         })
         .role("presentation")
+        .label(title_shown.clone())
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
         .fill(crate::view::brand::black(SCRIM_ALPHA))

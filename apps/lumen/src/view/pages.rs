@@ -6,11 +6,13 @@ use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
+use crate::view::shell::rail::{HistoryDir, history_button};
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
 };
 use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
@@ -21,7 +23,8 @@ const PAGE_HEADER_H: f32 = 51.0;
 
 /// The open page covering the centre card, if any.
 pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
-    let kind = state.page()?;
+    // Inbox, Tasks and Settings are laid out in the centre slot itself.
+    let kind = state.page().filter(|kind| !kind.hosts_itself())?;
     let widths = state.layout_widths();
     let page_w = widths.main.max(320.0);
     let menu_h = crate::view::app_menu::menu_bar_height(state);
@@ -39,6 +42,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
         PageKind::Mobile => crate::view::mobile::mobile_body(state, content_w),
         PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
+        PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
     };
     let total_h = content_h.max(body_h);
     state.report_page_extent(total_h, body_h);
@@ -91,6 +95,35 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     )
 }
 
+/// Back and forward over every destination and chat, shared by all page headers.
+pub(in crate::view) fn history_pair(state: &State) -> El {
+    row()
+        .size(Size::Fixed(48.0), Size::Fixed(24.0))
+        .align(Align::Center)
+        .child(history_button(state, HistoryDir::Back))
+        .child(history_button(state, HistoryDir::Forward))
+}
+
+/// A page that lays itself out (Inbox, Tasks) under the shared page header; `body` gets the
+/// height the header leaves.
+pub(in crate::view) fn routed_page(
+    state: &State,
+    kind: PageKind,
+    width: f32,
+    height: f32,
+    body: impl FnOnce(f32) -> El,
+) -> El {
+    let body_h = (height - PAGE_HEADER_H - 1.0).max(80.0);
+    col()
+        .key(format!("page.surface.{}", kind.key()))
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(canvas())
+        .clip()
+        .child(page_header(state, kind, width))
+        .child(hairline(divider(), 1.0))
+        .child(body(body_h))
+}
+
 fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let close_key = format!("page.close.{}", kind.key());
     let hovered = is_hovered(state, &close_key);
@@ -131,7 +164,13 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .padding(edges(24.0, 0.0, 24.0, 0.0))
         .gap(12.0)
         .align(Align::Center)
-        .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0))
+        .child(history_pair(state))
+        .child(
+            row()
+                .heading(1)
+                .label(title.clone())
+                .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0)),
+        )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
             let share = tr("settings_a.skills.share_action");
@@ -168,7 +207,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                         |s: &mut State| {
                             let _ = s.skills_share_current();
                         },
-                    ),
+                    )
+                    .hover_wash(state),
             )
             .child(
                 crate::view::widgets::controls::icon_button(
@@ -183,7 +223,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                     .ink(fg_text())
                     .radius(RADIUS_MD),
                     |s: &mut State| {
-                        s.show_settings_pane(crate::state::SettingsPane::Skills);
+                        s.show_settings_anchor(crate::state::SettingsPane::Account, "share-allow");
                     },
                 )
                 .border(divider(), 1.0),
@@ -212,7 +252,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             17.0,
                         )),
                     |s: &mut State| s.skills_install_open(),
-                ),
+                )
+                .hover_wash(state),
             )
         })
         .then_if(kind != PageKind::Skills, |el| el.child(close))

@@ -18,6 +18,7 @@ use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
 
 const FIELD_H: f32 = 28.0;
@@ -130,16 +131,18 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     body = body.child(
         crate::view::widgets::press::Pressable::new("scm.pr.base", tr("nav_flows.pr.base_choose"))
             .build(
-                row().size(Size::Fixed(inner), Size::Fixed(16.0)).child(
-                    El::mono(shown.clone(), FS_TINY, muted()).size(
+                row()
+                    .size(Size::Fixed(inner), Size::Fixed(24.0))
+                    .align(Align::Center)
+                    .child(El::mono(shown.clone(), FS_TINY, muted()).size(
                         Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
                         Size::Fixed(16.0),
-                    ),
-                ),
+                    )),
                 |s: &mut State| s.scm_pr_toggle_base(),
-            ),
+            )
+            .hover_wash(state),
     );
-    y += 16.0 + 4.0;
+    y += 24.0 + 4.0;
     if dialog.base_open {
         for (index, name) in state.scm_pr_base_choices().into_iter().take(30).enumerate() {
             let key = format!("scm.pr.base.{index}");
@@ -155,7 +158,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                     .build(
                         row()
                             .checked(name == dialog.base)
-                            .size(Size::Fixed(inner), Size::Fixed(20.0))
+                            .size(Size::Fixed(inner), Size::Fixed(24.0))
                             .radius(RADIUS_MD)
                             .padding(edges(4.0, 0.0, 4.0, 0.0))
                             .align(Align::Center)
@@ -166,7 +169,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         move |s: &mut State| s.scm_pr_pick_base(&name),
                     ),
             );
-            y += 20.0 + 4.0;
+            y += 24.0 + 4.0;
         }
     }
     // Title.

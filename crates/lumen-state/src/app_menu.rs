@@ -433,7 +433,7 @@ impl State {
         if workspaces.is_empty() && files.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: "No recent items".to_owned(),
+                label: crate::i18n::tr("korean.menu.no_recent_items"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -476,7 +476,7 @@ impl State {
         }
         rows.push(AppMenuItem {
             key: String::new(),
-            label: "Clear Recently Opened".to_owned(),
+            label: crate::i18n::tr("korean.menu.clear_recently_opened"),
             shortcut: String::new(),
             checked: false,
             enabled: true,

@@ -63,7 +63,7 @@ impl DiffSource {
             Self::Untracked => "Untracked".to_owned(),
             Self::Branch(base) => format!("vs {base}"),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
-            Self::Compare(_) => "Disk vs buffer".to_owned(),
+            Self::Compare(_) => crate::i18n::tr("korean.browser.disk_vs_buffer"),
             Self::Range { from, to } => format!(
                 "{}..{}",
                 from.get(..7).unwrap_or(from),

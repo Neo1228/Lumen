@@ -149,9 +149,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets." => {
             "제공자를 연결하고 Tasks에 하나 이상 표시하세요. 에이전트가 티켓을 읽고 업데이트하도록 Linear 스킬을 설치하세요."
         }
-        "Provider credentials also live under Accounts in Chat & agent. After Linear is connected, usage details stay under Settings → Linear." => {
-            "제공자 자격 증명은 채팅 및 에이전트의 계정에서도 관리합니다. Linear를 연결하면 사용 안내는 설정 → Linear에 남습니다."
-        }
         "Defaults for the source, type and state the Tasks page shows." => {
             "Tasks 페이지가 처음 열 때 보여 줄 소스, 유형, 상태 기본값입니다."
         }

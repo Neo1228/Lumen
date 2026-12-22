@@ -32,7 +32,7 @@ use crate::view::theme::{ALPHA_HOVER, ICON_XL};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_CAPTION, FS_LABEL, FS_TINY, RADIUS_SM, dim, edges, fg_text, muted, over,
 };
-use crate::view::theme::{ICON_LG, RADIUS_2XL};
+use crate::view::theme::{ICON_LG, RADIUS_2XL, RADIUS_PILL, wash};
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
     spacer, thumb_len,
@@ -337,7 +337,7 @@ pub(in crate::view) fn message_has_actions(msg: &Msg, streaming: bool, ctx: &Mes
 /// Subtle band behind the message keyboard navigation last focused.
 fn nav_focus_fill() -> Color {
     let accent = t().accent;
-    Color::rgba(accent.r, accent.g, accent.b, 27)
+    wash(accent, 27)
 }
 
 /// Every item of message `index`, top to bottom, as `(height, element)`.
@@ -521,7 +521,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
             .child(
                 row()
                     .size(Size::Fixed(48.0), Size::Fixed(48.0))
-                    .radius(24.0)
+                    .radius(RADIUS_PILL)
                     .fill(fg_u8(ALPHA_HOVER))
                     .center()
                     .child(El::icon(

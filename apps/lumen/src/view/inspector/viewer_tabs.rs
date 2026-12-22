@@ -370,7 +370,7 @@ fn pane_head(
             .fill(if sync_on {
                 fg_u8(ALPHA_TRACK)
             } else {
-                fg_u8(0)
+                Color::TRANSPARENT
             })
             .border(
                 if sync_on {

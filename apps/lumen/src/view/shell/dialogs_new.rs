@@ -262,7 +262,6 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     let focused = view.focus == CreateField::Repo;
     let room = (width - 2.0 - 24.0 - 20.0 - 14.0 - 16.0).max(40.0);
     let name = fit_text(&view.repo_name, FS_BODY + 1.0, room, false);
-    let _ = state;
     control(
         "newws.repo",
         &tr("newws.repository"),
@@ -272,6 +271,7 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
             s.new_workspace_cycle_repo(1);
         },
     )
+    .hover_wash(state)
     .size(Size::Fixed(width), Size::Fixed(FIELD_H))
     .child(project_badge(&view.repo_name))
     .child(fixed_label(&name, FS_BODY + 1.0, fg_text(), 20.0))
@@ -281,13 +281,13 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
 
 /// `Run on`: the one target this build runs on, with the way to the others in Settings.
 fn run_target_select(state: &State) -> El {
-    let _ = state;
     control(
         "newws.run_on",
         &tr("newws.run_on"),
         false,
         |s: &mut State| s.new_workspace_open_targets(),
     )
+    .hover_wash(state)
     .child(spacer())
     .child(fixed_label(
         &tr("newws.run_local"),
@@ -463,40 +463,46 @@ fn disclosure(
     press: fn(&mut State),
 ) -> El {
     let hovered = is_hovered(state, key);
-    crate::view::widgets::press::Pressable::new(key, label.to_owned()).build(
-        row()
-            .size(
-                Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0 + 8.0 + 14.0 + 8.0),
-                Size::Fixed(h),
-            )
-            .padding(edges(0.0, 0.0, 8.0, 0.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(fixed_label_medium(
-                label,
-                FS_BODY,
-                if strong || hovered {
-                    fg_text()
-                } else {
-                    muted()
-                },
-                18.0,
-            ))
-            .child(
-                El::icon(
-                    icons::svg(AppIcon::ChevronDown),
-                    ICON_MD,
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .build(
+            row()
+                .size(
+                    Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0 + 8.0 + 14.0 + 8.0),
+                    Size::Fixed(h),
+                )
+                .padding(edges(0.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(fixed_label_medium(
+                    label,
+                    FS_BODY,
                     if strong || hovered {
                         fg_text()
                     } else {
                         muted()
                     },
-                )
-                .key(format!("{key}.chev"))
-                .rotate_eased(if open { std::f32::consts::PI } else { 0.0 }),
-            ),
-        press,
-    )
+                    18.0,
+                ))
+                .child(
+                    El::icon(
+                        icons::svg(AppIcon::ChevronDown),
+                        ICON_MD,
+                        if strong || hovered {
+                            fg_text()
+                        } else {
+                            muted()
+                        },
+                    )
+                    .key(format!("{key}.chev"))
+                    .rotate_eased(if open {
+                        std::f32::consts::PI
+                    } else {
+                        0.0
+                    }),
+                ),
+            press,
+        )
+        .hover_wash(state)
 }
 
 fn setup_detail(view: &NewWorkspaceView) -> (String, bool) {
@@ -821,6 +827,7 @@ pub(super) fn new_workspace_dialog(
         control("newws.agent", &tr("newws.agent"), false, |s: &mut State| {
             s.new_workspace_toggle_agent();
         })
+        .hover_wash(state)
         .child(fixed_label(
             &fit_text(&agent_label, FS_BODY + 1.0, inner - 60.0, false),
             FS_BODY + 1.0,
@@ -1103,7 +1110,7 @@ pub(super) fn new_workspace_dialog(
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(110.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(110.0), Size::Fixed(24.0))
                     .gap(8.0)
                     .align(Align::Center)
                     .child(switch_control(

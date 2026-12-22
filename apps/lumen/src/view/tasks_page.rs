@@ -21,8 +21,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    fixed_label_semibold, ghost_hover_fill, hairline, is_hovered, keycap, loading_pane,
-    popover_surface, spacer,
+    ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface, spacer,
 };
 
 const GUTTER: f32 = 24.0;
@@ -546,10 +545,8 @@ fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
                 ),
         );
     }
-    let title_w = text_width_px(&tr("forge.tasks.title"), 16.0, true).ceil() + 2.0;
     let switch_w = visible_task_providers(state).len() as f32 * 24.0;
-    let x = (GUTTER + title_w + 6.0 + 4.0 + 6.0 + switch_w + 6.0 + 6.0)
-        .min((main_w - GUTTER - width).max(GUTTER));
+    let x = (GUTTER + switch_w + 6.0 + 6.0).min((main_w - GUTTER - width).max(GUTTER));
     let y = HEADER_H - 2.0;
     let scrim = row()
         .key(k("tasks.scope.scrim"))
@@ -871,19 +868,10 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let compact_header = main_w < 620.0;
     let header = row()
         .key(k("tasks.title"))
-        .heading(1)
-        .label(tr("forge.tasks.title"))
         .size(Size::Fixed(main_w), Size::Fixed(HEADER_H))
         .padding(Edges::xy(GUTTER, 0.0))
         .align(Align::Center)
         .gap(6.0)
-        .child(fixed_label_semibold(
-            &tr("forge.tasks.title"),
-            16.0,
-            fg_text(),
-            24.0,
-        ))
-        .child(row().size(Size::Fixed(4.0), Size::Fixed(1.0)))
         .then_if(!compact_header, |el| {
             el.child(group).child(scope_button).child(external_button)
         })
@@ -970,7 +958,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let active = !tasks.projects_tab && kind == tab;
         let tab_key = k(&format!("tasks.tab.{}", tab_kind_key(tab)));
         let hovered = is_hovered(state, &tab_key);
-        let w = text_width_px(&label, FS_BODY, true).ceil() + 1.0;
+        let w = (text_width_px(&label, FS_BODY, true).ceil() + 1.0).max(24.0);
         tabs = tabs.child(
             crate::view::widgets::press::Pressable::new(tab_key, label.clone()).build(
                 col()
@@ -1013,7 +1001,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let active = tasks.projects_tab;
         let tab_key = k("tasks.tab.projects");
         let hovered = is_hovered(state, &tab_key);
-        let w = text_width_px(&label, FS_BODY, true).ceil() + 1.0;
+        let w = (text_width_px(&label, FS_BODY, true).ceil() + 1.0).max(24.0);
         tabs = tabs.child(
             crate::view::widgets::press::Pressable::new(tab_key, label.clone()).build(
                 col()

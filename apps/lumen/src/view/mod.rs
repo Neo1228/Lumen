@@ -3,6 +3,7 @@
 //! Layout: translucent left rail (agent/task status + sessions), center chat
 //! column, translucent right inspector (workspace files or file viewer).
 
+use crate::state::PageKind;
 use crate::view::theme::RADIUS_LG;
 use crate::view::widgets::press::Pressable;
 use lumen_framework::Cx;
@@ -10,6 +11,7 @@ use lumen_framework::Cx;
 use self::browser::browser_overlay;
 use self::context_menu::context_menu_overlay;
 use self::i18n::tr;
+use self::inbox::inbox_page;
 use self::inspector::inspector;
 use self::overlays::tooltip_overlay;
 use self::pickers::picker_dialog_overlay;
@@ -125,49 +127,32 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(glass::root(bg()));
-    let settings_inset = state.settings_fullscreen() && width >= 816.0;
-    if menu_h > 0.0 && !settings_inset {
+    if menu_h > 0.0 {
         root = root.child(app_menu::menu_bar(state, width));
     }
 
-    if settings_inset {
-        // Settings fills the whole window as an inset modal over the app background: no menu
-        // bar, rail, sidebar, tabs, inspector or status bar.
-        root = root.child(settings::settings_page(
-            state,
-            width,
-            height,
-            "",
-            (0.0, 0.0),
-        ));
-        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, height, 0.0) {
-            root = root.child(pill);
-        }
-    } else if state.settings_fullscreen() {
-        // Narrow Settings keeps the top chrome so the traffic lights never sit on the header.
-        let top = menu_h.max(32.0);
-        let page_h = (height - top).max(200.0);
-        root = root.child(settings::settings_page(
-            state,
-            width,
-            page_h,
-            "",
-            (0.0, top),
-        ));
-        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, page_h, top) {
-            root = root.child(pill);
-        }
-    } else if state.page_fullscreen() {
-        // Rail pages (Tasks, Stats, History, Artifacts, Skills): the rail stays and the page fills
-        // the rest of the window between the menu bar and the status bar; no sidebar, inspector
-        // or tab strip.
+    if state.page_fullscreen() {
+        // Every destination but the chat: the rail stays and the page fills the rest of the
+        // window between the menu bar and the status bar; no sidebar, inspector or tab strip.
         let content_h = (height - state.status_bar_h() - menu_h).max(200.0);
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
-        let page = if state.page().is_none() {
-            tasks_page(state, widths.main, content_h, "")
-        } else {
-            // The open page paints itself in `pages::page_overlay`.
-            row().size(Size::Fixed(widths.main), Size::Fixed(content_h))
+        let page = match state.page() {
+            Some(PageKind::Settings) => {
+                let x = if rtl { widths.inspector } else { widths.rail };
+                settings::settings_page(state, widths.main, content_h, "", (x, menu_h))
+            }
+            Some(kind @ PageKind::Inbox) => {
+                pages::routed_page(state, kind, widths.main, content_h, |body_h| {
+                    inbox_page(state, widths.main, body_h, "")
+                })
+            }
+            Some(kind @ PageKind::Tasks) => {
+                pages::routed_page(state, kind, widths.main, content_h, |body_h| {
+                    tasks_page(state, widths.main, body_h, "")
+                })
+            }
+            // The other pages paint themselves in `pages::page_overlay`.
+            _ => row().size(Size::Fixed(widths.main), Size::Fixed(content_h)),
         };
         let centre = row()
             .size(Size::Fixed(widths.main), Size::Fixed(content_h))
@@ -191,6 +176,13 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         root = root.child(top);
         if state.pane_prefs().status_bar_visible {
             root = root.child(status_row(state, width));
+        }
+        // Settings confirms a change where the eye is, above the status bar.
+        if state.settings_fullscreen()
+            && let Some(pill) =
+                settings::status_pill::settings_status_pill(state, width, content_h, menu_h)
+        {
+            root = root.child(pill);
         }
     } else {
         // Shell: rail/list and the pane card end above a full-width 24px status bar.
@@ -226,7 +218,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         }
     }
 
-    if state.rail_hidden() && !state.settings_fullscreen() {
+    if state.rail_hidden() {
         let lip_y = menu_h + crate::theme_tokens::APP_HEADER_H;
         root = root.child(
             Pressable::new("rail.edge", tr("shell.rail.auto_hide"))
