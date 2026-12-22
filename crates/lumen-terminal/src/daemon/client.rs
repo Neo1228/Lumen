@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use super::proto::{self, AttachInfo, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec};
 use super::{DaemonStatus, Launch, PersistTarget, Program, socket_path};
-use crate::terminal::remote::RemoteLink;
-use crate::terminal::{TerminalConfig, TerminalSession};
+use crate::terminal::remote::{RemoteLink, remote_parts};
+use crate::terminal::{Parts, TerminalConfig, TerminalSession};
 use crate::terminal_store::socket_is_trusted;
 
 /// How long the handshake and one-shot calls may take.
@@ -154,13 +154,8 @@ fn ensure(target: &PersistTarget) -> Result<Connected, String> {
     }
 }
 
-/// Turn a connection that was told `Attached` into a session.
-fn into_session(
-    stream: UnixStream,
-    key: &str,
-    info: &AttachInfo,
-    config: TerminalConfig,
-) -> Result<TerminalSession, String> {
+/// Turn a connection that was told `Attached` into the pieces of a session.
+fn into_parts(stream: UnixStream, key: &str, info: &AttachInfo) -> Result<Parts, String> {
     let io = |err: std::io::Error| format!("daemon connection failed: {err}");
     stream.set_read_timeout(None).map_err(io)?;
     let writer = stream.try_clone().map_err(io)?;
@@ -174,7 +169,7 @@ fn into_session(
         }),
     ));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-    TerminalSession::from_remote(link, Box::new(stream), info, config)
+    Ok(remote_parts(link, Box::new(stream), info))
 }
 
 fn expect_attached(stream: &mut UnixStream) -> Result<AttachInfo, String> {
@@ -191,6 +186,16 @@ pub(crate) fn spawn_session(
     run: &Program<'_>,
     config: TerminalConfig,
 ) -> Result<TerminalSession, String> {
+    let parts = spawn_parts(target, run, config)?;
+    TerminalSession::from_parts(parts, run.rows, run.cols, config)
+}
+
+/// [`spawn_session`] without assembling the session.
+pub(crate) fn spawn_parts(
+    target: &PersistTarget,
+    run: &Program<'_>,
+    config: TerminalConfig,
+) -> Result<Parts, String> {
     let mut connected = ensure(target)?;
     // The shell gets the app's environment, not the daemon's (which is whatever the first
     // launch had), plus what the caller adds.
@@ -216,7 +221,7 @@ pub(crate) fn spawn_session(
     proto::write_json(&mut connected.stream, &Request::Spawn(spec))
         .map_err(|err| format!("daemon: {err}"))?;
     let info = expect_attached(&mut connected.stream)?;
-    into_session(connected.stream, &target.key, &info, config)
+    into_parts(connected.stream, &target.key, &info)
 }
 
 /// Join the running session `target.key`; its screen and scrollback arrive as a replay.
@@ -226,6 +231,12 @@ pub(crate) fn attach_session(
     cols: u16,
     config: TerminalConfig,
 ) -> Result<TerminalSession, String> {
+    let parts = attach_parts(target, rows, cols)?;
+    TerminalSession::from_parts(parts, rows, cols, config)
+}
+
+/// [`attach_session`] without assembling the session.
+pub(crate) fn attach_parts(target: &PersistTarget, rows: u16, cols: u16) -> Result<Parts, String> {
     // Reattaching never starts a daemon: a missing one means the sessions are gone.
     let mut connected = connect(&target.data_dir).map_err(Failure::message)?;
     proto::write_json(
@@ -238,12 +249,25 @@ pub(crate) fn attach_session(
     )
     .map_err(|err| format!("daemon: {err}"))?;
     let info = expect_attached(&mut connected.stream)?;
-    into_session(connected.stream, &target.key, &info, config)
+    into_parts(connected.stream, &target.key, &info)
 }
 
 fn call(stream: &mut UnixStream, request: &Request) -> Result<Response, String> {
     proto::write_json(stream, request).map_err(|err| format!("daemon: {err}"))?;
     proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))
+}
+
+/// Whether a session could live in a daemon at all: one is there, or this binary can start it.
+/// Cheap enough for the window thread.
+pub fn available(data_dir: &Path) -> bool {
+    socket_path(data_dir).exists()
+        || launch_command(&PersistTarget {
+            data_dir: data_dir.to_path_buf(),
+            key: String::new(),
+            launch: None,
+            replace: false,
+        })
+        .is_some()
 }
 
 /// What the running daemon for `data_dir` reports (it is never started by this call).

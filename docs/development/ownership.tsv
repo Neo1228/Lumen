@@ -815,6 +815,7 @@ Fixup	crates/lumen-state/src/layout.rs
 Fixup	crates/lumen-state/src/tasks.rs
 Fixup	crates/lumen-state/src/view_jobs.rs
 Fixup	crates/lumen-state/src/session.rs
+Fixup	crates/lumen-state/src/session_undo.rs
 Fixup	crates/lumen-state/src/reads.rs
 Fixup	crates/lumen-state/src/
 Fixup	crates/lumen-state/src/persist/*

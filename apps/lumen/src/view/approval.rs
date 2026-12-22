@@ -836,7 +836,7 @@ fn approval_card_preview(
                 if !compact_file {
                     file_row = file_row
                         .child(
-                            El::text(kind_label, FS_MICRO, muted())
+                            El::text(crate::state::i18n::tr_source(kind_label), FS_MICRO, muted())
                                 .size(Size::Fixed(48.0), Size::Fixed(16.0)),
                         )
                         .child(

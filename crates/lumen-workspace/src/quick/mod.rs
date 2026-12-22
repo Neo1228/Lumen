@@ -802,3 +802,6 @@ fn symbol_name(line: &str, needle: &str) -> String {
     let _ = bytes;
     line[before..end].trim().to_owned()
 }
+
+#[cfg(test)]
+mod tests;

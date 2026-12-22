@@ -353,7 +353,7 @@ impl State {
         self.picker_query.clear();
         self.searching = false;
         self.close_context_menu();
-        self.pages.open(crate::pages::PageKind::Automations);
+        self.route_to_page(crate::pages::PageKind::Automations);
         self.set_focus(FocusArea::Chat);
         self.save();
     }

@@ -339,7 +339,9 @@ mod tests {
     use super::*;
     use crate::automations::history::history;
     use crate::automations::store::{self, find, load};
-    use crate::automations::test_support::{dummy, must_add, temp_dir};
+    #[cfg(unix)]
+    use crate::automations::test_support::dummy;
+    use crate::automations::test_support::{must_add, temp_dir};
     use std::fs;
     /// Ceiling for a precheck that must succeed: a busy machine can take seconds to start `sh`.
     const PATIENT_MS: u64 = 60_000;

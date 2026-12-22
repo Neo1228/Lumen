@@ -627,7 +627,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (tr("cleanup.filter.idle"), muted())
         };
         let show_age = width >= 200.0;
-        let age = if show_age {
+        let age = if show_age && bot.created_at > 0 {
             short_time_ago(bot.created_at, now)
         } else {
             String::new()

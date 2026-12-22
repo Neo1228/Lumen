@@ -123,7 +123,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         .path
         .rsplit_once('/')
         .map_or(("", diff.path.as_str()), |(d, n)| (d, n));
-    let source = diff.source.label();
+    let source = crate::state::i18n::tr_source(&diff.source.label());
     let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
     let shown = fit_text(name, TITLE_FS_PX, name_budget, true);

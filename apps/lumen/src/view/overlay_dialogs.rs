@@ -1304,15 +1304,26 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
         FS_BODY,
         |s: &mut State| s.confirm_cancel(),
     ));
-    if confirm.kind == ConfirmKind::QuitUnsaved {
+    if confirm.kind.has_save_all() {
+        let quitting = confirm.kind == ConfirmKind::QuitUnsaved;
         footer_items.push(dialog_button_sized(
             state,
             "confirm.save_all",
-            &tr("editor_files.quit.save_all"),
+            &tr(if quitting {
+                "editor_files.quit.save_all"
+            } else {
+                "editor_files.switch.save_all"
+            }),
             ButtonTone::Primary,
             focus == ConfirmFocus::Alt,
             FS_BODY,
-            |s: &mut State| s.quit_saving_all(),
+            move |s: &mut State| {
+                if quitting {
+                    s.quit_saving_all();
+                } else {
+                    s.switch_saving_all();
+                }
+            },
         ));
     }
     footer_items.push(dialog_button_sized(
@@ -1787,10 +1798,11 @@ fn feature_status_dot(done: bool) -> El {
 fn feature_agent_glyph(kind: &str) -> El {
     let slot = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).center();
     match kind {
-        "claude" => slot.child(
-            El::text("✳", FS_SMALL, crate::view::brand::CLAUDE_ORANGE)
-                .size(Size::Fixed(16.0), Size::Fixed(16.0)),
-        ),
+        "claude" => slot.child(El::icon(
+            crate::view::brand::CLAUDE_GLYPH,
+            ICON_SM,
+            crate::view::brand::CLAUDE_ORANGE,
+        )),
         "opencode" => slot.child(
             row()
                 .size(Size::Fixed(9.0), Size::Fixed(9.0))
@@ -1980,7 +1992,14 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
     let mut rows = col().size(Size::Fixed(width), Size::Fixed(rows_h)).gap(gap);
     for (index, name) in names.iter().take(row_count).enumerate() {
         let selected = index == 0;
-        let name = fit_text(name, FS_BODY, width - 64.0 - meta_w, selected);
+        // Row width less the padding, dot, icon, four gaps and the meta text.
+        let meta_slot = if agents && index == 0 {
+            meta_w - 6.0
+        } else {
+            0.0
+        };
+        let name_w = (width - 24.0 - 8.0 - 16.0 - 4.0 * 8.0 - meta_slot).max(0.0);
+        let name = fit_text(name, FS_BODY, name_w, selected);
         let mut line = col()
             .size(Size::Fixed(width), Size::Fixed(row_h))
             .radius(RADIUS_MD)
@@ -2004,7 +2023,7 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
             .child(
                 El::text(name, FS_BODY, fg_text())
                     .semibold()
-                    .size(Size::Fixed(width - 64.0 - meta_w), Size::Fixed(20.0)),
+                    .size(Size::Fixed(name_w), Size::Fixed(20.0)),
             );
         if agents && index == 0 {
             let ring_base = fg_text();

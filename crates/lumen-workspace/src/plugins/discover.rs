@@ -382,7 +382,7 @@ pub(super) fn valid_id(id: &str) -> bool {
         && !id.chars().any(|ch| ch.is_control())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::plugins::test_support::test_dir;

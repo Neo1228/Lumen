@@ -125,7 +125,7 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             kp,
             set_delay,
         ),
-        settings_info_row("platform.settings.feed", state.feed_url()),
+        settings_info_row("about.feed_url", state.feed_url()),
         settings_info_row(
             "platform.settings.trust",
             tr(if settings.public_key.trim().is_empty() {

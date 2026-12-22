@@ -878,7 +878,6 @@ fn pending_action_label(action: &PendingAction) -> String {
         PendingAction::CloseViewer => tr("inspector.viewer.action.back"),
         PendingAction::LeaveEdit => tr("inspector.viewer.action.leave"),
         PendingAction::CloseTab(_) => tr("inspector.viewer.action.close"),
-        PendingAction::SwitchWorkspace(_) => tr("fixup.inspector.viewer.action.switch_workspace"),
     }
 }
 
@@ -1079,7 +1078,19 @@ fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h
 
 /// The editor: bar on top, text, problems list and footer below.
 fn editor_body(state: &State, width: f32, body_h: f32) -> El {
-    let chrome = state.editor_chrome_height();
+    let footer = editor_footer(state, width);
+    // Every block besides the text also draws a 1px rule.
+    let rules = [
+        state.editor_bar().is_some(),
+        state.debug_panel_open(),
+        state.problems_open(),
+        state.editor_status_picker().is_some(),
+        footer.is_some(),
+    ]
+    .into_iter()
+    .filter(|shown| *shown)
+    .count();
+    let chrome = state.editor_chrome_height() + rules as f32;
     let mut body = col().size(Size::Fixed(width), Size::Fixed(body_h)).clip();
     if let Some(bar) = state.editor_bar() {
         body = body.child(editor_bar(state, &bar, width)).child(rule());
@@ -1100,7 +1111,7 @@ fn editor_body(state: &State, width: f32, body_h: f32) -> El {
             .child(rule())
             .child(super::viewer_editor::editor_status_picker_bar(state, width));
     }
-    if let Some(footer) = editor_footer(state, width) {
+    if let Some(footer) = footer {
         body = body.child(rule()).child(footer);
     }
     body

@@ -257,27 +257,21 @@ pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             .collect();
         rows.push(settings_info_row(
             "Helper programs",
-            format!(
-                "Found: {}. Missing: {}.",
-                if found.is_empty() {
-                    "none".to_owned()
-                } else {
-                    found.join(", ")
-                },
-                if missing.is_empty() {
-                    "none".to_owned()
-                } else {
-                    missing.join(", ")
-                }
+            tr_args(
+                "state.computer.helpers",
+                &[
+                    ("found", Arg::Str(&names_or_none(&found))),
+                    ("missing", Arg::Str(&names_or_none(&missing))),
+                ],
             ),
         ));
         let chord = prefs.computer_kill_chord.clone();
         rows.push(settings_action_row(
             cols,
             "Kill switch",
-            &format!(
-                "Stops computer use immediately for every agent. Chord: {}.",
-                chord.trim_end_matches('.')
+            &tr_args(
+                "state.computer.kill_desc",
+                &[("chord", Arg::Str(chord.trim_end_matches('.')))],
             ),
             vec![if state.computer_kill_switch_engaged() {
                 action_button(state, kp, "computer.kill.release", "Release", |s| {
@@ -731,8 +725,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 kp,
                 "browser.cookies.clear",
-                "Clear cookies…",
-                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+                clear_label(state, false, "Clear cookies…"),
+                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
             )],
         ),
         settings_action_row(
@@ -743,8 +737,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 kp,
                 "browser.google_cookies.clear",
-                "Clear Google cookies…",
-                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+                clear_label(state, false, "Clear Google cookies…"),
+                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
             )],
         ),
         settings_group_marker_desc(
@@ -799,15 +793,23 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "Clear browsing data",
             "Removes cookies, cache or site storage from the browser Lumen drives.",
             vec![
-                action_button(state, kp, "browser.clear.cookies", "Cookies", |s| {
-                    s.browser_clear_data(BrowserClearKind::Cookies);
-                }),
+                action_button(
+                    state,
+                    kp,
+                    "browser.clear.cookies",
+                    clear_label(state, false, "Cookies"),
+                    |s| clear_on_second_press(s, BrowserClearKind::Cookies),
+                ),
                 action_button(state, kp, "browser.clear.cache", "Cache", |s| {
                     s.browser_clear_data(BrowserClearKind::Cache);
                 }),
-                action_button(state, kp, "browser.clear.all", "Everything", |s| {
-                    s.browser_clear_data(BrowserClearKind::All);
-                }),
+                action_button(
+                    state,
+                    kp,
+                    "browser.clear.all",
+                    clear_label(state, true, "Everything"),
+                    |s| clear_on_second_press(s, BrowserClearKind::All),
+                ),
             ],
         ),
     ));
@@ -1221,4 +1223,33 @@ pub(in crate::view) fn browser_dialog_overlay(
         |s: &mut State| s.browser_dialog_close(),
     );
     Some(modal_overlay(width, height, scrim, panel))
+}
+
+/// A comma list of helper names, or the word for none.
+fn names_or_none(names: &[&str]) -> String {
+    if names.is_empty() {
+        tr("state.computer.none")
+    } else {
+        names.join(", ")
+    }
+}
+
+/// The label of a clear button, asking for the second press once armed.
+fn clear_label<'a>(state: &State, everything: bool, label: &'a str) -> &'a str {
+    let armed = state
+        .settings_ui()
+        .confirm_armed(&crate::state::Confirm::BrowserClear(everything));
+    if armed {
+        "session.undo.confirm_again"
+    } else {
+        label
+    }
+}
+
+/// Stored data cannot be brought back, so clearing it takes two presses.
+fn clear_on_second_press(state: &mut State, kind: BrowserClearKind) {
+    let everything = kind == BrowserClearKind::All;
+    if state.settings_confirm(crate::state::Confirm::BrowserClear(everything)) {
+        state.browser_clear_data(kind);
+    }
 }

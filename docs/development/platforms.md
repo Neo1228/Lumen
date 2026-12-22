@@ -5,8 +5,8 @@
 | Platform | Status | Evidence |
 | --- | --- | --- |
 | macOS (aarch64, universal build) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified; the release workflow merges arm64 and x86_64 into one binary |
-| Linux (x86_64, aarch64) | CI lint/test + smoke verified | PR CI runs `scripts/check_docs.sh`, workspace clippy, `cargo machete`/`cargo deny`, workspace nextest and doctests; the extended smoke job builds `lumen` and runs `--version`/`--help`; the release workflow builds tar.gz, desktop entry, `.deb` and AppImage. Interactive window, input, GPU, and live desktop session are unverified |
-| Windows (x86_64) | CI smoke verified | PR CI does not run Windows; the extended `smoke (windows-latest)` job builds `lumen` and runs `--version`/`--help`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
+| Linux (x86_64, aarch64) | CI lint/test + launch verified | PR CI runs `scripts/check_docs.sh`, workspace clippy, `cargo machete`/`cargo deny`, workspace nextest and doctests, then `lumen --version`/`--help`; the release workflow builds tar.gz, desktop entry, `.deb` and AppImage. Interactive window, input, GPU, and live desktop session are unverified |
+| Windows (x86_64) | CI compile verified | PR CI runs `cargo check --workspace --all-targets`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
 
 Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix)]`. Test modules use separate `#[cfg(unix)]` and `#[cfg(test)]` attributes because clippy's test exception does not recognize `cfg(all(test, unix))`.
 

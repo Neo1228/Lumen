@@ -9,6 +9,7 @@ use crate::State;
 use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::status::StatusMessage;
+use lumen_editor::editor::EditorState;
 
 /// Folder in the data directory that receives copies of unsaved buffers.
 const BACKUP_DIR: &str = "unsaved";
@@ -29,27 +30,35 @@ impl State {
         if self.tools.exit.approved {
             return true;
         }
-        let dirty: Vec<String> = self
-            .editor_tabs()
-            .into_iter()
-            .filter(|tab| tab.dirty)
-            .map(|tab| tab.title)
-            .collect();
-        let dirty = if dirty.is_empty() {
-            // A buffer can be edited before it owns a tab.
-            self.editor
-                .as_ref()
-                .filter(|editor| editor.dirty)
-                .map(|editor| vec![editor.path.clone()])
-                .unwrap_or_default()
-        } else {
-            dirty
-        };
+        let dirty = self.unsaved_titles();
+        let lost = self.terminals_lost_on_quit();
         if dirty.is_empty() {
-            return true;
+            if lost == 0 {
+                return true;
+            }
+            self.set_confirm(ConfirmState {
+                kind: ConfirmKind::QuitBusy,
+                title: tr("editor_files.quit.busy_title"),
+                body: tr("editor_files.quit.busy_body"),
+                confirm_label: tr("editor_files.quit.busy_confirm"),
+                destructive: true,
+                input: None,
+                input_cursor: 0,
+                focus: ConfirmFocus::Cancel,
+                error: None,
+                warning: None,
+                dont_ask: false,
+                show_dont_ask: false,
+                details: None,
+            });
+            return false;
         }
         let names = display_arg(&dirty.join(", "));
         let mut body = tr_args("editor_files.quit.body", &[("files", Arg::Str(&names))]);
+        if lost > 0 {
+            body.push(' ');
+            body.push_str(&tr("editor_files.quit.busy_body"));
+        }
         if self.busy() {
             body.push(' ');
             body.push_str(&tr("editor_files.quit.running"));
@@ -72,6 +81,112 @@ impl State {
         false
     }
 
+    /// Titles of every buffer holding unsaved text.
+    fn unsaved_titles(&self) -> Vec<String> {
+        let dirty: Vec<String> = self
+            .editor_tabs()
+            .into_iter()
+            .filter(|tab| tab.dirty)
+            .map(|tab| tab.title)
+            .collect();
+        if !dirty.is_empty() {
+            return dirty;
+        }
+        // A buffer can be edited before it owns a tab.
+        self.editor
+            .as_ref()
+            .filter(|editor| editor.dirty)
+            .map(|editor| vec![editor.path.clone()])
+            .unwrap_or_default()
+    }
+
+    /// Ask before a workspace switch drops unsaved buffers. True when the switch must wait.
+    pub(crate) fn guard_switch_unsaved(&mut self, path: &Path) -> bool {
+        let dirty = self.unsaved_titles();
+        if dirty.is_empty() {
+            return false;
+        }
+        let names = display_arg(&dirty.join(", "));
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::SwitchUnsaved {
+                path: path.to_path_buf(),
+            },
+            title: tr("editor_files.switch.title"),
+            body: tr_args("editor_files.quit.body", &[("files", Arg::Str(&names))]),
+            confirm_label: tr("editor_files.switch.discard"),
+            destructive: true,
+            input: None,
+            input_cursor: 0,
+            focus: ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+        true
+    }
+
+    /// Switch dialog: drop the unsaved text and go.
+    pub(crate) fn switch_discarding(&mut self, path: &Path) {
+        for editor in self.dirty_buffers_mut() {
+            editor.dirty = false;
+        }
+        self.set_workspace(path);
+    }
+
+    fn dirty_buffers_mut(&mut self) -> impl Iterator<Item = &mut EditorState> {
+        let resting = self
+            .tools
+            .tabs
+            .slots
+            .iter_mut()
+            .filter_map(|slot| slot.payload.as_mut())
+            .filter_map(|payload| payload.editor.as_mut());
+        self.editor
+            .as_mut()
+            .into_iter()
+            .chain(resting)
+            .filter(|editor| editor.dirty)
+    }
+
+    /// Write every dirty buffer; the failure to report, if one did not reach the disk.
+    fn save_all_dirty(&mut self) -> Option<String> {
+        let cwd = self.cwd.clone();
+        let mut failure = None;
+        for editor in self.dirty_buffers_mut() {
+            if let Err(err) = editor.save(&cwd) {
+                failure = Some(format!("{}: {err}", editor.path));
+            }
+        }
+        failure
+    }
+
+    /// Switch dialog: write everything, then go. A failed write stays put.
+    pub fn switch_saving_all(&mut self) {
+        let Some(path) = self
+            .confirm_state()
+            .and_then(|confirm| match &confirm.kind {
+                ConfirmKind::SwitchUnsaved { path } => Some(path.clone()),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        self.confirm_cancel();
+        match self.save_all_dirty() {
+            Some(err) => self.report_save_failure(&err),
+            None => self.set_workspace(&path),
+        }
+    }
+
+    fn report_save_failure(&mut self, err: &str) {
+        self.status = StatusMessage::error(tr_args(
+            "state.msg.save_failed_err",
+            &[("err", Arg::Str(&display_arg(&err)))],
+        ));
+    }
+
     /// A termination signal cannot wait for an answer: close, keeping copies on the way out.
     pub(crate) fn approve_close(&mut self) {
         self.tools.exit.approved = true;
@@ -87,27 +202,8 @@ impl State {
     /// Quit dialog: write every dirty buffer, then close. A failed write keeps the window open.
     pub fn quit_saving_all(&mut self) {
         self.confirm_cancel();
-        let cwd = self.cwd.clone();
-        let mut failure = None;
-        let resting = self
-            .tools
-            .tabs
-            .slots
-            .iter_mut()
-            .filter_map(|slot| slot.payload.as_mut())
-            .filter_map(|payload| payload.editor.as_mut());
-        for editor in self.editor.as_mut().into_iter().chain(resting) {
-            if editor.dirty
-                && let Err(err) = editor.save(&cwd)
-            {
-                failure = Some(format!("{}: {err}", editor.path));
-            }
-        }
-        if let Some(err) = failure {
-            self.status = StatusMessage::error(tr_args(
-                "state.msg.save_failed_err",
-                &[("err", Arg::Str(&display_arg(&err)))],
-            ));
+        if let Some(err) = self.save_all_dirty() {
+            self.report_save_failure(&err);
             return;
         }
         self.approve_close();
@@ -116,7 +212,7 @@ impl State {
 
     /// On drop: copy every buffer that is still dirty, unless the user discarded it.
     pub(crate) fn backup_unsaved_buffers(&self) {
-        if self.tools.exit.discarded || self.store.session_only_writer {
+        if self.tools.exit.discarded {
             return;
         }
         let resting = self
@@ -146,7 +242,7 @@ impl State {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let target = dir.join(format!("{stamp}-{index}-{name}"));
+            let target = dir.join(format!("{stamp}-{}-{index}-{name}", std::process::id()));
             if write_private(&target, editor.text.as_bytes()).is_ok() {
                 written += 1;
             }

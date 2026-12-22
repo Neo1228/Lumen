@@ -45,13 +45,6 @@ impl State {
             ));
             return;
         }
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty)
-            && self.guard_unsaved(crate::editor::PendingAction::SwitchWorkspace(
-                path.to_path_buf(),
-            ))
-        {
-            return;
-        }
         if let Some(owner) = self.windows.owner_of(path) {
             let _ = self.windows.request_focus(&owner.id);
             self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -61,6 +54,12 @@ impl State {
                     crate::i18n::Arg::Str(&path.display().to_string()),
                 )],
             ));
+            return;
+        }
+        // Leaving drops every buffer, so ask about any unsaved one first.
+        if fs::canonicalize(path).is_ok_and(|target| target != self.cwd)
+            && self.guard_switch_unsaved(path)
+        {
             return;
         }
         let previous = self.cwd.clone();

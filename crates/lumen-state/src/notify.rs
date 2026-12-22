@@ -110,6 +110,8 @@ pub enum ToastKind {
     Error,
     Job,
     Test,
+    /// A session was deleted; the card offers to bring it back.
+    Deleted,
 }
 
 impl ToastKind {
@@ -121,6 +123,7 @@ impl ToastKind {
             Self::Error => "error",
             Self::Job => "job",
             Self::Test => "test",
+            Self::Deleted => "deleted",
         }
     }
 
@@ -132,6 +135,7 @@ impl ToastKind {
             Self::Error => "Error",
             Self::Job => "Background job",
             Self::Test => "Notification",
+            Self::Deleted => "Session deleted",
         }
     }
 
@@ -157,6 +161,7 @@ impl ToastKind {
             Self::Error => Some(Duration::from_secs(60)),
             Self::Turn | Self::Agent | Self::Job => Some(TOAST_TTL),
             Self::Test => Some(TEST_TOAST_TTL),
+            Self::Deleted => Some(crate::session_undo::UNDO_WINDOW),
         }
     }
 
@@ -668,6 +673,10 @@ impl State {
         );
         self.trim_toasts();
         id
+    }
+
+    pub(crate) fn drop_toasts(&mut self, kind: ToastKind) {
+        self.notify.toasts.retain(|toast| toast.kind != kind);
     }
 
     fn trim_toasts(&mut self) {

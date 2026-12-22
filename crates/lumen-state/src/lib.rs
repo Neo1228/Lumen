@@ -129,6 +129,7 @@ mod scenes_viewers;
 mod selection;
 mod session;
 mod session_nav;
+mod session_undo;
 mod settings;
 pub mod settings_a_parts;
 pub mod settings_b_parts;
@@ -772,6 +773,8 @@ pub struct State {
     last_trashed: Option<file_trash::Trashed>,
     /// A permanent delete waiting for its second `/rm` (path, when it was asked for).
     delete_armed: Option<(PathBuf, Instant)>,
+    /// Sessions removed by the latest delete, kept until [`session_undo::UNDO_WINDOW`] ends.
+    deleted_sessions: Option<session_undo::DeletedSessions>,
     /// Things startup repaired or migrated that the user should read (shown as a system note once
     /// the first session exists).
     notices: Vec<String>,
@@ -1125,6 +1128,7 @@ impl State {
             },
             last_trashed: None,
             delete_armed: None,
+            deleted_sessions: None,
             notices: Vec::new(),
             approval: ApprovalState::new(),
             checkpoints: checkpoints::CheckpointState::new(&data_dir),

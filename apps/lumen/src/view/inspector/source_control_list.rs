@@ -459,6 +459,8 @@ fn entry_row(
             ));
         }
         if let Some(label) = entry.conflict {
+            let label = crate::state::i18n::tr_source(label);
+            let label = label.as_str();
             let w = text_width(label, 10.0, false) + 2.0;
             right_parts.push((
                 El::text(label, FS_3XS, t().destructive)

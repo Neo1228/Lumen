@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::test_dir::TestDir;
-use std::time::Instant;
 
 fn temp_dir(tag: &str) -> TestDir {
     TestDir::new(tag)
@@ -97,51 +96,4 @@ fn limit_is_respected() {
     assert_eq!(rank(&index, "", &[], 2).len(), 2);
     assert_eq!(rank(&index, "src", &[], 1).len(), 1);
     assert!(rank(&index, "src", &[], 0).is_empty());
-}
-
-// Golden reference: the pre-optimisation implementation.
-pub(super) fn legacy_fuzzy_score(path: &str, query: &str) -> Option<i32> {
-    let path = legacy_normalize_path(path);
-    let query = normalize_query(query);
-    if query.is_empty() {
-        return Some(0);
-    }
-    let path_lower = path.to_ascii_lowercase();
-    let segments: Vec<&str> = path_lower.split('/').filter(|s| !s.is_empty()).collect();
-    if segments.is_empty() {
-        return None;
-    }
-    let filename = segments.last().copied().unwrap_or_default();
-
-    if !query.contains('/') {
-        return legacy_score_single(&path_lower, filename, &query);
-    }
-
-    let query_segments: Vec<&str> = query.split('/').filter(|s| !s.is_empty()).collect();
-    if query_segments.is_empty() {
-        return Some(0);
-    }
-    let mut score = 0_i32;
-    let mut cursor = 0_usize;
-    let last_path_segment = segments.len().saturating_sub(1);
-    for (qi, qseg) in query_segments.iter().enumerate() {
-        let is_last = qi + 1 == query_segments.len();
-        let mut found = None;
-        for (pi, pseg) in segments.iter().enumerate().skip(cursor) {
-            if let Some(s) = legacy_score_segment(pseg, qseg) {
-                found = Some((pi, s));
-                break;
-            }
-        }
-        let (pi, s) = found?;
-        cursor = pi + 1;
-        score = score.saturating_add(s);
-        if pi == last_path_segment {
-            score = score.saturating_add(120);
-        }
-        if is_last && pi == last_path_segment {
-            score = score.saturating_add(180);
-        }
-    }
-    Some(score)
 }

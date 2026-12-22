@@ -339,7 +339,12 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
         KEYCAP_H
     };
     let mut rows: Vec<El> = Vec::new();
+    // Moving between workspaces means nothing until there is one.
+    let has_workspaces = !state.workspace_list_view().groups.is_empty();
     for (action, label_id) in entries {
+        if !has_workspaces && action.starts_with("worktree.") {
+            continue;
+        }
         let chord = state.shortcut_label(action);
         if chord.is_empty() {
             continue;

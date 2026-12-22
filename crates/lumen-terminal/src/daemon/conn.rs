@@ -174,8 +174,11 @@ fn create(hub: &Hub, spec: SpawnSpec) -> Result<Arc<Session>, String> {
     if !valid_key(&spec.key) {
         return Err("invalid session key".to_owned());
     }
+    // The session under the key when the request was checked: the spawn below runs unlocked.
+    let seen;
     {
         let map = lock(&hub.sessions);
+        seen = map.get(&spec.key).map(Arc::clone);
         match map.get(&spec.key) {
             Some(existing)
                 if !spec.replace
@@ -209,7 +212,21 @@ fn create(hub: &Hub, spec: SpawnSpec) -> Result<Arc<Session>, String> {
     )?;
     let session = Arc::new(Session::new(term));
     // The old shell goes only now that its successor runs.
-    let replaced = lock(&hub.sessions).insert(spec.key, Arc::clone(&session));
+    let replaced = {
+        let mut map = lock(&hub.sessions);
+        let current = map.get(&spec.key);
+        let taken = !spec.replace
+            && current.is_some_and(|current| {
+                !current.stopped.load(Ordering::Acquire)
+                    && seen.as_ref().is_none_or(|seen| !Arc::ptr_eq(seen, current))
+            });
+        if taken || (current.is_none() && map.len() >= MAX_SESSIONS) {
+            drop(map);
+            lock(&session.term).kill();
+            return Err(format!("session {} is in use", spec.key));
+        }
+        map.insert(spec.key, Arc::clone(&session))
+    };
     if let Some(old) = replaced {
         old.stopped.store(true, Ordering::Release);
         lock(&old.term).kill();

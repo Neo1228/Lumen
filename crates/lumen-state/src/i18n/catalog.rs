@@ -972,11 +972,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "automations.schedule.weekly",
-        source: "Day {dow} at {time}",
+        source: "{dow} at {time}",
     },
     Message {
         id: "automations.schedule.with_catchup",
-        source: "{schedule} · catch-up {catchup}",
+        source: "{schedule} · {catchup}",
     },
     Message {
         id: "automations.schedule.with_zone",
@@ -984,7 +984,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "automations.schedule.with_zone_catchup",
-        source: "{schedule} · {zone} · catch-up {catchup}",
+        source: "{schedule} · {zone} · {catchup}",
     },
     Message {
         id: "automations.state.off",
@@ -15044,7 +15044,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_model_missing",
-        source: "Whisper model not found at {path}. Check the path in Settings > Chat & agent.",
+        source: "Whisper model not found at {path}. Check the path in Settings > Voice.",
     },
     Message {
         id: "state.dictation.local_no_binary",
@@ -15052,7 +15052,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_no_model",
-        source: "Local Whisper has no model path. Set the Whisper model path in Settings > Chat & agent.",
+        source: "Local Whisper has no model path. Set the Whisper model path in Settings > Voice.",
     },
     Message {
         id: "state.dictation.local_start_failed",
@@ -19416,7 +19416,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "stats.agent_no_sources",
-        source: "Enable agent sources in Settings → Usage & sessions to collect local usage.",
+        source: "Enable agent sources in Settings → Lumen Account to collect local usage.",
     },
     Message {
         id: "stats.agent_provider_row",

@@ -136,6 +136,14 @@ impl State {
         self.pages.open
     }
 
+    /// Show `kind`. Pages and Settings are peers, so opening one closes the other.
+    pub(crate) fn route_to_page(&mut self, kind: PageKind) {
+        if self.center_tab() == crate::CenterTab::Settings {
+            self.close_settings();
+        }
+        self.pages.open(kind);
+    }
+
     pub(crate) fn close_page(&mut self) {
         self.pages.open = None;
         self.pages.extent.set((0.0, 0.0));
@@ -181,7 +189,7 @@ impl State {
 
     /// Open the app-level Mobile page.
     pub fn open_mobile_page(&mut self) {
-        self.pages.open(PageKind::Mobile);
+        self.route_to_page(PageKind::Mobile);
     }
 
     /// Open one of the full pages by command name (`stats`, `history`, `artifacts`, `skills`).

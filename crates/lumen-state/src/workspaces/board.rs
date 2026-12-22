@@ -94,9 +94,9 @@ fn agent_state(row: &super::WorkspaceRowView) -> (String, bool) {
     } else if row.archived {
         ("Archived".to_owned(), false)
     } else if row.sleeping {
-        ("Sleeping".to_owned(), false)
+        (crate::i18n::tr("state.lane.sleeping"), false)
     } else {
-        ("Idle".to_owned(), false)
+        (crate::i18n::tr("state.lane.idle"), false)
     }
 }
 

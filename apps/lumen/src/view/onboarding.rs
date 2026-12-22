@@ -40,10 +40,11 @@ fn demo_agent_icon(kind: &str) -> El {
         "claude" => row()
             .size(Size::Fixed(12.0), Size::Fixed(16.0))
             .center()
-            .child(
-                El::text("✳", FS_TINY, crate::view::brand::CLAUDE_ORANGE)
-                    .size(Size::Fixed(12.0), Size::Fixed(16.0)),
-            ),
+            .child(El::icon(
+                crate::view::brand::CLAUDE_GLYPH,
+                ICON_SM,
+                crate::view::brand::CLAUDE_ORANGE,
+            )),
         _ => El::icon(icons::svg(AppIcon::Bot), ICON_SM, fg_text()),
     }
 }

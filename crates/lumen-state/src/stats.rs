@@ -309,7 +309,7 @@ impl State {
         self.close_context_menu();
         self.stats_reload();
         self.open_agent_history();
-        self.pages.open(crate::pages::PageKind::Stats);
+        self.route_to_page(crate::pages::PageKind::Stats);
         self.set_focus(crate::types::FocusArea::Chat);
         self.save();
     }

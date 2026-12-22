@@ -1426,7 +1426,7 @@ impl State {
         self.searching = false;
         self.close_context_menu();
         self.skills_refresh();
-        self.pages.open(crate::pages::PageKind::Skills);
+        self.route_to_page(crate::pages::PageKind::Skills);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -1606,7 +1606,7 @@ impl State {
         self.pages.skills.share_path = None;
         self.pages.skills.filter = SkillFilter::All;
         self.pages.skills.selected = 0;
-        self.pages.open(crate::pages::PageKind::Skills);
+        self.route_to_page(crate::pages::PageKind::Skills);
     }
 }
 

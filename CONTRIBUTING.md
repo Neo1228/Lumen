@@ -74,7 +74,7 @@ Opt-in real-tool tests (rust-analyzer, lldb-dap, debugpy, Chrome, vim/less/top):
 scripts/real-tools.sh
 ```
 
-CI runs four required checks on every pull request: `fmt`, `clippy` (also rustdoc with warnings denied and `scripts/check_docs.sh`), `deps` (`cargo machete` and `cargo deny`), and `nextest` on Linux. Documentation-only changes skip the Rust jobs. macOS tests, Windows/macOS smoke builds, the nightly flaky hunt and the opt-in real-tool suite run in `.github/workflows/extended.yml`; the pixel gate (`scripts/regression_gate.sh`) and runtime end-to-end checks (`scripts/e2e/`) are local.
+CI runs four required checks on every pull request: `fmt`, `clippy` (also rustdoc with warnings denied and `scripts/check_docs.sh`), `deps` (`cargo machete` and `cargo deny`), and `nextest` on Linux. Documentation-only changes skip the Rust jobs. macOS tests and release budgets run on pushes to `main`, and the flaky hunt and the opt-in real-tool suite run on manual dispatch, in `.github/workflows/extended.yml`; the pixel gate (`scripts/regression_gate.sh`) and runtime end-to-end checks (`scripts/e2e/`) are local.
 
 See [Testing](docs/development/testing.md) for the test strategy and [Quality gates](docs/development/quality-gates.md) for CI details.
 

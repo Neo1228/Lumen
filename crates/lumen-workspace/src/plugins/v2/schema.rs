@@ -186,6 +186,26 @@ pub fn host_api_table() -> String {
 mod tests {
     use super::*;
 
+    fn check(name: &str, actual: &str) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/schemas/plugins")
+            .join(name);
+        if std::env::var_os("LUMEN_UPDATE_GOLDEN").is_some() {
+            assert!(std::fs::write(&path, actual).is_ok());
+            return;
+        }
+        assert!(
+            std::fs::read_to_string(&path).unwrap_or_default() == actual,
+            "{name} is out of date; run LUMEN_UPDATE_GOLDEN=1 cargo test -p lumen-workspace golden"
+        );
+    }
+
+    #[test]
+    fn generated_docs_match_the_golden_files() {
+        check("lumen-plugin.v2.schema.json", &manifest_schema_text());
+        check("host-api-methods.md", &host_api_table());
+    }
+
     #[test]
     fn schema_mentions_every_point_and_profile() {
         let schema = manifest_schema();

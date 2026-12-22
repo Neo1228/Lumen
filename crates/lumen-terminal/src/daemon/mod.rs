@@ -80,9 +80,9 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
 }
 
 #[cfg(unix)]
-pub(crate) use client::{attach_session, spawn_session};
+pub(crate) use client::{attach_parts, attach_session, spawn_parts, spawn_session};
 #[cfg(unix)]
-pub use client::{kill_session, shutdown, status};
+pub use client::{available, kill_session, shutdown, status};
 #[cfg(unix)]
 pub use server::run;
 
@@ -99,6 +99,10 @@ mod unsupported {
         Err(MESSAGE.to_owned())
     }
 
+    pub fn available(_data_dir: &Path) -> bool {
+        false
+    }
+
     pub fn status(_data_dir: &Path) -> Result<DaemonStatus, String> {
         Err(MESSAGE.to_owned())
     }
@@ -113,4 +117,4 @@ mod unsupported {
 }
 
 #[cfg(not(unix))]
-pub use unsupported::{kill_session, run, shutdown, status};
+pub use unsupported::{available, kill_session, run, shutdown, status};

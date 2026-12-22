@@ -63,10 +63,23 @@ pub enum ConfirmKind {
     },
     /// Quit or window close with unsaved editor buffers: save all, discard, or stay.
     QuitUnsaved,
+    /// Quit while a shell that would not survive runs a command.
+    QuitBusy,
+    /// Switching workspace with unsaved editor buffers: save all, discard, or stay.
+    SwitchUnsaved {
+        path: PathBuf,
+    },
     /// The per-plugin consent dialog for a format-2 plugin.
     PluginConsent {
         id: String,
     },
+}
+
+impl ConfirmKind {
+    /// Whether the dialog offers "Save all" beside its two buttons.
+    pub fn has_save_all(&self) -> bool {
+        matches!(self, Self::QuitUnsaved | Self::SwitchUnsaved { .. })
+    }
 }
 
 /// Which footer/field control holds the confirmation's focus.
@@ -1360,7 +1373,7 @@ impl State {
                 }
                 self.close_pinned_tab_key(&key);
             }
-            ConfirmKind::DeleteSession { index } => self.delete_session_at(index),
+            ConfirmKind::DeleteSession { index } => self.delete_session_now(index, false),
             ConfirmKind::RenameSession { index } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 if title.is_empty() {
@@ -1409,7 +1422,8 @@ impl State {
                 self.set_workspace_links(&path, links);
             }
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
-            ConfirmKind::QuitUnsaved => self.quit_discarding(),
+            ConfirmKind::QuitUnsaved | ConfirmKind::QuitBusy => self.quit_discarding(),
+            ConfirmKind::SwitchUnsaved { path } => self.switch_discarding(&path),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
         }
     }
@@ -1445,7 +1459,7 @@ impl State {
             KeyInput::Tab | KeyInput::BackTab => {
                 let mut order =
                     confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
-                if confirm.kind == ConfirmKind::QuitUnsaved {
+                if confirm.kind.has_save_all() {
                     order.push(ConfirmFocus::Alt);
                 }
                 let at = order
@@ -1512,7 +1526,11 @@ impl State {
             matches!(key, KeyInput::Enter) || matches!(key, KeyInput::Text(text) if text == " ");
         if activate_confirm {
             if confirm.focus == ConfirmFocus::Alt {
-                self.quit_saving_all();
+                if confirm.kind == ConfirmKind::QuitUnsaved {
+                    self.quit_saving_all();
+                } else {
+                    self.switch_saving_all();
+                }
             } else if confirm.focus == ConfirmFocus::Confirm {
                 self.confirm_accept();
             } else {

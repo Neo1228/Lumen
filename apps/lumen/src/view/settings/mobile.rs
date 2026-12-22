@@ -176,9 +176,20 @@ fn device_row(
             state,
             kp,
             &format!("mobile.revoke.{id}"),
-            "settings.revoke",
+            if state
+                .settings_ui()
+                .confirm_armed(&crate::state::Confirm::DeviceRevoke(id.clone()))
+            {
+                "session.undo.confirm_again"
+            } else {
+                "settings.revoke"
+            },
             tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
-            move |s| s.mobile_revoke(&id),
+            move |s| {
+                if s.settings_confirm(crate::state::Confirm::DeviceRevoke(id.clone())) {
+                    s.mobile_revoke(&id);
+                }
+            },
         ))
 }
 

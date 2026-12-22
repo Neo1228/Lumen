@@ -500,34 +500,17 @@ impl State {
     }
 
     /// Delete session `index` without moving the active session (unless it is the active one).
+    /// A session that is still answering asks first; every delete can be undone.
     pub fn delete_session_at(&mut self, index: usize) {
-        if index >= self.sessions.len() {
-            return;
-        }
-        if index == self.active_index() {
-            self.delete_current();
-            return;
-        }
         if self
             .turn
             .slot()
             .is_some_and(|(session, _)| session == index)
         {
-            self.stop();
+            self.open_confirm_delete_session(index);
+            return;
         }
-        let removed = self.sessions.remove(index);
-        self.bench.close(&TabKind::Session(removed.id));
-        if index < self.active {
-            self.active -= 1;
-        }
-        if let Some(slot) = self.turn.slot_mut()
-            && slot.0 > index
-        {
-            slot.0 -= 1;
-        }
-        self.sync_open_tabs();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
-        self.save();
+        self.delete_session_now(index, false);
     }
 }
 

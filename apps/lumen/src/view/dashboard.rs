@@ -286,7 +286,6 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         fg_text(),
                         17.0,
                     ))
-                    .child(spacer())
                     .child(fixed_label(
                         &lane_cards.len().to_string(),
                         FS_TINY,

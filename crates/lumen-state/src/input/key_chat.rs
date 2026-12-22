@@ -330,6 +330,10 @@ impl State {
     }
 
     fn undo_key(&mut self) {
+        // A just-deleted session comes first, unless the composer holds text being edited.
+        if self.draft.is_empty() && self.undo_session_delete() {
+            return;
+        }
         if self.focus() == FocusArea::Chat
             && self.center_tab() == CenterTab::Chat
             && !self.searching

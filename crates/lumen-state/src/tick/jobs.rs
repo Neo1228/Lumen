@@ -675,7 +675,7 @@ fn poll_editor_disk(state: &mut State) -> bool {
 }
 
 fn poll_restore(state: &mut State) -> bool {
-    state.poll_terminal_restore()
+    state.settle_deferred_terminals() | state.poll_terminal_restore()
 }
 
 fn poll_extensions(state: &mut State) -> bool {

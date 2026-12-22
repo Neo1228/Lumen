@@ -33,7 +33,7 @@ pub use scm::{
     ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_includes;
 
 /// Bound for git and worktree helper commands run in the workspace.

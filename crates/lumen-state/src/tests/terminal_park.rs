@@ -1,5 +1,8 @@
 //! Shells outlive a workspace switch and a program launch.
 
+// The tests using these run on Unix only.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use super::support::fresh_state;
 
 fn active_pid(state: &crate::State) -> Option<u32> {

@@ -1,7 +1,9 @@
 //! Discovery of format-2 plugins, consent gating and supervision, end to end with the fake plugin.
 
 use super::consent;
+#[cfg(unix)]
 use super::fakeplugin::spec;
+#[cfg(unix)]
 use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
 use crate::plugins::{Plugin, discover, resolve_alias, set_enabled};
 use crate::test_dir::TestDir;

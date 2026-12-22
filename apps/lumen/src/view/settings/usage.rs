@@ -300,10 +300,11 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                 .radius(RADIUS_CARD)
                 .fill(t().accent)
                 .border(t().border, 1.0)
-                .child(El::text(
-                    label.to_owned(),
+                .child(crate::view::widgets::fixed_label(
+                    label,
                     FS_TINY,
                     crate::view::theme::fg_text(),
+                    16.0,
                 )),
         );
     }

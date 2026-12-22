@@ -474,17 +474,14 @@ impl State {
             .collect();
         targets.sort_unstable_by(|a, b| b.cmp(a));
         let count = targets.len();
-        for index in targets {
+        for (nth, index) in targets.into_iter().enumerate() {
             let id = self
                 .sessions
                 .get(index)
                 .map(|session| session.id.clone())
                 .unwrap_or_default();
-            if index < self.sessions.len() {
-                self.delete_session_at(index);
-            }
+            self.delete_session_now(index, nth > 0);
             self.pages.history.selected.remove(&id);
-            self.pages.history.meta.remove(&id);
         }
         let message = if count == 1 {
             crate::i18n::tr_args(
@@ -573,8 +570,7 @@ impl State {
             true
         } else {
             self.pages.history.confirm_delete = Some(Instant::now());
-            self.pages.history.last_action =
-                "Press Delete selected again to remove the chosen sessions".to_owned();
+            self.pages.history.last_action = crate::i18n::tr("session.undo.press_again");
             false
         }
     }
@@ -705,7 +701,7 @@ impl State {
         self.searching = false;
         self.close_context_menu();
         self.history_refresh();
-        self.pages.open(crate::pages::PageKind::History);
+        self.route_to_page(crate::pages::PageKind::History);
         self.set_focus(FocusArea::Chat);
         self.save();
     }

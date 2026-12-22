@@ -188,7 +188,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                                 .radius(RADIUS_CARD)
                                 .border(divider(), 1.0)
                                 .center()
-                                .child(El::text("iOS", FS_SMALL, fg_text())),
+                                .child(fixed_label("iOS", FS_SMALL, fg_text(), 16.0)),
                         )
                         .child(
                             row()
@@ -196,7 +196,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                                 .radius(RADIUS_CARD)
                                 .border(divider(), 1.0)
                                 .center()
-                                .child(El::text("Android", FS_SMALL, fg_text())),
+                                .child(fixed_label("Android", FS_SMALL, fg_text(), 16.0)),
                         ),
                 )
                 .child(button(
@@ -457,14 +457,29 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
                     )
                     .child(fixed_label(&seen, FS_TINY, muted(), 15.0))
-                    .child(button(
-                        state,
-                        &format!("mobile.page.revoke.{id}"),
-                        &tr("settings.revoke"),
-                        74.0,
-                        false,
-                        move |s| s.mobile_revoke(&revoke_id),
-                    )),
+                    .child({
+                        let armed = state
+                            .settings_ui()
+                            .confirm_armed(&crate::state::Confirm::DeviceRevoke(revoke_id.clone()));
+                        button(
+                            state,
+                            &format!("mobile.page.revoke.{id}"),
+                            &tr(if armed {
+                                "session.undo.confirm_again"
+                            } else {
+                                "settings.revoke"
+                            }),
+                            if armed { 176.0 } else { 74.0 },
+                            false,
+                            move |s| {
+                                if s.settings_confirm(crate::state::Confirm::DeviceRevoke(
+                                    revoke_id.clone(),
+                                )) {
+                                    s.mobile_revoke(&revoke_id);
+                                }
+                            },
+                        )
+                    }),
             );
         }
     }
