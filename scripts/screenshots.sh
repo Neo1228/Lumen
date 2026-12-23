@@ -51,7 +51,7 @@ SHOTS=(
   "settings:settings"
   "stats:stats"
   "board:workspace-board"
-  "browser-live:browser-live"
+  "browser-live:browser-newtab"
 )
 
 for pair in "${SHOTS[@]}"; do
@@ -59,7 +59,10 @@ for pair in "${SHOTS[@]}"; do
   scene="${pair#*:}"
   home="$WS_ROOT/home-$name"
   rm -rf "$home" && mkdir -p "$home"
-  (cd "$WS_ROOT/lumen" && LUMEN_FONTS=bundled HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+  # A neutral shell prompt: the default one would publish the user and host names.
+  printf "PROMPT='%%1~ %%%% '\nunsetopt PROMPT_SP\n" > "$home/.zshrc"
+  printf "PS1='\\\\W \\\\$ '\n" > "$home/.bashrc"
+  (cd "$WS_ROOT/lumen" && LUMEN_FONTS=bundled HOME="$home" ZDOTDIR="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
     --scene "$scene" --snap "$OUT/$name.png" --size 1568x1005 --scale 2 >/dev/null)
   printf 'wrote %s (%s)\n' "$OUT/$name.png" "$scene"
 done

@@ -10,7 +10,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY, RADIUS_2XL};
+use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
 };
