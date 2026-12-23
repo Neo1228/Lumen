@@ -1999,11 +1999,6 @@ impl State {
         &self.settings_ui
     }
 
-    /// The view says whether it has a Shortcuts pane (it is built in the app crate).
-    pub fn settings_set_shortcuts_available(&mut self, available: bool) {
-        self.settings_ui.shortcuts_available = available;
-    }
-
     /// Open Settings on `pane`.
     pub fn show_settings_pane(&mut self, pane: SettingsPane) {
         self.show_settings();

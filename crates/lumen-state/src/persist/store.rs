@@ -552,15 +552,4 @@ impl SessionsCache {
         self.entries.clear();
         self.list_fingerprint = None;
     }
-
-    /// Bytes of transcript JSON held in memory by the cache.
-    pub(crate) fn resident_bytes(&self) -> usize {
-        self.entries
-            .values()
-            .map(|cached| match &cached.body {
-                Body::Resident(raw) => raw.byte_len(),
-                Body::Spilled(_) | Body::Dirty => 0,
-            })
-            .sum()
-    }
 }

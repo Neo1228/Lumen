@@ -459,11 +459,6 @@ impl State {
         self.term.tab_count()
     }
 
-    /// Index of the active terminal tab.
-    pub fn terminal_active_tab(&self) -> usize {
-        self.term.active_tab_index()
-    }
-
     /// The window title the shell set, if any. Scenes ignore it: it names the host's user,
     /// machine and directory, and arrives whenever the shell gets round to printing it.
     pub(crate) fn shell_title(&self, session: Option<&TerminalSession>) -> Option<String> {
@@ -809,12 +804,6 @@ impl State {
                 }
             }
         }
-    }
-
-    /// The viewed screen as owned cells (headless readers; the view uses [`State::terminal_view`]).
-    pub fn terminal_cells(&self) -> Option<Vec<Vec<lumen_terminal::terminal::TerminalCell>>> {
-        self.terminal_view()
-            .map(|view| view.snapshot.cells.iter().map(|row| row.to_vec()).collect())
     }
 
     pub fn terminal_screen(&self) -> Option<TerminalScreen> {

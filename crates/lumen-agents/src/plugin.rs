@@ -130,14 +130,6 @@ pub fn plugin_specs_of(holder: &str) -> Vec<&'static AgentSpec> {
         .collect()
 }
 
-/// Whether `spec` came from a plugin; the owner plugin id and entry id when so.
-#[must_use]
-pub fn plugin_origin(id: &str) -> Option<(String, String)> {
-    let rest = id.strip_prefix("plugin/")?;
-    let (owner, entry) = rest.split_once('/')?;
-    Some((owner.to_owned(), entry.to_owned()))
-}
-
 /// Built-in specs first, then plugin specs.
 #[must_use]
 pub fn all_specs() -> Vec<&'static AgentSpec> {
@@ -171,11 +163,6 @@ mod tests {
         assert_eq!(spec.env, &[("A", "b")]);
         let first = all_specs().len();
         assert!(first > AGENTS.len());
-        assert_eq!(
-            plugin_origin("plugin/acme/x"),
-            Some(("acme".into(), "x".into()))
-        );
-        assert!(plugin_origin("claude").is_none());
         assert!(set_plugin_agents("t", &[]));
         assert!(crate::spec("plugin/acme/x").is_none());
         // Re-adding reuses the same allocation.

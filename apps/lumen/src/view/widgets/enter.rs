@@ -199,8 +199,7 @@ pub(in crate::view) fn sidebar_fold(key: &str, shift: f32) -> Enter {
 }
 
 /// Agent board card: enter 240 ms `cubic-bezier(0.2, 0, 0, 1)` from opacity 0 and scale 0.96,
-/// exit 180 ms `cubic-bezier(0.4, 0, 1, 1)` back to opacity 0 and scale 0.96. The group move
-/// between lanes uses [`transitions::BOARD_MOVE`] (260 ms).
+/// exit 180 ms `cubic-bezier(0.4, 0, 1, 1)` back to opacity 0 and scale 0.96.
 pub(in crate::view) fn board_card(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::BOARD_CARD_IN)
         .with_exit(transitions::BOARD_CARD_OUT)

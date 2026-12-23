@@ -63,13 +63,6 @@ impl RectPrimitive {
         self
     }
 
-    /// Paint into the backdrop layer that is blurred for glass panels.
-    #[must_use]
-    pub const fn with_backdrop(mut self, backdrop: bool) -> Self {
-        self.backdrop = backdrop;
-        self
-    }
-
     /// Glass material (reads the blurred backdrop).
     #[must_use]
     pub const fn with_glass(mut self, glass: bool) -> Self {
@@ -312,50 +305,6 @@ impl TextPrimitive {
         }
     }
 
-    /// Monospace face.
-    #[must_use]
-    pub const fn with_mono(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self.no_ligatures = mono;
-        self
-    }
-
-    /// Turn ligatures and contextual alternates off (or back on).
-    #[must_use]
-    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
-        self.no_ligatures = off;
-        self
-    }
-
-    /// Font weight.
-    #[must_use]
-    pub const fn with_weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    /// Synthetic italic.
-    #[must_use]
-    pub const fn with_italic(mut self, italic: bool) -> Self {
-        self.italic = italic;
-        self
-    }
-
-    /// Wrap inside the rect width, at most `max_lines` lines (0 = all).
-    #[must_use]
-    pub const fn with_wrap(mut self, max_lines: u16) -> Self {
-        self.wrap = true;
-        self.max_lines = max_lines;
-        self
-    }
-
-    /// End cut-off text with `…`.
-    #[must_use]
-    pub const fn with_ellipsis(mut self, ellipsis: bool) -> Self {
-        self.ellipsis = ellipsis;
-        self
-    }
-
     /// Scissor rectangle.
     #[must_use]
     pub const fn with_clip(mut self, clip: Rect) -> Self {
@@ -403,20 +352,6 @@ impl HitInfo {
     #[must_use]
     pub fn with_key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
-        self
-    }
-
-    /// Whether the target reacts to presses.
-    #[must_use]
-    pub const fn with_press(mut self, press: bool) -> Self {
-        self.press = press;
-        self
-    }
-
-    /// Whether the target can take keyboard focus.
-    #[must_use]
-    pub const fn with_focusable(mut self, focusable: bool) -> Self {
-        self.focusable = focusable;
         self
     }
 
@@ -478,13 +413,6 @@ impl HitTarget {
         self
     }
 
-    /// The element's own unclipped rect.
-    #[must_use]
-    pub const fn with_shape(mut self, shape: Rect) -> Self {
-        self.shape = shape;
-        self
-    }
-
     /// The element's own per-corner radii `[tl, tr, br, bl]`.
     #[must_use]
     pub const fn with_radii(mut self, radii: [f32; 4]) -> Self {
@@ -492,38 +420,10 @@ impl HitTarget {
         self
     }
 
-    /// Whether the target reacts to presses.
-    #[must_use]
-    pub const fn with_press(mut self, press: bool) -> Self {
-        self.press = press;
-        self
-    }
-
-    /// Whether the target can take keyboard focus.
-    #[must_use]
-    pub const fn with_focusable(mut self, focusable: bool) -> Self {
-        self.focusable = focusable;
-        self
-    }
-
     /// The accessibility role.
     #[must_use]
     pub fn with_role(mut self, role: impl Into<Arc<str>>) -> Self {
         self.role = Some(role.into());
-        self
-    }
-
-    /// The accessible label.
-    #[must_use]
-    pub fn with_label(mut self, label: impl Into<Arc<str>>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Checked state of a checkbox, switch or radio.
-    #[must_use]
-    pub const fn with_checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
         self
     }
 
@@ -545,27 +445,6 @@ impl HitTarget {
     #[must_use]
     pub const fn with_clip_round(mut self, clip_round: RoundedClip) -> Self {
         self.clip_round = Some(clip_round);
-        self
-    }
-
-    /// Index of the enclosing hit target in the scene.
-    #[must_use]
-    pub const fn with_parent(mut self, parent: u32) -> Self {
-        self.parent = Some(parent);
-        self
-    }
-
-    /// Accessibility value, selection, range and live-region facts.
-    #[must_use]
-    pub fn with_access(mut self, access: AccessInfo) -> Self {
-        self.access = Some(Arc::new(access));
-        self
-    }
-
-    /// Mark this hit as an accessibility group wrapper.
-    #[must_use]
-    pub const fn with_access_tree(mut self, access_tree: bool) -> Self {
-        self.access_tree = access_tree;
         self
     }
 }
@@ -672,20 +551,6 @@ pub struct InputRegion {
 }
 
 impl Scene {
-    /// Replace the rectangles.
-    #[must_use]
-    pub fn with_rects(mut self, rects: Vec<RectPrimitive>) -> Self {
-        self.rects = rects;
-        self
-    }
-
-    /// Replace the text runs.
-    #[must_use]
-    pub fn with_texts(mut self, texts: Vec<TextPrimitive>) -> Self {
-        self.texts = texts;
-        self
-    }
-
     /// Replace the icons.
     #[must_use]
     pub fn with_icons(mut self, icons: Vec<IconPrimitive>) -> Self {
@@ -693,24 +558,10 @@ impl Scene {
         self
     }
 
-    /// Replace the images.
-    #[must_use]
-    pub fn with_images(mut self, images: Vec<ImagePrimitive>) -> Self {
-        self.images = images;
-        self
-    }
-
     /// Replace the hit targets.
     #[must_use]
     pub fn with_hits(mut self, hits: Vec<HitTarget>) -> Self {
         self.hits = hits;
-        self
-    }
-
-    /// Replace the horizontal scroll regions.
-    #[must_use]
-    pub fn with_scrolls(mut self, scrolls: Vec<ScrollRegion>) -> Self {
-        self.scrolls = scrolls;
         self
     }
 

@@ -127,13 +127,6 @@ impl MobileUi {
             .map(CompanionServer::pairing_code)
     }
 
-    /// True when the running server has no usable code left (used, or older than its lifetime).
-    pub fn code_spent(&self) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|server| !server.pairing_available())
-    }
-
     /// Whole minutes the code still works (rounded up), `None` when there is no usable code.
     pub fn minutes_left(&self, now: Instant) -> Option<u64> {
         self.code()?;

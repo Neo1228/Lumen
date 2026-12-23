@@ -249,6 +249,3 @@ impl crate::State {
         self.drag.tab().and_then(TabDrag::zone)
     }
 }
-
-#[cfg(test)]
-mod tests {}

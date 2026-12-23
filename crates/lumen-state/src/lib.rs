@@ -227,14 +227,14 @@ pub mod bots {
     pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
-        WebhookProvider, avatar_hue, avatar_letter,
+        WebhookProvider,
     };
     pub use lumen_bots::rooms::GroupRoom;
     pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }
 pub use self::automations_ui::{
-    AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
+    AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab,
 };
 pub use self::browser::{
     BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
@@ -243,9 +243,7 @@ pub use self::browser::{
 pub use self::browser::{
     download_text as browser_download_text, status_text as browser_status_text,
 };
-pub use self::chat_extras::{
-    COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
-};
+pub use self::chat_extras::{COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, mention_spans};
 pub use self::chat_mention::{MENTION_ROWS, MentionRow, mention_token_at};
 pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
@@ -341,8 +339,7 @@ pub use self::pages::PageKind;
 pub use self::palette::PaletteCommand;
 pub use self::palette_sources::JumpFilter;
 pub use self::pane_prefs::{
-    AgentPermission, BRANCH_TEMPLATES, PanePrefs, permission_flags, pre_trust_folder,
-    supports_permission, valid_branch_template,
+    AgentPermission, BRANCH_TEMPLATES, PanePrefs, supports_permission, valid_branch_template,
 };
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
@@ -403,7 +400,7 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
+pub use self::updates::{UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::workspace_info::is_detached_head;

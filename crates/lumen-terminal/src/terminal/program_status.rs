@@ -12,8 +12,6 @@ use serde::{Deserialize, Serialize};
 
 /// Prefix of every program status sequence.
 pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
-/// Capability name advertised by a terminal that answers the protocol.
-pub const PROGRAM_STATUS_RUNTIME_CAPABILITY: &str = "terminal.program-status.v1";
 /// The only bytes a supporting terminal writes back to a `?` probe.
 pub const PROGRAM_STATUS_QUERY_REPLY: &str =
     "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
@@ -124,14 +122,6 @@ impl ProgramStatusReport {
         matches!(
             self.state,
             ReportedState::State(ProgramState::Working | ProgramState::Blocked)
-        )
-    }
-
-    /// `done`/`error` outlive the program that reported them, so the user still finds the result.
-    pub fn outlives_program(&self) -> bool {
-        matches!(
-            self.state,
-            ReportedState::State(ProgramState::Done | ProgramState::Error)
         )
     }
 }

@@ -116,10 +116,6 @@ impl State {
         self.agent_history_recompute_hits();
     }
 
-    pub fn agent_history_query(&self) -> &str {
-        &self.agent_history.query
-    }
-
     /// Load preferences and scan opted-in sources when the Usage pane or Stats page opens.
     pub fn open_agent_history(&mut self) {
         self.agent_history_ensure_loaded();
@@ -147,14 +143,6 @@ impl State {
 
     pub fn agent_history_notice(&self) -> &str {
         &self.agent_history.notice
-    }
-
-    pub fn agent_history_selected_source(&self) -> Option<Source> {
-        self.agent_history.selected_source
-    }
-
-    pub fn select_agent_history_source(&mut self, source: Option<Source>) {
-        self.agent_history.selected_source = source;
     }
 
     /// Read provider rate limits now (blocking HTTP; only when polling is enabled).

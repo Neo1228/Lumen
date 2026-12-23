@@ -42,37 +42,6 @@ pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Save the development plugin folders (absolute paths only, deduplicated, at most 16).
-///
-/// # Errors
-/// The list is invalid or the file could not be written.
-pub fn save_dev_paths(data_dir: &Path, paths: &[String]) -> Result<(), String> {
-    if paths.len() > MAX_DEV_PATHS {
-        return Err(format!(
-            "at most {MAX_DEV_PATHS} development plugin folders are allowed"
-        ));
-    }
-    let mut clean: Vec<String> = Vec::new();
-    for entry in paths {
-        let trimmed = entry.trim();
-        let path = Path::new(trimmed);
-        if !path.is_absolute() || trimmed.contains('\0') {
-            return Err(format!("'{entry}' is not an absolute folder"));
-        }
-        if !path.is_dir() {
-            return Err(format!("'{entry}' is not a folder"));
-        }
-        if !clean.iter().any(|known| known == trimmed) {
-            clean.push(trimmed.to_owned());
-        }
-    }
-    let dir = data_dir.join(PLUGINS_DIR);
-    fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    let text = serde_json::to_string_pretty(&clean).map_err(|err| err.to_string())?;
-    lumen_core::fsutil::write_private(&dir.join(DEV_PATHS_FILE), text)
-        .map_err(|err| err.to_string())
-}
-
 /// Discover plugins from repo `.lumen/plugins/<id>/lumen-plugin.json` and
 /// `$data_dir/plugins/<id>/lumen-plugin.json`.
 ///

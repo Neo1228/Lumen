@@ -339,19 +339,6 @@ impl State {
         }
     }
 
-    /// Put every flag back to its default.
-    pub fn settings_reset_features(&mut self) {
-        self.settings_ui.workflow.flags.clear();
-        self.save_workflow();
-        if cfg!(target_os = "macos") {
-            self.set_menu_bar_mode(MenuBarMode::default());
-            self.set_window_translucency(false);
-        }
-        self.set_pet_enabled(false);
-        self.set_hibernate_agents(false);
-        self.settings_note(crate::i18n::tr("korean.msg.experimental_flags_reset"));
-    }
-
     /// Save the default base branch typed in the field. Empty branches from the current commit.
     pub fn settings_save_default_base(&mut self) {
         let raw = self
@@ -439,15 +426,5 @@ impl State {
             self.settings_ui.remote.remove(index);
             self.save_workflow();
         }
-    }
-
-    /// Copy the ssh command for host `index`.
-    pub fn settings_remote_copy(&mut self, index: usize) {
-        let Some(host) = self.settings_ui.workflow.remote_hosts.get(index) else {
-            return;
-        };
-        let command = host.ssh_command();
-        self.clipboard_set(&command);
-        self.settings_note(crate::i18n::tr("korean.msg.ssh_command_copied"));
     }
 }

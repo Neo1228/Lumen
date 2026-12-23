@@ -325,10 +325,6 @@ const SPECS: &[InstallerSpec] = &[
     },
 ];
 
-pub fn installer_specs() -> &'static [InstallerSpec] {
-    SPECS
-}
-
 pub fn installer_spec(agent: &str) -> Option<&'static InstallerSpec> {
     SPECS.iter().find(|spec| spec.id == agent)
 }

@@ -54,11 +54,6 @@ impl super::SettingsUi {
             .iter()
             .position(|choice| choice.selected)
     }
-
-    /// Move the highlight to choice `index` (hover keeps the keyboard cursor in step).
-    pub fn set_select_cursor(&mut self, index: usize) {
-        self.select_cursor = Some(index);
-    }
 }
 
 impl super::SettingsUi {

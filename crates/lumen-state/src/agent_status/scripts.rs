@@ -164,21 +164,6 @@ pub fn write_hook_script(data_dir: &Path, source: &str) -> Result<PathBuf, Strin
     Ok(path)
 }
 
-/// Spool files waiting to be replayed, oldest first.
-pub fn spool_files(data_dir: &Path) -> Vec<PathBuf> {
-    let dir = spool_dir(data_dir);
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
-    files.sort();
-    files
-}
-
 /// One queued hook request read from the loopback server.
 #[derive(Clone, Debug)]
 pub struct HookIngress {

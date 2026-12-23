@@ -20,53 +20,6 @@ pub struct MermaidBlock {
     pub source: String,
 }
 
-fn is_mermaid_language(lang: &str) -> bool {
-    matches!(lang.trim().to_ascii_lowercase().as_str(), "mermaid" | "mmd")
-}
-
-/// Extract every ```` ```mermaid ```` or ```` ```mmd ```` block from Markdown text.
-#[must_use]
-pub fn extract_blocks(markdown: &str) -> Vec<MermaidBlock> {
-    let mut blocks = Vec::new();
-    let mut inside: Option<(usize, bool, Vec<&str>)> = None;
-    for (index, line) in markdown.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if let Some((start, mermaid, lines)) = inside.as_mut() {
-            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-                if *mermaid {
-                    let source = lines.join("\n");
-                    if !source.trim().is_empty() {
-                        blocks.push(MermaidBlock {
-                            start_line: *start,
-                            source,
-                        });
-                    }
-                }
-                inside = None;
-            } else {
-                lines.push(line);
-            }
-            continue;
-        }
-        let is_fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
-        if is_fence {
-            let info = trimmed.trim_start_matches(['`', '~']);
-            let lang = info.split_whitespace().next().unwrap_or("");
-            inside = Some((index, is_mermaid_language(lang), Vec::new()));
-        }
-    }
-    if let Some((start, true, lines)) = inside {
-        let source = lines.join("\n");
-        if !source.trim().is_empty() {
-            blocks.push(MermaidBlock {
-                start_line: start,
-                source,
-            });
-        }
-    }
-    blocks
-}
-
 /// Find an executable named `mmdc` in `search_dirs`.
 #[must_use]
 pub fn find_mmdc(search_dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -275,16 +228,6 @@ mod tests {
     use lumen_core::testutil::TestDir;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn extracts_mermaid_fences_and_ignores_other_languages() {
-        let md = "# Doc\n```rust\nfn x() {}\n```\n```mermaid\ngraph TD\nA-->B\n```\n~~~~mmd\npie\n~~~~\n```\n";
-        let blocks = extract_blocks(md);
-        assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].start_line, 4);
-        assert_eq!(blocks[0].source, "graph TD\nA-->B");
-        assert_eq!(blocks[1].source, "pie");
-    }
 
     #[test]
     fn plan_writes_temp_input_and_svg_output() {

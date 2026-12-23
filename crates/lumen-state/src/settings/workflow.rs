@@ -485,16 +485,6 @@ impl State {
         }
     }
 
-    /// Open the home page in the browser panel.
-    pub fn settings_open_browser_home(&mut self) {
-        let home = self.settings_ui.workflow.browser_home.clone();
-        if home.is_empty() {
-            self.browser_show_panel();
-        } else {
-            self.browser_navigate_to(&home);
-        }
-    }
-
     // Artifacts
 
     pub fn settings_set_artifact_preview(&mut self, kib: u32) {

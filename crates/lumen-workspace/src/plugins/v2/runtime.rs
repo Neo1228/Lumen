@@ -314,17 +314,6 @@ impl PluginRuntime {
             .map_err(|err| err.message)
     }
 
-    /// Deliver a push event to plugins that subscribed to it.
-    pub fn notify_event(&self, event: &str, payload: &Value) {
-        for slot in self.slots().values() {
-            if let Some(process) = &slot.process
-                && slot.ctx.wants_event(event)
-            {
-                process.notify("event", &json!({"event": event, "payload": payload}));
-            }
-        }
-    }
-
     /// Deliver a Lumen lifecycle hook (`on_turn_complete`, ...) to plugins that declare it.
     pub fn fire_hook(&self, event: &str, payload: &Value) {
         for slot in self.slots().values_mut() {

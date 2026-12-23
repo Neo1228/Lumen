@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use lumen_input::{Chord, KeyInput};
 use lumen_integrations::browser::{
-    BrowserLive, FindDirection, FindResult, LiveButton, LiveCommand, PageTarget,
+    BrowserLive, FindDirection, FindResult, LiveButton, LiveCommand,
 };
 
-use super::apply::{apply_browser_result, apply_live_snapshot, valid_active_tab};
+use super::apply::{apply_browser_result, apply_live_snapshot};
 use super::input::{chord_to_live, key_to_live, modifier_bits};
 use super::layout::BrowserLayout;
 use super::model::{
@@ -587,14 +587,6 @@ impl State {
         }
     }
 
-    /// Replace the known page list and active page, e.g. from an external
-    /// snapshot or when restoring a panel view.
-    pub fn browser_set_pages(&mut self, tabs: Vec<PageTarget>, active: Option<String>) {
-        self.browser_ui.tabs = tabs;
-        self.browser_ui.active_tab = active;
-        self.browser_ui.active_tab = valid_active_tab(&self.browser_ui);
-    }
-
     pub fn browser_select_tab(&mut self, id: &str) {
         if id.starts_with(super::routing::FROZEN_PREFIX) {
             self.browser_thaw_tab(id);
@@ -735,13 +727,6 @@ impl State {
 
     pub fn browser_find_prev(&mut self) {
         self.browser_find_search(FindDirection::Prev);
-    }
-
-    pub fn browser_find_toggle_case(&mut self) {
-        self.browser_ui.find_case_sensitive = !self.browser_ui.find_case_sensitive;
-        if !self.browser_ui.find_query.is_empty() {
-            self.browser_find_search(FindDirection::Initial);
-        }
     }
 
     pub fn browser_find_close(&mut self) {
@@ -1059,19 +1044,6 @@ impl State {
             modifiers: 0,
         });
         true
-    }
-
-    /// Seed the panel from a live snapshot in view tests without a browser.
-    #[cfg(feature = "test-support")]
-    pub fn browser_seed_live_for_tests(
-        &mut self,
-        snapshot: lumen_integrations::browser::LiveSnapshot,
-    ) {
-        self.browser_ui.open = true;
-        self.bench
-            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
-        self.browser_ui.live_revision = snapshot.revision.saturating_sub(1);
-        apply_live_snapshot(self, snapshot);
     }
 
     /// Deterministic browser panel scene with a live-looking page, logs and

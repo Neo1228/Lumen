@@ -370,14 +370,6 @@ impl TabModel {
         self.active = tab;
     }
 
-    /// Remove a special tab (Settings/Inbox/Terminal) if present.
-    pub fn close_special(&mut self, tab: &TabKind) -> Option<TabKind> {
-        if !Self::is_special(tab) || !self.tabs.contains(tab) {
-            return None;
-        }
-        self.close(tab)
-    }
-
     /// Return a window of at most `max` visible tabs around `active` plus the
     /// number of hidden tabs. `active` is included whenever it exists, and pinned
     /// tabs stay visible (leading the window) while there is room for them.

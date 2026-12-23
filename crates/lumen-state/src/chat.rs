@@ -390,17 +390,6 @@ impl State {
         }
     }
 
-    /// Submit `text` as if typed, for headless callers (CLI `ask`, SSH remote). The
-    /// desktop composer draft is left exactly as it was, even when the send fails.
-    pub fn submit_text(&mut self, text: &str) {
-        let saved_draft = std::mem::replace(&mut self.draft, text.to_owned());
-        let saved_cursor = std::mem::replace(&mut self.cursor, text.len());
-        self.submit();
-        self.draft = saved_draft;
-        self.cursor = clamp_boundary(&self.draft, saved_cursor);
-        self.draft_dirty = false;
-    }
-
     /// Send `text` as a chat prompt and nothing else: no `!command` or `/command` routing, and the
     /// composer draft is untouched. For callers that already decided it is a prompt (CLI `ask`,
     /// SSH remote). False when nothing was sent (the reason is shown).

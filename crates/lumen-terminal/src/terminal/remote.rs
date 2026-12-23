@@ -8,7 +8,6 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 use std::io::{self, Read, Write};
-use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -314,33 +313,6 @@ impl TerminalSession {
             run.env,
             run.rows,
             run.cols,
-            config,
-        )
-    }
-
-    /// [`Self::spawn_persistent`] for the user's default shell.
-    pub fn spawn_shell_persistent(
-        persist: &PersistTarget,
-        cwd: &Path,
-        size: (u16, u16),
-        env: &[(&str, &str)],
-        config: TerminalConfig,
-    ) -> Result<Self, String> {
-        if cfg!(windows) {
-            return Self::spawn_shell_with_env_config(cwd, size.0, size.1, env, config);
-        }
-        let choice = super::shell::default_shell();
-        let args: &[&str] = if choice.login { &["-l"] } else { &[] };
-        Self::spawn_persistent(
-            persist,
-            &Program {
-                cwd,
-                program: &choice.program,
-                args,
-                env,
-                rows: size.0,
-                cols: size.1,
-            },
             config,
         )
     }

@@ -405,11 +405,6 @@ impl OverlayDialogs {
             || self.large_paste.open
             || self.feature_wall.open
     }
-
-    /// True while the export task is allowed to close without a prompt.
-    pub const fn is_destructive_confirm(&self) -> bool {
-        matches!(&self.confirm, Some(c) if c.destructive)
-    }
 }
 
 /// Controls of the open dialog in Tab order.
@@ -535,11 +530,6 @@ fn edit_confirm_input(input: &mut String, cursor: &mut usize, key: &KeyInput) ->
 impl State {
     // ---- modal routing -------------------------------------------------------------
 
-    /// True while one of the product dialogs covers the workspace.
-    pub fn overlay_dialog_open(&self) -> bool {
-        self.overlay_dialogs.any_open() || self.agent_status_consent_pending()
-    }
-
     /// Every product dialog's state, for the view.
     pub fn overlay_dialogs_state(&self) -> &OverlayDialogs {
         &self.overlay_dialogs
@@ -634,14 +624,6 @@ impl State {
         false
     }
 
-    /// Horizontal offset of a card during a swipe, for the stack view.
-    pub fn toast_swipe_offset(&self, id: u64) -> f32 {
-        match self.overlay_dialogs.toast_swipe {
-            Some((swiped, start, current)) if swiped == id => current - start,
-            _ => 0.0,
-        }
-    }
-
     /// Toast whose card the pointer is over, from the hovered key (`toast.*.<id>`).
     pub fn hovered_toast(&self) -> Option<u64> {
         let key = self.hovered.as_deref()?;
@@ -662,22 +644,6 @@ impl State {
 
     pub fn close_shortcuts_sheet(&mut self) {
         self.overlay_dialogs.shortcuts.open = false;
-    }
-
-    pub fn toggle_shortcuts_sheet(&mut self) {
-        if self.overlay_dialogs.shortcuts.open {
-            self.close_shortcuts_sheet();
-        } else {
-            self.open_shortcuts_sheet();
-        }
-    }
-
-    pub fn shortcuts_sheet_open(&self) -> bool {
-        self.overlay_dialogs.shortcuts.open
-    }
-
-    pub fn shortcuts_sheet_state(&self) -> &ShortcutsSheet {
-        &self.overlay_dialogs.shortcuts
     }
 
     /// The shortcut groups after the category chip and query filter, for the cheat sheet view.
@@ -714,14 +680,6 @@ impl State {
                 .map(|group| group.title.to_owned()),
         );
         names
-    }
-
-    pub fn shortcuts_sheet_scroll(&self) -> usize {
-        self.overlay_dialogs.shortcuts.scroll
-    }
-
-    pub fn set_shortcuts_sheet_scroll(&mut self, scroll: usize) {
-        self.overlay_dialogs.shortcuts.scroll = scroll;
     }
 
     pub fn set_shortcuts_sheet_category(&mut self, category: usize) {
@@ -816,10 +774,6 @@ impl State {
 
     pub fn whats_new_open(&self) -> bool {
         self.overlay_dialogs.whats_new
-    }
-
-    pub fn whats_new_seen_version(&self) -> &str {
-        &self.overlay_dialogs.persisted.whats_new_seen
     }
 
     fn whats_new_key(&mut self, key: &KeyInput) -> bool {
@@ -1611,13 +1565,6 @@ impl State {
         };
     }
 
-    pub fn export_dialog(&self) -> Option<&ExportDialog> {
-        self.overlay_dialogs
-            .export
-            .open
-            .then_some(&self.overlay_dialogs.export)
-    }
-
     pub fn export_cancel(&mut self) {
         self.overlay_dialogs.export.open = false;
     }
@@ -1647,14 +1594,6 @@ impl State {
 
     pub fn close_notification_setup(&mut self) {
         self.overlay_dialogs.notifications.open = false;
-    }
-
-    pub fn notification_card_open(&self) -> bool {
-        self.overlay_dialogs.notifications.open
-    }
-
-    pub fn notification_card_result(&self) -> Option<&str> {
-        self.overlay_dialogs.notifications.result.as_deref()
     }
 
     pub fn notification_toggle(&mut self) {
@@ -1713,14 +1652,6 @@ impl State {
     pub fn large_paste_info(&self) -> (usize, usize) {
         let text = &self.overlay_dialogs.large_paste.text;
         (text.chars().count(), text.lines().count().max(1))
-    }
-
-    pub fn large_paste_open(&self) -> bool {
-        self.overlay_dialogs.large_paste.open
-    }
-
-    pub fn large_paste_focus(&self) -> usize {
-        self.overlay_dialogs.large_paste.focus
     }
 
     pub fn large_paste_cancel(&mut self) {
@@ -1810,14 +1741,6 @@ impl State {
             self.overlay_dialogs.persisted.feature_wall_seen = true;
             self.overlay_dialogs.save();
         }
-    }
-
-    pub fn feature_wall_open(&self) -> bool {
-        self.overlay_dialogs.feature_wall.open
-    }
-
-    pub fn feature_wall_state(&self) -> &FeatureWall {
-        &self.overlay_dialogs.feature_wall
     }
 
     pub fn feature_wall_seen(&self) -> bool {

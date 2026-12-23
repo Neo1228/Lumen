@@ -161,16 +161,6 @@ impl Workbench {
                 .any(|model| model.active == TabKind::Terminal)
     }
 
-    /// True when the terminal tab is open in any group, shown or not.
-    pub fn terminal_open(&self) -> bool {
-        self.contains(&TabKind::Terminal)
-    }
-
-    /// The pane the focused group's active tab belongs to, as a tab kind.
-    pub fn focused_tab(&self) -> Option<&TabKind> {
-        self.group(self.focused_group).map(|model| &model.active)
-    }
-
     // ---- focus ----
 
     /// Focus `group`; false (and no change) when it does not exist.

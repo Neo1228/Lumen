@@ -501,15 +501,6 @@ impl State {
         self.set_theme_id(&id);
     }
 
-    /// Step through the built-in terminal palettes.
-    pub fn cycle_terminal_palette(&mut self, delta: i32) {
-        let current = self.settings_ui.prefs.terminal_palette();
-        let all = TerminalPalette::ALL;
-        let at = all.iter().position(|p| *p == current).unwrap_or(0) as i32;
-        let next = ((at + delta).rem_euclid(all.len() as i32)) as usize;
-        self.set_terminal_palette(all[next]);
-    }
-
     /// The terminal colour scheme currently in effect: the active custom theme's terminal
     /// section when it has one, else the chosen built-in palette.
     #[must_use]
@@ -686,34 +677,6 @@ impl State {
             .join("kitty")
             .join("kitty.conf");
         self.import_color_scheme(&path.to_string_lossy())
-    }
-
-    /// Install one of the bundled terminal schemes as a custom theme and make it active.
-    pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
-        let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {
-            return false;
-        };
-        let parsed = TerminalScheme {
-            name: scheme.label.to_owned(),
-            foreground: scheme.foreground,
-            background: scheme.background,
-            ansi: scheme.ansi(),
-        };
-        let theme = theme_from_terminal_scheme(scheme.label, &parsed);
-        let dir = themes_dir(&self.data_dir);
-        if std::fs::create_dir_all(&dir).is_err() {
-            return false;
-        }
-        let id = scheme.id.to_owned();
-        let Ok(pretty) = serde_json::to_string_pretty(&theme) else {
-            return false;
-        };
-        if lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty).is_err() {
-            return false;
-        }
-        self.settings_ui.themes = ThemesUi::load(&self.data_dir);
-        self.set_theme_id(&id);
-        true
     }
 
     /// The bundled terminal schemes for the Settings library list.

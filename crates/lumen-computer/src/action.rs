@@ -226,11 +226,6 @@ impl ComputerAction {
             Self::Scroll { .. } => "scroll",
         }
     }
-
-    /// Read-only actions do not need per-action approval.
-    pub const fn is_read_only(&self) -> bool {
-        matches!(self, Self::Screenshot { .. })
-    }
 }
 
 /// Shortcuts that would lock, log out or force-quit the desktop, per OS.

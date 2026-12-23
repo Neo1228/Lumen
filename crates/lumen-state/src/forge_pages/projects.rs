@@ -108,11 +108,6 @@ impl State {
         self.forge.tasks.projects.search.clear();
     }
 
-    /// Drop the keyboard focus from any Projects field.
-    pub fn projects_blur(&mut self) {
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::None;
-    }
-
     /// Pick the `index`-th project of the filtered picker list.
     pub fn projects_pick(&mut self, index: usize) {
         let list = picker_filter_projects(
@@ -777,22 +772,6 @@ fn valid_date(text: &str) -> bool {
     day <= max
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_must_be_calendar_days() {
-        assert!(valid_date("2026-12-20"));
-        assert!(valid_date("2024-02-29"));
-        assert!(!valid_date("2026-02-29"));
-        assert!(!valid_date("2026-13-01"));
-        assert!(!valid_date("2026-12-32"));
-        assert!(!valid_date("2026/12/20"));
-        assert!(!valid_date(""));
-    }
-}
-
 /// Lane key of a row for the board field.
 fn row_lane(row: &lumen_integrations::forge::ProjectRow, field: &ProjectField) -> String {
     match row.value(&field.id) {
@@ -831,4 +810,17 @@ fn reorder_rows(
 }
 
 #[cfg(test)]
-mod reorder_tests {}
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_must_be_calendar_days() {
+        assert!(valid_date("2026-12-20"));
+        assert!(valid_date("2024-02-29"));
+        assert!(!valid_date("2026-02-29"));
+        assert!(!valid_date("2026-13-01"));
+        assert!(!valid_date("2026-12-32"));
+        assert!(!valid_date("2026/12/20"));
+        assert!(!valid_date(""));
+    }
+}

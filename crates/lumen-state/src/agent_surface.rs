@@ -79,19 +79,6 @@ impl State {
         self.edit_pane_prefs(|p| p.agent_default_surface = surface);
     }
 
-    /// Give one agent its own surface; `None` returns it to the default.
-    pub fn set_agent_surface_override(&mut self, agent: &str, surface: Option<AgentSurface>) {
-        let agent = lumen_agents::canonical_id(agent).to_owned();
-        self.edit_pane_prefs(|p| match surface {
-            Some(surface) => {
-                p.agent_surfaces.insert(agent, surface);
-            }
-            None => {
-                p.agent_surfaces.remove(&agent);
-            }
-        });
-    }
-
     /// Open `agent` on its surface. A chat surface without a working backend falls back to the
     /// terminal (the status line says so).
     pub fn open_agent(&mut self, agent: &str, model: Option<&str>, prompt: Option<&str>) -> bool {

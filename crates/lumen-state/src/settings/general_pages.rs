@@ -716,11 +716,6 @@ impl State {
             .or_else(|| apps.into_iter().next())
     }
 
-    #[must_use]
-    pub fn open_in_default_id(&self) -> &str {
-        &self.settings_ui.general_file.open_in_default
-    }
-
     /// Make `id` the default app of every workspace without a choice of its own.
     pub fn set_open_in_default(&mut self, id: &str) {
         if self.open_in_apps().iter().any(|app| app.id == id) {

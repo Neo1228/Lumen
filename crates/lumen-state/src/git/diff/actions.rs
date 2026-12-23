@@ -565,14 +565,6 @@ impl State {
         }
     }
 
-    /// Cycle the image diff mode: side-by-side, onion, swipe.
-    pub fn diff_image_cycle_mode(&mut self) {
-        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
-            image.mode = image.mode.next();
-            self.mark_dirty();
-        }
-    }
-
     /// Show the before and after images next to each other.
     pub fn diff_image_set_side_by_side(&mut self) {
         if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {

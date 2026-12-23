@@ -370,10 +370,6 @@ impl State {
         self.pages.stats.range
     }
 
-    pub fn cycle_stats_range(&mut self) {
-        self.pages.stats.range = self.pages.stats.range.next();
-    }
-
     pub fn set_stats_range(&mut self, range: StatsRange) {
         self.pages.stats.range = range;
     }

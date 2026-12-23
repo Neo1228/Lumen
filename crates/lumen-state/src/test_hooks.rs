@@ -7,15 +7,12 @@
 
 use std::time::{Duration, Instant};
 
-use lumen_core::dock::SplitDock;
 use lumen_core::tabs::{TabKind, TabModel};
-use lumen_core::timeutil::now_secs;
 use lumen_core::workbench::Workbench;
 
 use crate::State;
-use crate::model::{Msg, Session};
-use crate::status::StatusMessage;
-use crate::types::{PickerKind, WorkspaceMeta};
+use crate::model::Session;
+use crate::types::PickerKind;
 
 /// Direct access to presentation fields the app only changes through input handlers. View tests
 /// set a precise state with it; it exists only with the `test-support` feature.
@@ -66,27 +63,6 @@ impl State {
         }
     }
 
-    /// Replace the primary strip with `tabs`, `active` showing (view tests that need a specific
-    /// strip). The workbench repairs what cannot be: duplicates, a missing active tab.
-    /// Let every background job (plugin discovery and writes, file ops, tasks) land, up to ten
-    /// seconds, so a test can read the result of an action that finishes on a worker.
-    pub fn settle_jobs(&mut self) {
-        self.settle_background_jobs(Duration::from_secs(10));
-    }
-
-    pub fn seed_tabs(&mut self, tabs: Vec<TabKind>, active: TabKind) {
-        let mut primary = TabModel::default();
-        for tab in tabs {
-            match &tab {
-                TabKind::Session(id) => primary.ensure_session(id),
-                other => primary.open_special(other.clone()),
-            }
-        }
-        primary.set_active(active);
-        let ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
-        self.bench = Workbench::restore(primary, SplitDock::default(), self.bench.area(), &ids);
-    }
-
     /// Run the named `lumen --scene` builder (`"approval"`, `"worker"`, `"jump"`, ...).
     /// Returns false for an unknown name.
     pub fn apply_scene(&mut self, name: &str) -> bool {
@@ -105,226 +81,10 @@ impl State {
         self.open_tab_in_split(tab, axis);
     }
 
-    /// Open `tab` docked to `edge` of `target_group` (dock tests).
-    pub fn split_tab_at(
-        &mut self,
-        tab: TabKind,
-        target_group: u32,
-        edge: lumen_core::dock::DockEdge,
-    ) {
-        self.open_tab_in_split_at(tab, target_group, edge);
-    }
-
-    /// Make the hover tooltip appear on the next frame without waiting for the real delay.
-    pub fn prime_tooltip(&mut self) {
-        self.tooltip_shown = true;
-        self.tooltip_pinned = true;
-        self.hover_since =
-            Some(Instant::now() - crate::layout::TOOLTIP_DELAY - Duration::from_millis(50));
-    }
-
-    /// Settings rows for plugins (one untrusted, one trusted and enabled), automations (one
-    /// enabled) and projects (one active), with fixed ids. Writes plugin manifests and trust
-    /// into the data dir.
-    pub fn seed_extension_rows(&mut self) {
-        for (id, version) in [("alpha-tools", "0.3.1"), ("bravo-review", "1.0.0")] {
-            let dir = self.data_dir.join("plugins").join(id);
-            let _ = std::fs::create_dir_all(&dir);
-            let manifest = format!(r#"{{"name":"{id}","version":"{version}","permissions":[]}}"#);
-            let _ = std::fs::write(dir.join("lumen-plugin.json"), manifest);
-        }
-        self.refresh_plugins();
-        self.toggle_plugin_trusted("bravo-review");
-        self.toggle_plugin_enabled("bravo-review");
-        // The toggles write on a worker: land them before the rows are read.
-        self.settle_background_jobs(Duration::from_secs(10));
-        let workspace = self.cwd.to_string_lossy().into_owned();
-        for (name, schedule, prompt) in [
-            ("nightly-audit", "every 1h", "Audit the workspace"),
-            ("weekly-digest", "every 24h", "Summarise the week"),
-        ] {
-            let _ = lumen_workspace::automations::add(
-                &mut self.automations,
-                name,
-                schedule,
-                &workspace,
-                prompt,
-                "",
-            );
-        }
-        let _ =
-            lumen_workspace::automations::set_enabled(&mut self.automations, "nightly-audit", true);
-        let root = self.data_dir.to_string_lossy().into_owned();
-        for name in ["platform", "mobile-app"] {
-            let _ = lumen_workspace::projects::create(&mut self.projects, name, &root);
-        }
-        let _ =
-            lumen_workspace::projects::add_member(&mut self.projects, "platform", "api", &root, "");
-        let _ = lumen_workspace::projects::set_active(&mut self.projects, Some("platform"));
-        self.status = StatusMessage::ready();
-    }
-
     /// Host accessibility flags for robustness sweeps (reduced motion and high contrast).
     pub fn set_os_accessibility(&mut self, reduce_motion: bool, high_contrast: bool) {
         self.set_os_reduce_motion(reduce_motion);
         self.set_os_high_contrast(high_contrast);
-    }
-
-    /// A pinned Source Control snapshot with `count` entries (staged, changes and untracked).
-    /// Paths get long, unicode-heavy names when `unicode` is set.
-    pub fn seed_scm_stress(&mut self, count: usize, unicode: bool) {
-        use crate::{ScmArea, ScmEntry, ScmKind, ScmLoad, ScmSnapshot};
-        let areas = [ScmArea::Staged, ScmArea::Changes, ScmArea::Untracked];
-        let kinds = [ScmKind::Modified, ScmKind::Added, ScmKind::Untracked];
-        let mut entries = Vec::with_capacity(count);
-        for index in 0..count {
-            let area = areas[index % areas.len()];
-            let kind = kinds[index % kinds.len()];
-            let path = if unicode {
-                format!(
-                    "crates/模块-{index}/ファイル-{index}/very_long_directory_name_that_keeps_going_{index}/مجلد_{index}/source_{index}.rs"
-                )
-            } else if index % 7 == 0 {
-                format!(
-                    "crates/very-long-directory-name-{index}/another-long-segment-{index}/file-with-a-very-long-name-{index}.rs"
-                )
-            } else {
-                format!("src/module_{}/file_{index}.rs", index % 40)
-            };
-            entries.push(ScmEntry {
-                path,
-                old_path: None,
-                area,
-                kind,
-                counts: (kind != ScmKind::Untracked)
-                    .then_some((index as u32 % 200, index as u32 % 50)),
-                conflict: None,
-            });
-        }
-        self.scm.pinned = true;
-        self.scm.cwd = self.cwd.clone();
-        self.scm.load = ScmLoad::Ready;
-        self.scm.snapshot = Some(ScmSnapshot {
-            root: self.cwd.clone(),
-            branch: Some("feature/a-very-long-branch-name-that-must-fit-the-footer".to_owned()),
-            head: "9b7d0e2".to_owned(),
-            detached: false,
-            upstream: Some(
-                "origin/feature/a-very-long-branch-name-that-must-fit-the-footer".to_owned(),
-            ),
-            ahead: 2,
-            behind: 1,
-            has_commits: true,
-            remote: Some("origin".to_owned()),
-            operation: None,
-            entries,
-            truncated: false,
-        });
-        self.scm.compare = Some(crate::BranchCompare {
-            base: "origin/main".to_owned(),
-            ahead: 0,
-            behind: 0,
-            entries: Vec::new(),
-            error: None,
-        });
-        self.scm.base_default = Some("origin/main".to_owned());
-        self.inspector_open = true;
-        self.scm.tab = crate::InspectorTab::SourceControl;
-    }
-
-    /// An empty Source Control snapshot (ready, no changes) or a failed read.
-    pub fn seed_scm_state(&mut self, failure: Option<&str>) {
-        use crate::{ScmLoad, ScmSnapshot};
-        self.scm.pinned = true;
-        self.scm.cwd = self.cwd.clone();
-        self.scm.snapshot = None;
-        self.scm.load = match failure {
-            Some(message) => ScmLoad::Failed(message.to_owned()),
-            None => ScmLoad::Ready,
-        };
-        self.scm.tab = crate::InspectorTab::SourceControl;
-        self.inspector_open = true;
-        if failure.is_none() {
-            self.scm.load = ScmLoad::Ready;
-            self.scm.snapshot = Some(ScmSnapshot {
-                root: self.cwd.clone(),
-                branch: Some("main".to_owned()),
-                head: "0000000".to_owned(),
-                has_commits: true,
-                ..ScmSnapshot::default()
-            });
-        }
-    }
-
-    /// A checkpoint note and status on the current workspace (sidebar and settings rows).
-    pub fn seed_checkpoint(&mut self, comment: &str, status: &str) {
-        let key = self.cwd.to_string_lossy().into_owned();
-        self.workspace_meta.insert(
-            key,
-            WorkspaceMeta {
-                comment: comment.into(),
-                status: status.into(),
-            },
-        );
-    }
-
-    /// `count` titled sessions (ids `s<N>-1`, the first `unread`) so the sidebar overflows, with
-    /// the session list scrolled `scroll` rows down.
-    pub fn seed_session_list(&mut self, count: usize, scroll: usize) {
-        for index in 0..count {
-            let mut session = Session {
-                id: format!("s{}-1", 900 + index),
-                parent_id: None,
-                title: format!("Overflow session {index} with a fairly long title to clip"),
-                badge: ((b'A' + (index % 26) as u8) as char).to_string(),
-                badge_color: (index % 5) as u8,
-                messages: Vec::new(),
-                updated: now_secs(),
-                unread: index == 0,
-            };
-            session
-                .messages
-                .push(Msg::user(format!("question {index}")));
-            self.sessions.push(session);
-        }
-        self.sidebar_scroll = scroll;
-        self.sync_open_tabs();
-    }
-
-    /// Mid-drag state through the real pointer handlers: a session tab is held; `to_edge`
-    /// carries it over the right edge of the main pane (a split preview), otherwise over the
-    /// first tab (a reorder preview).
-    pub fn seed_tab_drag(&mut self, to_edge: bool) {
-        while self.sessions.len() < 3 {
-            let index = self.sessions.len();
-            self.sessions.push(Session {
-                id: format!("s{}-1", 800 + index),
-                parent_id: None,
-                title: format!("Dragged session {index}"),
-                badge: ((b'A' + (index % 26) as u8) as char).to_string(),
-                badge_color: (index % 5) as u8,
-                messages: Vec::new(),
-                updated: now_secs(),
-                unread: false,
-            });
-        }
-        let ids: Vec<String> = self.sessions.iter().take(3).map(|s| s.id.clone()).collect();
-        self.seed_tabs(
-            ids.iter().cloned().map(TabKind::Session).collect(),
-            TabKind::Session(ids[2].clone()),
-        );
-        self.handle_pointer_down(520.0, 10.0, Some(format!("tab.session.{}", ids[2])));
-        if to_edge {
-            let widths = self.layout_widths();
-            let card_x = widths.rail + widths.sidebar;
-            let card_w = widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 };
-            let drop_x = card_x + card_w - 8.0;
-            let drop_y = lumen_core::layout::APP_HEADER_H + 120.0;
-            self.handle_pointer_move(drop_x, drop_y);
-        } else {
-            self.handle_pointer_move(380.0, 10.0);
-            self.set_hover(Some(format!("tab.session.{}", ids[0])));
-        }
     }
 
     /// A live PTY on screen: a scripted program prints fixed coloured text and stays alive.

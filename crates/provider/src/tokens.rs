@@ -67,10 +67,6 @@ impl CountKind {
             Self::Estimated => "estimated",
         }
     }
-
-    pub fn is_exact(self) -> bool {
-        self == Self::Exact
-    }
 }
 
 /// One token count with its provenance.
@@ -291,8 +287,6 @@ mod tests {
     fn count_kind_labels_and_error_display_are_stable() {
         assert_eq!(CountKind::Exact.label(), "exact");
         assert_eq!(CountKind::Estimated.label(), "estimated");
-        assert!(CountKind::Exact.is_exact());
-        assert!(!CountKind::Estimated.is_exact());
         assert_eq!(TokenEncoding::O200k.name(), "o200k_base");
         assert_eq!(TokenEncoding::Cl100k.name(), "cl100k_base");
         assert_eq!(TokenError::new("boom").to_string(), "boom");

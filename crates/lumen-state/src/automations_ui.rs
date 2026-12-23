@@ -97,17 +97,6 @@ pub const AUTOMATION_ZONES: [&str; 12] = [
     "Australia/Sydney",
 ];
 
-/// Weekday labels for the weekly preset (0 = Sunday).
-pub const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
 /// Editable fields of the editor that can take typed keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AutomationField {
@@ -394,10 +383,6 @@ impl State {
         &self.pages.automations.query
     }
 
-    pub fn automation_set_query(&mut self, query: &str) {
-        self.pages.automations.query = query.to_owned();
-    }
-
     /// Saved automations matching the page search query (name, schedule, workspace, prompt).
     pub fn automation_rows(&self) -> Vec<Automation> {
         let query = self.pages.automations.query.trim().to_lowercase();
@@ -507,27 +492,9 @@ impl State {
         }
     }
 
-    /// Set the time zone to any IANA region, not only the preset list.
-    pub fn automation_editor_set_timezone_raw(&mut self, zone: &str) {
-        if let Some(draft) = self.pages.automations.editor.as_mut() {
-            draft.timezone = zone.trim().to_owned();
-            draft.error = None;
-        }
-    }
-
     pub fn automation_editor_set_catchup(&mut self, catchup: CatchUp) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
             draft.catchup = catchup;
-            draft.error = None;
-        }
-    }
-
-    pub fn automation_editor_cycle_catchup(&mut self, delta: i32) {
-        const ALL: [CatchUp; 3] = [CatchUp::Skip, CatchUp::Once, CatchUp::All];
-        if let Some(draft) = self.pages.automations.editor.as_mut() {
-            let current = ALL.iter().position(|c| *c == draft.catchup).unwrap_or(0) as i32;
-            let next = (current + delta).rem_euclid(3) as usize;
-            draft.catchup = ALL[next];
             draft.error = None;
         }
     }

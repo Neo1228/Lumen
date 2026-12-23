@@ -591,12 +591,6 @@ impl State {
         }
     }
 
-    /// True while a Cmd-click opened the press in progress (chat links open on Cmd-click).
-    #[must_use]
-    pub fn cmd_click_held(&self) -> bool {
-        self.tools.cmd_click
-    }
-
     /// Record the scroll position the view resolved for a reveal (find hit or message
     /// navigation): `scroll_up` is the distance from the bottom the frame drew. The view only
     /// borrows the state, so the position is stored as the anchored scroll compensation the
@@ -1029,14 +1023,6 @@ impl State {
     }
 }
 
-/// `@path` mention in the active session's draft (test/read helper).
-pub fn draft_mentions(draft: &str) -> Vec<String> {
-    mention_spans(draft)
-        .into_iter()
-        .map(|(start, end)| draft[start + 1..end].to_owned())
-        .collect()
-}
-
 fn percent_decode(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1073,10 +1059,6 @@ mod tests {
         assert_eq!(mention_spans("@a.txt\n@b.rs"), vec![(0, 6), (7, 12)]);
         assert!(mention_spans("mail me at a@b.com").is_empty());
         assert!(mention_spans("just @").is_empty());
-        assert_eq!(
-            draft_mentions("@src/lib.rs please"),
-            vec!["src/lib.rs".to_owned()]
-        );
     }
 
     #[test]

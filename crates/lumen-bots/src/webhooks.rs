@@ -33,15 +33,6 @@ pub fn new_hook_id() -> String {
     crate::ids::new_id("wh")
 }
 
-/// A new random signing secret: 256 bits from the operating system's CSPRNG, hex encoded.
-#[must_use]
-pub fn new_secret() -> String {
-    use rand::Rng as _;
-    let mut bytes = [0_u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    lumen_common::hash::hex_encode(&bytes)
-}
-
 /// The inbox file for a bots directory.
 #[must_use]
 pub fn inbox_path(bots_root: &Path) -> PathBuf {

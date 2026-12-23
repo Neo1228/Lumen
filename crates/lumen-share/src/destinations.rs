@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::bundle::{BundleKind, PackedBundle, validate_name};
+use crate::bundle::{PackedBundle, validate_name};
 use crate::error::ShareError;
 use crate::sigv4::{
     Credentials, PresignRequest, SignRequest, format_timestamp, presign_url, sign_request,
@@ -359,32 +359,7 @@ pub struct S3Destination {
     pub config: S3Config,
 }
 
-impl S3Destination {
-    /// Presigned PUT URL for a new object key (recipient can upload without credentials).
-    pub fn presign_put(&self, key: &str, now: u64) -> Result<String, ShareError> {
-        let endpoint = Endpoint::parse(&self.config.endpoint)?;
-        validate_bucket(&self.config.bucket)?;
-        let path = endpoint.object_path(&self.config.bucket, key);
-        let expires = self
-            .config
-            .expiry_secs
-            .unwrap_or(7 * 86_400)
-            .clamp(1, 604_800);
-        let timestamp = format_timestamp(now);
-        Ok(presign_url(&PresignRequest {
-            method: "PUT",
-            scheme: endpoint.scheme(),
-            host: &endpoint.host_header(),
-            path: &path,
-            timestamp: &timestamp,
-            expires_secs: expires,
-            region: &self.config.region,
-            service: "s3",
-            credentials: &self.credentials(),
-            extra_headers: Vec::new(),
-        }))
-    }
-}
+impl S3Destination {}
 
 impl ShareDestination for S3Destination {
     fn publish(&self, bundle: &PackedBundle, now: u64) -> Result<Published, ShareError> {
@@ -788,19 +763,10 @@ pub fn publish_and_record(
     Ok(link)
 }
 
-/// Whether a bundle kind can use the companion link destination.
-#[must_use]
-pub fn supports_companion(kind: BundleKind) -> bool {
-    matches!(
-        kind,
-        BundleKind::Session | BundleKind::Artifact | BundleKind::Skills | BundleKind::Workspace
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundle::{BundleFile, BundleMeta, pack_redacted};
+    use crate::bundle::{BundleFile, BundleKind, BundleMeta, pack_redacted};
     use std::io::Write;
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};

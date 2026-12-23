@@ -112,30 +112,7 @@ pub struct SessionMeta {
     pub tokens: u64,
 }
 
-impl SessionMeta {
-    /// Normalised lowercase cwd for workspace comparisons.
-    pub fn cwd_text(&self) -> String {
-        self.cwd
-            .as_ref()
-            .map(|path| path.to_string_lossy().to_lowercase())
-            .unwrap_or_default()
-    }
-
-    /// Whether the session belongs to `workspace` (exact directory or a child of it).
-    pub fn in_workspace(&self, workspace: &std::path::Path) -> bool {
-        let Some(cwd) = &self.cwd else {
-            return false;
-        };
-        let ws = workspace.to_string_lossy();
-        let cwd = cwd.to_string_lossy();
-        let ws = ws.trim_end_matches(['/', '\\']);
-        let cwd_trimmed = cwd.trim_end_matches(['/', '\\']);
-        cwd_trimmed == ws
-            || cwd_trimmed
-                .strip_prefix(ws)
-                .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('\\'))
-    }
-}
+impl SessionMeta {}
 
 /// Bounds applied to every scan and transcript read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

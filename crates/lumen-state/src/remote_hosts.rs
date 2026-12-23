@@ -1049,28 +1049,6 @@ impl State {
         }
     }
 
-    /// Refresh the workspace list from host `index`.
-    pub fn settings_remote_refresh_workspaces(&mut self, index: usize) {
-        self.remote_run(
-            index,
-            None,
-            REMOTE_ACTION_DEADLINE,
-            |worker| {
-                let reply = worker.call("list_workspaces", json!({}), REMOTE_TIMEOUT, true)?;
-                Ok((
-                    reply.get("root").and_then(Value::as_str).map(str::to_owned),
-                    parse_workspaces(&reply),
-                ))
-            },
-            move |state, (root, workspaces)| {
-                if let Some(session) = state.settings_ui.remote.session_mut(index) {
-                    session.root = root;
-                    session.workspaces = workspaces;
-                }
-            },
-        );
-    }
-
     /// Open remote workspace `path` on host `index`: switch the remote session there and load its
     /// file tree.
     pub fn settings_remote_open_workspace(&mut self, index: usize, path: &str) {

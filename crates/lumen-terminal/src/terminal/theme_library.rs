@@ -3,7 +3,7 @@
 //! Each scheme stores its background, foreground and eight normal ANSI colours as
 //! `0xRRGGBB` data; the eight bright slots derive by mixing 25% toward white.
 
-use super::cells::{DefaultColors, Rgb8};
+use super::cells::Rgb8;
 use super::palette::TerminalColors;
 
 /// One bundled scheme.
@@ -89,15 +89,6 @@ impl BundledScheme {
             foreground: self.foreground,
             background: self.background,
             ansi: self.ansi(),
-        }
-    }
-
-    /// Default foreground/background for OSC 10/11 answers.
-    #[must_use]
-    pub const fn default_colors(&self) -> DefaultColors {
-        DefaultColors {
-            foreground: self.foreground,
-            background: self.background,
         }
     }
 }

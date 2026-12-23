@@ -356,12 +356,6 @@ fn fetch_mr(cwd: &Path, iid: &str) -> Result<RawMr, IntegrationsError> {
         .map_err(IntegrationsError::from)
 }
 
-/// View a single merge request by IID, URL or source branch.
-pub fn gitlab_pr_view(cwd: &Path, selector: &str) -> Result<PrStatus, IntegrationsError> {
-    let iid = resolve_mr_iid(cwd, selector)?;
-    Ok(PrStatus::from(fetch_mr(cwd, &iid)?))
-}
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct RawNote {
@@ -726,15 +720,6 @@ pub fn gitlab_issues_filtered(
         .into_iter()
         .map(IssueItem::from)
         .collect())
-}
-
-/// List repository issues (open only).
-pub fn gitlab_issues(
-    cwd: &Path,
-    limit: usize,
-    query: Option<&str>,
-) -> Result<Vec<IssueItem>, IntegrationsError> {
-    gitlab_issues_filtered(cwd, limit, "open", query)
 }
 
 /// Create a repository issue with `glab issue create`.

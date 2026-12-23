@@ -586,19 +586,6 @@ impl State {
         }
     }
 
-    /// Select every file of a section.
-    pub fn scm_select_area(&mut self, area: ScmArea) {
-        let keys: Vec<String> = self
-            .scm
-            .snapshot
-            .iter()
-            .flat_map(|s| s.entries.iter())
-            .filter(|e| e.area == area)
-            .map(|e| Self::selection_key(e.area, &e.path))
-            .collect();
-        self.scm.depth.selection.extend(keys);
-    }
-
     pub fn scm_select_clear(&mut self) {
         self.scm.depth.selection.clear();
         self.scm.depth.anchor = None;

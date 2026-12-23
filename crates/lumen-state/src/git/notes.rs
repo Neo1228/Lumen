@@ -92,11 +92,6 @@ impl ReviewNote {
     pub fn last_line(&self) -> u32 {
         if self.is_range() { self.end } else { self.line }
     }
-
-    /// The quoted code, line by line.
-    pub fn quote_lines(&self) -> Vec<&str> {
-        self.quote.lines().collect()
-    }
 }
 
 /// Why review notes could not be saved.
@@ -494,19 +489,6 @@ impl State {
         if let Some(note) = self.scm.notes.items.iter_mut().find(|note| note.id == id) {
             note.resolved = !note.resolved;
         }
-        self.notes_save();
-    }
-
-    /// Drop every note on one file.
-    pub fn note_clear_file(&mut self, path: &str) {
-        self.scm.notes.items.retain(|n| n.path != path);
-        self.diff_rebuild();
-        self.notes_save();
-    }
-
-    pub fn notes_clear_all(&mut self) {
-        self.scm.notes.items.clear();
-        self.diff_rebuild();
         self.notes_save();
     }
 

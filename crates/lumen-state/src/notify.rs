@@ -190,10 +190,6 @@ pub struct Toast {
 }
 
 impl Toast {
-    pub fn has_open_target(&self) -> bool {
-        !self.session_id.is_empty()
-    }
-
     pub fn is_expired(&self, now: Instant) -> bool {
         self.expires_at.is_some_and(|at| at <= now)
     }
@@ -398,11 +394,6 @@ impl State {
         self.notify.window_focused
     }
 
-    /// Frame used when the host does not report focus yet (tests, headless).
-    pub fn notify_window_focused(&self) -> bool {
-        self.notify.window_focused
-    }
-
     /// Pin the wall-clock minutes used by quiet hours (view and state tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_notify_clock_minutes(&mut self, minutes: Option<u16>) {
@@ -423,11 +414,6 @@ impl State {
         let prefs = &self.settings_ui.prefs;
         prefs.quiet_hours
             && minutes_in_quiet_window(prefs.quiet_start, prefs.quiet_end, self.local_minutes_now())
-    }
-
-    /// Whether manual do-not-disturb is on.
-    pub fn dnd_active(&self) -> bool {
-        self.settings_ui.prefs.dnd
     }
 
     /// Decide whether a desktop banner for `kind` from `cwd` would be shown. `force_focus`
@@ -468,11 +454,6 @@ impl State {
             sound: blocked.is_none() && sound_choice,
             blocked,
         }
-    }
-
-    /// Delivery decision for an event kind against the active workspace.
-    pub fn notification_delivery_for(&self, kind: &str) -> DeliveryDecision {
-        self.delivery_decision(kind, &self.cwd, false)
     }
 
     /// Sound choice for `kind` when a delivered banner should play one.
@@ -888,11 +869,6 @@ impl State {
         }
     }
 
-    /// Clear the Activity detail selection.
-    pub fn clear_inbox_selection(&mut self) {
-        self.notify.inbox_selected = None;
-    }
-
     /// Clear the Activity filter search field.
     pub fn inbox_clear_search(&mut self) {
         self.settings_set_text(crate::SettingsField::InboxSearch, "");
@@ -947,13 +923,6 @@ impl State {
             .enumerate()
             .filter(|(_, entry)| filter.matches(entry))
             .collect()
-    }
-
-    pub fn inbox_filter_count(&self, filter: InboxFilter) -> usize {
-        self.inbox
-            .iter()
-            .filter(|entry| filter.matches(entry))
-            .count()
     }
 
     /// Remove every read entry; returns how many were removed.

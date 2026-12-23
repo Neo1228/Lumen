@@ -2151,11 +2151,6 @@ impl State {
             .map(|(_, text)| text.clone())
     }
 
-    /// Every inline value of the open file: zero-based line and its `name = value` text.
-    pub fn editor_inline_values(&self) -> Vec<(usize, String)> {
-        self.tools.debug.inline_values.clone()
-    }
-
     /// Recompute the inline local values of the stopped frame in the open file. Values come
     /// from the Locals scope the adapter answered for the current stack frame; each is placed
     /// at the last line up to the stop where the variable is assigned.

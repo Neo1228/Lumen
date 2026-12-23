@@ -38,7 +38,7 @@ pub use self::hook_server::{
 };
 pub use self::install::{
     ConfigStyle, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install, install_all,
-    installer_spec, installer_specs, remove, remove_all, status, status_all, user_home,
+    installer_spec, remove, remove_all, status, status_all, user_home,
 };
 pub use self::model::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
@@ -47,12 +47,10 @@ pub use self::model::{
     SubagentRow,
 };
 pub use self::normalize::normalize_hook;
-pub use self::presence::{
-    ForegroundProcess, agent_from_argv, foreground_agent, foreground_process,
-};
+pub use self::presence::{ForegroundProcess, agent_from_argv, foreground_process};
 pub use self::scripts::{
     AGENT_HOOKS_DIR, ENDPOINT_FILE, HookIngress, SCRIPTS_DIR, SPOOL_DIR, agent_hooks_dir,
-    endpoint_path, hook_command, posix_script, script_path, spool_dir, spool_files, windows_script,
+    endpoint_path, hook_command, posix_script, script_path, spool_dir, windows_script,
     write_endpoint_file, write_hook_script,
 };
 pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
@@ -177,19 +175,6 @@ impl State {
         self.settings_ui.prefs.agent_status_hooks_consented
     }
 
-    pub fn agent_status_install_statuses(&self) -> &[InstallStatus] {
-        &self.agent_status.install_statuses
-    }
-
-    /// Re-read install status for every managed agent under the user's home.
-    pub fn agent_status_refresh_statuses(&mut self) {
-        let Some(home) = user_home() else {
-            self.agent_status.install_statuses.clear();
-            return;
-        };
-        self.agent_status.install_statuses = status_all(&home, &self.data_dir);
-    }
-
     /// True while the explicit consent dialog waits for the user.
     pub fn agent_status_consent_pending(&self) -> bool {
         self.agent_status.consent_pending
@@ -244,15 +229,6 @@ impl State {
             self.status = crate::StatusMessage::info(crate::i18n::tr(
                 "state.msg.agent_status_hooks_disabled",
             ));
-        }
-    }
-
-    /// Open the consent prompt before any third-party config file is written.
-    pub fn agent_status_request_hooks(&mut self) {
-        if self.agent_status_hooks_consented() {
-            let _ = self.agent_status_enable_hooks(None);
-        } else {
-            self.agent_status.consent_pending = true;
         }
     }
 

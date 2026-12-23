@@ -343,10 +343,4 @@ pub mod motion {
         stiffness: 400.0,
         damping: 40.0,
     };
-
-    /// Slower and softer.
-    pub const GENTLE: Motion = Motion {
-        stiffness: 220.0,
-        damping: 28.0,
-    };
 }

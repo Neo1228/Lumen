@@ -270,12 +270,6 @@ impl State {
         });
     }
 
-    /// Whether the folder at workspace-relative `rel` (`""` for the root) has more entries
-    /// than the pages loaded so far.
-    pub fn dir_has_more(&self, rel: &str) -> bool {
-        self.tree.dir_more.contains(rel.trim_matches('/'))
-    }
-
     /// Scan a folder again after its listing failed.
     pub fn retry_dir_scan(&mut self, rel: &str) {
         let rel = rel.trim_matches('/').to_owned();
