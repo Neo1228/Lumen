@@ -64,6 +64,15 @@ impl State {
         }
     }
 
+    /// Behave like a machine where a model is connected, whatever this one has: the bundled
+    /// model list is offered and one gateway model is selected.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assume_connected(&mut self) {
+        self.scene_fixed = true;
+        "opengateway".clone_into(&mut self.provider);
+        "deepseek/deepseek-v4.1-flash-eco".clone_into(&mut self.model);
+    }
+
     /// Behave like a machine with no CLI, key or local server, whatever this one has.
     #[cfg(any(test, feature = "test-support"))]
     pub fn forget_connections(&mut self) {

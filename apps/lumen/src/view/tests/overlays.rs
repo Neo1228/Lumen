@@ -80,6 +80,7 @@ fn context_menu_rows_show_keymap_shortcut_labels() {
 fn model_popover_carries_search_groups_rail_and_effort_slider() {
     let dir = temp_dir("modelpop");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.assume_connected();
     state.select_center_chat();
     state.set_picker(PickerKind::Models);
     let text = tree(state, 1512.0, 948.0);
