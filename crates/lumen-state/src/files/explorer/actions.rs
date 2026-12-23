@@ -107,6 +107,10 @@ impl State {
             };
             if current && !items.is_empty() {
                 let count = items.len();
+                // Undo cannot take files back out of the Recycle Bin, so do not offer it there.
+                let recycled = items
+                    .iter()
+                    .any(|item| item.in_trash == crate::os_ui::recycle_bin());
                 self.push_file_op(FileOp::Trashed { items });
                 self.tree
                     .explorer
@@ -114,7 +118,15 @@ impl State {
                     .retain(|path| !requested.iter().any(|removed| removed == path));
                 self.tree.explorer.cursor = self.tree.explorer.selected.last().cloned();
                 self.refresh_files();
-                let done = if count == 1 {
+                let done = if recycled {
+                    crate::i18n::tr_args(
+                        "platform.files.moved_to_recycle_bin",
+                        &[(
+                            "target",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&requested.join(", "))),
+                        )],
+                    )
+                } else if count == 1 {
                     crate::i18n::tr_args(
                         "state.msg.moved_path_to_the_trash_undo_with_hint",
                         &[

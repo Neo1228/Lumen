@@ -746,8 +746,14 @@ mod tests {
         let dir = TestDir::new("repo-archive");
         let data = dir.join("data");
         let root = root(&dir);
+        // The script runs in the platform shell: `sh`, or `cmd` on Windows.
+        let script = if cfg!(windows) {
+            "type nul > archived & echo nope >&2 & exit 3"
+        } else {
+            "touch archived; echo nope >&2; exit 3"
+        };
         let settings = RepoSettings {
-            archive_script: "touch archived; echo nope >&2; exit 3".into(),
+            archive_script: script.into(),
             ..RepoSettings::default()
         };
         assert_eq!(save(&root, &settings), Ok(()));

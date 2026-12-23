@@ -4,7 +4,7 @@
 //! `$data_dir/automations.runs.jsonl` (append-only run history). The schedule
 //! matcher intentionally avoids extra dependencies: preset schedules expand to
 //! 5-field cron strings evaluated in UTC, a fixed offset (`TZ=+09:00`) or an IANA region
-//! (`TZ=America/New_York`, daylight saving followed, read from the system tz database), with a
+//! (`TZ=America/New_York`, daylight saving followed, read from the system or embedded tz database), with a
 //! per-schedule missed-run policy (`CATCHUP=skip|once|all`).
 //!
 //! Concerns: `store` definitions and selectors, `schedule` grammar, firing rule and due-checks,

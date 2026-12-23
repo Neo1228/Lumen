@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use lumen_platform::ipc::{Cap, Client};
-use lumen_platform::testing::{Entry, FakeServer, Route, tar_gz};
+use lumen_platform::testing::{Entry, FakeServer, Route, tar_gz, zip};
 use serde_json::json;
 
 use crate::{State, UpdateStage, UpdateStatus};
@@ -37,6 +37,10 @@ fn host_asset(version: &str) -> String {
 }
 
 fn payload() -> Vec<u8> {
+    // Windows ships a `.zip` holding `lumen.exe`; the others a tarball.
+    if cfg!(windows) {
+        return zip(&[("lumen.exe", b"bin", false)]);
+    }
     tar_gz(&[
         Entry("Lumen.app/", b"", b'5', 0o755),
         Entry("Lumen.app/Contents/MacOS/lumen", b"bin", b'0', 0o755),

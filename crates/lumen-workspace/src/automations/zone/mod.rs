@@ -1,8 +1,8 @@
 //! Time zones for schedules: a fixed UTC offset (`+09:00`) or an IANA region (`America/New_York`)
 //! read from the system tz database (TZif, RFC 8536) with the POSIX footer for years past the table.
 //!
-//! Only the system database is read; nothing is vendored. A host without one (stock Windows) can
-//! still use UTC and fixed offsets, and gets a precise error naming the directories searched.
+//! Unix hosts read the system database. Windows ships none, so there the copy embedded by
+//! `jiff-tzdb` answers for every name `$TZDIR` does not.
 
 pub(super) mod civil;
 mod posix;
@@ -18,6 +18,10 @@ use tzif::LocalType;
 const MAX_ZONE_FILE_BYTES: u64 = 256 * 1024;
 const MAX_NAME_LEN: usize = 64;
 /// Where the tz database lives, after `$TZDIR`.
+#[cfg(windows)]
+const SEARCH_DIRS: [&str; 0] = [];
+/// Where the tz database lives, after `$TZDIR`.
+#[cfg(not(windows))]
 const SEARCH_DIRS: [&str; 4] = [
     "/usr/share/zoneinfo",
     "/usr/lib/zoneinfo",
@@ -206,6 +210,14 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
+/// `name` from the embedded database; `None` when it has no such zone. Compiled into tests on
+/// every host so the data and the parser are checked together.
+#[cfg(any(windows, test))]
+fn bundled_zone(name: &str) -> Option<Result<Zone, String>> {
+    let (_, bytes) = jiff_tzdb::get(name)?;
+    Some(Zone::from_tzif(bytes).map_err(|err| format!("time zone '{name}': {err}")))
+}
+
 fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::var_os(lumen_core::env::TZDIR).filter(|dir| !dir.is_empty()) {
@@ -228,11 +240,15 @@ fn read_zone(name: &str) -> Result<Zone, String> {
             .map_err(|err| format!("cannot read time zone '{name}': {err}"))?;
         return Zone::from_tzif(&bytes).map_err(|err| format!("time zone '{name}': {err}"));
     }
-    let searched = dirs
-        .iter()
-        .map(|dir| dir.display().to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
+    #[cfg(windows)]
+    if let Some(zone) = bundled_zone(name) {
+        return zone;
+    }
+    let mut searched: Vec<String> = dirs.iter().map(|dir| dir.display().to_string()).collect();
+    if cfg!(windows) {
+        searched.push("the built-in database".to_string());
+    }
+    let searched = searched.join(", ");
     Err(format!(
         "unknown time zone '{name}' (not found in the tz database: {searched}); \
          use a UTC offset such as TZ=+09:00 if the host has none"
