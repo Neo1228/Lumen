@@ -67,6 +67,9 @@ store-failure-output = true
 [profile.ci-windows]
 inherits = "ci"
 global-timeout = "20m"
+# A test may end while a background `git` is still reading. Hosted Windows needs seconds to start
+# and end one, so wait longer there; a process that stays alive (a server, a hang) still fails.
+leak-timeout = { period = "20s", result = "fail" }
 
 [profile.ci-windows.junit]
 path = "junit.xml"
