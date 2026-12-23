@@ -115,7 +115,7 @@ impl State {
         };
         change(room);
         if self.bots.room_store.save(&rooms).is_err() {
-            self.workflow_note("Cannot save the room", "방을 저장할 수 없습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.cannot_save_the_room"));
             return false;
         }
         self.bots.rooms = rooms;
@@ -219,10 +219,10 @@ impl State {
                 self.bots_select_item(Some(&id));
             }
             Ok(false) => {}
-            Err(problem) => self.workflow_note(
-                &format!("Cannot save the item: {problem}"),
-                &format!("항목을 저장할 수 없습니다: {problem}"),
-            ),
+            Err(problem) => self.settings_note(crate::i18n::tr_with(
+                "korean.msg.cannot_save_the_item",
+                &[("problem", &problem)],
+            )),
         }
     }
 
@@ -231,6 +231,7 @@ impl State {
         note: &str,
         change: impl FnOnce(&ItemsBoard<'_>, &str, u64) -> Result<bool, String>,
     ) -> bool {
+        let note = &crate::i18n::tr_source(note);
         let (Some(bot), Some(id)) = (self.bots.selected_bot().cloned(), self.bots_selected_item())
         else {
             return false;
@@ -252,10 +253,10 @@ impl State {
             }
             Ok(false) => false,
             Err(problem) => {
-                self.workflow_note(
-                    &format!("Cannot change the item: {problem}"),
-                    &format!("항목을 바꿀 수 없습니다: {problem}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.cannot_change_the_item",
+                    &[("problem", &problem)],
+                ));
                 false
             }
         }

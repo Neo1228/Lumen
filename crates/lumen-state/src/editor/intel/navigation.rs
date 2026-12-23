@@ -32,6 +32,7 @@ impl State {
         what: &str,
         supported: impl Fn(&ServerCaps) -> bool,
     ) -> Option<PathBuf> {
+        let what = &crate::i18n::tr_source(what);
         let Some(path) = self.editor_abs_path() else {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));

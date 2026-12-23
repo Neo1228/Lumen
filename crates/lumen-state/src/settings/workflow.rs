@@ -382,16 +382,6 @@ impl State {
         self.settings_note(text.to_owned());
     }
 
-    /// Status text in the interface language.
-    pub(crate) fn workflow_note(&mut self, en: &str, ko: &str) {
-        let text = if self.lang() == crate::Language::En {
-            en
-        } else {
-            ko
-        };
-        self.settings_note(text);
-    }
-
     // Tasks
 
     /// Start the Tasks page and pull request page on the saved defaults. Runs before the first
@@ -479,10 +469,7 @@ impl State {
         if raw.is_empty() {
             self.settings_ui.workflow.browser_home.clear();
             self.save_workflow();
-            self.workflow_note(
-                "Browser home page cleared",
-                "브라우저 홈페이지를 지웠습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_cleared"));
             return;
         }
         match crate::browser::normalize_address(&raw) {
@@ -490,10 +477,7 @@ impl State {
                 self.settings_set_text(SettingsField::BrowserHome, &url);
                 self.settings_ui.workflow.browser_home = url;
                 self.save_workflow();
-                self.workflow_note(
-                    "Browser home page saved",
-                    "브라우저 홈페이지를 저장했습니다",
-                );
+                self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_saved"));
             }
             Err(err) => {
                 self.status = StatusMessage::error(err);
@@ -536,14 +520,11 @@ impl State {
             .trim()
             .to_owned();
         if command.is_empty() {
-            self.workflow_note("Enter a command to save", "저장할 명령을 입력하세요");
+            self.settings_note(crate::i18n::tr("korean.msg.enter_a_command_to_save"));
             return;
         }
         if self.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
-            self.workflow_note(
-                "The quick command list is full",
-                "빠른 명령 목록이 가득 찼습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.the_quick_command_list_is_full"));
             return;
         }
         let before = self.nav.quick.commands.len();
@@ -557,7 +538,7 @@ impl State {
         if self.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
             self.settings_set_text(SettingsField::QuickCommand, "");
-            self.workflow_note("Quick command saved", "빠른 명령을 저장했습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.quick_command_saved"));
         }
     }
 
@@ -757,7 +738,7 @@ impl State {
                 .insert(id, args);
         }
         self.save_workflow();
-        self.settings_note("Source Control AI recipe saved");
+        self.settings_note(crate::i18n::tr("korean.msg.source_control_ai_recipe_saved"));
     }
 
     pub fn settings_reset_sc_ai_recipe(&mut self) {
@@ -769,7 +750,7 @@ impl State {
         self.settings_ui.workflow.source_control_ai_args.remove(&id);
         self.save_workflow();
         self.sc_ai_sync_fields();
-        self.settings_note("Source Control AI recipe reset");
+        self.settings_note(crate::i18n::tr("korean.msg.source_control_ai_recipe_reset"));
     }
 
     pub fn settings_set_pr_use_template(&mut self, on: bool) {
@@ -842,7 +823,7 @@ impl State {
             .collect();
         self.settings_ui.workflow.commit_prompt = prompt;
         self.save_workflow();
-        self.workflow_note("Commit prompt saved", "커밋 프롬프트를 저장했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.commit_prompt_saved"));
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
@@ -861,7 +842,7 @@ impl State {
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&format!("{raw}x")).is_ok() {
             self.settings_ui.workflow.branch_prefix = raw;
             self.save_workflow();
-            self.workflow_note("Branch prefix saved", "브랜치 접두사를 저장했습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.branch_prefix_saved"));
         } else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_prefix"));
@@ -879,7 +860,7 @@ impl State {
             .collect();
         self.settings_ui.workflow.commit_hint = hint;
         self.save_workflow();
-        self.workflow_note("Commit instructions saved", "커밋 지침을 저장했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.commit_instructions_saved"));
     }
 
     /// Run the background fetch when its interval has passed. True when it started one.

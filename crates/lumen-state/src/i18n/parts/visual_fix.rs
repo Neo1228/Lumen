@@ -93,8 +93,6 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "New browser profile", ko: "새 브라우저 프로필", zh: "新建浏览器配置文件", zh_hant: "新增瀏覽器設定檔", ja: "新しいブラウザプロファイル", es: "Nuevo perfil de navegador", fr: "Nouveau profil de navigateur", pt: "Novo perfil do navegador", ru: "Новый профиль браузера", tr: "Yeni tarayıcı profili", de: "Neues Browserprofil"),
     msg!("visual_fix.context.input_budget",
         en: "Input budget", ko: "입력 한도", zh: "输入预算", zh_hant: "輸入預算", ja: "入力上限", es: "Presupuesto de entrada", fr: "Budget d’entrée", pt: "Orçamento de entrada", ru: "Лимит ввода", tr: "Girdi bütçesi", de: "Eingabebudget"),
-    msg!("visual_fix.context.memory_files",
-        en: "Memory files", ko: "메모리 파일", zh: "记忆文件", zh_hant: "記憶檔案", ja: "メモリファイル", es: "Archivos de memoria", fr: "Fichiers de mémoire", pt: "Arquivos de memória", ru: "Файлы памяти", tr: "Bellek dosyaları", de: "Speicherdateien"),
     msg!("visual_fix.context.used",
         en: "Context used", ko: "사용한 컨텍스트", zh: "已用上下文", zh_hant: "已用脈絡", ja: "使用済みコンテキスト", es: "Contexto usado", fr: "Contexte utilisé", pt: "Contexto usado", ru: "Использовано контекста", tr: "Kullanılan bağlam", de: "Verwendeter Kontext"),
     msg!("visual_fix.inbox.agent_finished",

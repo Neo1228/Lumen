@@ -515,13 +515,13 @@ impl State {
             )
         });
         let volume = self.settings_ui.prefs.notification_volume;
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let _ = deliver_desktop(&title, &body, None);
             if let Some(path) = sound_file {
                 crate::os::play_sound_blocking(&path, volume);
             }
             running.fetch_sub(1, Ordering::SeqCst);
-        });
+        }));
     }
 
     /// Play the chosen notification sound on this host (used by the status test action).
@@ -916,10 +916,10 @@ impl State {
             .map(|entry| entry.title.clone())
             .unwrap_or_default();
         if !title.is_empty() {
-            self.workflow_note(
-                &format!("Reply sent: {text}"),
-                &format!("답장을 보냈습니다: {text}"),
-            );
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.reply_sent",
+                &[("text", &text)],
+            ));
         }
     }
 
@@ -1021,7 +1021,10 @@ fn describe_last_delivery(last: &LastDelivery) -> String {
     let outcome = if last.delivered {
         "sent".to_owned()
     } else if let Some(block) = last.blocked {
-        format!("suppressed · {}", block.label())
+        crate::i18n::tr_with(
+            "korean.msg.suppressed",
+            &[("reason", &crate::i18n::tr_source(block.label()))],
+        )
     } else {
         "suppressed".to_owned()
     };

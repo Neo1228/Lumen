@@ -386,9 +386,9 @@ impl State {
             None => match messages_from_store(self, id) {
                 Some(messages) => (messages, None),
                 None => {
-                    self.status = StatusMessage::error(format!(
-                        "The transcript of \"{}\" could not be read back; it was not changed on disk",
-                        self.sessions[index].title
+                    self.status = StatusMessage::error(crate::i18n::tr_with(
+                        "korean.msg.the_transcript_of_could_not_be_read_back",
+                        &[("a1", &(self.sessions[index].title))],
                     ));
                     return true;
                 }

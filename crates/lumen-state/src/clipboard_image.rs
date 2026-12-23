@@ -188,9 +188,12 @@ fn export(program: &PasteProgram) -> Result<Option<Vec<u8>>, String> {
         let _ = fs::remove_file(&path);
         Some(path)
     };
-    let output = command
-        .output()
-        .map_err(|err| format!("clipboard tool failed to start: {err}"))?;
+    let output = command.output().map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.clipboard_tool_failed_to_start",
+            &[("err", &err)],
+        )
+    })?;
     if !output.status.success() {
         return Ok(None);
     }
@@ -257,7 +260,9 @@ impl State {
                 "state.msg.no_tool_install_one_for_image_paste_or_attach_an_image_file",
                 &[(
                     "NO_TOOL",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&NO_TOOL)),
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
+                        NO_TOOL,
+                    ))),
                 )],
             ));
             return;
@@ -265,9 +270,9 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-clipboard-image".to_string())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = tx.send(export(&program));
-            });
+            }));
         if spawned.is_err() {
             self.status = StatusMessage::error(crate::i18n::tr(
                 "state.msg.could_not_start_clipboard_image_reader",

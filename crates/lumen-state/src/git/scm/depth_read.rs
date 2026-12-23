@@ -232,8 +232,8 @@ pub(crate) fn read_detail(
         timeout,
     )
     .map_err(|e| e.to_string())?;
-    let (full, author, email, time, message) =
-        parse_detail_header(&head).ok_or_else(|| "unreadable commit".to_owned())?;
+    let (full, author, email, time, message) = parse_detail_header(&head)
+        .ok_or_else(|| crate::i18n::tr("korean.msg.unreadable_commit"))?;
     let base = [
         "diff-tree",
         "--no-commit-id",

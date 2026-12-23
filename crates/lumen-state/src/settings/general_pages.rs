@@ -341,8 +341,9 @@ impl State {
     /// Save the workspace folder. Empty restores the default layout beside the repository.
     pub fn set_workspace_dir(&mut self, text: &str) {
         let Some(dir) = placement::normalize_dir(text) else {
-            self.settings_ui.general_pages.error =
-                Some("The folder has characters a path cannot hold".to_owned());
+            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+                "korean.msg.the_folder_has_characters_a_path_cannot",
+            ));
             return;
         };
         self.settings_ui.general_pages.error = None;
@@ -358,8 +359,9 @@ impl State {
             && base.exists()
             && !base.is_dir()
         {
-            self.settings_ui.general_pages.error =
-                Some("That path is a file, not a folder".to_owned());
+            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+                "korean.msg.that_path_is_a_file_not_a_folder",
+            ));
             return;
         }
         self.settings_ui.general_file.workspace_dir = dir;
@@ -476,11 +478,13 @@ impl State {
                 self.settings_set_text(SettingsField::WorktreeRoot, "");
                 None
             }
-            AddOutcome::Duplicate => Some("That folder is already listed".to_owned()),
-            AddOutcome::Invalid => Some("Use an absolute folder path".to_owned()),
-            AddOutcome::Limit => Some(format!(
-                "At most {} folders can be added",
-                worktree_sources::MAX_CUSTOM_SOURCES
+            AddOutcome::Duplicate => {
+                Some(crate::i18n::tr("korean.msg.that_folder_is_already_listed"))
+            }
+            AddOutcome::Invalid => Some(crate::i18n::tr("korean.msg.use_an_absolute_folder_path")),
+            AddOutcome::Limit => Some(crate::i18n::tr_with(
+                "korean.msg.at_most_folders_can_be_added",
+                &[("a1", &worktree_sources::MAX_CUSTOM_SOURCES)],
             )),
         };
     }
@@ -659,8 +663,9 @@ impl State {
         } else if draft && open_in::complete(&edited) && apps.len() < open_in::MAX_APPS {
             apps.push(edited);
         } else if draft {
-            self.settings_ui.general_pages.error =
-                Some("An app needs a menu label and a terminal command".to_owned());
+            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+                "korean.msg.an_app_needs_a_menu_label_and_a_terminal",
+            ));
         }
         self.settings_ui.general_pages.editing_app = None;
         self.settings_ui.custom_draft = None;
@@ -785,9 +790,9 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = tx.send(run_folder_chooser(command));
-            });
+            }));
         if spawned.is_ok() {
             self.settings_ui.general_pages.picker = Some((field, rx));
         }

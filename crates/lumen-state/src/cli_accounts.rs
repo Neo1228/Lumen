@@ -428,7 +428,7 @@ impl State {
         ));
         let mut args: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
         args.extend(row.spec.login.iter().skip(1).map(|arg| (*arg).to_owned()));
-        let title = format!("{} sign in", kind.label());
+        let title = crate::i18n::tr_with("korean.msg.sign_in", &[("a1", &kind.label())]);
         self.agent_launch.failure = None;
         if self
             .open_terminal_program(&program, &args, &env, &title)

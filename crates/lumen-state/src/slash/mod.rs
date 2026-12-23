@@ -60,8 +60,9 @@ impl State {
                 match expanded {
                     Ok(prompt) => {
                         if self.command_is_disabled(command) {
-                            self.push_system(format!(
-                                "Command {command} is disabled on the Skills page; enable it there first."
+                            self.push_system(crate::i18n::tr_with(
+                                "korean.msg.command_is_disabled_on_the_skills_page_e",
+                                &[("command", &command)],
                             ));
                             return;
                         }
@@ -73,10 +74,13 @@ impl State {
             }
             let other = command.to_ascii_lowercase();
             let hint = match suggest_command(&other) {
-                Some(name) => format!(" Did you mean {name}?"),
+                Some(name) => crate::i18n::tr_with("korean.msg.did_you_mean", &[("name", &name)]),
                 None => " Try /help.".to_owned(),
             };
-            self.push_system(format!("Unknown command {other}.{hint}"));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.unknown_command",
+                &[("other", &other), ("hint", &hint)],
+            ));
             return;
         };
         // `/save!` shares `/save`'s handler: the bang is the same as passing `!`.

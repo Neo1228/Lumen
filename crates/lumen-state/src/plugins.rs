@@ -266,6 +266,28 @@ impl State {
         );
     }
 
+    /// The newest audit entries of plugin `id`, one per line.
+    fn plugin_audit_text(&mut self, id: &str) -> String {
+        let rows = self.plugin_audit_tail(id, 20);
+        if rows.is_empty() {
+            crate::i18n::tr("korean.msg.no_audit_entries")
+        } else {
+            rows.iter()
+                .map(|row| {
+                    format!(
+                        "{} {} {} {} {}",
+                        row.plugin,
+                        row.outcome,
+                        row.method,
+                        row.capability.as_deref().unwrap_or("-"),
+                        row.detail
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    }
+
     pub(super) fn handle_plugins_command(&mut self, rest: &str) {
         let trimmed = rest.trim();
         if trimmed.is_empty() || trimmed == "list" {
@@ -286,24 +308,7 @@ impl State {
             "catalog" => return self.plugin_catalog_command(&id),
             "allow" | "consent" => return self.request_plugin_consent(&id),
             "audit" => {
-                let rows = self.plugin_audit_tail(&id, 20);
-                let text = if rows.is_empty() {
-                    "No audit entries".to_owned()
-                } else {
-                    rows.iter()
-                        .map(|row| {
-                            format!(
-                                "{} {} {} {} {}",
-                                row.plugin,
-                                row.outcome,
-                                row.method,
-                                row.capability.as_deref().unwrap_or("-"),
-                                row.detail
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
+                let text = self.plugin_audit_text(&id);
                 self.push_system(&text);
                 return;
             }
@@ -372,7 +377,7 @@ impl State {
             }
         };
         let label = if sub == "reload" {
-            "Reloading plugins".to_owned()
+            crate::i18n::tr("korean.msg.reloading_plugins")
         } else {
             format!("Plugin {id}: {sub}")
         };
@@ -383,7 +388,10 @@ impl State {
                     lumen_provider::count_noun(plugins.len(), "plugin", "plugins")
                 )
             } else {
-                format!("Plugin state updated: {work_sub} {id}")
+                crate::i18n::tr_with(
+                    "korean.msg.plugin_state_updated",
+                    &[("work_sub", &work_sub), ("id", &id)],
+                )
             }
         });
     }

@@ -127,7 +127,7 @@ impl State {
                 self.browser_ui.tabs.clear();
                 self.browser_ui.status = BrowserStatus::Disconnected {
                     port: None,
-                    reason: "detached by user".to_owned(),
+                    reason: crate::i18n::tr("korean.msg.detached_by_user"),
                 };
                 self.status =
                     StatusMessage::info(crate::i18n::tr("state.msg.browser_bridge_detached"));
@@ -151,7 +151,10 @@ impl State {
     fn browser_emulate_command(&mut self, args: &str) {
         if args.is_empty() {
             let names: Vec<&str> = DEVICE_PRESETS.iter().map(|preset| preset.id).collect();
-            self.push_system(format!("Device presets: {}", names.join(", ")));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.device_presets",
+                &[("a1", &(names.join(", ")))],
+            ));
             return;
         }
         if matches!(args, "off" | "none" | "clear") {
@@ -229,7 +232,9 @@ impl State {
     fn browser_history(&mut self) {
         match history(&self.cwd, &self.data_dir, HISTORY_SHOWN) {
             Ok(entries) if entries.is_empty() => {
-                self.push_system("No browser history for this workspace");
+                self.push_system(crate::i18n::tr(
+                    "korean.msg.no_browser_history_for_this_workspace",
+                ));
             }
             Ok(entries) => {
                 let lines: Vec<String> = entries
@@ -320,7 +325,9 @@ impl State {
     fn browser_annotations(&mut self) {
         match annotations(&self.cwd, &self.data_dir) {
             Ok(items) if items.is_empty() => {
-                self.push_system("No design annotations for this workspace");
+                self.push_system(crate::i18n::tr(
+                    "korean.msg.no_design_annotations_for_this_workspace",
+                ));
             }
             Ok(items) => {
                 let shown = items.len().min(ANNOTATIONS_SHOWN);

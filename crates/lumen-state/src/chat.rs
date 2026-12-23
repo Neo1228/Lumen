@@ -205,7 +205,7 @@ fn stream_events(
     run: impl FnOnce(&mut dyn FnMut(ChatEvent)) + Send + 'static,
 ) -> mpsc::Receiver<ChatEvent> {
     let (tx, rx) = mpsc::sync_channel::<ChatEvent>(CHAT_EVENT_QUEUE);
-    std::thread::spawn(move || {
+    std::thread::spawn(crate::i18n::inherit(move || {
         let mut finished = false;
         run(&mut |event: ChatEvent| {
             if matches!(event, ChatEvent::Done { .. } | ChatEvent::Error(_)) {
@@ -218,7 +218,7 @@ fn stream_events(
                 text: String::new(),
             });
         }
-    });
+    }));
     rx
 }
 
@@ -228,10 +228,10 @@ pub(super) const INTERRUPTED_NOTE: &str =
 
 fn mark_interrupted(msg: &mut Msg) {
     if msg.text.trim().is_empty() {
-        msg.text = INTERRUPTED_NOTE.into();
+        msg.text = crate::i18n::tr_source(INTERRUPTED_NOTE);
     } else {
         msg.text.push_str("\n\n");
-        msg.text.push_str(INTERRUPTED_NOTE);
+        msg.text.push_str(&crate::i18n::tr_source(INTERRUPTED_NOTE));
     }
     msg.error = true;
 }
@@ -263,7 +263,7 @@ impl State {
         blocks
     }
 
-    /// Provider name for failure sentences ("The agent" when none is known).
+    /// Provider name for failure sentences (crate::i18n::tr("korean.msg.the_agent") when none is known).
     pub(super) fn provider_agent_label(&self) -> String {
         self.providers
             .find(&self.provider, &self.model)
@@ -354,7 +354,7 @@ impl State {
             self.clear_draft_history();
             let command = command.trim();
             if command.is_empty() {
-                self.push_system("Usage: !<shell command>");
+                self.push_system(crate::i18n::tr("korean.msg.usage_shell_command"));
             } else {
                 self.run_local_command(command);
             }
@@ -460,13 +460,15 @@ impl State {
             return false;
         }
         let Some(spec) = self.providers.find(&self.provider, &self.model) else {
-            self.push_assistant_error("No model selected. Pick a model from the composer.");
+            self.push_assistant_error(crate::i18n::tr(
+                "korean.msg.no_model_selected_pick_a_model_from_the",
+            ));
             return false;
         };
         if !spec.available {
-            self.push_assistant_error(format!(
-                "Provider unavailable: {} ({}).",
-                spec.provider_label, spec.note
+            self.push_assistant_error(crate::i18n::tr_with(
+                "korean.msg.provider_unavailable",
+                &[("a1", &spec.provider_label), ("a2", &spec.note)],
             ));
             return false;
         }
@@ -511,7 +513,7 @@ impl State {
             &provider,
             &model,
         ) else {
-            self.push_assistant_error("Session no longer exists.");
+            self.push_assistant_error(crate::i18n::tr("korean.msg.session_no_longer_exists"));
             return false;
         };
         self.selection.current = None;

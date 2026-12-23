@@ -120,9 +120,9 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("emulator-probe".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = tx.send(Emulators::new(&dir).availability());
-            });
+            }));
         if spawned.is_ok() {
             self.settings_ui.emulator.pending = Some(rx);
         }

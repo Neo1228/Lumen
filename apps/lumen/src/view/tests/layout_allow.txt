@@ -25,7 +25,6 @@ off-scale|*|pad-b 3
 off-scale|*|pad-b 5
 off-scale|*|pad-b 7
 off-scale|*|pad-b 9
-off-scale|*|pad-l 10.5
 off-scale|*|pad-l 11
 off-scale|*|pad-l 11.5
 off-scale|*|pad-l 13
@@ -36,7 +35,6 @@ off-scale|*|pad-l 3
 off-scale|*|pad-l 5
 off-scale|*|pad-l 7
 off-scale|*|pad-l 9
-off-scale|*|pad-r 10.5
 off-scale|*|pad-r 11.5
 off-scale|*|pad-r 13
 off-scale|*|pad-r 25
@@ -46,7 +44,6 @@ off-scale|*|pad-r 7
 off-scale|*|pad-r 9
 off-scale|*|pad-t 13
 off-scale|*|pad-t 15
-off-scale|*|pad-t 159
 off-scale|*|pad-t 19
 off-scale|*|pad-t 21
 off-scale|*|pad-t 3
@@ -60,195 +57,14 @@ off-scale|*|pad-t 9.5
 radius|scm.field.filter|outer 12 inner 8 inset 8
 
 # Compact desktop controls (20-22px: diff hunk actions, menu bar titles, filter chips, table cells and inline links) packed closer than the WCAG 2.5.8 spacing exception. Open design debt: each entry is one control; do not add new ones.
-small-target|addrepo.back|37x20
-small-target|addrepo.back|45x20
-small-target|appmenu.title.edit|37x22
-small-target|appmenu.title.edit|38x22
-small-target|appmenu.title.file|37x22
-small-target|appmenu.title.go|32x22
-small-target|appmenu.title.go|37x22
-small-target|appmenu.title.help|42x22
-small-target|appmenu.title.help|48x22
-small-target|appmenu.title.view|37x22
-small-target|appmenu.title.view|44x22
-small-target|appmenu.title.window|27x22
-small-target|appmenu.title.window|62x22
-small-target|automation.field.prompt|490x18
-small-target|automation.field.prompt|657x18
-small-target|automation.field.prompt|850x18
 small-target|chat.link.#|20x20
 small-target|chat.link.#|28x20
 small-target|chat.link.#|34x20
-small-target|composer.footer.folder|60x22
-small-target|composer.image.remove.#|20x20
-small-target|ctrl.effort|18x24
-small-target|ctrl.model|18x24
 small-target|edit.gutter.#|40x20
-small-target|newws.create_more|36x20
-small-target|newws.setup|36x20
-small-target|picker.account|150x20
 small-target|pr.file.#.viewed|14x24
-small-target|quick.edit.enter|36x20
-small-target|quick.edit.scope|36x20
-small-target|quick.enter|36x20
-small-target|scm.branch.new|45x22
-small-target|scm.branch.new|62x22
-small-target|scm.diff.hunk.1|discard-hunk|51x20
-small-target|scm.diff.hunk.1|discard-hunk|60x20
-small-target|scm.diff.hunk.1|stage-hunk|43x20
-small-target|scm.diff.hunk.1|stage-hunk|49x20
 small-target|scm.diff.row.#|554x20
 small-target|scm.diff.row.#|634x20
 small-target|scm.diff.row.#|842x20
-small-target|search.match.#.#|334x22
-small-target|search.replace.match.#.#|24x20
-small-target|settings.accounts.auto_switch|36x20
-small-target|settings.auto_save|36x20
-small-target|settings.automations.show_button|36x20
-small-target|settings.bots.cleanup|36x20
-small-target|settings.bots.confirm_agent|36x20
-small-target|settings.bots.enabled|36x20
-small-target|settings.bots.queue|36x20
-small-target|settings.browser.agent_use|36x20
-small-target|settings.browser.memory_saver|36x20
-small-target|settings.computer.ask|36x20
-small-target|settings.computer.use|36x20
-small-target|settings.confirm.close_pinned|36x20
-small-target|settings.confirm.close_running|36x20
-small-target|settings.confirm.delete_automation|36x20
-small-target|settings.confirm.delete_workspace|36x20
-small-target|settings.dictation.lang.auto|137x20
-small-target|settings.dictation.lang.auto|65x20
-small-target|settings.dictation.lang.de|52x20
-small-target|settings.dictation.lang.de|64x20
-small-target|settings.dictation.lang.en|41x20
-small-target|settings.dictation.lang.en|61x20
-small-target|settings.dictation.lang.es|62x20
-small-target|settings.dictation.lang.es|65x20
-small-target|settings.dictation.lang.fr|58x20
-small-target|settings.dictation.lang.fr|62x20
-small-target|settings.dictation.lang.ja|52x20
-small-target|settings.dictation.lang.ja|74x20
-small-target|settings.dictation.lang.ko|52x20
-small-target|settings.dictation.lang.ko|59x20
-small-target|settings.dictation.lang.zh|52x20
-small-target|settings.dictation.lang.zh|65x20
-small-target|settings.dictation.silence|36x20
-small-target|settings.editor_inline_blame|36x20
-small-target|settings.editor_minimap|36x20
-small-target|settings.eol.auto|41x20
-small-target|settings.eol.auto|47x20
-small-target|settings.eol.crlf|50x20
-small-target|settings.eol.lf|34x20
-small-target|settings.final_newline|36x20
-small-target|settings.flag.activity-center|36x20
-small-target|settings.flag.agent-dashboard|36x20
-small-target|settings.flag.app-rail|36x20
-small-target|settings.flag.bun-aot-runtime|36x20
-small-target|settings.flag.ephemeral-vms|36x20
-small-target|settings.flag.hibernate|36x20
-small-target|settings.flag.pet|36x20
-small-target|settings.flag.shared-codex-servers|36x20
-small-target|settings.format|36x20
-small-target|settings.git.auto_rename|36x20
-small-target|settings.git.compare.repository|124x20
-small-target|settings.git.compare.repository|86x20
-small-target|settings.git.compare.upstream|115x20
-small-target|settings.git.compare.upstream|96x20
-small-target|settings.git.groups.changes|89x20
-small-target|settings.git.groups.changes|96x20
-small-target|settings.git.groups.staged|85x20
-small-target|settings.git.groups.staged|86x20
-small-target|settings.git.jira.lowercase|52x20
-small-target|settings.git.jira.lowercase|81x20
-small-target|settings.git.jira.preserve|102x20
-small-target|settings.git.jira.preserve|65x20
-small-target|settings.git.pr_draft|36x20
-small-target|settings.git.pr_generate|36x20
-small-target|settings.git.pr_open_after|36x20
-small-target|settings.git.pr_use_template|36x20
-small-target|settings.git.prefix-mode.custom|64x20
-small-target|settings.git.prefix-mode.custom|75x20
-small-target|settings.git.prefix-mode.none|41x20
-small-target|settings.git.prefix-mode.none|50x20
-small-target|settings.git.prefix-mode.username|93x20
-small-target|settings.git.prefix-mode.username|94x20
-small-target|settings.git.update_local_base|36x20
-small-target|settings.mcp.shared|36x20
-small-target|settings.mobile.lan|86x20
-small-target|settings.mobile.lan|98x20
-small-target|settings.mobile.local|121x20
-small-target|settings.mobile.local|75x20
-small-target|settings.mobile.show_button|36x20
-small-target|settings.motion.full|40x20
-small-target|settings.motion.reduced|41x20
-small-target|settings.motion.reduced|69x20
-small-target|settings.motion.system|52x20
-small-target|settings.motion.system|63x20
-small-target|settings.notify.perf_disk|36x20
-small-target|settings.notify.perf_history|36x20
-small-target|settings.notify.perf_tabs|36x20
-small-target|settings.notify|36x20
-small-target|settings.open_files_side_panel|36x20
-small-target|settings.orch.approvals|36x20
-small-target|settings.orch.release|36x20
-small-target|settings.preview_tabs|36x20
-small-target|settings.quick.enter|36x20
-small-target|settings.share.allow_publish|36x20
-small-target|settings.share.artifact_links|36x20
-small-target|settings.share.publish|36x20
-small-target|settings.share.show_artifacts_button|36x20
-small-target|settings.share.show_button|36x20
-small-target|settings.share.show_skills_button|36x20
-small-target|settings.status.indicator.resources|36x20
-small-target|settings.status.indicator.usage|36x20
-small-target|settings.status.remaining|41x20
-small-target|settings.status.remaining|79x20
-small-target|settings.status.used|41x20
-small-target|settings.status.used|49x20
-small-target|settings.tasks.kind.#|36x20
-small-target|settings.tasks.kind.#|41x20
-small-target|settings.tasks.kind.#|42x20
-small-target|settings.tasks.kind.#|55x20
-small-target|settings.tasks.kind.#|65x20
-small-target|settings.tasks.kind.#|70x20
-small-target|settings.tasks.state.all|65x20
-small-target|settings.tasks.state.all|71x20
-small-target|settings.tasks.state.open|41x20
-small-target|settings.tasks.state.open|44x20
-small-target|settings.tasks.state.open|51x20
-small-target|settings.telemetry.opt_in|36x20
-small-target|settings.term.bold_bright|36x20
-small-target|settings.terminal-follows-theme|36x20
-small-target|settings.trim_trailing|36x20
-small-target|settings.turn_diffs|36x20
-small-target|settings.usage.analytics|36x20
-small-target|settings.usage.source.claude|36x20
-small-target|settings.usage.source.codex|36x20
-small-target|settings.voice.cloud|53x20
-small-target|settings.voice.cloud|62x20
-small-target|settings.voice.local|41x20
-small-target|settings.voice.local|51x20
-small-target|settings.window-translucency|36x20
-small-target|settings.workspace.nest|36x20
-small-target|settings.worktrees.built-in.claude|36x20
-small-target|settings.worktrees.built-in.gsd|36x20
-small-target|settings.worktrees.other|36x20
-small-target|status.attention|33x18
-small-target|status.attention|35x18
-small-target|status.blame|270x20
-small-target|status.ports|34x20
-small-target|status.ports|35x20
-small-target|status.usage|47x20
-small-target|status.usage|48x20
-small-target|status.usage|53x20
-small-target|table.cell.#.#|129x20
-small-target|table.cell.#.#|149x20
-small-target|table.cell.#.#|201x20
-small-target|table.head.#|129x20
-small-target|table.head.#|149x20
-small-target|table.head.#|201x20
-small-target|update-allow-unsigned|36x20
 small-target|viewline.#|554x20
 small-target|viewline.#|634x20
 small-target|viewline.#|842x20

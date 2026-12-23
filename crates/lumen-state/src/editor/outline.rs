@@ -121,11 +121,13 @@ fn row_from_symbol(symbol: &OutlineSymbol) -> SymbolRow {
         detail: if symbol.container.is_empty() {
             format!("{} · line {}", symbol.kind.label(), symbol.line + 1)
         } else {
-            format!(
-                "{} in {} · line {}",
-                symbol.kind.label(),
-                symbol.container,
-                symbol.line + 1
+            crate::i18n::tr_with(
+                "korean.msg.in_line",
+                &[
+                    ("a1", &symbol.kind.label()),
+                    ("a2", &symbol.container),
+                    ("a3", &(symbol.line + 1)),
+                ],
             )
         },
         glyph: symbol.kind.glyph().to_owned(),

@@ -109,7 +109,9 @@ impl State {
             match running.job.poll() {
                 JobPoll::Pending => self.scm.refresh = Some(running),
                 JobPoll::Lost => {
-                    self.scm.load = ScmLoad::Failed("The git read stopped unexpectedly".to_owned());
+                    self.scm.load = ScmLoad::Failed(crate::i18n::tr(
+                        "korean.msg.the_git_read_stopped_unexpectedly",
+                    ));
                     changed = true;
                 }
                 JobPoll::Done(result) => {

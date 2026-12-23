@@ -339,19 +339,21 @@ impl State {
             );
         }
         if !status.running {
-            return Some(format!(
-                "Tailscale is not running ({})",
-                if status.backend_state.is_empty() {
-                    "unknown"
-                } else {
-                    status.backend_state.as_str()
-                }
+            return Some(crate::i18n::tr_with(
+                "korean.msg.tailscale_is_not_running",
+                &[(
+                    "a1",
+                    &(if status.backend_state.is_empty() {
+                        "unknown"
+                    } else {
+                        status.backend_state.as_str()
+                    }),
+                )],
             ));
         }
         if status.magic_dns_name().is_none() {
             return Some(
-                "Tailscale has no MagicDNS name for this machine; enable MagicDNS and HTTPS certificates in the tailnet admin console"
-                    .to_owned(),
+                crate::i18n::tr("korean.msg.tailscale_has_no_magicdns_name_for_this").to_owned(),
             );
         }
         None
@@ -381,7 +383,9 @@ impl State {
         self.settings_ui.mobile.tailscale_serving = true;
         self.settings_ui.mobile.tailscale_cert = false;
         self.mobile_start(false);
-        self.settings_note("Serving the companion on the tailnet");
+        self.settings_note(crate::i18n::tr(
+            "korean.msg.serving_the_companion_on_the_tailnet",
+        ));
     }
 
     /// Remove the `tailscale serve` configuration and return to the previous listener.
@@ -391,7 +395,7 @@ impl State {
             let network = self.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note("Tailscale serving stopped");
+        self.settings_note(crate::i18n::tr("korean.msg.tailscale_serving_stopped"));
     }
 
     /// Fetch a certificate with `tailscale cert` into the data dir and serve it directly on a
@@ -427,7 +431,9 @@ impl State {
         self.settings_ui.mobile.tailscale_cert = true;
         self.settings_ui.mobile.tailscale_serving = false;
         self.mobile_start(true);
-        self.settings_note("Tailscale certificate fetched; serving HTTPS on the tailnet");
+        self.settings_note(crate::i18n::tr(
+            "korean.msg.tailscale_certificate_fetched_serving_ht",
+        ));
     }
 
     /// Remove the certificate fetched with `tailscale cert` (returns to the local CA / plain HTTP).
@@ -441,7 +447,7 @@ impl State {
             let network = self.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note("Tailscale certificate removed");
+        self.settings_note(crate::i18n::tr("korean.msg.tailscale_certificate_removed"));
     }
 
     /// Copy the tailnet pairing URL shown in the pane.
@@ -533,18 +539,18 @@ impl State {
     /// Copy the install link shown on the Mobile page.
     pub fn mobile_copy_install_link(&mut self) {
         self.copy_text("https://lumen.app/mobile", "mobile install link");
-        self.settings_note("Install link copied.");
+        self.settings_note(crate::i18n::tr("korean.msg.install_link_copied"));
     }
 
     pub fn mobile_copy_pair_url(&mut self) {
         if let Some(url) = self.settings_ui.mobile.pair_url() {
-            self.copy_text(&url, "pairing address");
+            self.copy_text(&url, &crate::i18n::tr("korean.msg.pairing_address"));
         }
     }
 
     pub fn mobile_copy_code(&mut self) {
         if let Some(code) = self.settings_ui.mobile.code().map(str::to_owned) {
-            self.copy_text(&code, "pairing code");
+            self.copy_text(&code, &crate::i18n::tr("korean.msg.pairing_code"));
         }
     }
 

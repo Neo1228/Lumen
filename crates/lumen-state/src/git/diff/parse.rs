@@ -120,11 +120,19 @@ fn note_header_line(parsed: &mut ParsedDiff, text: &str) {
     } else if text.starts_with("new file mode") {
         parsed.summary.push("New file".to_owned());
     } else if text.starts_with("deleted file mode") {
-        parsed.summary.push("Deleted file".to_owned());
+        parsed
+            .summary
+            .push(crate::i18n::tr("korean.msg.deleted_file"));
     } else if let Some(from) = text.strip_prefix("rename from ") {
-        parsed.summary.push(format!("Renamed from {from}"));
+        parsed.summary.push(crate::i18n::tr_with(
+            "korean.msg.renamed_from",
+            &[("from", &from)],
+        ));
     } else if let Some(from) = text.strip_prefix("copy from ") {
-        parsed.summary.push(format!("Copied from {from}"));
+        parsed.summary.push(crate::i18n::tr_with(
+            "korean.msg.copied_from",
+            &[("from", &from)],
+        ));
     } else if text.starts_with("old mode") || text.starts_with("new mode") {
         parsed.summary.push(text.to_owned());
     }

@@ -161,7 +161,7 @@ impl State {
             .get(&session.id)
             .map(|meta| meta.workspace.clone())
             .filter(|workspace| !workspace.is_empty())
-            .unwrap_or_else(|| "Unknown workspace".to_owned())
+            .unwrap_or_else(|| crate::i18n::tr("korean.msg.unknown_workspace"))
     }
 
     /// Workspace recorded for `session_id` by the usage ledger, when known.
@@ -521,7 +521,7 @@ impl State {
         let shown = path.display().to_string();
         self.pages.history.last_action = format!("Exported {shown}");
         self.spawn_task(
-            format!("Exporting to {shown}"),
+            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -598,7 +598,7 @@ impl State {
         let count = files.len();
         let dir_owned = dir.clone();
         self.spawn_task(
-            format!("Exporting {count} sessions"),
+            crate::i18n::tr_with("korean.msg.exporting_sessions", &[("count", &count)]),
             move || {
                 fs::create_dir_all(&dir_owned).map_err(|err| err.to_string())?;
                 for (path, body) in &files {

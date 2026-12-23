@@ -437,7 +437,7 @@ impl State {
         let from = inline.target.clone();
         let (work_from, work_to) = (from.clone(), to.clone());
         self.spawn_task(
-            format!("Renaming {from} to {to}"),
+            crate::i18n::tr_with("korean.msg.renaming_to", &[("from", &from), ("to", &to)]),
             move || work_move(&cwd, &work_from, &work_to),
             move |s, result| match result {
                 Ok(()) => {

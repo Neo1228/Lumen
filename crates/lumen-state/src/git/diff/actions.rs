@@ -97,7 +97,7 @@ fn read_diff(
     match code {
         Some(0 | 1) => Ok(stdout),
         _ => Err(GitError::Command(if stderr.trim().is_empty() {
-            "git diff failed".to_owned()
+            crate::i18n::tr("korean.msg.git_diff_failed")
         } else {
             stderr.trim().to_owned()
         })),
@@ -200,7 +200,7 @@ impl State {
             view.resolving = true;
         }
         self.spawn_task(
-            format!("Resolve conflict in {rel}"),
+            crate::i18n::tr_with("korean.msg.resolve_conflict_in", &[("rel", &rel)]),
             move || ConflictView::resolve(&path, block, choice),
             move |s, result| {
                 if let Some(view) = s.scm.conflict.as_mut() {
@@ -428,7 +428,9 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                diff.load = DiffLoad::Failed("The git read stopped unexpectedly".to_owned());
+                diff.load = DiffLoad::Failed(crate::i18n::tr(
+                    "korean.msg.the_git_read_stopped_unexpectedly",
+                ));
                 true
             }
             JobPoll::Done(result) => {
@@ -451,7 +453,9 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                view.load = ConflictLoad::Failed("The file read stopped unexpectedly".to_owned());
+                view.load = ConflictLoad::Failed(crate::i18n::tr(
+                    "korean.msg.the_file_read_stopped_unexpectedly",
+                ));
                 true
             }
             JobPoll::Done(result) => {
@@ -758,7 +762,7 @@ impl State {
             hunk,
             &["--cached", "-R", "--recount", "--whitespace=nowarn"],
             "git apply --cached -R",
-            "Unstaged the hunk",
+            &crate::i18n::tr("korean.msg.unstaged_the_hunk"),
         );
     }
 
@@ -775,7 +779,7 @@ impl State {
             hunk,
             &["-R", "--recount", "--whitespace=nowarn"],
             "git apply -R",
-            "Discarded the hunk",
+            &crate::i18n::tr("korean.msg.discarded_the_hunk"),
         );
     }
 

@@ -347,7 +347,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             let address = state.browser().address.clone();
             (!address.is_empty()).then_some(address)
         }
-        "browser.header.status" => Some(state.browser().status.describe()),
+        "browser.header.status" => Some(crate::state::browser_status_text(&state.browser().status)),
         key if key.starts_with("browser.tab.") => {
             let index: usize = key.strip_prefix("browser.tab.")?.parse().ok()?;
             let target = state.browser().tabs.get(index)?.clone();

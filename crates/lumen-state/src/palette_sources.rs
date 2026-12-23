@@ -219,7 +219,7 @@ impl State {
                     self.cold_preview(&session.id)
                         .filter(|text| !text.is_empty())
                 })
-                .unwrap_or_else(|| "No messages".into());
+                .unwrap_or_else(|| crate::i18n::tr("korean.msg.no_messages"));
             let entry = JumpEntry {
                 label: session.title.clone(),
                 detail: preview,

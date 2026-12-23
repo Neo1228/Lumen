@@ -158,7 +158,7 @@ pub(super) fn hex_dump(bytes: &[u8]) -> Vec<String> {
         lines.push(format!("{:08x}  {hex:<48} |{ascii}|", row * 16));
     }
     if lines.is_empty() {
-        lines.push("(empty file)".into());
+        lines.push(crate::i18n::tr("korean.msg.empty_file"));
     }
     lines
 }

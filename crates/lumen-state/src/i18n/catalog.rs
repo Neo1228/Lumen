@@ -79,10 +79,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Update available: {latest} · {url}",
     },
     Message {
-        id: "about.update_channel",
-        source: "Update channel",
-    },
-    Message {
         id: "about.version",
         source: "Version",
     },
@@ -1211,10 +1207,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Ask before switching a bot's agent",
     },
     Message {
-        id: "bots.at_least_8_characters_stored_apart_from_the_bot",
-        source: "At least 8 characters. Stored apart from the bot's files.",
-    },
-    Message {
         id: "bots.automatic_cleanup",
         source: "Automatic cleanup",
     },
@@ -1291,10 +1283,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Chat or channel ids, separated by commas. Everyone in them may ask.",
     },
     Message {
-        id: "bots.chat_services_the_bot_listens_on_tokens_are_stor",
-        source: "Chat services the bot listens on. Tokens are stored apart from the bot's files.",
-    },
-    Message {
         id: "bots.chats_where_this_bot_answers_with_other_bots_in",
         source: "Chats where this bot answers with other bots. In a room it answers only messages that mention it or reply to it.",
     },
@@ -1309,10 +1297,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.comes_with",
         source: "Comes with",
-    },
-    Message {
-        id: "bots.comma_separated_names_from_the_bot_s_mcp_json_em",
-        source: "Comma-separated names from the bot's mcp.json. Empty uses every configured server.",
     },
     Message {
         id: "bots.comma_separated_tool_names_empty_allows_whatever",
@@ -1345,10 +1329,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.create_slack_app",
         source: "Create Slack app",
-    },
-    Message {
-        id: "bots.create_slack_app_help",
-        source: "Paste a configuration token (xoxe-) above, then create the app from the bot's manifest. Open the install link, then paste the bot token and app token.",
     },
     Message {
         id: "bots.declined",
@@ -1479,10 +1459,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Its home folder",
     },
     Message {
-        id: "bots.keep_bot_workspaces_from_piling_up",
-        source: "Keep bot workspaces from piling up.",
-    },
-    Message {
         id: "bots.lark_app_hint",
         source: "From Credentials & Basic Info in the developer console. Turn on the bot and the event \"Receive messages\" with the long connection.",
     },
@@ -1521,10 +1497,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.memory.history_row",
         source: "{op} by {source}",
-    },
-    Message {
-        id: "bots.memory_md_in_the_bot_s_folder",
-        source: "MEMORY.md in the bot's folder.",
     },
     Message {
         id: "bots.memory_tidy",
@@ -1575,10 +1547,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Nothing yet",
     },
     Message {
-        id: "bots.notify_me_when_this_bot_needs_me",
-        source: "Notify me when this bot needs me.",
-    },
-    Message {
         id: "bots.one_short_fact_press_enter_to_save",
         source: "One short fact. Press Enter to save.",
     },
@@ -1591,10 +1559,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Open memory file",
     },
     Message {
-        id: "bots.open_or_continue_this_bot_s_chat_as_a_lumen_chat",
-        source: "Open or continue this bot's chat as a Lumen chat session.",
-    },
-    Message {
         id: "bots.open_soul_file",
         source: "Open soul file",
     },
@@ -1605,10 +1569,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.owner_name_separated_by_commas_press_enter_to_sa",
         source: "owner/name, separated by commas. Press Enter to save.",
-    },
-    Message {
-        id: "bots.paste_it_here_it_is_stored_apart_from_the_bot_s",
-        source: "Paste it here. It is stored apart from the bot's files.",
     },
     Message {
         id: "bots.pick_the_service_the_room_is_on",
@@ -1707,10 +1667,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Save and connect",
     },
     Message {
-        id: "bots.saved_apart_from_the_bot_s_files_leave_empty_for",
-        source: "Saved apart from the bot's files. Leave empty for public repositories.",
-    },
-    Message {
         id: "bots.saved_type_to_replace_it",
         source: "Saved. Type to replace it.",
     },
@@ -1741,10 +1697,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.shown_on_this_page",
         source: "Shown on this page.",
-    },
-    Message {
-        id: "bots.signed_deliveries_from_github_or_linear_start_th",
-        source: "Signed deliveries from GitHub or Linear start the bot. Point the provider at the companion server's webhook address.",
     },
     Message {
         id: "bots.signing_secret",
@@ -1785,14 +1737,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.still_the_starter_text_the_bot_rewrites_it_in_it",
         source: "Still the starter text. The bot rewrites it in its first chat.",
-    },
-    Message {
-        id: "bots.summarise_yesterday_s_pull_requests",
-        source: "Summarise yesterday's pull requests",
-    },
-    Message {
-        id: "bots.switching_agents_in_a_chat_also_changes_the_bot",
-        source: "Switching agents in a chat also changes the bot's default agent.",
     },
     Message {
         id: "bots.telegram_pairing_code",
@@ -1851,10 +1795,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Uses the signing secret above.",
     },
     Message {
-        id: "bots.wait_until_the_bot_finishes_when_off_it_reads_fo",
-        source: "Wait until the bot finishes. When off, it reads follow-ups at its next step.",
-    },
-    Message {
         id: "bots.waiting",
         source: "Waiting",
     },
@@ -1865,10 +1805,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "bots.webhook",
         source: "Webhook",
-    },
-    Message {
-        id: "bots.webhook.row",
-        source: "{service} webhook",
     },
     Message {
         id: "bots.webhooks",
@@ -3187,10 +3123,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Close",
     },
     Message {
-        id: "cleanup.description",
-        source: "Remove worktrees you no longer need. Each row shows what git knows about it.",
-    },
-    Message {
         id: "cleanup.discarding",
         source: "{n, plural, one {# has uncommitted changes that will be lost} other {# have uncommitted changes that will be lost}}",
     },
@@ -3279,16 +3211,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Removing workspaces",
     },
     Message {
-        id: "cleanup.safe_summary",
-        source: "{safe} safe to remove",
-    },
-    Message {
         id: "cleanup.scanned_ago",
         source: "Scanned {n}s ago",
-    },
-    Message {
-        id: "cleanup.scanning",
-        source: "Scanning worktrees…",
     },
     Message {
         id: "cleanup.scanning_short",
@@ -3301,10 +3225,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "cleanup.select_all",
         source: "Select all",
-    },
-    Message {
-        id: "cleanup.select_safe",
-        source: "Select safe",
     },
     Message {
         id: "cleanup.selected_summary",
@@ -3423,14 +3343,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Nothing here",
     },
     Message {
-        id: "dashboard.move_left_aria",
-        source: "Move {name} to the previous bucket",
-    },
-    Message {
-        id: "dashboard.move_right_aria",
-        source: "Move {name} to the next bucket",
-    },
-    Message {
         id: "dashboard.moved",
         source: "Moved",
     },
@@ -3441,10 +3353,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "dashboard.reset",
         source: "Reset",
-    },
-    Message {
-        id: "dashboard.reset_aria",
-        source: "Reset the bucket for {name}",
     },
     Message {
         id: "dashboard.state.archived",
@@ -3631,10 +3539,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Loading…",
     },
     Message {
-        id: "forge.pr.able_to_merge",
-        source: "Able to merge",
-    },
-    Message {
         id: "forge.pr.auto_merge.armed",
         source: "Auto-merge on ({method})",
     },
@@ -3679,10 +3583,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Checks ({n})",
     },
     Message {
-        id: "forge.pr.checks_panel",
-        source: "Checks panel",
-    },
-    Message {
         id: "forge.pr.comments_heading",
         source: "Comments ({n})",
     },
@@ -3719,10 +3619,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Hide the diff of {path}",
     },
     Message {
-        id: "forge.pr.files.comment",
-        source: "Comment on {path}",
-    },
-    Message {
         id: "forge.pr.files.copied",
         source: "Copied",
     },
@@ -3743,10 +3639,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Mark {path} as viewed",
     },
     Message {
-        id: "forge.pr.files.modified",
-        source: "Modified",
-    },
-    Message {
         id: "forge.pr.files.no_patch",
         source: "No text diff for this file",
     },
@@ -3765,10 +3657,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "forge.pr.files.split",
         source: "Split",
-    },
-    Message {
-        id: "forge.pr.files.summary",
-        source: "{viewed} of {total} files viewed",
     },
     Message {
         id: "forge.pr.files.tree_collapse",
@@ -3793,10 +3681,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "forge.pr.files.viewed_short",
         source: "{viewed}/{count} viewed",
-    },
-    Message {
-        id: "forge.pr.issue_title",
-        source: "Issue #{number}",
     },
     Message {
         id: "forge.pr.loading",
@@ -3927,16 +3811,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Squash and merge",
     },
     Message {
-        id: "forge.pr.meta",
-        source: "{head} → {base} · {state} · {author} · mergeable:{mergeable} · checks:{checks}",
-    },
-    Message {
         id: "forge.pr.method",
         source: "Method: {flag}",
-    },
-    Message {
-        id: "forge.pr.no_comments",
-        source: "No comments yet. Use /forge comment <text> to post one.",
     },
     Message {
         id: "forge.pr.open_hint",
@@ -4021,10 +3897,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "forge.pr.threads.outdated",
         source: "Outdated",
-    },
-    Message {
-        id: "forge.pr.threads.replies",
-        source: "{n} replies",
     },
     Message {
         id: "forge.pr.threads.reply",
@@ -4163,14 +4035,6 @@ pub(super) static BASE: &[Message] = &[
         source: "No checks",
     },
     Message {
-        id: "forge.tasks.checks.open",
-        source: "Open PR checks",
-    },
-    Message {
-        id: "forge.tasks.checks.passing",
-        source: "{passed} of {total} passing",
-    },
-    Message {
         id: "forge.tasks.checks.pending",
         source: "{count} pending",
     },
@@ -4279,18 +4143,6 @@ pub(super) static BASE: &[Message] = &[
         source: "State",
     },
     Message {
-        id: "forge.tasks.filter_source",
-        source: "Source: {value}",
-    },
-    Message {
-        id: "forge.tasks.filter_state",
-        source: "State: {value}",
-    },
-    Message {
-        id: "forge.tasks.filter_type",
-        source: "Type: {value}",
-    },
-    Message {
         id: "forge.tasks.filters",
         source: "Filters",
     },
@@ -4347,10 +4199,6 @@ pub(super) static BASE: &[Message] = &[
         source: "New",
     },
     Message {
-        id: "forge.tasks.new_issue_hint",
-        source: "Describe the new issue as /forge create-issue <title>",
-    },
-    Message {
         id: "forge.tasks.no_description",
         source: "(no description)",
     },
@@ -4387,16 +4235,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Previous",
     },
     Message {
-        id: "forge.tasks.project_aria",
-        source: "Project: {value}",
-    },
-    Message {
         id: "forge.tasks.projects_failed",
         source: "{failed} of {count} projects failed to load",
-    },
-    Message {
-        id: "forge.tasks.projects_failed_one",
-        source: "{failed} of {count} project failed to load",
     },
     Message {
         id: "forge.tasks.provider.github",
@@ -4647,10 +4487,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Changed files ({n})",
     },
     Message {
-        id: "git.commit.merge",
-        source: "Merge commit: changes are shown against the first parent",
-    },
-    Message {
         id: "git.commit.no_files",
         source: "No files changed",
     },
@@ -4785,10 +4621,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "git.history.scope",
         source: "Switch between all branches and the current branch",
-    },
-    Message {
-        id: "git.history.title",
-        source: "Recent commits",
     },
     Message {
         id: "git.menu.pr",
@@ -5003,10 +4835,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Drop",
     },
     Message {
-        id: "git.stash.drop_body",
-        source: "{name} and the changes in it are deleted. This cannot be undone.",
-    },
-    Message {
         id: "git.stash.drop_title",
         source: "Drop this stash?",
     },
@@ -5207,16 +5035,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Unread",
     },
     Message {
-        id: "inbox.clear",
-        source: "Clear",
-    },
-    Message {
         id: "inbox.clear_aria",
         source: "Clear: {title}",
-    },
-    Message {
-        id: "inbox.clear_read",
-        source: "Clear read",
     },
     Message {
         id: "inbox.empty_detail",
@@ -5797,10 +5617,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "inspector.editor.fold_placeholder",
         source: "+-- {lines} lines: {first_line}",
-    },
-    Message {
-        id: "inspector.editor.footer",
-        source: "Ln {line}, Col {col} · {eol} · {encoding} · {indent}",
     },
     Message {
         id: "inspector.editor.go_to_line",
@@ -6399,14 +6215,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Cancel",
     },
     Message {
-        id: "inspector.viewer.changed_on_disk",
-        source: "{file} changed on disk since you opened it.",
-    },
-    Message {
-        id: "inspector.viewer.code",
-        source: "Code",
-    },
-    Message {
         id: "inspector.viewer.compare",
         source: "Compare",
     },
@@ -6433,10 +6241,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "inspector.viewer.edit",
         source: "Edit",
-    },
-    Message {
-        id: "inspector.viewer.edit_file",
-        source: "Edit file",
     },
     Message {
         id: "inspector.viewer.editing",
@@ -6523,10 +6327,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Zoom out",
     },
     Message {
-        id: "inspector.viewer.keep_editing",
-        source: "Keep editing",
-    },
-    Message {
         id: "inspector.viewer.keep_my_edits",
         source: "Keep My Edits",
     },
@@ -6553,10 +6353,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "inspector.viewer.preview",
         source: "Preview",
-    },
-    Message {
-        id: "inspector.viewer.preview_markdown",
-        source: "Preview Markdown",
     },
     Message {
         id: "inspector.viewer.preview_truncated_hex",
@@ -6631,10 +6427,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Show raw text",
     },
     Message {
-        id: "inspector.viewer.show_source",
-        source: "Show source",
-    },
-    Message {
         id: "inspector.viewer.source",
         source: "Source",
     },
@@ -6707,14 +6499,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Base branch",
     },
     Message {
-        id: "newws.base_choose",
-        source: "Base branch · ↑↓ to choose from {count}",
-    },
-    Message {
-        id: "newws.base_choose_short",
-        source: "Base branch · ↑↓ {count}",
-    },
-    Message {
         id: "newws.base_count",
         source: "↑↓ {count}",
     },
@@ -6759,10 +6543,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Creating workspace",
     },
     Message {
-        id: "newws.description",
-        source: "Create a git worktree with its own branch.",
-    },
-    Message {
         id: "newws.fetch",
         source: "Fetch",
     },
@@ -6795,14 +6575,6 @@ pub(super) static BASE: &[Message] = &[
         source: "[Optional]",
     },
     Message {
-        id: "newws.preview_branch",
-        source: "Branch {branch} · {destination}",
-    },
-    Message {
-        id: "newws.preview_prompt",
-        source: "Enter a name to see where the worktree goes",
-    },
-    Message {
         id: "newws.prompt",
         source: "Prompt (optional)",
     },
@@ -6815,10 +6587,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Prompt",
     },
     Message {
-        id: "newws.queue_empty",
-        source: "Runs after creation, in order · no prompts queued",
-    },
-    Message {
         id: "newws.queue_label",
         source: "Prompt queue",
     },
@@ -6827,16 +6595,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Type a prompt, press Enter to queue it",
     },
     Message {
-        id: "newws.queue_summary",
-        source: "{n} queued · {list}",
-    },
-    Message {
         id: "newws.queued_count",
         source: "{n} queued",
-    },
-    Message {
-        id: "newws.repositories",
-        source: "‹ › {count} repositories",
     },
     Message {
         id: "newws.repository",
@@ -6855,10 +6615,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Run setup",
     },
     Message {
-        id: "newws.setup_copy",
-        source: "copy {files} listed from .worktreeinclude",
-    },
-    Message {
         id: "newws.setup_globs",
         source: "{n, plural, one {copy # include glob} other {copy # include globs}}",
     },
@@ -6869,10 +6625,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "newws.setup_include",
         source: "copy {n} from .worktreeinclude",
-    },
-    Message {
-        id: "newws.setup_none",
-        source: "Nothing to set up: no .worktreeinclude entries or trusted hooks",
     },
     Message {
         id: "newws.setup_none_all",
@@ -6899,10 +6651,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Sparse checkout · {name}",
     },
     Message {
-        id: "newws.sparse_choose",
-        source: "Sparse checkout · {name} (‹ › to choose)",
-    },
-    Message {
         id: "newws.sparse_preset",
         source: "Sparse checkout preset",
     },
@@ -6915,20 +6663,12 @@ pub(super) static BASE: &[Message] = &[
         source: "GitHub issue or PR",
     },
     Message {
-        id: "newws.tab_link",
-        source: "Issue or PR",
-    },
-    Message {
         id: "newws.tab_name",
         source: "Name",
     },
     Message {
         id: "newws.tab_smart",
         source: "Name, link or branch",
-    },
-    Message {
-        id: "newws.target_settings",
-        source: "Run targets live in Remote settings",
     },
     Message {
         id: "newws.title",
@@ -7061,22 +6801,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "onboarding.step",
         source: "Step {current} of {total}",
-    },
-    Message {
-        id: "onboarding.welcome.bullet_chat",
-        source: "Chat with your coding agent in the center pane",
-    },
-    Message {
-        id: "onboarding.welcome.bullet_edit",
-        source: "Edit files and preview Markdown notes in the inspector",
-    },
-    Message {
-        id: "onboarding.welcome.bullet_privacy",
-        source: "Telemetry stays off; only the provider you choose is contacted",
-    },
-    Message {
-        id: "onboarding.welcome.subtitle",
-        source: "Chat with an agent, edit files, and keep notes beside your code.",
     },
     Message {
         id: "onboarding.welcome.title",
@@ -7355,14 +7079,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Rename session",
     },
     Message {
-        id: "overlay.confirm.rename_workspace.body",
-        source: "This display title is shown only in Lumen. The folder and branch keep their names.",
-    },
-    Message {
-        id: "overlay.confirm.rename_workspace.title",
-        source: "Rename workspace",
-    },
-    Message {
         id: "overlay.details.add_notes",
         source: "Add notes",
     },
@@ -7401,10 +7117,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "overlay.details.links.add_reference",
         source: "Add reference",
-    },
-    Message {
-        id: "overlay.details.links.clear",
-        source: "Clear search",
     },
     Message {
         id: "overlay.details.links.count",
@@ -7467,10 +7179,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Tracker",
     },
     Message {
-        id: "overlay.details.links.unlink",
-        source: "Unlink from workspace",
-    },
-    Message {
         id: "overlay.details.links.unlink_item",
         source: "Unlink {label}",
     },
@@ -7485,10 +7193,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "overlay.details.notes",
         source: "Notes",
-    },
-    Message {
-        id: "overlay.details.notes_help",
-        source: "Markdown supported. Enter or {shortcut} to save · Shift+Enter for a new line.",
     },
     Message {
         id: "overlay.details.notes_optional",
@@ -7573,10 +7277,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "overlay.feature.rail",
         source: "Workflows",
-    },
-    Message {
-        id: "overlay.feature.step",
-        source: "{current} of {total}",
     },
     Message {
         id: "overlay.feature.title",
@@ -7955,10 +7655,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Launch agent",
     },
     Message {
-        id: "overlays.listening_ports",
-        source: "Listening ports in your workspaces",
-    },
-    Message {
         id: "overlays.more_tabs",
         source: "More tabs",
     },
@@ -8035,14 +7731,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Settings",
     },
     Message {
-        id: "overlays.show_files",
-        source: "Show workspace files",
-    },
-    Message {
-        id: "overlays.show_pet",
-        source: "Show or hide the pet",
-    },
-    Message {
         id: "overlays.show_source",
         source: "Show source",
     },
@@ -8099,20 +7787,12 @@ pub(super) static BASE: &[Message] = &[
         source: "Disable line wrap",
     },
     Message {
-        id: "overlays.usage",
-        source: "Tokens and spend in this app so far",
-    },
-    Message {
         id: "overlays.wrap_lines",
         source: "Wrap lines",
     },
     Message {
         id: "pages.close",
         source: "Close {page}",
-    },
-    Message {
-        id: "pages.esc_closes",
-        source: "Esc closes",
     },
     Message {
         id: "picker.account.label",
@@ -8529,10 +8209,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "platform.settings.endpoint_placeholder",
         source: "https://collector.invalid/in",
-    },
-    Message {
-        id: "platform.settings.feed",
-        source: "Release feed",
     },
     Message {
         id: "platform.settings.log",
@@ -9127,20 +8803,12 @@ pub(super) static BASE: &[Message] = &[
         source: "Settings",
     },
     Message {
-        id: "plugins.detail.settings_desc",
-        source: "Values this plugin reads.",
-    },
-    Message {
         id: "plugins.detail.source",
         source: "Source",
     },
     Message {
         id: "plugins.detail.source_line",
         source: "{kind}: {origin}",
-    },
-    Message {
-        id: "plugins.detail.source_local",
-        source: "Not installed by Lumen: a folder in the workspace or the plugins folder",
     },
     Message {
         id: "plugins.detail.update",
@@ -9207,10 +8875,6 @@ pub(super) static BASE: &[Message] = &[
         source: "no permissions",
     },
     Message {
-        id: "plugins.gallery.provenance",
-        source: "Installed from {catalog}",
-    },
-    Message {
         id: "plugins.gallery.refresh",
         source: "Refresh catalogs",
     },
@@ -9237,22 +8901,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "plugins.gallery.update",
         source: "Update",
-    },
-    Message {
-        id: "plugins.install.button",
-        source: "Install",
-    },
-    Message {
-        id: "plugins.install.desc",
-        source: "Paste a git URL (https or ssh), a folder or a .zip / .lumenplugin file. Nothing runs until you review its permissions.",
-    },
-    Message {
-        id: "plugins.install.placeholder",
-        source: "Git URL, folder or archive",
-    },
-    Message {
-        id: "plugins.install.title",
-        source: "Install a plugin",
     },
     Message {
         id: "plugins.msg.call_lost",
@@ -13739,32 +13387,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Zoom out",
     },
     Message {
-        id: "setup.browser.action",
-        source: "Open the browser",
-    },
-    Message {
-        id: "setup.browser.desc",
-        source: "Open the built-in browser to preview your app and let agents drive pages.",
-    },
-    Message {
-        id: "setup.browser.title",
-        source: "Use Lumen's browser",
-    },
-    Message {
-        id: "setup.default_agent.action",
-        source: "Choose a model",
-    },
-    Message {
-        id: "setup.default_agent.desc",
-        source: "Start new work faster with your preferred model already selected.",
-    },
-    Message {
         id: "setup.default_agent.fact",
         source: "Current model: {value}",
-    },
-    Message {
-        id: "setup.default_agent.title",
-        source: "Choose your default agent",
     },
     Message {
         id: "setup.done",
@@ -13783,48 +13407,12 @@ pub(super) static BASE: &[Message] = &[
         source: "Hide checklist",
     },
     Message {
-        id: "setup.integrations.action",
-        source: "Open MCP settings",
-    },
-    Message {
-        id: "setup.integrations.desc",
-        source: "Connect MCP servers and issue trackers so agents can read tickets and use your tools.",
-    },
-    Message {
         id: "setup.integrations.fact",
         source: "Connected: {value}",
     },
     Message {
-        id: "setup.integrations.title",
-        source: "Connect integrations",
-    },
-    Message {
-        id: "setup.multiple_repos.action",
-        source: "Add a project",
-    },
-    Message {
-        id: "setup.multiple_repos.desc",
-        source: "Add a second project and switch between repositories without losing context.",
-    },
-    Message {
         id: "setup.multiple_repos.fact",
         source: "Projects added: {value}",
-    },
-    Message {
-        id: "setup.multiple_repos.title",
-        source: "Start work in multiple repos",
-    },
-    Message {
-        id: "setup.notifications.action",
-        source: "Open notification settings",
-    },
-    Message {
-        id: "setup.notifications.desc",
-        source: "Hear back when an agent finishes, needs approval or fails, even while you work elsewhere.",
-    },
-    Message {
-        id: "setup.notifications.title",
-        source: "Turn on notifications",
     },
     Message {
         id: "setup.progress_hint",
@@ -13835,20 +13423,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Show checklist in the sidebar",
     },
     Message {
-        id: "setup.skills.action",
-        source: "Open Skills",
-    },
-    Message {
-        id: "setup.skills.desc",
-        source: "Skills are reusable instructions an agent loads on demand: code review, release notes, your own playbooks.",
-    },
-    Message {
         id: "setup.skills.fact",
         source: "Enabled skills: {value}",
-    },
-    Message {
-        id: "setup.skills.title",
-        source: "Give agents Lumen skills",
     },
     Message {
         id: "setup.subtitle",
@@ -13867,48 +13443,12 @@ pub(super) static BASE: &[Message] = &[
         source: "New workspace",
     },
     Message {
-        id: "setup.two_tasks.desc",
-        source: "Start a second workspace while the first agent is still working.",
-    },
-    Message {
         id: "setup.two_tasks.fact",
         source: "Agents working now: {value}",
     },
     Message {
-        id: "setup.two_tasks.title",
-        source: "Work on two tasks at once",
-    },
-    Message {
-        id: "setup.workspace_setup.action",
-        source: "Open repository settings",
-    },
-    Message {
-        id: "setup.workspace_setup.desc",
-        source: "Run a setup script and copy local files into every new worktree, so a fresh workspace is ready to work in.",
-    },
-    Message {
-        id: "setup.workspace_setup.title",
-        source: "Automate workspace setup",
-    },
-    Message {
         id: "sheet.category.all",
         source: "All",
-    },
-    Message {
-        id: "shell.agents.diag",
-        source: "{n} diag",
-    },
-    Message {
-        id: "shell.agents.main",
-        source: "Main agent",
-    },
-    Message {
-        id: "shell.agents.meta",
-        source: "{duration} · {tokens} tok",
-    },
-    Message {
-        id: "shell.agents.no_output",
-        source: "No output yet",
     },
     Message {
         id: "shell.agents.ready",
@@ -13917,10 +13457,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.agents.running",
         source: "Agents running",
-    },
-    Message {
-        id: "shell.agents.stop",
-        source: "Stop agent",
     },
     Message {
         id: "shell.agents.thinking",
@@ -14119,10 +13655,6 @@ pub(super) static BASE: &[Message] = &[
         source: "{n} listening",
     },
     Message {
-        id: "shell.popovers.manage_quick",
-        source: "Manage quick commands…",
-    },
-    Message {
         id: "shell.popovers.model",
         source: "Model",
     },
@@ -14163,10 +13695,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Quick commands",
     },
     Message {
-        id: "shell.popovers.quick_count",
-        source: "{n} saved",
-    },
-    Message {
         id: "shell.popovers.quick_run",
         source: "Run",
     },
@@ -14195,10 +13723,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Tokens",
     },
     Message {
-        id: "shell.popovers.total",
-        source: "Total",
-    },
-    Message {
         id: "shell.popovers.usage",
         source: "Usage",
     },
@@ -14221,10 +13745,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.rail.automations",
         source: "Automations",
-    },
-    Message {
-        id: "shell.rail.checkpoint",
-        source: "{status} · {comment}",
     },
     Message {
         id: "shell.rail.clear_search",
@@ -14315,10 +13835,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Agents",
     },
     Message {
-        id: "shell.sidebar.agents_summary",
-        source: "{active} active · {total} total",
-    },
-    Message {
         id: "shell.sidebar.bots",
         source: "Bots",
     },
@@ -14353,10 +13869,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.sidebar.no_sessions",
         source: "No sessions match",
-    },
-    Message {
-        id: "shell.sidebar.recent",
-        source: "{n} recent",
     },
     Message {
         id: "shell.sidebar.remote_hosts",
@@ -14483,16 +13995,8 @@ pub(super) static BASE: &[Message] = &[
         source: "{n, plural, one {1 port} other {# ports}}",
     },
     Message {
-        id: "shell.status.ports_zero",
-        source: "Ports — {n} listening",
-    },
-    Message {
         id: "shell.status.remaining_left",
         source: "{remaining} left",
-    },
-    Message {
-        id: "shell.status.resources",
-        source: "Resources",
     },
     Message {
         id: "shell.status.resources_title",
@@ -14503,16 +14007,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Sessions",
     },
     Message {
-        id: "shell.status.show_files",
-        source: "Show workspace files: {cwd}",
-    },
-    Message {
         id: "shell.status.show_pet",
         source: "Show pet",
-    },
-    Message {
-        id: "shell.status.ssh",
-        source: "SSH",
     },
     Message {
         id: "shell.status.ssh_none",
@@ -14521,10 +14017,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.status.ssh_status_connected",
         source: "connected",
-    },
-    Message {
-        id: "shell.status.ssh_status_disconnected",
-        source: "disconnected",
     },
     Message {
         id: "shell.status.ssh_title",
@@ -14543,24 +14035,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Usage: {text}",
     },
     Message {
-        id: "shell.status.usage_accounts",
-        source: "Profiles",
-    },
-    Message {
-        id: "shell.status.usage_cost",
-        source: "Cost",
-    },
-    Message {
-        id: "shell.status.usage_limit_active",
-        source: "{kind} · {status}",
-    },
-    Message {
         id: "shell.status.usage_no_limit",
         source: "No provider rate-limit headers yet",
-    },
-    Message {
-        id: "shell.status.usage_provider",
-        source: "Provider",
     },
     Message {
         id: "shell.status.usage_quota",
@@ -14575,28 +14051,12 @@ pub(super) static BASE: &[Message] = &[
         source: "{remaining} remaining",
     },
     Message {
-        id: "shell.status.usage_reset",
-        source: "Resets in {time}",
-    },
-    Message {
         id: "shell.status.usage_reset_label",
         source: "Reset",
     },
     Message {
-        id: "shell.status.usage_retry",
-        source: "Retry in {n}s",
-    },
-    Message {
         id: "shell.status.usage_retry_label",
         source: "Retry",
-    },
-    Message {
-        id: "shell.status.usage_tokens",
-        source: "Tokens",
-    },
-    Message {
-        id: "shell.status.usage_used",
-        source: "{pct}% used",
     },
     Message {
         id: "shell.status.usage_used_unit",
@@ -14743,10 +14203,6 @@ pub(super) static BASE: &[Message] = &[
         source: "working",
     },
     Message {
-        id: "shell.workspaces.missing",
-        source: "folder missing",
-    },
-    Message {
         id: "shell.workspaces.more",
         source: "{n} more",
     },
@@ -14781,10 +14237,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.workspaces.show_archived",
         source: "Show archived workspaces",
-    },
-    Message {
-        id: "shell.workspaces.show_flat",
-        source: "Show a flat list",
     },
     Message {
         id: "shell.workspaces.show_sleeping",
@@ -16161,10 +15613,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "state.msg.dap_spawn_failed_err",
         source: "DAP spawn failed: {err}",
-    },
-    Message {
-        id: "state.msg.dap_starting_program_via_adapter",
-        source: "DAP starting {program} via {adapter}",
     },
     Message {
         id: "state.msg.dap_stdin_unavailable",
@@ -18099,10 +17547,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Save or discard the editor buffer before opening another note",
     },
     Message {
-        id: "state.msg.save_or_discard_the_editor_buffer_before_switching_workspace",
-        source: "Save or discard the editor buffer before switching workspace",
-    },
-    Message {
         id: "state.msg.saved_arg0",
         source: "Saved {arg0}",
     },
@@ -18141,10 +17585,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "state.msg.search_failed_error",
         source: "Search failed: {error}",
-    },
-    Message {
-        id: "state.msg.search_is_not_available_on_this_page",
-        source: "Search is not available on this page",
     },
     Message {
         id: "state.msg.search_stopped_unexpectedly",
@@ -18277,14 +17717,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "state.msg.skill_imported_names",
         source: "Installed skills: {names}",
-    },
-    Message {
-        id: "state.msg.skill_install_failed_err",
-        source: "Could not install the skill: {err}",
-    },
-    Message {
-        id: "state.msg.skill_installed_name",
-        source: "Installed skill {name}",
     },
     Message {
         id: "state.msg.skill_share_ready_path",
@@ -18771,10 +18203,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Turn failed · {title}",
     },
     Message {
-        id: "state.msg.type_slash_in_name_to_sign_in",
-        source: "Type {slash} in {name} to sign in",
-    },
-    Message {
         id: "state.msg.type_something_to_find",
         source: "Type something to find",
     },
@@ -18789,10 +18217,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "state.msg.uncommitted_line_no_commit_to_open",
         source: "Uncommitted line · no commit to open",
-    },
-    Message {
-        id: "state.msg.unknown_agent_agent",
-        source: "Unknown agent: {agent}",
     },
     Message {
         id: "state.msg.unknown_agent_id",
@@ -19287,10 +18711,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Workspace unmuted",
     },
     Message {
-        id: "state.status.card.agents_running",
-        source: "Agents running",
-    },
-    Message {
         id: "state.status.card.thinking",
         source: "Thinking",
     },
@@ -19499,10 +18919,6 @@ pub(super) static BASE: &[Message] = &[
         source: "No turns in range",
     },
     Message {
-        id: "stats.range",
-        source: "Range: {label}",
-    },
-    Message {
         id: "stats.range_to",
         source: "{first} to {last}",
     },
@@ -19537,10 +18953,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "stats.tokens_per_day",
         source: "Tokens per day",
-    },
-    Message {
-        id: "stats.tokens_per_day_detail",
-        source: "Input + output + cached tokens per UTC day.",
     },
     Message {
         id: "stats.turns",
@@ -20007,28 +19419,12 @@ pub(super) static BASE: &[Message] = &[
         source: "Next",
     },
     Message {
-        id: "tour.open_button",
-        source: "Open tour",
-    },
-    Message {
-        id: "tour.show_again",
-        source: "Show tour again",
-    },
-    Message {
-        id: "tour.show_again_desc",
-        source: "Replay the five-step tour of workspaces, agents, approvals, the terminal and the browser.",
-    },
-    Message {
         id: "tour.skip",
         source: "Skip tour",
     },
     Message {
         id: "tour.step",
         source: "{current} of {total}",
-    },
-    Message {
-        id: "tour.subtitle",
-        source: "Five places to start in Lumen.",
     },
     Message {
         id: "tour.terminal.body",

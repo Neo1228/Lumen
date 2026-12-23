@@ -396,7 +396,7 @@ mod tests {
         let dir = temp_dir("local");
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
-        let server = std::thread::spawn(move || {
+        let server = std::thread::spawn(crate::i18n::inherit(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buf = [0u8; 1024];
                 let _ = stream.read(&mut buf);
@@ -408,7 +408,7 @@ mod tests {
                 );
                 let _ = stream.write_all(response.as_bytes());
             }
-        });
+        }));
         let data = dir.join("data");
         let mut state = State::new_with_data_dir(data);
         state.set_releases_url(&format!("http://{addr}/latest"));

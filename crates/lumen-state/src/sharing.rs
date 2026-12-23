@@ -245,9 +245,9 @@ impl State {
         let path = artifact.abs_path;
         let meta = fs::metadata(&path).ok()?;
         if meta.len() > lumen_share::bundle::MAX_FILE_BYTES as u64 {
-            self.share_error(&ShareError::TooLarge(format!(
-                "{} is larger than the artifact share limit",
-                path.display()
+            self.share_error(&ShareError::TooLarge(crate::i18n::tr_with(
+                "korean.msg.is_larger_than_the_artifact_share_limit",
+                &[("path", &path.display())],
             )));
             return None;
         }
@@ -357,7 +357,7 @@ impl State {
         );
         let meta = BundleMeta {
             name: name.clone(),
-            description: "Workspace settings".to_owned(),
+            description: crate::i18n::tr("korean.msg.workspace_settings"),
             creator: "lumen".to_owned(),
             created_at: lumen_core::timeutil::now_secs(),
         };

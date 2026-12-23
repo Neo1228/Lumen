@@ -61,7 +61,7 @@ impl DiffSource {
             Self::Staged => "Staged".to_owned(),
             Self::Unstaged => "Changes".to_owned(),
             Self::Untracked => "Untracked".to_owned(),
-            Self::Branch(base) => format!("vs {base}"),
+            Self::Branch(base) => crate::i18n::tr_with("korean.labels.vs", &[("base", base)]),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
             Self::Compare(_) => crate::i18n::tr("korean.browser.disk_vs_buffer"),
             Self::Range { from, to } => format!(

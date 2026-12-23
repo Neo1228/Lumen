@@ -349,7 +349,7 @@ impl State {
         }
         self.set_pet_enabled(false);
         self.set_hibernate_agents(false);
-        self.workflow_note("Experimental flags reset", "실험 기능을 초기화했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.experimental_flags_reset"));
     }
 
     /// Save the default base branch typed in the field. Empty branches from the current commit.
@@ -362,7 +362,7 @@ impl State {
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&raw).is_ok() {
             self.settings_ui.workflow.default_base = raw;
             self.save_workflow();
-            self.workflow_note("Base branch saved", "기본 베이스 브랜치를 저장했습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.base_branch_saved"));
         } else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_name"));
@@ -410,11 +410,11 @@ impl State {
         };
         let hosts = &mut self.settings_ui.workflow.remote_hosts;
         if hosts.len() >= MAX_REMOTE_HOSTS {
-            self.workflow_note("The host list is full", "호스트 목록이 가득 찼습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.the_host_list_is_full"));
             return;
         }
         if hosts.iter().any(|h| h.host == host && h.port == port) {
-            self.workflow_note("That host is already saved", "이미 저장된 호스트입니다");
+            self.settings_note(crate::i18n::tr("korean.msg.that_host_is_already_saved"));
             return;
         }
         let label: String = if label.is_empty() {
@@ -428,7 +428,7 @@ impl State {
             self.settings_set_text(field, "");
         }
         self.settings_remote_dialog_close();
-        self.workflow_note("Host saved", "호스트를 저장했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.host_saved"));
     }
 
     /// Forget host `index`.
@@ -448,6 +448,6 @@ impl State {
         };
         let command = host.ssh_command();
         self.clipboard_set(&command);
-        self.workflow_note("ssh command copied", "ssh 명령을 복사했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.ssh_command_copied"));
     }
 }

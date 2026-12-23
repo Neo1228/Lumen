@@ -359,8 +359,10 @@ impl State {
             self.pages.stats.entries.drain(..cut);
         }
         if let Err(err) = append_ledger(&self.data_dir, &entry, &self.pages.stats.entries) {
-            self.notices
-                .push(format!("Could not write the usage ledger: {err}"));
+            self.notices.push(crate::i18n::tr_with(
+                "korean.msg.could_not_write_the_usage_ledger",
+                &[("err", &err)],
+            ));
         }
     }
 
@@ -673,9 +675,9 @@ impl State {
                 Msg::assistant(format!("Updated module {index} and checked its tests.")),
             ];
             if error {
-                messages.push(Msg::assistant(
-                    "OpenGateway is rate-limited. Wait a little and send your message again.",
-                ));
+                messages.push(Msg::assistant(crate::i18n::tr(
+                    "korean.msg.opengateway_is_rate_limited_wait_a_littl",
+                )));
                 if let Some(last) = messages.last_mut() {
                     last.error = true;
                 }

@@ -37,17 +37,42 @@ pub(super) enum FileOpError {
 impl std::fmt::Display for FileOpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Outside(rel) => write!(f, "Path must be inside the workspace: {rel}"),
-            Self::Workspace(err) => write!(f, "Could not read the workspace: {err}"),
-            Self::LinkEscapes(rel) => {
-                write!(f, "Path leaves the workspace through a link: {rel}")
-            }
-            Self::Exists(rel) => write!(f, "{rel} already exists"),
-            Self::Missing(rel) => write!(f, "{rel} does not exist"),
-            Self::Create(rel, err) => write!(f, "Could not create {rel}: {err}"),
-            Self::Move(rel, err) => write!(f, "Could not move {rel}: {err}"),
-            Self::NotEmpty(rel) => write!(f, "{rel} is not empty"),
-            Self::UndoCreate(rel, err) => write!(f, "Could not undo create of {rel}: {err}"),
+            Self::Outside(rel) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.path_must_be_inside_the_workspace",
+                &[("rel", &rel)],
+            )),
+            Self::Workspace(err) => f.write_str(&crate::i18n::tr_with(
+                "state.msg.could_not_read_the_workspace_err",
+                &[("err", &err)],
+            )),
+            Self::LinkEscapes(rel) => f.write_str(&crate::i18n::tr_with(
+                "state.msg.path_leaves_the_workspace_through_a_link_rel",
+                &[("rel", &rel)],
+            )),
+            Self::Exists(rel) => f.write_str(&crate::i18n::tr_with(
+                "state.msg.rel_already_exists",
+                &[("rel", &rel)],
+            )),
+            Self::Missing(rel) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.does_not_exist",
+                &[("rel", &rel)],
+            )),
+            Self::Create(rel, err) => f.write_str(&crate::i18n::tr_with(
+                "state.msg.could_not_create_rel_err",
+                &[("rel", &rel), ("err", &err)],
+            )),
+            Self::Move(rel, err) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.could_not_move",
+                &[("rel", &rel), ("err", &err)],
+            )),
+            Self::NotEmpty(rel) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.is_not_empty",
+                &[("rel", &rel)],
+            )),
+            Self::UndoCreate(rel, err) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.could_not_undo_create_of",
+                &[("rel", &rel), ("err", &err)],
+            )),
             Self::Io(err) => f.write_str(err),
         }
     }
@@ -180,14 +205,16 @@ pub(super) fn work_delete(cwd: &Path, trash: &Path, paths: &[String]) -> DeleteO
         match move_to_trash(&path, trash) {
             Ok(done) => outcome.trashed.push(done),
             Err(crate::file_trash::TrashError::Failed(err)) => {
-                outcome
-                    .failed
-                    .push(format!("Could not delete {rel}: {err}"));
+                outcome.failed.push(crate::i18n::tr_with(
+                    "korean.msg.could_not_delete",
+                    &[("rel", &rel), ("err", &err)],
+                ));
             }
             Err(crate::file_trash::TrashError::Unavailable) => {
-                outcome
-                    .failed
-                    .push(format!("No Trash for {rel} · /rm deletes it permanently"));
+                outcome.failed.push(crate::i18n::tr_with(
+                    "korean.msg.no_trash_for_rm_deletes_it_permanently",
+                    &[("rel", &rel)],
+                ));
             }
         }
     }
@@ -251,9 +278,9 @@ pub(super) fn redo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
                     fs::create_dir_all(parent).map_err(|err| FileOpError::Io(err.to_string()))?;
                 }
                 fs::rename(&item.original, &item.in_trash).map_err(|err| {
-                    FileOpError::Io(format!(
-                        "Could not delete {}: {err}",
-                        item.original.display()
+                    FileOpError::Io(crate::i18n::tr_with(
+                        "korean.msg.could_not_delete_2",
+                        &[("a1", &item.original.display()), ("err", &err)],
                     ))
                 })?;
             }

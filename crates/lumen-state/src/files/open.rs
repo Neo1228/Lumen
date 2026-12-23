@@ -399,10 +399,10 @@ impl State {
         self.tools.tabs.pending_preview_intent = preview_intent;
         let cleaned_owned = cleaned.to_owned();
         let language = crate::i18n::current();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             crate::i18n::set_current(language);
             let _ = tx.send(read_file_job(root, requested, cleaned_owned, seq));
-        });
+        }));
     }
 }
 

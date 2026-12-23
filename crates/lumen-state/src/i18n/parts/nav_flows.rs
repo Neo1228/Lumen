@@ -21,7 +21,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("nav_flows.pr.open",
         en: "Open", ko: "열기", zh: "打开", zh_hant: "開啟", ja: "開く", es: "Abrir", fr: "Ouvrir", pt: "Abrir", ru: "Открыть", tr: "Aç", de: "Öffnen"),
     msg!("nav_flows.provider.setup",
-        en: "Set up provider", ko: "공급자 설정", zh: "设置提供商", zh_hant: "設定供應商", ja: "プロバイダーを設定", es: "Configurar proveedor", fr: "Configurer le fournisseur", pt: "Configurar provedor", ru: "Настроить провайдера", tr: "Sağlayıcıyı ayarla", de: "Anbieter einrichten"),
+        en: "Set up provider", ko: "제공자 설정", zh: "设置提供商", zh_hant: "設定供應商", ja: "プロバイダーを設定", es: "Configurar proveedor", fr: "Configurer le fournisseur", pt: "Configurar provedor", ru: "Настроить провайдера", tr: "Sağlayıcıyı ayarla", de: "Anbieter einrichten"),
     msg!("nav_flows.provider.switch",
         en: "Switch model", ko: "모델 바꾸기", zh: "切换模型", zh_hant: "切換模型", ja: "モデルを切り替え", es: "Cambiar de modelo", fr: "Changer de modèle", pt: "Trocar de modelo", ru: "Сменить модель", tr: "Model değiştir", de: "Modell wechseln"),
     msg!("nav_flows.voice.needs_whisper",

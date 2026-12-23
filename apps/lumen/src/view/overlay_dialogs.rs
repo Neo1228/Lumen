@@ -1484,7 +1484,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     {
         (
             tr("overlay.notify.blocked"),
-            block.label().to_owned(),
+            crate::state::i18n::tr_source(block.label()),
             yellow(),
         )
     } else {

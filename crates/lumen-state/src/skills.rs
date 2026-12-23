@@ -174,7 +174,7 @@ fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|err| format!("could not run git: {err}"))?;
+        .map_err(|err| crate::i18n::tr_with("korean.msg.could_not_run_git", &[("err", &err)]))?;
     let captured = capture(
         &mut child,
         CaptureLimits {
@@ -189,13 +189,16 @@ fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result
         WaitOutcome::Exited(_) => {
             let message = String::from_utf8_lossy(&captured.stderr).trim().to_owned();
             Err(if message.is_empty() {
-                "git failed".to_owned()
+                crate::i18n::tr("korean.msg.git_failed")
             } else {
                 message
             })
         }
-        WaitOutcome::TimedOut => Err("git timed out".to_owned()),
-        WaitOutcome::Failed(err) => Err(format!("git failed: {err}")),
+        WaitOutcome::TimedOut => Err(crate::i18n::tr("korean.msg.git_timed_out")),
+        WaitOutcome::Failed(err) => Err(crate::i18n::tr_with(
+            "korean.msg.git_failed_2",
+            &[("err", &err)],
+        )),
     }
 }
 
@@ -1075,7 +1078,8 @@ impl State {
         }
         let source = self.pages.skills.install_source.text().trim().to_owned();
         if source.is_empty() {
-            self.pages.skills.import_error = Some("enter a source path or git URL".to_owned());
+            self.pages.skills.import_error =
+                Some(crate::i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
             return;
         }
         self.skills_import_preview_task();
@@ -1086,7 +1090,7 @@ impl State {
         self.skills_ensure_disabled();
         let source = source.trim();
         if source.is_empty() {
-            return Err("enter a source path or git URL".to_owned());
+            return Err(crate::i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
         }
         let git_source = skills_is_git_source(source);
         let mut staging: Option<PathBuf> = None;
@@ -1102,7 +1106,10 @@ impl State {
         } else {
             let path = PathBuf::from(source);
             if !path.exists() {
-                return Err(format!("source does not exist: {source}"));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.source_does_not_exist",
+                    &[("source", &source)],
+                ));
             }
             (path, String::new())
         };
@@ -1112,7 +1119,9 @@ impl State {
                 if let Some(staging) = &staging {
                     let _ = fs::remove_dir_all(staging);
                 }
-                return Err("no SKILL.md found in the source".to_owned());
+                return Err(crate::i18n::tr(
+                    "korean.msg.no_skill_md_found_in_the_source",
+                ));
             }
         };
         let skill_file = skill_dir.join("SKILL.md");
@@ -1134,7 +1143,10 @@ impl State {
             if let Some(staging) = &staging {
                 let _ = fs::remove_dir_all(staging);
             }
-            return Err(format!("could not create {}: {err}", dest.display()));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.could_not_create",
+                &[("dest", &dest.display()), ("err", &err)],
+            ));
         }
         let copy_result = copy_skill_dir(&skill_dir, &dest);
         if let Some(staging) = &staging {
@@ -1681,7 +1693,9 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
         if *copied >= 200 || depth > 12 {
             return Ok(());
         }
-        let entries = fs::read_dir(src).map_err(|err| format!("could not read source: {err}"))?;
+        let entries = fs::read_dir(src).map_err(|err| {
+            crate::i18n::tr_with("korean.msg.could_not_read_source", &[("err", &err)])
+        })?;
         for entry in entries.flatten() {
             let name = entry.file_name();
             if name == ".git" {
@@ -1689,18 +1703,30 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
             }
             let from = entry.path();
             let to = dst.join(&name);
-            let meta = fs::symlink_metadata(&from)
-                .map_err(|err| format!("could not stat {}: {err}", from.display()))?;
+            let meta = fs::symlink_metadata(&from).map_err(|err| {
+                crate::i18n::tr_with(
+                    "korean.msg.could_not_stat",
+                    &[("from", &from.display()), ("err", &err)],
+                )
+            })?;
             if meta.file_type().is_symlink() {
                 continue;
             }
             if meta.is_dir() {
-                fs::create_dir_all(&to)
-                    .map_err(|err| format!("could not create {}: {err}", to.display()))?;
+                fs::create_dir_all(&to).map_err(|err| {
+                    crate::i18n::tr_with(
+                        "korean.msg.could_not_create_2",
+                        &[("to", &to.display()), ("err", &err)],
+                    )
+                })?;
                 walk(&from, &to, copied, depth + 1)?;
             } else if meta.is_file() {
-                fs::copy(&from, &to)
-                    .map_err(|err| format!("could not copy {}: {err}", from.display()))?;
+                fs::copy(&from, &to).map_err(|err| {
+                    crate::i18n::tr_with(
+                        "korean.msg.could_not_copy",
+                        &[("from", &from.display()), ("err", &err)],
+                    )
+                })?;
                 *copied += 1;
             }
         }

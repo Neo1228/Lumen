@@ -863,7 +863,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         "profile" => (
             384.0,
             256.0 + profile_count as f32 * 28.0 + error_h,
-            "New browser profile",
+            &crate::view::i18n::tr("visual_fix.browser.new_profile"),
         ),
         "cookies" => (520.0, 288.0 + error_h, "Import browser cookies"),
         _ => (

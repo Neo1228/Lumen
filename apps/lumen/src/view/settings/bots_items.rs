@@ -309,7 +309,7 @@ fn item_pane(state: &State, item: &Item, cols: SettingsCols, kp: &str, field_w: 
                 state,
                 kp,
                 SettingsField::BotItemDetail,
-                "Read the diff and list the risks",
+                &crate::view::i18n::tr("korean.bots.read_the_diff_and_list_the_risks"),
                 field_w,
             ),
             gated_button(
@@ -462,7 +462,7 @@ fn item_pane(state: &State, item: &Item, cols: SettingsCols, kp: &str, field_w: 
                 state,
                 kp,
                 SettingsField::BotItemComment,
-                "Looks good, merge it",
+                &crate::view::i18n::tr("korean.bots.looks_good_merge_it"),
                 field_w,
             ),
             gated_button(

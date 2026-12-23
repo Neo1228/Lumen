@@ -439,7 +439,7 @@ fi
         lumen_provider::run_user_shell_bounded(root, &script, timeout).map_err(GitError::Shell)?;
     if code != Some(0) && stdout.is_empty() {
         return Err(GitError::Command(if stderr.trim().is_empty() {
-            "git could not be run".to_owned()
+            crate::i18n::tr("korean.msg.git_could_not_be_run")
         } else {
             stderr.trim().to_owned()
         }));
@@ -472,7 +472,9 @@ fn compare_from(base: &str, sections: &[(i32, String)]) -> BranchCompare {
                 counts
                     .map(|(_, said)| said.trim().to_owned())
                     .filter(|said| !said.is_empty())
-                    .unwrap_or_else(|| "The comparison could not be read".to_owned()),
+                    .unwrap_or_else(|| {
+                        crate::i18n::tr("korean.msg.the_comparison_could_not_be_read")
+                    }),
             ),
             ..BranchCompare::default()
         };
