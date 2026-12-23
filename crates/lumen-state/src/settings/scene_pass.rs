@@ -12,12 +12,14 @@ impl State {
             RemoteHost {
                 label: "Build machine".to_owned(),
                 host: "build.internal".to_owned(),
-                port: 2222,
+                port: Some(2222),
+                ..RemoteHost::default()
             },
             RemoteHost {
                 label: "Staging server in the Seoul data centre with a very long label".to_owned(),
                 host: "10.20.30.40".to_owned(),
-                port: 2200,
+                port: Some(2200),
+                ..RemoteHost::default()
             },
         ];
         self.show_settings_pane(SettingsPane::Remote);
@@ -55,7 +57,7 @@ impl State {
         } else {
             self.show_settings_pane(pane);
         }
-        if pane == SettingsPane::Orchestration {
+        if pane == SettingsPane::Agent && !var("LUMEN_SCENE_ORCH").is_empty() {
             self.scene_orchestration_check(var("LUMEN_SCENE_ORCH") == "missing");
         }
         match var("LUMEN_SCENE_SUB").as_str() {

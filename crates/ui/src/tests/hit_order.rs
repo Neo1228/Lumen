@@ -41,6 +41,7 @@ fn hit(rng: &mut Rng, layers: u64) -> HitTarget {
         rect,
         shape: rect,
         radii: [0.0; 4],
+        outline: None,
         press: rng.below(2) == 0,
         focusable: rng.below(3) == 0,
         role: None,

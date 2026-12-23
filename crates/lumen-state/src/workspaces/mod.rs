@@ -13,6 +13,7 @@ pub(crate) mod cleanup;
 mod create;
 pub(crate) mod dialog;
 mod lineage;
+pub(crate) use lineage::is_project_root;
 mod link;
 mod list;
 mod menu;
@@ -38,8 +39,8 @@ pub use self::add_repo::{
 pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
-    CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
-    EvidenceTag, EvidenceTone,
+    CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult,
+    CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
 };
 pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
 pub use self::dialog::NavOverlay;
@@ -96,6 +97,7 @@ pub(crate) struct NavState {
     pub(crate) new_tab: new_tab::NewTabState,
     /// The last sampled resource snapshot of the status bar's resource popover.
     pub(crate) resources: crate::status_bar::ResourceSnapshot,
+    pub(crate) resource_usage: crate::status_bar::ResourceUsage,
 }
 
 impl NavState {
@@ -119,6 +121,7 @@ impl NavState {
             board: board::BoardState::default(),
             new_tab: new_tab::NewTabState::default(),
             resources: crate::status_bar::ResourceSnapshot::default(),
+            resource_usage: crate::status_bar::ResourceUsage::default(),
         }
     }
 }
@@ -268,25 +271,5 @@ impl State {
         } else {
             self.nav.overlay = NavOverlay::Usage;
         }
-    }
-
-    /// Tokens and spend of this app so far for the status-bar usage chip; `None` before any use.
-    pub fn usage_label(&self) -> Option<String> {
-        if self.total_tokens == 0 {
-            return None;
-        }
-        let tokens = self.total_tokens;
-        let count = if tokens >= 1_000_000 {
-            format!("{:.1}M", tokens as f64 / 1_000_000.0)
-        } else if tokens >= 1_000 {
-            format!("{:.1}k", tokens as f64 / 1_000.0)
-        } else {
-            tokens.to_string()
-        };
-        Some(if self.total_cost > 0.0 {
-            format!("{count} tokens · ${:.2}", self.total_cost)
-        } else {
-            format!("{count} tokens")
-        })
     }
 }

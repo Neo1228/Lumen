@@ -141,13 +141,6 @@ impl State {
         self.menu.app_menu.glass_status = Some(status);
     }
 
-    /// Whether translucency can work on this system (`true` until the host says otherwise).
-    #[must_use]
-    pub fn window_translucency_supported(&self) -> bool {
-        self.window_glass_status()
-            .is_none_or(GlassStatus::supported)
-    }
-
     /// Catalogue id of the Appearance row's description: the plain description until the host
     /// reports, then how it blurs here, that it needs a restart, or why it cannot.
     #[must_use]

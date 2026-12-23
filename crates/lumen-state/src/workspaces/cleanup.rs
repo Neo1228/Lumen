@@ -104,6 +104,24 @@ pub struct CleanupRowView {
     pub age: String,
 }
 
+/// How removing one worktree ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CleanupOutcome {
+    Removed,
+    /// Left alone: it changed after the review.
+    Skipped,
+    Failed,
+}
+
+/// One line of the finished cleanup: the code reads the outcome, the person reads `text`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanupResult {
+    pub outcome: CleanupOutcome,
+    /// Folder name of the worktree; empty when the whole run stopped.
+    pub name: String,
+    pub text: String,
+}
+
 /// What the dialog draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupView {
@@ -119,7 +137,7 @@ pub struct CleanupView {
     pub discarding: usize,
     pub scanning: bool,
     pub progress: String,
-    pub results: Vec<String>,
+    pub results: Vec<CleanupResult>,
     pub filter: CleanupFilter,
     /// Rows per preset under the current search, in `CleanupFilter::ALL` order.
     pub counts: [usize; 5],
@@ -196,7 +214,7 @@ impl Candidate {
 }
 
 struct RemoveRun {
-    job: Job<Vec<String>>,
+    job: Job<Vec<CleanupResult>>,
     progress: Arc<Mutex<String>>,
 }
 
@@ -207,7 +225,7 @@ pub(crate) struct CleanupState {
     cursor: usize,
     phase: CleanupPhase,
     run: Option<RemoveRun>,
-    results: Vec<String>,
+    results: Vec<CleanupResult>,
     filter: CleanupFilter,
     query: String,
     searching: bool,
@@ -338,11 +356,17 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
                 ));
             }
             if let Some(behind) = behind.filter(|n| *n > 0) {
-                tags.push(tag(format!("{behind} behind"), EvidenceTone::Neutral));
+                tags.push(tag(
+                    crate::i18n::tr_with("korean.git.behind", &[("n", &behind)]),
+                    EvidenceTone::Neutral,
+                ));
             }
         }
         (None, _) if !evidence.merged && evidence.remote != RemoteBranch::Missing => {
-            tags.push(tag("No upstream".to_owned(), EvidenceTone::Warn));
+            tags.push(tag(
+                crate::i18n::tr_source("No upstream"),
+                EvidenceTone::Warn,
+            ));
         }
         (None, _) => {}
     }
@@ -389,6 +413,14 @@ impl State {
             age(a).cmp(&age(b)).then(a.path.cmp(&b.path))
         });
         out
+    }
+
+    /// Tick exactly the listed worktrees that are in `paths`; locked ones stay out.
+    pub(super) fn cleanup_select_paths(&mut self, paths: &std::collections::BTreeSet<String>) {
+        for candidate in &mut self.nav.cleanup.candidates {
+            candidate.selected =
+                !candidate.locked && paths.contains(candidate.path.to_string_lossy().as_ref());
+        }
     }
 
     pub fn open_cleanup(&mut self) {
@@ -460,7 +492,7 @@ impl State {
                     selected: candidate.selected,
                     cursor: position == cleanup.cursor && !confirming,
                     safe: candidate.safe(),
-                    blocked: candidate.locked.then(|| "Locked".to_owned()),
+                    blocked: candidate.locked.then(|| crate::i18n::tr_source("Locked")),
                     tags: tags_for(candidate, now),
                     age: candidate
                         .evidence
@@ -658,11 +690,14 @@ impl State {
             .filter(|candidate| candidate.selected)
             .cloned()
             .collect();
-        let progress = Arc::new(Mutex::new(String::from("Removing…")));
+        let progress = Arc::new(Mutex::new(crate::i18n::tr("state_fix.cleanup.starting")));
         let worker_progress = Arc::clone(&progress);
         cleanup.phase = CleanupPhase::Removing;
+        let data_dir = self.data_dir.clone();
         cleanup.run = Some(RemoveRun {
-            job: Job::spawn(move || remove_worker(&jobs, &worker_progress)),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                remove_worker(&data_dir, &jobs, &worker_progress)
+            })),
             progress,
         });
     }
@@ -679,7 +714,7 @@ impl State {
             JobPoll::Done(results) => {
                 let failed = results
                     .iter()
-                    .filter(|line| line.starts_with("Failed") || line.starts_with("Skipped"))
+                    .filter(|result| result.outcome != CleanupOutcome::Removed)
                     .count();
                 self.status = if failed == 0 {
                     StatusMessage::success(crate::i18n::tr_args(
@@ -701,11 +736,8 @@ impl State {
                 // A worktree the worker skipped or failed on is still there: keep it listed.
                 let kept: Vec<String> = results
                     .iter()
-                    .filter_map(|line| {
-                        line.strip_prefix("Failed ")
-                            .or_else(|| line.strip_prefix("Skipped "))
-                            .map(|rest| rest.split(':').next().unwrap_or(rest).to_owned())
-                    })
+                    .filter(|result| result.outcome != CleanupOutcome::Removed)
+                    .map(|result| result.name.clone())
                     .collect();
                 self.nav.cleanup.results = results;
                 self.nav.cleanup.phase = CleanupPhase::Done;
@@ -732,8 +764,11 @@ impl State {
                 true
             }
             JobPoll::Lost => {
-                self.nav.cleanup.results =
-                    vec!["Failed: the removal stopped unexpectedly".to_owned()];
+                self.nav.cleanup.results = vec![CleanupResult {
+                    outcome: CleanupOutcome::Failed,
+                    name: String::new(),
+                    text: crate::i18n::tr("korean.msg.failed_the_removal_stopped_unexpectedly"),
+                }];
                 self.nav.cleanup.phase = CleanupPhase::Done;
                 true
             }
@@ -809,7 +844,11 @@ impl State {
 }
 
 /// Worker half: remove each confirmed worktree and report one line per worktree.
-fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
+fn remove_worker(
+    data_dir: &std::path::Path,
+    jobs: &[Candidate],
+    progress: &Mutex<String>,
+) -> Vec<CleanupResult> {
     let mut results = Vec::new();
     for (index, candidate) in jobs.iter().enumerate() {
         let name = candidate
@@ -817,7 +856,14 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         if let Ok(mut slot) = progress.lock() {
-            *slot = format!("Removing {name} ({} of {})", index + 1, jobs.len());
+            *slot = crate::i18n::tr_with(
+                "korean.msg.removing_of",
+                &[
+                    ("name", &name),
+                    ("a1", &(index + 1)),
+                    ("count", &jobs.len()),
+                ],
+            );
         }
         // The scan may be minutes old: read the worktree again and refuse to delete work that
         // appeared since the review (new uncommitted files, new unpushed commits).
@@ -828,22 +874,50 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
             .unwrap_or(0)
             .saturating_sub(candidate.evidence.ahead.unwrap_or(0));
         if new_dirty > 0 || new_ahead > 0 {
-            results.push(format!(
-                "Skipped {name}: it changed after the review ({new_dirty} uncommitted, {new_ahead} unpushed new)"
-            ));
+            results.push(CleanupResult {
+                outcome: CleanupOutcome::Skipped,
+                text: crate::i18n::tr_with(
+                    "korean.msg.skipped_it_changed_after_the_review_unco",
+                    &[
+                        ("name", &name),
+                        ("new_dirty", &new_dirty),
+                        ("new_ahead", &new_ahead),
+                    ],
+                ),
+                name,
+            });
             continue;
         }
         // A worktree with uncommitted changes needs `--force`: the confirmation said so.
         let force = candidate.evidence.dirty > 0;
-        let outcome = worktree_scan::remove(
-            &candidate.root,
-            &candidate.path,
-            candidate.branch.as_deref(),
-            force,
-        );
+        let outcome =
+            lumen_workspace::repo_config::run_archive(data_dir, &candidate.root, &candidate.path)
+                .and_then(|()| {
+                    worktree_scan::remove(
+                        &candidate.root,
+                        &candidate.path,
+                        candidate.branch.as_deref(),
+                        force,
+                    )
+                    .map_err(|err| err.to_string())
+                });
         results.push(match outcome {
-            Ok(()) => format!("Removed {name}"),
-            Err(reason) => format!("Failed {name}: {reason}"),
+            Ok(()) => CleanupResult {
+                outcome: CleanupOutcome::Removed,
+                text: crate::i18n::tr_with("state_fix.cleanup.removed", &[("name", &name)]),
+                name,
+            },
+            Err(reason) => CleanupResult {
+                outcome: CleanupOutcome::Failed,
+                text: crate::i18n::tr_with(
+                    "state_fix.cleanup.failed",
+                    &[
+                        ("name", &name),
+                        ("reason", &crate::error_text::localize(&reason)),
+                    ],
+                ),
+                name,
+            },
         });
     }
     results

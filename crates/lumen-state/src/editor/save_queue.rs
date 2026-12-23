@@ -97,7 +97,7 @@ impl State {
         let result = match flight.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(result) => result,
-            JobPoll::Lost => Err("save stopped unexpectedly".into()),
+            JobPoll::Lost => Err(crate::i18n::tr("korean.msg.save_stopped_unexpectedly")),
         };
         let Some(done) = self.tools.save_job.take() else {
             return false;

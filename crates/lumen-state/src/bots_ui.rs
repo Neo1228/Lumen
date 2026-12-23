@@ -229,7 +229,7 @@ impl BotsUi {
 
     fn save_bots(&mut self) {
         if let Err(err) = self.store.save(&self.bots) {
-            self.save_error = Some(err.to_string());
+            self.save_error = Some(crate::error_text::localize(&err.to_string()));
         }
     }
 
@@ -240,7 +240,7 @@ impl BotsUi {
         if let Ok(text) = serde_json::to_string_pretty(&self.prefs)
             && let Err(err) = lumen_core::fsutil::write_private(&self.prefs_path, text)
         {
-            self.save_error = Some(err.to_string());
+            self.save_error = Some(crate::error_text::localize(&err.to_string()));
         }
     }
 
@@ -556,10 +556,9 @@ impl State {
             file.and_then(|file| std::fs::read_to_string(file).ok())
         };
         let Some(text) = imported else {
-            self.workflow_note(
-                "No bots found to import. Choose a source or enter an export path.",
-                "가져올 봇을 찾지 못했습니다. 원본을 선택하거나 내보내기 경로를 입력하세요.",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.no_bots_found_to_import_choose_a_source",
+            ));
             return None;
         };
         let now = lumen_core::timeutil::now_secs();
@@ -573,9 +572,9 @@ impl State {
             Ok(mut bot) => {
                 let trimmed = text.trim();
                 bot.instructions = if trimmed.is_empty() {
-                    format!(
-                        "Imported from {} ({path})",
-                        Self::BOT_IMPORT_SOURCES[source]
+                    crate::i18n::tr_with(
+                        "korean.msg.imported_from",
+                        &[("a1", &(Self::BOT_IMPORT_SOURCES[source])), ("path", &path)],
                     )
                 } else {
                     trimmed.chars().take(8_000).collect()
@@ -585,10 +584,10 @@ impl State {
                 }
                 if let Err(err) = self.bots.store.save(&list) {
                     self.bots.bots = list;
-                    self.workflow_note(
-                        &format!("Cannot save the bot: {err}"),
-                        &format!("봇을 저장할 수 없습니다: {err}"),
-                    );
+                    self.settings_note(crate::i18n::tr_with(
+                        "korean.msg.cannot_save_the_bot",
+                        &[("err", &err)],
+                    ));
                     return None;
                 }
                 self.bots.bots = list;
@@ -599,10 +598,10 @@ impl State {
             }
             Err(err) => {
                 self.bots.bots = list;
-                self.workflow_note(
-                    &format!("Cannot create the bot: {err}"),
-                    &format!("봇을 만들 수 없습니다: {err}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.cannot_create_the_bot",
+                    &[("err", &err)],
+                ));
                 None
             }
         }
@@ -665,8 +664,6 @@ impl State {
     /// Select a chat session by id (used by the sidebar chats tree).
     pub fn bots_select_chat(&mut self, session_id: &str) {
         if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
-            self.close_page();
-            self.close_settings();
             self.select_session(index);
             self.home();
         }
@@ -738,14 +735,14 @@ impl State {
     pub fn bots_share_now(&mut self) {
         self.bots.share_active = true;
         self.bots.share_copied = false;
-        self.workflow_note("Bot sharing is on.", "봇 공유가 켜졌습니다.");
+        self.settings_note(crate::i18n::tr("korean.msg.bot_sharing_is_on"));
     }
 
     /// Stop sharing the selected bot.
     pub fn bots_stop_share(&mut self) {
         self.bots.share_active = false;
         self.bots.share_copied = false;
-        self.workflow_note("Sharing stopped.", "공유를 중지했습니다.");
+        self.settings_note(crate::i18n::tr("korean.msg.sharing_stopped"));
     }
 
     /// Copy the selected bot share link to the clipboard.
@@ -754,9 +751,9 @@ impl State {
         let copied = self.clipboard_set(&link);
         self.bots.share_copied = copied;
         if copied {
-            self.workflow_note("Share link copied.", "공유 링크를 복사했습니다.");
+            self.settings_note(crate::i18n::tr("korean.msg.share_link_copied"));
         } else {
-            self.workflow_note("Could not copy the link.", "링크를 복사하지 못했습니다.");
+            self.settings_note(crate::i18n::tr("korean.msg.could_not_copy_the_link"));
         }
     }
 
@@ -859,10 +856,10 @@ impl State {
                 Some(bot.id)
             }
             Err(err) => {
-                self.workflow_note(
-                    &format!("Cannot create the bot: {err}"),
-                    &format!("봇을 만들 수 없습니다: {err}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.cannot_create_the_bot",
+                    &[("err", &err)],
+                ));
                 None
             }
         }
@@ -880,10 +877,10 @@ impl State {
         let result = self.bots.store.remove(&mut list, &id, true);
         self.bots.bots = list;
         if let Err(err) = result {
-            self.workflow_note(
-                &format!("Cannot delete the bot: {err}"),
-                &format!("봇을 삭제할 수 없습니다: {err}"),
-            );
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.cannot_delete_the_bot",
+                &[("err", &err)],
+            ));
         }
         self.bots.selected = None;
         self.bots.sync();
@@ -901,10 +898,6 @@ impl State {
 
     pub fn bots_set_paused(&mut self, paused: bool) {
         self.bots_edit(|bot| bot.paused = paused);
-    }
-
-    pub fn bots_set_notifications(&mut self, on: bool) {
-        self.bots_edit(|bot| bot.notifications = on);
     }
 
     pub fn bots_set_notifications_muted(&mut self, muted: bool) {
@@ -1002,10 +995,10 @@ impl State {
         let bytes = match std::fs::read(path.trim()) {
             Ok(bytes) => bytes,
             Err(err) => {
-                self.workflow_note(
-                    &format!("Could not read the avatar: {err}"),
-                    &format!("아바타를 읽지 못했습니다: {err}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.could_not_read_the_avatar",
+                    &[("err", &err)],
+                ));
                 return false;
             }
         };
@@ -1016,10 +1009,10 @@ impl State {
                 true
             }
             Err(err) => {
-                self.workflow_note(
-                    &format!("Avatar not saved: {err}"),
-                    &format!("아바타를 저장하지 않았습니다: {err}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.avatar_not_saved",
+                    &[("err", &err)],
+                ));
                 false
             }
         }
@@ -1061,10 +1054,9 @@ impl State {
     ) -> bool {
         let path = path.trim();
         if path.is_empty() || !std::path::Path::new(path).is_dir() {
-            self.workflow_note(
-                "Choose an existing workspace folder to hand over",
-                "넘겨줄 기존 작업 공간 폴더를 선택하세요",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.meta.choose_an_existing_workspace_folder_to_h",
+            ));
             return false;
         }
         if !self.bots.bots.iter().any(|bot| bot.id == bot_id) {
@@ -1090,7 +1082,10 @@ impl State {
         self.bots.hub.note(
             &updated.id,
             lumen_bots::EventKind::Command,
-            format!("workspace {workspace_name} handed over"),
+            crate::i18n::tr_with(
+                "korean.msg.workspace_handed_over",
+                &[("workspace_name", &workspace_name)],
+            ),
         );
         true
     }
@@ -1145,10 +1140,9 @@ impl State {
                 .unwrap_or_default();
         }
         if token.is_empty() {
-            self.workflow_note(
-                "Paste the Slack configuration token (xoxe-) first.",
-                "먼저 Slack 설정 토큰(xoxe-)을 붙여넣으세요.",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.paste_the_slack_configuration_token_xoxe",
+            ));
             return false;
         }
         let endpoint = bot
@@ -1171,21 +1165,15 @@ impl State {
                             app_token,
                         );
                     }
-                    state.workflow_note(
-                        &format!(
-                            "Created Slack app {} . Open {} to install it, then paste the bot token and app token.",
-                            app.app_id, app.authorize_url
-                        ),
-                        &format!(
-                            "Slack 앱 {}을(를) 만들었습니다. {}을(를) 열어 설치한 뒤 봇 토큰과 앱 토큰을 붙여넣으세요.",
-                            app.app_id, app.authorize_url
-                        ),
-                    );
+                    state.settings_note(crate::i18n::tr_with(
+                        "korean.msg.created_slack_app_open_to_install_it_the",
+                        &[("a1", &app.app_id), ("a2", &app.authorize_url)],
+                    ));
                 }
-                Err(err) => state.workflow_note(
-                    &format!("Slack app not created: {err}"),
-                    &format!("Slack 앱을 만들지 못했습니다: {err}"),
-                ),
+                Err(err) => state.settings_note(crate::i18n::tr_with(
+                    "korean.msg.slack_app_not_created",
+                    &[("err", &err)],
+                )),
             },
         );
         true
@@ -1224,10 +1212,10 @@ impl State {
             .text(SettingsField::BotMemoryAdd)
             .to_owned();
         if let Some(Err(refusal)) = self.bots_memory_op(|files, now| files.add(&text, "you", now)) {
-            self.workflow_note(
-                &format!("Not saved: {refusal}"),
-                &format!("저장하지 않았습니다: {refusal}"),
-            );
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.not_saved",
+                &[("refusal", &refusal)],
+            ));
         } else {
             self.settings_set_text(SettingsField::BotMemoryAdd, "");
         }
@@ -1243,10 +1231,10 @@ impl State {
 
     pub fn bots_memory_tidy(&mut self) {
         if let Some(removed) = self.bots_memory_op(|files, now| files.tidy(now)) {
-            self.workflow_note(
-                &format!("Removed {removed} duplicate facts"),
-                &format!("중복된 기억 {removed}개를 지웠습니다"),
-            );
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.removed_duplicate_facts",
+                &[("removed", &removed)],
+            ));
         }
     }
 
@@ -1258,10 +1246,7 @@ impl State {
         self.bots
             .manager
             .spawn_tidy_memory(&bot, lumen_core::timeutil::now_secs());
-        self.workflow_note(
-            "Tidying memory with the model…",
-            "모델로 기억을 정리하는 중…",
-        );
+        self.settings_note(crate::i18n::tr("bots.tidying_memory_with_the_model"));
     }
 
     // ---- items -----------------------------------------------------------------------------
@@ -1330,10 +1315,10 @@ impl State {
                 );
                 self.settings_set_text(SettingsField::BotItemAdd, "");
             }
-            Err(problem) => self.workflow_note(
-                &format!("Cannot add the item: {problem}"),
-                &format!("항목을 추가할 수 없습니다: {problem}"),
-            ),
+            Err(problem) => self.settings_note(crate::i18n::tr_with(
+                "korean.msg.cannot_add_the_item",
+                &[("problem", &problem)],
+            )),
         }
     }
 
@@ -1425,10 +1410,9 @@ impl State {
             schedule
         };
         if lumen_workspace::automations::next_run_after(&schedule, 0).is_none() {
-            self.workflow_note(
-                "Enter a valid schedule such as 0 9 * * 1-5",
-                "0 9 * * 1-5 같은 올바른 일정을 입력하세요",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.enter_a_valid_schedule_such_as_0_9_1_5",
+            ));
             return;
         }
         self.bots_edit(|bot| {
@@ -1523,10 +1507,9 @@ impl State {
             .iter()
             .any(|repo| repo.matches('/').count() != 1 || repo.contains(".."))
         {
-            self.workflow_note(
-                "Repositories must look like owner/name",
-                "저장소는 owner/name 형식이어야 합니다",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.repositories_must_look_like_owner_name",
+            ));
             return;
         }
         self.bots_edit(|bot| bot.pr_watch.repos = repos);
@@ -1541,29 +1524,18 @@ impl State {
         let token = token.trim();
         if token.is_empty() {
             let _ = self.bots.secrets.delete(secrets::SERVICE, &account);
-            self.workflow_note(
-                "Pull-request token cleared",
-                "풀 리퀘스트 토큰을 지웠습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.pull_request_token_cleared"));
         } else if self
             .bots
             .secrets
             .put(secrets::SERVICE, &account, token)
             .is_ok()
         {
-            self.workflow_note(
-                "Pull-request token saved",
-                "풀 리퀘스트 토큰을 저장했습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.pull_request_token_saved"));
         }
     }
 
     // ---- group rooms -----------------------------------------------------------------------
-
-    /// Every group room.
-    pub fn bots_rooms(&self) -> &[GroupRoom] {
-        &self.bots.rooms
-    }
 
     /// Rooms `bot_id` belongs to.
     pub fn bots_rooms_for(&self, bot_id: &str) -> Vec<GroupRoom> {
@@ -1612,10 +1584,10 @@ impl State {
                 );
                 self.bots.sync();
             }
-            Err(problem) => self.workflow_note(
-                &format!("Cannot add the room: {problem}"),
-                &format!("방을 추가할 수 없습니다: {problem}"),
-            ),
+            Err(problem) => self.settings_note(crate::i18n::tr_with(
+                "korean.msg.cannot_add_the_room",
+                &[("problem", &problem)],
+            )),
         }
     }
 
@@ -1671,10 +1643,9 @@ impl State {
             .trim()
             .to_owned();
         if secret.len() < 8 {
-            self.workflow_note(
-                "Enter a signing secret of at least 8 characters",
-                "8자 이상의 서명 비밀 값을 입력하세요",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.enter_a_signing_secret_of_at_least_8_cha",
+            ));
             return;
         }
         let hook_id = lumen_bots::webhooks::new_hook_id();
@@ -1688,7 +1659,7 @@ impl State {
             )
             .is_err()
         {
-            self.workflow_note("Cannot save the secret", "비밀 값을 저장할 수 없습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.cannot_save_the_secret"));
             return;
         }
         self.settings_set_text(SettingsField::BotWebhookSecret, "");
@@ -1700,16 +1671,14 @@ impl State {
                 events: Vec::new(),
             });
         });
-        self.workflow_note(
-            &format!(
-                "Webhook added: {provider} posts to /api/bots/webhooks/{bot_id}/{hook_id}",
-                provider = provider.title()
-            ),
-            &format!(
-                "웹훅을 추가했습니다: {provider}가 /api/bots/webhooks/{bot_id}/{hook_id}로 보냅니다",
-                provider = provider.title()
-            ),
-        );
+        self.settings_note(crate::i18n::tr_with(
+            "korean.msg.webhook_added_posts_to_api_bots_webhooks",
+            &[
+                ("provider", &provider.title()),
+                ("bot_id", &bot_id),
+                ("hook_id", &hook_id),
+            ],
+        ));
     }
 
     pub fn bots_remove_webhook(&mut self, hook_id: &str) {
@@ -1736,10 +1705,10 @@ impl State {
         let cwd = match lumen_bots::runner::resolve_cwd(&self.bots.store, &bot) {
             Ok(cwd) => cwd,
             Err(problem) => {
-                self.workflow_note(
-                    &format!("Cannot open the chat: {problem}"),
-                    &format!("채팅을 열 수 없습니다: {problem}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.cannot_open_the_chat",
+                    &[("problem", &problem)],
+                ));
                 return;
             }
         };
@@ -1747,7 +1716,6 @@ impl State {
             self.set_workspace(&cwd);
         }
         self.close_page();
-        self.close_settings();
         if !bot.home_session.is_empty()
             && let Some(index) = self
                 .sessions
@@ -1825,10 +1793,9 @@ impl State {
             .iter()
             .any(|(name, _)| self.bots_has_secret(&bot_id, kind, name));
         if !has_token && !kind.secret_fields().is_empty() {
-            self.workflow_note(
-                "Paste the token first, then save",
-                "먼저 토큰을 붙여넣은 다음 저장하세요",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.paste_the_token_first_then_save",
+            ));
             return;
         }
         let chats = split_list(self.settings_ui.text(SettingsField::BotChats));
@@ -1848,10 +1815,9 @@ impl State {
     pub fn bots_set_connector_endpoint(&mut self, kind: ConnectorKind, url: &str) -> bool {
         let url = url.trim().trim_end_matches('/').to_owned();
         if !url.is_empty() && lumen_bots::connector::validate_endpoint(&url).is_err() {
-            self.workflow_note(
-                "An endpoint must be https, or http on this computer",
-                "엔드포인트는 https이거나 이 컴퓨터의 http여야 합니다",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.an_endpoint_must_be_https_or_http_on_thi",
+            ));
             return false;
         }
         self.bots_edit(|bot| bot.ensure_connector(kind).endpoint = url);
@@ -1877,11 +1843,6 @@ impl State {
         }
         self.bots_edit(|bot| bot.connectors.retain(|c| c.kind != kind));
         self.bots.connector_open = None;
-    }
-
-    /// Turn a connector on or off without losing its tokens.
-    pub fn bots_set_connector_enabled(&mut self, kind: ConnectorKind, on: bool) {
-        self.bots_edit(|bot| bot.ensure_connector(kind).enabled = on);
     }
 
     /// Allow the person behind an access request.
@@ -1930,10 +1891,9 @@ impl State {
             .trim()
             .to_owned();
         if prompt.is_empty() || lumen_workspace::automations::next_run_after(&cron, 0).is_none() {
-            self.workflow_note(
-                "Enter a prompt and a valid schedule such as 0 9 * * 1-5",
-                "프롬프트와 0 9 * * 1-5 같은 올바른 일정을 입력하세요",
-            );
+            self.settings_note(crate::i18n::tr(
+                "korean.msg.enter_a_prompt_and_a_valid_schedule_such",
+            ));
             return;
         }
         let label: String = prompt.chars().take(40).collect();
@@ -2031,10 +1991,10 @@ impl State {
                     }
                     if let Err(err) = self.bots.store.save(&list) {
                         self.bots.bots = list;
-                        self.workflow_note(
-                            &format!("Cannot save the bot: {err}"),
-                            &format!("봇을 저장할 수 없습니다: {err}"),
-                        );
+                        self.settings_note(crate::i18n::tr_with(
+                            "korean.msg.cannot_save_the_bot",
+                            &[("err", &err)],
+                        ));
                         return None;
                     }
                 }
@@ -2047,10 +2007,10 @@ impl State {
             }
             Err(err) => {
                 self.bots.bots = list;
-                self.workflow_note(
-                    &format!("Cannot create the bot: {err}"),
-                    &format!("봇을 만들 수 없습니다: {err}"),
-                );
+                self.settings_note(crate::i18n::tr_with(
+                    "korean.msg.cannot_create_the_bot",
+                    &[("err", &err)],
+                ));
                 None
             }
         }
@@ -2110,10 +2070,9 @@ impl State {
 
     /// "From a link": bot packages arrive as files, so point the user at the import path.
     pub fn bots_link_hint(&mut self) {
-        self.workflow_note(
-            "Bot packages are shared as files. Copy the package folder into the bots folder and restart bots.",
-            "봇 패키지는 파일로 공유됩니다. 패키지 폴더를 봇 폴더에 복사한 뒤 봇을 다시 시작하세요.",
-        );
+        self.settings_note(crate::i18n::tr(
+            "korean.msg.bot_packages_are_shared_as_files_copy_th",
+        ));
     }
 
     /// Wheel over the templates dialog: scroll its list and keep the event from the page behind.
@@ -2244,8 +2203,11 @@ impl State {
                 {
                     if access_count > seen_access && bot.notify_needs_permission {
                         notices.push((
-                            format!("{} needs permission", bot.name),
-                            "Open Lumen to review the request.".to_owned(),
+                            crate::i18n::tr_with(
+                                "korean.msg.needs_permission",
+                                &[("a1", &bot.name)],
+                            ),
+                            crate::i18n::tr("korean.msg.open_lumen_to_review_the_request"),
                         ));
                     }
                     if event_count > seen_events {
@@ -2265,13 +2227,16 @@ impl State {
                         if failed && bot.notify_could_not_finish {
                             notices.push((
                                 format!("{} couldn't finish", bot.name),
-                                "Open Lumen to see what happened.".to_owned(),
+                                crate::i18n::tr("korean.msg.open_lumen_to_see_what_happened"),
                             ));
                         }
                         if finished && bot.notify_task_complete {
                             notices.push((
-                                format!("{} finished a task", bot.name),
-                                "Open Lumen for the result.".to_owned(),
+                                crate::i18n::tr_with(
+                                    "korean.msg.finished_a_task",
+                                    &[("a1", &bot.name)],
+                                ),
+                                crate::i18n::tr("korean.msg.open_lumen_for_the_result"),
                             ));
                         }
                     }

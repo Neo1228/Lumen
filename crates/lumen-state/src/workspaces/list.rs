@@ -118,14 +118,6 @@ impl ViewFilter {
             Self::Archived => "Archived",
         }
     }
-
-    fn next(self) -> Self {
-        match self {
-            Self::Active => Self::Sleeping,
-            Self::Sleeping => Self::Archived,
-            Self::Archived => Self::Active,
-        }
-    }
 }
 
 /// One worktree with what the scan learned about it.
@@ -143,6 +135,8 @@ pub(crate) struct ScanRepo {
     pub(crate) items: Vec<ScanItem>,
     /// Worktrees the Settings sources hide (the hidden inbox).
     pub(crate) hidden: Vec<WorktreeEntry>,
+    /// False for a plain folder opened as a project: no branches, no worktrees.
+    pub(crate) git: bool,
 }
 
 /// Work that finished in a workspace the user is not looking at: which agent finished (its glyph)
@@ -172,6 +166,12 @@ pub(crate) struct ListState {
     last_hidden: std::cell::Cell<usize>,
     /// Lines the last drawn section showed.
     last_visible: std::cell::Cell<usize>,
+    /// Worktree paths picked with Cmd/Ctrl- or Shift-click for a batch action.
+    pub(super) selected: std::collections::BTreeSet<String>,
+    /// The row the next Shift-click extends the selection from.
+    pub(super) select_anchor: Option<String>,
+    /// Shift and Cmd/Ctrl state of the press on a row, read by its click.
+    pub(super) press_mods: Option<(bool, bool)>,
 }
 
 impl ListState {
@@ -394,6 +394,34 @@ struct ScanRules {
     managed_base: Option<PathBuf>,
     /// The workspace the app is in: always shown, whatever its source says.
     current: PathBuf,
+    /// Plain folders opened as projects (`ListPrefs::folders`).
+    folders: std::collections::BTreeSet<String>,
+}
+
+/// A folder without git, listed as a project of one workspace.
+fn folder_project(root: PathBuf, rules: &ScanRules) -> Option<ScanRepo> {
+    if !rules.folders.contains(root.to_string_lossy().as_ref()) {
+        return None;
+    }
+    let entry = WorktreeEntry {
+        path: root.clone(),
+        head: String::new(),
+        branch: None,
+        detached: false,
+        bare: false,
+        locked: false,
+        prunable: false,
+    };
+    Some(ScanRepo {
+        root,
+        base: String::new(),
+        items: vec![ScanItem {
+            entry,
+            evidence: Evidence::default(),
+        }],
+        hidden: Vec::new(),
+        git: false,
+    })
 }
 
 fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
@@ -410,10 +438,9 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
         {
             continue;
         }
-        let Ok(entries) = worktree_scan::list(&canonical) else {
-            continue;
-        };
+        let entries = worktree_scan::list(&canonical).unwrap_or_default();
         let Some(first) = entries.first() else {
+            repos.extend(folder_project(canonical, rules));
             continue;
         };
         let root = std::fs::canonicalize(&first.path).unwrap_or_else(|_| first.path.clone());
@@ -457,6 +484,7 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
             root,
             base,
             items,
+            git: true,
             hidden: hidden.into_iter().take(MAX_ITEMS_PER_REPO).collect(),
         });
     }
@@ -511,6 +539,15 @@ fn dir_name(path: &Path) -> String {
     )
 }
 
+/// Whether Settings hides `repo` from the sidebar. The saved key is the checkout the switch was
+/// flipped in, which may be a linked worktree of the repository.
+fn repo_hidden(hidden: &[String], repo: &ScanRepo) -> bool {
+    hidden.iter().any(|key| {
+        let key = Path::new(key);
+        repo.root == key || repo.items.iter().any(|item| item.entry.path == key)
+    })
+}
+
 impl State {
     /// Roots of the repositories the workspace scan found (main checkouts).
     pub(crate) fn scanned_repo_roots(&self) -> Vec<PathBuf> {
@@ -556,6 +593,7 @@ impl State {
                     .map(|member| PathBuf::from(&member.path)),
             );
         }
+        paths.extend(self.nav.list.prefs.folders.iter().map(PathBuf::from));
         paths.extend(self.recent_workspaces.iter().map(PathBuf::from));
         let mut seen = std::collections::HashSet::new();
         paths.retain(|path| seen.insert(path.clone()));
@@ -593,8 +631,11 @@ impl State {
                 visibility: self.worktree_visibility(),
                 managed_base: self.managed_base(),
                 current: std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+                folders: self.nav.list.prefs.folders.clone(),
             };
-            self.nav.list.job = Some(Job::spawn(move || scan(&paths, &rules)));
+            self.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
+                scan(&paths, &rules)
+            })));
         }
         changed
     }
@@ -726,7 +767,12 @@ impl State {
                 .nav
                 .pr
                 .badge_for(&repo.root, item.entry.branch.as_deref().unwrap_or("")),
-            branch: item.entry.branch.clone().unwrap_or_default(),
+            branch: if repo.git {
+                item.entry.branch.clone().unwrap_or_default()
+            } else {
+                // Shown where the branch goes; it is a note, not a branch name.
+                crate::i18n::tr("sidebar_home.workspace.no_git")
+            },
             name,
             needs_you,
             marks,
@@ -870,6 +916,11 @@ impl State {
         );
     }
 
+    /// Workspaces with activity the user has not opened yet.
+    pub(crate) fn unread_workspace_count(&self) -> usize {
+        self.nav.list.unread.len()
+    }
+
     /// Opening a workspace reads what finished there.
     pub(crate) fn clear_workspace_unread(&mut self, path: &str) {
         self.nav.list.unread.remove(path);
@@ -884,7 +935,11 @@ impl State {
         let mut archived = 0usize;
         let mut groups: Vec<WorkspaceGroupView> = Vec::new();
         let mut all_rows: Vec<WorkspaceRowView> = Vec::new();
+        let hidden = &self.settings_ui().workflow().hidden_repositories;
         for repo in &self.nav.list.repos {
+            if repo_hidden(hidden, repo) {
+                continue;
+            }
             let mut rows: Vec<WorkspaceRowView> = Vec::new();
             for item in &repo.items {
                 let row = self.row_view(repo, item, active);
@@ -1136,6 +1191,7 @@ impl State {
                 root: root.clone(),
                 base: "main".to_owned(),
                 hidden: Vec::new(),
+                git: true,
                 items: vec![
                     item(root.clone(), "main", 0, Some(0), Some(0), true, 3_600),
                     item(
@@ -1189,6 +1245,7 @@ impl State {
                 root: atlas.clone(),
                 base: "main".to_owned(),
                 hidden: Vec::new(),
+                git: true,
                 items: vec![
                     item(atlas.clone(), "main", 0, Some(0), Some(0), true, 90_000),
                     item(
@@ -1282,7 +1339,14 @@ impl State {
     /// Every awake worktree path from the last sidebar scan (archived and sleeping skipped).
     pub(crate) fn awake_workspace_paths(&self) -> Vec<String> {
         let mut out = Vec::new();
-        for repo in &self.nav.list.repos {
+        let hidden = &self.settings_ui().workflow().hidden_repositories;
+        for repo in self
+            .nav
+            .list
+            .repos
+            .iter()
+            .filter(|r| !repo_hidden(hidden, r))
+        {
             for item in &repo.items {
                 let path = item.entry.path.to_string_lossy().into_owned();
                 if self.nav.list.prefs.archived.contains(&path)
@@ -1478,12 +1542,6 @@ impl State {
         Some((name, branch, self.pointer, 1))
     }
 
-    /// Drag `dragged` onto `target`: put it in front of the target, remember the order and
-    /// switch the list to manual sorting so the move is visible.
-    pub fn move_workspace_row(&mut self, dragged: &str, target: &str) -> bool {
-        self.move_workspace_row_at(dragged, target, false)
-    }
-
     /// Put `dragged` in front of (or, with `after`, behind) `target` in the manual order.
     fn move_workspace_row_at(&mut self, dragged: &str, target: &str, after: bool) -> bool {
         if dragged == target {
@@ -1514,12 +1572,6 @@ impl State {
     pub fn cycle_workspace_sort(&mut self) {
         let prefs = &mut self.nav.list.prefs;
         prefs.sort = prefs.sort.next();
-        self.save_nav_prefs();
-    }
-
-    pub fn cycle_workspace_view(&mut self) {
-        let prefs = &mut self.nav.list.prefs;
-        prefs.view = prefs.view.next();
         self.save_nav_prefs();
     }
 
@@ -1590,6 +1642,8 @@ impl State {
     /// Bring the workspace the app is in into view: show the Active list without a search
     /// filter, unfold its repository group and the Projects section, and open the sidebar.
     pub fn reveal_active_workspace(&mut self) {
+        // The workspace list belongs to the chat route.
+        self.close_page();
         self.search.clear();
         self.searching = false;
         self.search_cache.borrow_mut().take();
@@ -1800,11 +1854,19 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
     match group_by {
         GroupBy::Status => match row.status.as_str() {
             "in-progress" | "doing" => ("status:in-progress".into(), "In progress".into(), 0),
-            "in-review" => ("status:in-review".into(), "In review".into(), 1),
+            "in-review" => (
+                "status:in-review".into(),
+                crate::i18n::tr("korean.msg.in_review"),
+                1,
+            ),
             "blocked" | "failed" => ("status:blocked".into(), "Blocked".into(), 2),
             "completed" | "done" => ("status:completed".into(), "Completed".into(), 3),
             "todo" => ("status:todo".into(), "Todo".into(), 4),
-            "" => ("status:none".into(), "No status".into(), 5),
+            "" => (
+                "status:none".into(),
+                crate::i18n::tr("korean.msg.no_status"),
+                5,
+            ),
             other => (format!("status:{other}"), other.to_owned(), 6),
         },
         GroupBy::Pr => match row.pr.as_ref().map(WorkspacePr::state_label) {
@@ -1812,7 +1874,11 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
             Some("draft") => ("pr:draft".into(), "Draft".into(), 1),
             Some("merged") => ("pr:merged".into(), "Merged".into(), 2),
             Some("closed") => ("pr:closed".into(), "Closed".into(), 3),
-            _ => ("pr:none".into(), "No pull request".into(), 4),
+            _ => (
+                "pr:none".into(),
+                crate::i18n::tr("korean.msg.no_pull_request"),
+                4,
+            ),
         },
         GroupBy::Repo | GroupBy::None => (String::new(), String::new(), 0),
     }

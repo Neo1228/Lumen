@@ -1,29 +1,24 @@
 # First run and onboarding
 
-On first launch Lumen prepares its data directory and opens a four-step onboarding flow. Completion is recorded in `onboarding.json` inside the data directory.
+On first launch Lumen prepares its data directory and opens a three-step onboarding flow. Completion is recorded in `onboarding.json` inside the data directory. Language and theme follow the operating system.
 
 ## Onboarding steps
 
 | Step | Contents |
 | --- | --- |
-| Welcome | Introduction and workspace tour; the interface language follows Settings → General → Language |
-| Provider | Selected provider and model, plus readiness check |
+| Provider | Claude Code, Codex CLI and providers found on this machine, to pick from |
+| Folder | Project folder selection |
 | Approval | Tool approval policy: `ask`, `auto`, or `deny` |
-| Folder | Workspace folder selection |
 
-The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the last step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
+The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar.
 
-## Provider readiness
+The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
 
-The Provider step checks these environment variables in order:
+## Connect a provider
 
-1. `OPENGATEWAY_API_KEY`
-2. `OPENGATEWAY_API_KEYS`
-3. `OPENAI_API_KEY`
-4. `ANTHROPIC_API_KEY`
-5. `GEMINI_API_KEY`
+No model is preset. Lumen lists the Claude Code and Codex CLIs on `PATH` (and whether each is signed in), providers with an API key, and a running Ollama server. A saved choice is kept; without one, the first usable entry is used (Claude Code, then Codex, then the rest). With nothing connected, the composer and the model picker offer **Connect a provider**.
 
-The shortest setup exports one OpenGateway key.
+To use an API key, export it, for example for OpenGateway:
 
 ```sh
 export OPENGATEWAY_API_KEY="..."
@@ -49,7 +44,7 @@ You can also use a JSON provider configuration.
 export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
 ```
 
-Without a key, the step reports that the provider is not ready. You can still finish onboarding and change providers later in Settings or with `/provider` and `/model`. The two built-in fallback models stay available when `models.yml` and the provider configuration define no models. For discovery order and variables, see [Environment variables](../reference/environment.md) and [File formats](../reference/file-formats.md).
+With nothing connected, the step says so. You can still finish onboarding and change providers later in Settings or with `/provider` and `/model`. The two built-in fallback models stay available when `models.yml` and the provider configuration define no models. For discovery order and variables, see [Environment variables](../reference/environment.md) and [File formats](../reference/file-formats.md).
 
 ## Approval policy
 
@@ -71,7 +66,7 @@ Switch modes with `Tab` or `/mode <plan|build|full>`. Switch approval policy wit
 
 ## Select a workspace
 
-The Folder step sets the session working directory (`cwd`). Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
+The Folder step sets the session working directory (`cwd`) and adds the folder as a project, with or without git. On a home screen without projects, **Open “name” as project** does the same for the launch folder. Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
 
 ## Send the first prompt
 

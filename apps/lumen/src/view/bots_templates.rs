@@ -15,6 +15,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
@@ -37,44 +38,33 @@ const SEARCH_H: f32 = 37.0;
 const CHIPS_GAP: f32 = 15.5;
 const LIST_TOP: f32 = LIST_PAD_TOP + SEARCH_H + 8.0 + CHIP_H + CHIPS_GAP;
 
-fn name(template: &Template) -> &'static str {
+/// The template's own Korean text, or the catalog's wording of the English text.
+fn pick(en: &'static str, ko: &'static str) -> String {
     if lang() == crate::state::Language::Ko {
-        template.name_ko
+        ko.to_owned()
     } else {
-        template.name
+        tr(en)
     }
 }
 
-fn summary(template: &Template) -> &'static str {
-    if lang() == crate::state::Language::Ko {
-        template.summary_ko
-    } else {
-        template.summary
-    }
+fn name(template: &Template) -> String {
+    pick(template.name, template.name_ko)
 }
 
-fn first(template: &Template) -> &'static str {
-    if lang() == crate::state::Language::Ko {
-        template.first_ko
-    } else {
-        template.first
-    }
+fn summary(template: &Template) -> String {
+    pick(template.summary, template.summary_ko)
 }
 
-fn preview_lines(template: &Template) -> &[&'static str; 2] {
-    if lang() == crate::state::Language::Ko {
-        &template.preview_ko
-    } else {
-        &template.preview
-    }
+fn first(template: &Template) -> String {
+    pick(template.first, template.first_ko)
 }
 
-fn category_label(category: Category) -> &'static str {
-    if lang() == crate::state::Language::Ko {
-        category.label_ko()
-    } else {
-        category.label()
-    }
+fn preview_lines(template: &Template) -> [String; 2] {
+    [0, 1].map(|line| pick(template.preview[line], template.preview_ko[line]))
+}
+
+fn category_label(category: Category) -> String {
+    pick(category.label(), category.label_ko())
 }
 
 pub(in crate::view) fn bots_templates_overlay(
@@ -905,11 +895,11 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
         let slug = category.slug();
         let label = category_label(category);
         chip_list.push((
-            chip_width(label),
+            chip_width(&label),
             chip(
                 state,
                 format!("bots.templates.cat.{slug}"),
-                label,
+                &label,
                 category_icon(Some(category)),
                 ui.category == Some(category),
                 move |s| s.bots_set_template_category(Some(category)),
@@ -948,7 +938,7 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
                     muted(),
                 ))
                 .child(fixed_label_medium(
-                    category_label(category),
+                    &category_label(category),
                     FS_SMALL,
                     muted(),
                     16.0,
@@ -1033,7 +1023,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         .align(Align::Center)
         .gap(8.0);
     title_row = title_row.child(fixed_label_medium(
-        &fit_text(title, 13.0, text_w - 90.0, true),
+        &fit_text(&title, 13.0, text_w - 90.0, true),
         13.0,
         fg_text(),
         18.0,
@@ -1065,7 +1055,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .gap(10.0)
-                .child(avatar(template.id, title, 32.0))
+                .child(avatar(template.id, &title, 32.0))
                 .child(
                     col()
                         .size(Size::Fixed(text_w), Size::Fixed(36.0))
@@ -1073,7 +1063,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
                         .gap(1.0)
                         .child(title_row)
                         .child(fixed_label(
-                            &fit_text(summary(template), FS_SMALL, text_w, false),
+                            &fit_text(&summary(template), FS_SMALL, text_w, false),
                             FS_SMALL,
                             muted(),
                             17.0,
@@ -1085,22 +1075,24 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         let use_key = format!("bots.templates.use.{}", template.id);
         let use_label = tr("Use");
         item = item.child(
-            crate::view::widgets::press::Pressable::new(use_key, use_label.clone()).build(
-                row()
-                    .size(Size::Fixed(44.0), Size::Fixed(24.0))
-                    .border(control_border(), 1.0)
-                    .radius(RADIUS_MD)
-                    .center()
-                    .child(
-                        El::text(use_label, FS_SMALL, fg_text())
-                            .medium()
-                            .size(Size::Fixed(24.0), Size::Fixed(16.0)),
-                    ),
-                move |s: &mut State| {
-                    s.bots_select_template(id);
-                    s.bots_use_selected_template();
-                },
-            ),
+            crate::view::widgets::press::Pressable::new(use_key, use_label.clone())
+                .build(
+                    row()
+                        .size(Size::Fixed(44.0), Size::Fixed(24.0))
+                        .border(control_border(), 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(
+                            El::text(use_label, FS_SMALL, fg_text())
+                                .medium()
+                                .size(Size::Fixed(24.0), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| {
+                        s.bots_select_template(id);
+                        s.bots_use_selected_template();
+                    },
+                )
+                .hover_wash(state),
         );
     }
     item
@@ -1130,14 +1122,14 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
             .size(Size::Fixed(inner_w), Size::Fixed(56.0))
             .align(Align::Center)
             .gap(12.0)
-            .child(avatar(template.id, title, 56.0))
+            .child(avatar(template.id, &title, 56.0))
             .child(
                 col()
                     .size(Size::Fixed(inner_w - 68.0), Size::Fixed(42.0))
                     .justify(Justify::Center)
                     .gap(2.0)
                     .child(fixed_label_semibold(
-                        &fit_text(title, 18.0, inner_w - 68.0, true),
+                        &fit_text(&title, 18.0, inner_w - 68.0, true),
                         18.0,
                         fg_text(),
                         24.0,
@@ -1176,7 +1168,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                     ),
             ),
     );
-    pane = pane.child(wrapped(summary(template), inner_w, 15.0, fg_text()));
+    pane = pane.child(wrapped(&summary(template), inner_w, 15.0, fg_text()));
     let hovered = is_hovered(state, "bots.templates.use_selected");
     let use_label = tr("Use template…");
     let label_w = text_width_px(&use_label, FS_BODY, true) + 1.0;
@@ -1207,7 +1199,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
     let card_w = inner_w - 30.0;
     let mut card_h = 24.0 + 20.0;
     let preview = preview_lines(template);
-    for line in preview {
+    for line in &preview {
         card_h += 8.0 + wrapped_h(line, card_w, FS_BODY);
     }
     let mut chat = col()
@@ -1221,21 +1213,21 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                 .size(Size::Fixed(inner_w - 30.0), Size::Fixed(20.0))
                 .align(Align::Center)
                 .gap(6.0)
-                .child(avatar(template.id, title, 16.0))
+                .child(avatar(template.id, &title, 16.0))
                 .child(fixed_label_medium(
-                    &fit_text(title, FS_SMALL, 160.0, true),
+                    &fit_text(&title, FS_SMALL, 160.0, true),
                     FS_SMALL,
                     fg_text(),
                     18.0,
                 ))
                 .child(fixed_label(&tr("in its chat"), FS_SMALL, muted(), 18.0)),
         );
-    for line in preview {
+    for line in &preview {
         chat = chat.child(wrapped(line, inner_w - 30.0, FS_BODY, fg_text()));
     }
     pane = pane.child(chat);
     pane = pane.child(section_title("What it does first", inner_w));
-    pane = pane.child(wrapped(first(template), inner_w, FS_BODY, fg_text()));
+    pane = pane.child(wrapped(&first(template), inner_w, FS_BODY, fg_text()));
     pane = pane.child(section_title("Comes with", inner_w));
     for skill in template.skill_assets() {
         pane = pane.child(comes_with(
@@ -1260,8 +1252,8 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
     for event in template.events {
         pane = pane.child(comes_with(
             AppIcon::Sparkles,
-            event.when,
-            event.then,
+            &tr(event.when),
+            &tr(event.then),
             &tr("First chat"),
             inner_w,
             false,

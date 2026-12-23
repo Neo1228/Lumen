@@ -1,4 +1,4 @@
-//! App-level Mobile page: intro, download QR and pairing QR with paired devices.
+//! App-level Mobile page: intro, then the pairing QR with paired devices.
 
 use crate::view::theme::{FS_2XL, ICON_MD};
 use crate::view::theme::{FS_3XL, FS_HERO, RADIUS_CARD};
@@ -117,31 +117,16 @@ fn button(
         )
 }
 
-fn eyebrow(state: &State, step: Option<(u8, &str)>) -> El {
-    let mut row_el = row()
+fn eyebrow() -> El {
+    row()
         .size(Size::Grow(1.0), Size::Fixed(22.0))
         .align(Align::Center)
-        .gap(8.0);
-    if let Some((number, label)) = step {
-        row_el = row_el.child(
-            row()
-                .size(Size::Fixed(22.0), Size::Fixed(22.0))
-                .radius(RADIUS_CARD)
-                .fill(t().accent)
-                .center()
-                .child(El::text(number.to_string(), FS_TINY, fg_text()).medium()),
-        );
-        row_el = row_el.child(fixed_label_semibold(label, FS_TINY, muted(), 16.0));
-    } else {
-        row_el = row_el.child(fixed_label_semibold(
+        .child(fixed_label_semibold(
             &tr("settings_a.mobile_page.eyebrow"),
             FS_TINY,
             muted(),
             16.0,
-        ));
-    }
-    let _ = state;
-    row_el
+        ))
 }
 
 fn intro(state: &State, width: f32) -> (El, f32) {
@@ -158,7 +143,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                 .size(Size::Fixed(body_w), Size::Fixed(300.0))
                 .gap(12.0)
                 .justify(Justify::Center)
-                .child(eyebrow(state, None))
+                .child(eyebrow())
                 .child(
                     El::text(
                         fit_text(&tr("settings_a.mobile_page.title"), 24.0, body_w, true),
@@ -212,140 +197,6 @@ fn intro(state: &State, width: f32) -> (El, f32) {
     (body, 420.0)
 }
 
-fn download_step(state: &State, width: f32) -> (El, f32) {
-    let platform = state.mobile_page_platform();
-    let content_w = (width - 64.0).clamp(260.0, 680.0);
-    let lead = wrap_to_width(
-        &tr("settings_a.mobile_page.download_lead"),
-        FS_BODY,
-        content_w - 220.0,
-        false,
-    );
-    let mut copy = col()
-        .size(Size::Fixed(content_w - 220.0), Size::Grow(1.0))
-        .justify(Justify::Center)
-        .gap(10.0)
-        .child(eyebrow(
-            state,
-            Some((1, &tr("settings_a.mobile_page.step1"))),
-        ))
-        .child(
-            El::text(tr("settings_a.mobile_page.download"), FS_3XL, fg_text())
-                .semibold()
-                .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
-        )
-        .children(lead.into_iter().map(|line| {
-            El::text(line, FS_BODY, muted()).size(Size::Fixed(content_w - 220.0), Size::Fixed(20.0))
-        }));
-    let mut toggle = row()
-        .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0))
-        .align(Align::Center)
-        .gap(6.0);
-    for (index, label) in [(0u8, "iOS"), (1u8, "Android")] {
-        let active = platform == index;
-        let key = format!("mobile.page.platform.{index}");
-        toggle = toggle.child(
-            crate::view::widgets::press::Pressable::new(key.clone(), label.to_owned())
-                .rest(if active {
-                    t().accent
-                } else {
-                    Color::TRANSPARENT
-                })
-                .build(
-                    row()
-                        .size(Size::Fixed(82.0), Size::Fixed(28.0))
-                        .radius(RADIUS_MD)
-                        .border(divider(), 1.0)
-                        .center()
-                        .child(El::text(
-                            label,
-                            FS_SMALL,
-                            if active { fg_text() } else { muted() },
-                        )),
-                    move |s: &mut State| s.mobile_page_set_platform(index),
-                ),
-        );
-    }
-    copy = copy.child(toggle);
-    copy = copy.child(
-        row()
-            .size(Size::Fixed(content_w - 220.0), Size::Fixed(32.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(button(
-                state,
-                "mobile.page.copy_install",
-                &tr("settings_a.mobile_page.copy_install"),
-                128.0,
-                false,
-                |s| s.mobile_copy_install_link(),
-            ))
-            .child(button(
-                state,
-                "mobile.page.open_install",
-                &tr("settings_a.mobile_page.open_install"),
-                120.0,
-                false,
-                |s| {
-                    s.settings_show_note(&tr("settings_a.mobile_page.install_note"));
-                },
-            )),
-    );
-    copy = copy.child(fixed_label(
-        &tr("settings_a.mobile_page.install_note"),
-        FS_SMALL,
-        muted(),
-        18.0,
-    ));
-    let qr_el = cached_qr("https://lumen.app/mobile")
-        .map(|code| qr_card(&code, "https://lumen.app/mobile", "mobile.page.install_qr"))
-        .unwrap_or_else(|| {
-            row()
-                .key("mobile.page.install_qr")
-                .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
-                .border(divider(), 1.0)
-                .center()
-                .child(fixed_label("QR", FS_SMALL, muted(), 16.0))
-        });
-    let content = row()
-        .key("mobile.page.download_step")
-        .size(Size::Fixed(content_w), Size::Fixed(300.0))
-        .align(Align::Center)
-        .gap(28.0)
-        .child(copy)
-        .child(qr_el);
-    let footer = row()
-        .size(Size::Fixed(content_w), Size::Fixed(40.0))
-        .align(Align::Center)
-        .justify(Justify::End)
-        .gap(8.0)
-        .child(button(
-            state,
-            "mobile.page.back",
-            &tr("settings_a.mobile_page.back"),
-            82.0,
-            false,
-            |s| s.mobile_page_set_step(0),
-        ))
-        .child(button(
-            state,
-            "mobile.page.continue",
-            &tr("settings_a.mobile_page.continue"),
-            92.0,
-            true,
-            |s| s.mobile_page_set_step(2),
-        ));
-    let body = col()
-        .key("mobile.page.step1")
-        .size(Size::Fixed(width), Size::Grow(1.0))
-        .justify(Justify::Center)
-        .align(Align::Center)
-        .gap(18.0)
-        .child(content)
-        .child(footer);
-    (body, 380.0)
-}
-
 fn pair_step(state: &State, width: f32) -> (El, f32) {
     let content_w = (width - 64.0).clamp(260.0, 680.0);
     let mobile = state.settings_ui().mobile();
@@ -370,18 +221,24 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(content_w - 220.0), Size::Grow(1.0))
         .justify(Justify::Center)
         .gap(10.0)
-        .child(eyebrow(
-            state,
-            Some((2, &tr("settings_a.mobile_page.step2"))),
-        ))
+        .child(eyebrow())
         .child(
             El::text(tr("settings_a.mobile_page.pair"), FS_3XL, fg_text())
                 .semibold()
                 .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
         )
-        .child(
-            El::text(tr("settings_a.mobile_page.pair_lead"), FS_BODY, muted())
-                .size(Size::Fixed(content_w - 220.0), Size::Fixed(20.0)),
+        .children(
+            wrap_to_width(
+                &tr("settings_a.mobile_page.pair_lead"),
+                FS_BODY,
+                content_w - 220.0,
+                false,
+            )
+            .into_iter()
+            .map(|line| {
+                El::text(line, FS_BODY, muted())
+                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(20.0))
+            }),
         );
     if running {
         if let Some(code) = &code {
@@ -409,7 +266,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                     button(
                         state,
                         "mobile.page.copy_code",
-                        &tr("settings.copied"),
+                        &tr("chat_agents.copy.copied"),
                         92.0,
                         false,
                         move |s| s.copy_text(&code, "pairing code"),
@@ -539,10 +396,10 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             &tr("settings_a.mobile_page.back"),
             82.0,
             false,
-            |s| s.mobile_page_set_step(1),
+            |s| s.mobile_page_set_step(0),
         ));
     let body = col()
-        .key("mobile.page.step2")
+        .key("mobile.page.pair")
         .size(Size::Fixed(width), Size::Grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
@@ -555,7 +412,6 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
 pub(super) fn mobile_body(state: &State, width: f32) -> (El, f32) {
     match state.mobile_page_step() {
         0 => intro(state, width),
-        1 => download_step(state, width),
         _ => pair_step(state, width),
     }
 }

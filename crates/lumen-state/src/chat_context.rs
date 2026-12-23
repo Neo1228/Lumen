@@ -30,7 +30,7 @@ const TOOL_REPLAY_RESULT_CHARS: usize = 800;
 const TOOL_REPLAY_BLOCK_CHARS: usize = 4_000;
 
 /// Prefix of the transcript note that names how many earlier messages were left out.
-pub(crate) const CONTEXT_MARKER_PREFIX: &str = "Earlier messages not sent: ";
+const LEGACY_MARKER_PREFIX: &str = "Earlier messages not sent: ";
 
 /// Generic token estimate (no model known), see [`lumen_provider::estimate_tokens`].
 #[cfg(test)]
@@ -111,16 +111,20 @@ pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
     format!("\n\n[Tool activity from this turn (results may be truncated)]\n{out}[/Tool activity]")
 }
 
-/// The transcript note for `omitted` messages.
-pub(crate) fn marker_text(omitted: usize) -> String {
-    let noun = if omitted == 1 { "message" } else { "messages" };
-    format!(
-        "{CONTEXT_MARKER_PREFIX}{omitted} earlier {noun} do not fit the context window and are left out of requests. Use /compact to keep their substance."
-    )
+/// The rolling transcript note for `omitted` messages. [`Msg::omitted`] marks it, so nothing
+/// reads its wording.
+pub(crate) fn marker_message(omitted: usize) -> Msg {
+    let mut msg = Msg::system(crate::i18n::tr_with(
+        "korean.msg.earlier_do_not_fit_the_context_window_an",
+        &[("omitted", &omitted)],
+    ));
+    msg.omitted = u64::try_from(omitted).unwrap_or(u64::MAX);
+    msg
 }
 
+/// True for the rolling note, including one saved before it carried [`Msg::omitted`].
 pub(crate) fn is_context_marker(msg: &Msg) -> bool {
-    msg.role == RoleKind::System && msg.text.starts_with(CONTEXT_MARKER_PREFIX)
+    msg.role == RoleKind::System && (msg.omitted > 0 || msg.text.starts_with(LEGACY_MARKER_PREFIX))
 }
 
 /// Pick what to send of `messages`: compaction summaries always, then the newest messages that
@@ -676,7 +680,10 @@ pub(crate) fn expand_custom_command(
     let loaded = load_custom_commands(cwd);
     let found = loaded.iter().find(|entry| entry.name == name)?;
     if found.body.trim().is_empty() {
-        return Some(Err(format!("Command /{name} is empty")));
+        return Some(Err(crate::i18n::tr_with(
+            "korean.msg.command_is_empty",
+            &[("name", &name)],
+        )));
     }
     let trimmed_args = args.trim();
     let words = if trimmed_args.is_empty() {

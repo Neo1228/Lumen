@@ -4,7 +4,6 @@
 use super::viewer_state;
 use super::*;
 use crate::view::inspector::viewer::inspector_viewer_body;
-use crate::view::inspector::viewer_header::inspector_viewer_header;
 
 fn el_width(el: &El, key: &str) -> Option<f32> {
     if el.key.as_deref() == Some(key)
@@ -51,9 +50,10 @@ fn tab_strip_shows_and_switches_editor_buffers() {
     assert!(has_key(&body, "editor.tab.0"));
     assert!(has_key(&body, "editor.tab.1"));
     assert!(has_key(&body, "editor.tab.1.close"));
-    let header = inspector_viewer_header(&state, 420.0);
-    assert!(has_key(&header, "viewer.breadcrumbs") || has_key(&body, "viewer.breadcrumbs"));
-    assert!(has_key(&body, "viewer.breadcrumbs"));
+    assert!(
+        !has_key(&body, "viewer.breadcrumbs"),
+        "a root file without a symbol trail does not repeat its name under the header"
+    );
 
     // Clicking the first tab switches back to it.
     let mut runtime = runtime_for(state, (1512.0, 948.0));

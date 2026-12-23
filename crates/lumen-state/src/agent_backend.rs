@@ -332,12 +332,6 @@ impl State {
         }
     }
 
-    /// First visible option row of the current question.
-    #[must_use]
-    pub fn question_scroll(&self, id: u64) -> usize {
-        self.question_ui(id).scroll
-    }
-
     /// Whether any question of card `id` has an answer.
     #[must_use]
     pub fn question_any_answered(&self, id: u64) -> bool {

@@ -215,47 +215,6 @@ pub fn free_slots(run: &Run, max_concurrent: u32) -> usize {
         .saturating_sub(active)
 }
 
-/// Golden scheduling plan: waves of task ids under `max_concurrent`, assuming every task passes.
-/// Ready tasks are picked in insertion order. Returns an error when the graph is invalid.
-pub fn plan_waves(specs: &[TaskSpec], max_concurrent: u32) -> Result<Vec<Vec<String>>, String> {
-    validate_specs(specs)?;
-    let mut run = Run::new(crate::model::RunMeta {
-        id: "plan".to_owned(),
-        goal: String::new(),
-        repo: None,
-        base_branch: None,
-        workspace: String::new(),
-        created_at: 0,
-        depth: 0,
-        config: crate::model::OrchestrationConfig::default(),
-    });
-    for (index, spec) in specs.iter().enumerate() {
-        run.tasks.push(task_from_spec(spec, index as u64, 0, 0));
-    }
-    let mut waves = Vec::new();
-    loop {
-        refresh_ready(&mut run);
-        let ready = next_ready(&run, usize::try_from(max_concurrent.max(1)).unwrap_or(1));
-        if ready.is_empty() {
-            let unfinished = run
-                .tasks
-                .iter()
-                .any(|task| task.state == TaskState::Pending);
-            if unfinished {
-                return Err("task graph cannot make progress".to_owned());
-            }
-            break;
-        }
-        for id in &ready {
-            if let Some(task) = run.task_mut(id) {
-                task.state = TaskState::Passed;
-            }
-        }
-        waves.push(ready);
-    }
-    Ok(waves)
-}
-
 /// Start a task attempt: mark it Running, increment attempts and push a dispatch record.
 #[allow(
     clippy::too_many_arguments,

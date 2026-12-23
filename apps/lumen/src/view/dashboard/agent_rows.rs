@@ -1,4 +1,5 @@
-//! Per-agent rows inside a dashboard card: state, name, model, preview, age, open and stop.
+//! Per-agent rows inside a dashboard card: state, name, model, preview and age. The row opens
+//! the agent; a running agent has a stop button.
 
 use super::{DashboardCard, lane_color};
 use crate::icons::AppIcon;
@@ -6,16 +7,16 @@ use crate::state::i18n::Arg;
 use crate::state::{
     AgentMarkState, DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardLane, State,
 };
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::RADIUS_CHIP;
-use crate::view::theme::{FS_TINY, dim, fg_text, muted};
-use crate::view::widgets::{fixed_label, icon_button, spacer};
+use crate::view::theme::{ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, dim, fg_text, muted};
+use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;
-/// Line with the preview and the row's buttons.
+/// Line with the preview.
 const ACTION_H: f32 = 24.0;
 const ROW_H: f32 = TITLE_H + ACTION_H;
 const MORE_H: f32 = 16.0;
@@ -117,57 +118,20 @@ fn title_line(row_data: &DashboardAgentRow, width: f32) -> El {
     line
 }
 
-fn action_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32) -> El {
-    let stop_id = row_data
+/// Stop for a built-in run, interrupt for a pane agent: not navigation, so beside the row.
+fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<El> {
+    let mut buttons = Vec::new();
+    if let Some(id) = row_data
         .run_id
-        .filter(|_| row_data.state == AgentMarkState::Working);
-    let interrupt = row_data.pane_key.clone().filter(|_| {
-        matches!(
-            row_data.state,
-            AgentMarkState::Working | AgentMarkState::Waiting
-        )
-    });
-    let buttons = if stop_id.is_some() || interrupt.is_some() {
-        2.0
-    } else {
-        1.0
-    };
-    let preview_w = (width - buttons * (BUTTON_W + GAP) - 4.0).max(8.0);
-    let path = row_data.workspace.clone();
-    let target = row_data.clone();
-    let open_label = format!("{} {}", tr("automations.run.open"), row_data.name);
-    let mut line = row()
-        .size(Size::Fixed(width), Size::Fixed(ACTION_H))
-        .align(Align::Center)
-        .gap(GAP)
-        .child(fixed_label(
-            &fit_text(&row_data.preview, FS_TINY, preview_w, false),
-            FS_TINY,
-            muted(),
-            TITLE_H,
-        ))
-        .child(spacer())
-        .child(
-            icon_button(
-                state,
-                AppIcon::MessageSquare,
-                &format!("dashboard.agent.open.{key}"),
-                &open_label,
-                11.0,
-                muted(),
-            )
-            .on_press(move |s: &mut State| {
-                s.dashboard_open_agent(&path, &target);
-            }),
-        );
-    if let Some(id) = stop_id {
-        let stop_label = format!("{} {}", tr("chat.worker.stop"), row_data.name);
-        line = line.child(
+        .filter(|_| row_data.state == AgentMarkState::Working)
+    {
+        let label = format!("{} {}", tr("chat.worker.stop"), row_data.name);
+        buttons.push(
             icon_button(
                 state,
                 AppIcon::Stop,
                 &format!("dashboard.agent.stop.{key}"),
-                &stop_label,
+                &label,
                 11.0,
                 muted(),
             )
@@ -176,10 +140,15 @@ fn action_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f3
             }),
         );
     }
-    if let Some(pane_key) = interrupt {
+    if let Some(pane_key) = row_data.pane_key.clone().filter(|_| {
+        matches!(
+            row_data.state,
+            AgentMarkState::Working | AgentMarkState::Waiting
+        )
+    }) {
         let path = row_data.workspace.clone();
         let label = format!("{} {}", tr("nav_flows.agents.interrupt"), row_data.name);
-        line = line.child(
+        buttons.push(
             icon_button(
                 state,
                 AppIcon::Stop,
@@ -193,7 +162,50 @@ fn action_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f3
             }),
         );
     }
-    line
+    buttons
+}
+
+/// One agent: the row is the press target that opens it; stop sits beside it.
+fn agent_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32) -> El {
+    let buttons = stop_buttons(state, row_data, key);
+    let press_w = (width - buttons.len() as f32 * (BUTTON_W + GAP)).max(24.0);
+    let open_key = format!("dashboard.agent.open.{key}");
+    let open_label = format!("{} {}", tr("automations.run.open"), row_data.name);
+    let hovered = is_hovered(state, &open_key);
+    let path = row_data.workspace.clone();
+    let target = row_data.clone();
+    let open = crate::view::widgets::press::Pressable::new(open_key, open_label)
+        .rest(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            col()
+                .size(Size::Fixed(press_w), Size::Fixed(ROW_H))
+                .radius(RADIUS_XS)
+                .child(title_line(row_data, press_w))
+                .child(
+                    row()
+                        .size(Size::Fixed(press_w), Size::Fixed(ACTION_H))
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &fit_text(&row_data.preview, FS_TINY, press_w - 4.0, false),
+                            FS_TINY,
+                            muted(),
+                            TITLE_H,
+                        )),
+                ),
+            move |s: &mut State| {
+                s.dashboard_open_agent(&path, &target);
+            },
+        );
+    row()
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .align(Align::End)
+        .gap(GAP)
+        .child(open)
+        .children(buttons)
 }
 
 /// The agent rows of `card`, or `None` when it has no agent.
@@ -219,8 +231,7 @@ pub(super) fn section(state: &State, index: usize, card: &DashboardCard, width: 
                     ],
                 ))
                 .size(Size::Fixed(width), Size::Fixed(ROW_H))
-                .child(title_line(agent, width))
-                .child(action_line(state, agent, &key, width)),
+                .child(agent_line(state, agent, &key, width)),
         );
     }
     if card.agent_rows.len() > DASHBOARD_AGENT_ROWS_SHOWN {

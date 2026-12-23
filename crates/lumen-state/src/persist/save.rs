@@ -126,7 +126,9 @@ impl State {
         };
         if ensure_private_dir(&parent).is_err() {
             self.store.save_requested = None;
-            self.store.save_status = SaveStatus::Failed("the data folder is not writable".into());
+            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                "korean.msg.the_data_folder_is_not_writable",
+            ));
             return;
         }
         let now = self.store.clock.now();
@@ -235,7 +237,10 @@ impl State {
                 self.store.save_backoff =
                     (self.store.save_backoff * 2).clamp(SAVE_BACKOFF_MIN, SAVE_BACKOFF_MAX);
                 self.store.save_requested = Some(self.store.clock.now());
-                self.status = StatusMessage::save_failed(format!("Could not save: {reason}"));
+                self.status = StatusMessage::save_failed(crate::i18n::tr_with(
+                    "korean.msg.could_not_save",
+                    &[("reason", &reason)],
+                ));
                 self.store.save_status = SaveStatus::Failed(reason);
             }
         }
@@ -378,9 +383,9 @@ impl State {
             .borrow_mut()
             .refresh(&self.sessions);
         let Some(refresh) = refreshed else {
-            self.store.save_status = SaveStatus::Failed(
-                "a transcript could not be encoded or read back; the store was not changed".into(),
-            );
+            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+            ));
             return;
         };
         self.store
@@ -395,9 +400,9 @@ impl State {
         }
         .or_else(|| serde_json::to_string(&rest_store).ok());
         let Some(rest_json) = rest_json else {
-            self.store.save_status = SaveStatus::Failed(
-                "a transcript could not be encoded or read back; the store was not changed".into(),
-            );
+            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+            ));
             return;
         };
         let digest = journal::snapshot_digest(&rest_json, refresh.list_fingerprint);
@@ -417,9 +422,9 @@ impl State {
             )
         };
         let Some(delta) = delta else {
-            self.store.save_status = SaveStatus::Failed(
-                "a transcript could not be encoded or read back; the store was not changed".into(),
-            );
+            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+            ));
             return;
         };
         let delta_bytes = delta.bytes();
@@ -439,25 +444,22 @@ impl State {
                 match self.store.sessions_cache.borrow_mut().blobs(&self.sessions) {
                     Some(blobs) => blobs,
                     None => {
-                        self.store.save_status = SaveStatus::Failed(
-                        "a transcript could not be encoded or read back; the store was not changed"
-                            .into(),
-                    );
+                        self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                            "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+                        ));
                         return;
                     }
                 };
             let Some(payload) = self.encode_main(blobs.clone(), &rest_json) else {
-                self.store.save_status = SaveStatus::Failed(
-                    "a transcript could not be encoded or read back; the store was not changed"
-                        .into(),
-                );
+                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                    "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+                ));
                 return;
             };
             let Some(checkpoint) = journal::checkpoint_payload(&rest_json, blobs) else {
-                self.store.save_status = SaveStatus::Failed(
-                    "a transcript could not be encoded or read back; the store was not changed"
-                        .into(),
-                );
+                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                    "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+                ));
                 return;
             };
             job.main = Some((payload, digest));
@@ -479,7 +481,8 @@ impl State {
                 self.store.save_status = SaveStatus::Saving;
             } else {
                 self.store.writer = None;
-                self.store.save_status = SaveStatus::Failed("the save worker stopped".into());
+                self.store.save_status =
+                    SaveStatus::Failed(crate::i18n::tr("korean.msg.the_save_worker_stopped"));
             }
         } else {
             let done = writer::run(job);

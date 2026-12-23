@@ -1,9 +1,12 @@
 //! Menu content per element key.
 
+use std::path::Path;
+
 use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::TabKind;
 
 use crate::State;
+use crate::dashboard::DashboardLane;
 use crate::model::RoleKind;
 use crate::tabs::{parse_dock_tab_key, tab_id_from_kind};
 use crate::workspaces::TabAction;
@@ -52,6 +55,9 @@ impl State {
         if key == "tab.new" {
             return Some(self.new_tab_menu_entries());
         }
+        if let Some(path) = key.strip_prefix(crate::dashboard::LANE_MENU_PREFIX) {
+            return self.dashboard_lane_menu_entries(path);
+        }
         if key == "titlebar.drag" || key == "titlebar.app_name" {
             return Some(vec![entry(
                 "Hide App Name",
@@ -68,7 +74,13 @@ impl State {
             let (done, total) = self.setup_guide_progress();
             return Some(vec![
                 entry(
-                    &format!("Milestones {done}/{total}"),
+                    &crate::i18n::tr_args(
+                        "korean.menu.milestones",
+                        &[
+                            ("done", crate::i18n::Arg::Usize(done)),
+                            ("total", crate::i18n::Arg::Usize(total)),
+                        ],
+                    ),
                     MenuAction::OpenSetupGuide,
                 ),
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
@@ -107,11 +119,13 @@ impl State {
             }
             rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
             let toggle_label = |on: bool, name: &str| {
-                if on {
-                    format!("Hide {name}")
+                let id = if on {
+                    "korean.menu.hide_2"
                 } else {
-                    format!("Show {name}")
-                }
+                    "korean.menu.show"
+                };
+                let name = crate::i18n::tr_source(name);
+                crate::i18n::tr_args(id, &[("name", crate::i18n::Arg::Str(&name))])
             };
             rows.push(after_separator(entry(
                 &toggle_label(prefs.show_tasks_button, "Tasks"),
@@ -141,7 +155,6 @@ impl State {
                 &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
                 MenuAction::ToggleRailAutoHide,
             ));
-            rows.push(after_separator(entry("Settings", MenuAction::OpenSettings)));
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }
@@ -201,6 +214,32 @@ impl State {
             .and_then(|index| self.inbox_menu_entries(index))
     }
 
+    /// "Move to…" rows of a dashboard card: the other lanes, then back to the live state.
+    fn dashboard_lane_menu_entries(&self, path: &str) -> Option<Vec<MenuEntry>> {
+        let card = self
+            .dashboard_cards()
+            .into_iter()
+            .find(|card| card.path == path)?;
+        let mut rows: Vec<MenuEntry> = DashboardLane::ALL
+            .into_iter()
+            .map(|lane| {
+                let label = crate::i18n::tr(&format!("dashboard.lane.{}", lane.key()));
+                let action = MenuAction::MoveDashboardCard {
+                    path: card.path.clone(),
+                    lane,
+                };
+                disabled_unless(entry(&label, action), lane != card.lane)
+            })
+            .collect();
+        if card.moved {
+            rows.push(after_separator(entry(
+                &crate::i18n::tr("dashboard.reset"),
+                MenuAction::ResetDashboardCard(card.path),
+            )));
+        }
+        Some(rows)
+    }
+
     /// Menu of a project header (`workspaces.repo.<n>`): new workspace, fold, settings.
     fn repo_header_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         let index: usize = key.strip_prefix("workspaces.repo.")?.parse().ok()?;
@@ -209,9 +248,12 @@ impl State {
         let groups = self.workspace_list_view().groups;
         let (first, last) = (index == 0, index + 1 >= groups.len());
         Some(vec![
-            entry(
-                "New workspace",
-                MenuAction::NewWorkspaceInProject(root.clone()),
+            disabled_unless(
+                entry(
+                    "New workspace",
+                    MenuAction::NewWorkspaceInProject(root.clone()),
+                ),
+                !self.is_folder_project(Path::new(&root)),
             ),
             entry(
                 if group.collapsed {
@@ -323,9 +365,46 @@ impl State {
 
     /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
     /// details, pin, workflow workbench rows, then the Open in / Copy / lineage submenus.
+    /// The menu of a multi-selection: status, delete and clear for all of it.
+    fn selection_menu_entries(&self) -> Vec<MenuEntry> {
+        let count = self.workspace_selection_len();
+        let status = workspace_status_items("")
+            .into_iter()
+            .map(|mut item| {
+                if let MenuAction::SetWorkspaceStatus { status, .. } = item.action {
+                    item.action = MenuAction::SetSelectionStatus(status);
+                }
+                item
+            })
+            .collect();
+        vec![
+            MenuEntry {
+                submenu: status,
+                ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
+            },
+            MenuEntry {
+                destructive: true,
+                ..entry(
+                    &crate::i18n::tr_args(
+                        "sidebar_home.menu.delete_selected",
+                        &[("n", crate::i18n::Arg::Usize(count))],
+                    ),
+                    MenuAction::RemoveSelection,
+                )
+            },
+            after_separator(entry(
+                &crate::i18n::tr("sidebar_home.menu.clear_selection"),
+                MenuAction::ClearSelection,
+            )),
+        ]
+    }
+
     fn workspace_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
         let row = self.workspace_row_view(index)?;
         let path = row.path.clone();
+        if self.workspace_selection_len() > 1 && self.workspace_selected(&path) {
+            return Some(self.selection_menu_entries());
+        }
         let hidden_reason = row.active || row.main || row.locked;
         let sleep_label = if row.sleeping {
             "Wake Workspace"
@@ -350,7 +429,7 @@ impl State {
                 MenuAction::OpenSettings,
             )))
             .collect();
-        let copy_items = workspace_copy_items(&path);
+        let copy_items = workspace_copy_items(&path, !self.is_folder_project(Path::new(&path)));
         let lineage_items = self.lineage_menu_items(&path);
         let nested = self.workspace_descendants(&path);
         let mut rows = vec![disabled_unless(
@@ -458,9 +537,12 @@ impl State {
             })
             .collect();
         let mut rows = vec![
-            entry(
-                "New Child Worktree…",
-                MenuAction::NewChildWorkspace(path.to_owned()),
+            disabled_unless(
+                entry(
+                    "New Child Worktree…",
+                    MenuAction::NewChildWorkspace(path.to_owned()),
+                ),
+                !self.is_folder_project(Path::new(path)),
             ),
             disabled_unless(
                 MenuEntry {
@@ -842,6 +924,10 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             "Go to Definition",
             MenuAction::Editor(EditorMenuAction::GoToDefinition),
         ),
+        entry(
+            &crate::i18n::tr("editor_files.editor.copy_remote_url"),
+            MenuAction::Editor(EditorMenuAction::CopyRemoteUrl),
+        ),
         after_separator(entry(
             "Command Palette",
             MenuAction::Editor(EditorMenuAction::CommandPalette),
@@ -866,13 +952,19 @@ fn workspace_status_items(path: &str) -> Vec<MenuEntry> {
 }
 
 /// "Copy" submenu rows of the workspace at `path`.
-fn workspace_copy_items(path: &str) -> Vec<MenuEntry> {
-    vec![
+fn workspace_copy_items(path: &str, git: bool) -> Vec<MenuEntry> {
+    let mut rows = vec![
         entry("Path", MenuAction::CopyWorkspacePath(path.to_owned())),
         entry(
             "Worktree Name",
             MenuAction::CopyWorkspaceName(path.to_owned()),
         ),
-        entry("Branch", MenuAction::CopyWorkspaceBranch(path.to_owned())),
-    ]
+    ];
+    if git {
+        rows.push(entry(
+            "Branch",
+            MenuAction::CopyWorkspaceBranch(path.to_owned()),
+        ));
+    }
+    rows
 }

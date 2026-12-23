@@ -15,10 +15,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(text) {
             crate::i18n::tr_args(
                 "state.msg.copied_what",
-                &[(
-                    "what",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
-                )],
+                &[("what", crate::i18n::Arg::Str(&crate::i18n::tr_source(what)))],
             )
         } else {
             crate::i18n::tr("state.msg.clipboard_unavailable")

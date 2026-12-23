@@ -196,13 +196,6 @@ impl Registers {
         }
     }
 
-    /// Text the unnamed register points to.
-    pub fn unnamed_text(&self) -> Option<&str> {
-        self.slots
-            .get(&self.unnamed.unwrap_or('0'))
-            .map(|reg| reg.text.as_str())
-    }
-
     /// Text of a register for `:registers`-style display and macro playback.
     pub fn text(&self, name: char) -> Option<&str> {
         self.slots

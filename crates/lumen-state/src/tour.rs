@@ -4,7 +4,6 @@
 use lumen_input::KeyInput;
 
 use crate::State;
-use crate::i18n::{Arg, tr_args};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TourStep {
@@ -93,7 +92,6 @@ impl State {
 
     /// Reopen the tour from the command palette or Settings → General → Show tour again.
     pub fn show_tour_again(&mut self) {
-        self.settings_ui.prefs.tour_seen = false;
         self.open_tour();
         self.save();
     }
@@ -129,7 +127,6 @@ impl State {
     fn tour_finish(&mut self) {
         self.tour.open = false;
         self.tour.step = TourStep::default();
-        self.settings_ui.prefs.tour_seen = true;
         self.save();
     }
 
@@ -146,18 +143,4 @@ impl State {
         }
         true
     }
-
-    /// Accessible progress label, "Step 1 of 5".
-    pub fn tour_progress_label(&self) -> String {
-        tr_args(
-            "tour.step",
-            &[
-                ("current", Arg::Usize(self.tour.step.index() + 1)),
-                ("total", Arg::Usize(TourStep::ALL.len())),
-            ],
-        )
-    }
 }
-
-#[cfg(test)]
-mod tests {}

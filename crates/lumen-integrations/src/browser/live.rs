@@ -608,11 +608,6 @@ impl LiveShared {
         inner.snapshot.dropped_frames = inner.snapshot.dropped_frames.saturating_add(1);
         inner.snapshot.revision = inner.snapshot.revision.wrapping_add(1);
     }
-
-    /// Bytes size of the pending frame slot, for memory-bound tests.
-    pub fn pending_frame_len(&self) -> Option<usize> {
-        self.lock().frame.as_ref().map(|frame| frame.bytes.len())
-    }
 }
 
 /// Handle to the live browser worker.

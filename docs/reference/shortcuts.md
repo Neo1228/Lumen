@@ -30,8 +30,8 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `workspace.selectByIndex` | Select session 1–9 | Tab Navigation | `Mod+Alt+1` | `Mod+Shift+1` | bindable |
 | `workspace.previous` | Previous session | Tab Navigation | `Alt+Up` | `Alt+Up` | bindable |
 | `workspace.next` | Next session | Tab Navigation | `Alt+Down` | `Alt+Down` | bindable |
-| `history.back` | Session history back | Tab Navigation | `Mod+Alt+Left` | `Alt+Left` | bindable |
-| `history.forward` | Session history forward | Tab Navigation | `Mod+Alt+Right` | `Alt+Right` | bindable |
+| `history.back` | Go back | Tab Navigation | `Mod+Alt+Left` | `Alt+Left` | bindable |
+| `history.forward` | Go forward | Tab Navigation | `Mod+Alt+Right` | `Alt+Right` | bindable |
 | `chat.previousMessage` | Previous chat message | Tab Navigation | `Mod+Alt+Up` | `Mod+Alt+Up` | bindable |
 | `chat.nextMessage` | Next chat message | Tab Navigation | `Mod+Alt+Down` | `Mod+Alt+Down` | bindable |
 | `chat.dictation` | Dictate in composer | Text | `Mod+E` | `Mod+E` | bindable |

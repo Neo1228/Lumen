@@ -55,14 +55,6 @@ impl AgentSessionEntry {
             _ => "Agent",
         }
     }
-
-    /// Arguments that resume this session (`claude --resume <id>`, `codex resume <id>`).
-    pub fn resume_args(&self) -> Vec<String> {
-        match self.agent {
-            "codex" => vec!["resume".to_owned(), self.id.clone()],
-            _ => vec!["--resume".to_owned(), self.id.clone()],
-        }
-    }
 }
 
 /// Folder name Claude uses for `workspace`: every non-alphanumeric character becomes `-`.
@@ -566,7 +558,6 @@ mod tests {
         assert_eq!(claude.title, "Fix the login bug");
         assert_eq!(claude.tokens, 180);
         assert_eq!(claude.model, "claude-sonnet-4");
-        assert_eq!(claude.resume_args(), ["--resume", "sess-claude-1"]);
         let codex = sessions
             .iter()
             .find(|entry| entry.agent == "codex")
@@ -575,7 +566,6 @@ mod tests {
         assert_eq!(codex.title, "Add tests");
         assert_eq!(codex.tokens, 450);
         assert_eq!(codex.model, "gpt-5-codex");
-        assert_eq!(codex.resume_args(), ["resume", "sess-codex-1"]);
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -54,8 +54,9 @@ impl State {
                 })
                 .collect();
             if list.is_empty() {
-                self.push_system(format!(
-                    "No diagnostics for '{rest}' · run /diagnostics to refresh"
+                self.push_system(crate::i18n::tr_with(
+                    "korean.msg.no_diagnostics_for_run_diagnostics_to_re",
+                    &[("rest", &rest)],
                 ));
             } else {
                 self.push_system(list.join("\n"));
@@ -79,15 +80,26 @@ impl State {
             // An empty sum is -0.0, which prints as "$-0.0000".
             + 0.0;
         let context = self.context_summary();
-        self.push_system(format!(
-            "Usage: this session {session_tokens} tokens ({session_cached} cached) · ${session_cost:.4} cost · all sessions {} tokens · ${:.4} cost · context {} / {} · {} · {} · effort {}", 
-            self.total_tokens,
-            self.total_cost,
-            crate::context_info::format_context_tokens(context.usage.used_tokens),
-            crate::context_info::format_context_tokens(context.usage.window_tokens),
-            context.usage.quality(),
-            self.model_label(),
-            self.effort.label()
+        self.push_system(crate::i18n::tr_with(
+            "korean.msg.usage_this_session_tokens_cached_cost_al",
+            &[
+                ("session_tokens", &session_tokens),
+                ("session_cached", &session_cached),
+                ("session_cost", &format!("{session_cost:.4}")),
+                ("total_tokens", &self.total_tokens),
+                ("total_cost", &format!("{:.4}", self.total_cost)),
+                (
+                    "used",
+                    &crate::context_info::format_context_tokens(context.usage.used_tokens),
+                ),
+                (
+                    "window",
+                    &crate::context_info::format_context_tokens(context.usage.window_tokens),
+                ),
+                ("quality", &crate::i18n::tr_source(&context.usage.quality())),
+                ("model", &self.model_label()),
+                ("effort", &crate::i18n::tr_source(self.effort.label())),
+            ],
         ));
     }
 
@@ -152,8 +164,9 @@ impl State {
             .map(|(index, _)| index)
             .collect();
         match hits.as_slice() {
-            [] => self.push_system(format!(
-                "No session matching '{query}' · /sessions lists them"
+            [] => self.push_system(crate::i18n::tr_with(
+                "korean.msg.no_session_matching_sessions_lists_them",
+                &[("query", &query)],
             )),
             [only] => self.select_session(*only),
             many => {
@@ -162,10 +175,13 @@ impl State {
                     .take(SESSIONS_MATCH_SHOWN)
                     .map(|index| format!(" {index:02} {}", self.sessions[*index].title))
                     .collect();
-                self.push_system(format!(
-                    "{} sessions match '{query}' · pick one with /sessions <n>\n{}",
-                    many.len(),
-                    lines.join("\n")
+                self.push_system(crate::i18n::tr_with(
+                    "korean.msg.sessions_match_pick_one_with_sessions_n",
+                    &[
+                        ("count", &many.len()),
+                        ("query", &query),
+                        ("a2", &(lines.join("\n"))),
+                    ],
                 ));
             }
         }

@@ -68,6 +68,7 @@ SidebarHome	crates/lumen-state/src/app_menu.rs
 SidebarHome	crates/lumen-state/src/app_menu_native.rs
 SidebarHome	crates/lumen-state/src/overlay_dialogs.rs
 SidebarHome	crates/lumen-state/src/onboarding.rs
+SidebarHome	crates/lumen-state/src/connections.rs
 SidebarHome	crates/lumen-state/src/tour.rs
 SidebarHome	crates/lumen-state/src/dashboard.rs
 SidebarHome	crates/lumen-state/src/inbox.rs
@@ -91,6 +92,7 @@ SidebarHome	crates/lumen-state/src/palette.rs
 SidebarHome	crates/lumen-state/src/palette_sources.rs
 SidebarHome	crates/lumen-state/src/status_bar.rs
 SidebarHome	crates/lumen-state/src/tests/app_menu.rs
+SidebarHome	crates/lumen-state/src/tests/pref_readers.rs
 SidebarHome	crates/lumen-state/src/tests/app_menu_native.rs
 SidebarHome	crates/lumen-state/src/tests/menu_keys.rs
 SidebarHome	crates/lumen-state/src/tests/sidebar_drop.rs
@@ -281,9 +283,6 @@ SettingsA	apps/lumen/src/view/settings/bots_items.rs
 SettingsA	apps/lumen/src/view/settings/mcp.rs
 SettingsA	apps/lumen/src/view/settings/extensions.rs
 SettingsA	apps/lumen/src/view/settings/plugin_detail.rs
-SettingsA	apps/lumen/src/view/settings/ko_set_a.rs
-SettingsA	apps/lumen/src/view/settings/i18n_general.rs
-SettingsA	apps/lumen/src/view/settings/group_desc_ko.rs
 SettingsA	apps/lumen/src/view/tests/settings_fit.rs
 SettingsA	apps/lumen/src/view/tests/settings_panes.rs
 SettingsA	apps/lumen/src/view/tests/settings_window.rs
@@ -327,11 +326,8 @@ SettingsB	apps/lumen/src/view/settings/experimental.rs
 SettingsB	apps/lumen/src/view/settings/git_extra.rs
 SettingsB	apps/lumen/src/view/settings/how_to.rs
 SettingsB	apps/lumen/src/view/settings/integrations.rs
-SettingsB	apps/lumen/src/view/settings/ko_integrations.rs
-SettingsB	apps/lumen/src/view/settings/ko_gaps.rs
 SettingsB	apps/lumen/src/view/settings/mobile.rs
 SettingsB	apps/lumen/src/view/settings/orchestration.rs
-SettingsB	apps/lumen/src/view/settings/panes_b_ko.rs
 SettingsB	apps/lumen/src/view/settings/platform_rows.rs
 SettingsB	apps/lumen/src/view/settings/qr.rs
 SettingsB	apps/lumen/src/view/settings/quick.rs
@@ -340,15 +336,12 @@ SettingsB	apps/lumen/src/view/settings/repo.rs
 SettingsB	apps/lumen/src/view/settings/sharing.rs
 SettingsB	apps/lumen/src/view/settings/shortcuts.rs
 SettingsB	apps/lumen/src/view/settings/shortcuts_pane.rs
-SettingsB	apps/lumen/src/view/settings/ko_shortcuts.rs
 SettingsB	apps/lumen/src/view/settings/skills.rs
 SettingsB	apps/lumen/src/view/settings/status_pill.rs
 SettingsB	apps/lumen/src/view/settings/system.rs
 SettingsB	apps/lumen/src/view/settings/tasks.rs
 SettingsB	apps/lumen/src/view/settings/terminal_themes.rs
 SettingsB	apps/lumen/src/view/settings/usage.rs
-SettingsB	apps/lumen/src/view/settings/i18n_panes.rs
-SettingsB	apps/lumen/src/view/settings/i18n_workflow.rs
 SettingsB	apps/lumen/src/view/tests/settings_inbox.rs
 SettingsB	apps/lumen/src/view/tests/shortcuts.rs
 SettingsB	crates/lumen-state/src/settings/experimental.rs
@@ -688,8 +681,13 @@ Pixel	apps/lumen/src/view/tests/golden.rs
 Pixel	apps/lumen/src/view/tests/controls.rs
 Pixel	apps/lumen/src/view/tests/visual_geometry.rs
 Pixel	apps/lumen/src/view/tests/a11y_tree.rs
+Fixup	apps/lumen/src/view/tests/ko_allow.txt
+Fixup	apps/lumen/src/view/tests/ko_coverage.rs
+Fixup	apps/lumen/src/view/tests/ko_names.txt
 Pixel	apps/lumen/src/view/tests/layout_allow.txt
 Pixel	apps/lumen/src/view/tests/layout_geometry.rs
+Pixel	apps/lumen/src/view/tests/pressables.rs
+Pixel	apps/lumen/src/view/tests/pressables_allow.txt
 Pixel	apps/lumen/src/view/tests/min_window.rs
 Pixel	apps/lumen/src/view/tests/visual_regressions.rs
 Pixel	apps/lumen/src/view/brand.rs
@@ -934,3 +932,9 @@ AutomationDash	crates/lumen-state/src/i18n/parts/automation_dash.rs
 AutomationDash	crates/lumen-state/src/dashboard/agent_rows.rs
 AutomationDash	apps/lumen/src/view/dashboard/agent_rows.rs
 NavAndFlows	crates/lumen-state/src/i18n/parts/nav_flows.rs
+Fixup	crates/lumen-state/src/i18n/parts/korean.rs
+ErrorL10n	crates/lumen-state/src/error_text.rs
+ErrorL10n	crates/lumen-state/src/error_text/*
+ErrorL10n	crates/lumen-state/src/i18n/parts/errors.rs
+StateFix	crates/lumen-state/src/i18n/parts/state_fix.rs
+StateFix	crates/lumen-state/src/tests/state_fix.rs

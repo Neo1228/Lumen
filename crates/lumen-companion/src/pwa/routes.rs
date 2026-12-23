@@ -48,6 +48,9 @@ enum Route<'a> {
     TerminalClose,
     RevokeDevice,
     Logout,
+    PushKey,
+    PushSubscribe,
+    PushUnsubscribe,
     /// `/api/devices/<id>`; the id is validated by the router.
     Device(&'a str),
     /// Unlisted share link `/s/<id>/<token>[/file]`; token-gated, no pairing.
@@ -87,6 +90,9 @@ impl<'a> Route<'a> {
             "/api/terminal/close" => Self::TerminalClose,
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
+            "/api/push/key" => Self::PushKey,
+            "/api/push/subscribe" => Self::PushSubscribe,
+            "/api/push/unsubscribe" => Self::PushUnsubscribe,
             _ if path.starts_with("/s/") => Self::Share(path),
             _ if let Some(rest) = path.strip_prefix("/api/bots/webhooks/") => {
                 let (bot, hook) = rest.split_once('/')?;
@@ -113,9 +119,12 @@ impl<'a> Route<'a> {
             | Self::Pair => (Method::Get, Access::Public),
             Self::PairSubmit | Self::BotWebhook(_, _) => (Method::Post, Access::Public),
             Self::Share(_) => (Method::Get, Access::Public),
-            Self::State | Self::Transcript | Self::Events | Self::Devices | Self::Terminal => {
-                (Method::Get, Access::PairedDevice)
-            }
+            Self::State
+            | Self::Transcript
+            | Self::Events
+            | Self::Devices
+            | Self::Terminal
+            | Self::PushKey => (Method::Get, Access::PairedDevice),
             Self::Reply
             | Self::Approval
             | Self::Stop
@@ -128,7 +137,9 @@ impl<'a> Route<'a> {
             | Self::TerminalCreate
             | Self::TerminalClose
             | Self::RevokeDevice
-            | Self::Logout => (Method::Post, Access::PairedDevice),
+            | Self::Logout
+            | Self::PushSubscribe
+            | Self::PushUnsubscribe => (Method::Post, Access::PairedDevice),
             Self::Device(_) => (Method::Delete, Access::PairedDevice),
         }
     }
@@ -228,6 +239,13 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
             api::revoke_from_body(inner, req, device.as_deref().unwrap_or_default())
         }
         Route::Logout => api::logout(inner, req, device.as_deref().unwrap_or_default()),
+        Route::PushKey => api::push_key(inner),
+        Route::PushSubscribe => {
+            api::push_subscribe(inner, req, device.as_deref().unwrap_or_default())
+        }
+        Route::PushUnsubscribe => {
+            api::push_unsubscribe(inner, device.as_deref().unwrap_or_default())
+        }
         Route::Device(id) => api::revoke(inner, id, device.as_deref().unwrap_or_default()),
         Route::Share(path) => super::share::handle(inner, path, req),
         Route::BotWebhook(bot, hook) => super::webhook::handle(inner, bot, hook, req),
@@ -280,6 +298,9 @@ mod tests {
             Route::TerminalClose,
             Route::RevokeDevice,
             Route::Logout,
+            Route::PushKey,
+            Route::PushSubscribe,
+            Route::PushUnsubscribe,
             Route::Device("x"),
         ];
         for route in private {

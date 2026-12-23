@@ -34,14 +34,12 @@ const COL_PR_W: f32 = 110.0;
 const COL_ACTIVITY_W: f32 = 74.0;
 const PROMPT_LABEL_W: f32 = 64.0;
 
-fn checks_color(ci: &str) -> Color {
-    let lower = ci.to_ascii_lowercase();
-    if lower.contains("pass") || lower.contains("success") {
-        green()
-    } else if lower.contains("fail") || lower.contains("error") {
-        red()
-    } else {
-        yellow()
+/// The tone of the forge's own check summary, so the colour does not depend on the translation.
+fn checks_color(tone: Option<&str>) -> Color {
+    match tone {
+        Some("success") => green(),
+        Some("failure") => red(),
+        _ => yellow(),
     }
 }
 
@@ -141,7 +139,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         pr_col = pr_col
             .child(fixed_label(
                 &fit_text(
-                    &format!("{} {}", pr.label(), pr.state),
+                    &format!("{} {}", pr.label(), pr.state_text()),
                     FS_TINY,
                     COL_PR_W,
                     false,
@@ -156,7 +154,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 if card.ci.is_empty() {
                     muted()
                 } else {
-                    checks_color(&card.ci)
+                    checks_color(pr.checks_tone())
                 },
                 16.0,
             ));

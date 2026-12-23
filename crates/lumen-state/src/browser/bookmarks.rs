@@ -224,19 +224,4 @@ impl State {
         self.browser_ui.tab_drag = None;
         true
     }
-
-    /// Move the tab `id` by `delta` rows (keyboard reorder).
-    pub fn browser_tab_move(&mut self, id: &str, delta: i32) -> bool {
-        let Some(from) = self
-            .browser_ui
-            .tabs
-            .iter()
-            .position(|target| target.id == id)
-        else {
-            return false;
-        };
-        let len = self.browser_ui.tabs.len();
-        let to = (from as i32 + delta).clamp(0, len.saturating_sub(1) as i32) as usize;
-        self.browser_reorder_tab(from, to)
-    }
 }

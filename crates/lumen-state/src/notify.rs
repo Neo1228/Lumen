@@ -13,6 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lumen_core::timeutil::now_secs;
+#[cfg(target_os = "macos")]
+use lumen_platform::notifier;
 use lumen_provider::ApprovalDecision;
 
 use crate::State;
@@ -190,10 +192,6 @@ pub struct Toast {
 }
 
 impl Toast {
-    pub fn has_open_target(&self) -> bool {
-        !self.session_id.is_empty()
-    }
-
     pub fn is_expired(&self, now: Instant) -> bool {
         self.expires_at.is_some_and(|at| at <= now)
     }
@@ -302,6 +300,13 @@ pub(crate) struct NotifyState {
     /// Tests pin the wall-clock minutes since midnight here.
     minutes_override: Option<u16>,
     last_delivery: Option<LastDelivery>,
+    #[cfg(target_os = "macos")]
+    /// A banner was posted through the macOS applet, so a click may arrive.
+    click_watch: bool,
+    /// Badge count set over IPC, shown instead of the unread count.
+    badge_override: Option<usize>,
+    /// Last count sent to the Linux launcher badge.
+    badge_sent: usize,
     /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
     recent_announcements: Vec<(String, u64)>,
     /// Performance notice schedule and what was already shown this run.
@@ -320,6 +325,10 @@ impl NotifyState {
             offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
+            #[cfg(target_os = "macos")]
+            click_watch: false,
+            badge_override: None,
+            badge_sent: 0,
             recent_announcements: Vec::new(),
             perf: crate::perf_notices::PerfNotices::default(),
         }
@@ -398,11 +407,6 @@ impl State {
         self.notify.window_focused
     }
 
-    /// Frame used when the host does not report focus yet (tests, headless).
-    pub fn notify_window_focused(&self) -> bool {
-        self.notify.window_focused
-    }
-
     /// Pin the wall-clock minutes used by quiet hours (view and state tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_notify_clock_minutes(&mut self, minutes: Option<u16>) {
@@ -423,11 +427,6 @@ impl State {
         let prefs = &self.settings_ui.prefs;
         prefs.quiet_hours
             && minutes_in_quiet_window(prefs.quiet_start, prefs.quiet_end, self.local_minutes_now())
-    }
-
-    /// Whether manual do-not-disturb is on.
-    pub fn dnd_active(&self) -> bool {
-        self.settings_ui.prefs.dnd
     }
 
     /// Decide whether a desktop banner for `kind` from `cwd` would be shown. `force_focus`
@@ -470,11 +469,6 @@ impl State {
         }
     }
 
-    /// Delivery decision for an event kind against the active workspace.
-    pub fn notification_delivery_for(&self, kind: &str) -> DeliveryDecision {
-        self.delivery_decision(kind, &self.cwd, false)
-    }
-
     /// Sound choice for `kind` when a delivered banner should play one.
     pub(crate) fn delivery_sound_choice(
         &self,
@@ -497,7 +491,7 @@ impl State {
 
     /// Spawn the host banner on a worker thread so a slow notifier never blocks a frame.
     pub(super) fn spawn_desktop_worker(
-        &self,
+        &mut self,
         title: String,
         body: String,
         sound: Option<NotifySound>,
@@ -515,13 +509,28 @@ impl State {
             )
         });
         let volume = self.settings_ui.prefs.notification_volume;
-        std::thread::spawn(move || {
+        // Every caller raises its toast first, so the newest card names what a click opens.
+        #[cfg(target_os = "macos")]
+        let click = {
+            self.notify.click_watch = true;
+            let target = self.notify.toasts.first();
+            (
+                self.data_dir.clone(),
+                target.map_or_else(String::new, |toast| toast.session_id.clone()),
+            )
+        };
+        std::thread::spawn(crate::i18n::inherit(move || {
+            #[cfg(target_os = "macos")]
+            if !notifier::deliver(&click.0, &click.1, &title, &body) {
+                let _ = deliver_desktop(&title, &body, None);
+            }
+            #[cfg(not(target_os = "macos"))]
             let _ = deliver_desktop(&title, &body, None);
             if let Some(path) = sound_file {
                 crate::os::play_sound_blocking(&path, volume);
             }
             running.fetch_sub(1, Ordering::SeqCst);
-        });
+        }));
     }
 
     /// Play the chosen notification sound on this host (used by the status test action).
@@ -565,11 +574,74 @@ impl State {
             }
         }
         self.record_delivery(kind, decision);
+        self.push_to_phones(kind, decision, title, body);
         if decision.desktop {
             let sound = self.delivery_sound_choice(kind, decision);
             self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
         }
         decision
+    }
+
+    /// Send the same notice to paired phones that turned notifications on. It follows the
+    /// desktop switches, except that an approval also reaches the phone while Lumen is in front.
+    fn push_to_phones(&self, kind: &str, decision: DeliveryDecision, title: &str, body: &str) {
+        let wanted = match decision.blocked {
+            None | Some(DeliveryBlock::Unsupported) => true,
+            Some(DeliveryBlock::WindowFocused) => kind == "approval",
+            Some(_) => false,
+        };
+        if !wanted || !host_delivery_allowed() {
+            return;
+        }
+        let data_dir = self.data_dir.clone();
+        let (title, body) = (title.to_owned(), body.to_owned());
+        std::thread::spawn(move || {
+            if let Err(err) = lumen_companion::pwa::push_notify(&data_dir, &title, &body) {
+                eprintln!("lumen: {err}");
+            }
+        });
+    }
+
+    /// Open what a clicked macOS banner named and bring this window forward.
+    fn take_notification_click(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.notify.click_watch {
+            let path = notifier::click_file(&self.data_dir);
+            if let Ok(target) = std::fs::read_to_string(&path) {
+                let _ = std::fs::remove_file(path);
+                if !self.open_notice_target(target.trim()) {
+                    self.open_inbox();
+                }
+                self.request_window_command(lumen_input::WindowCommand::Raise);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The count for the Dock icon: unread workspaces while the setting is on, or what was
+    /// last set over IPC. Zero clears the badge.
+    pub fn dock_badge_count(&self) -> usize {
+        if let Some(count) = self.notify.badge_override {
+            return count;
+        }
+        let shown = self.settings_ui.prefs.dock_unread;
+        if shown {
+            self.unread_workspace_count()
+        } else {
+            0
+        }
+    }
+
+    /// Keep the Linux launcher badge in step; macOS reads [`Self::dock_badge_count`] itself.
+    fn sync_launcher_badge(&mut self) {
+        let count = self.dock_badge_count();
+        if count != self.notify.badge_sent && host_delivery_allowed() {
+            self.notify.badge_sent = count;
+            if cfg!(all(unix, not(target_os = "macos"))) {
+                std::thread::spawn(move || os::set_badge(count));
+            }
+        }
     }
 
     /// Capabilities and live state of notifications for the settings status card.
@@ -617,7 +689,8 @@ impl State {
 
     /// Ask the OS to set the dock/taskbar badge to `count`; returns false where unsupported.
     pub fn set_badge_count(&mut self, count: usize) -> bool {
-        os::set_badge(count)
+        self.notify.badge_override = Some(count);
+        cfg!(target_os = "macos") || os::set_badge(count)
     }
 
     // ---- In-app toasts ----
@@ -635,6 +708,7 @@ impl State {
         session_id: &str,
         approval_id: Option<u64>,
     ) -> u64 {
+        let body = &crate::error_text::localize(body);
         let now = self.store.clock.now();
         let expires_at = kind.ttl().map(|ttl| now + ttl);
         if kind.groupable()
@@ -732,9 +806,11 @@ impl State {
 
     /// Drop expired info cards. True when a card disappeared.
     pub(crate) fn tick_toasts(&mut self) -> bool {
+        self.sync_launcher_badge();
+        let clicked = self.take_notification_click();
         let now = self.store.clock.now();
         let hovered = self.hovered_toast();
-        let mut changed = false;
+        let mut changed = clicked;
         for toast in &mut self.notify.toasts {
             if hovered == Some(toast.id) {
                 // Pause the countdown while the card or one of its actions is under the pointer.
@@ -887,11 +963,6 @@ impl State {
         }
     }
 
-    /// Clear the Activity detail selection.
-    pub fn clear_inbox_selection(&mut self) {
-        self.notify.inbox_selected = None;
-    }
-
     /// Clear the Activity filter search field.
     pub fn inbox_clear_search(&mut self) {
         self.settings_set_text(crate::SettingsField::InboxSearch, "");
@@ -916,10 +987,10 @@ impl State {
             .map(|entry| entry.title.clone())
             .unwrap_or_default();
         if !title.is_empty() {
-            self.workflow_note(
-                &format!("Reply sent: {text}"),
-                &format!("답장을 보냈습니다: {text}"),
-            );
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.reply_sent",
+                &[("text", &text)],
+            ));
         }
     }
 
@@ -946,13 +1017,6 @@ impl State {
             .enumerate()
             .filter(|(_, entry)| filter.matches(entry))
             .collect()
-    }
-
-    pub fn inbox_filter_count(&self, filter: InboxFilter) -> usize {
-        self.inbox
-            .iter()
-            .filter(|entry| filter.matches(entry))
-            .count()
     }
 
     /// Remove every read entry; returns how many were removed.
@@ -1021,7 +1085,10 @@ fn describe_last_delivery(last: &LastDelivery) -> String {
     let outcome = if last.delivered {
         "sent".to_owned()
     } else if let Some(block) = last.blocked {
-        format!("suppressed · {}", block.label())
+        crate::i18n::tr_with(
+            "korean.msg.suppressed",
+            &[("reason", &crate::i18n::tr_source(block.label()))],
+        )
     } else {
         "suppressed".to_owned()
     };

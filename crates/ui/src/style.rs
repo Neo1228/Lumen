@@ -89,6 +89,9 @@ pub struct Style {
     pub content_width: Option<f32>,
     pub scrollbar: Option<ScrollbarStyle>,
     pub layer: u8,
+    /// `[x, y]` inset of the focus ring and hover tint from the element box, for a target
+    /// larger than what it draws. The pointer target keeps the whole box.
+    pub outline_inset: Option<[f32; 2]>,
     /// Lower/upper bounds of the laid-out width and height in px. A minimum
     /// wins over a maximum (CSS). Grow children are re-distributed around a
     /// clamped sibling like CSS flex "freeze" resolution.
@@ -126,6 +129,8 @@ macro_rules! style_setters {
 }
 
 style_setters! {
+    /// Focus ring and hover tint inset.
+    outline_inset: Option<[f32; 2]> => with_outline_inset,
     /// Main axis of the children.
     direction: Direction => with_direction,
     /// Width rule.
@@ -247,6 +252,7 @@ impl Default for Style {
             content_width: None,
             scrollbar: None,
             layer: 0,
+            outline_inset: None,
             min_width: None,
             max_width: None,
             min_height: None,
@@ -315,7 +321,7 @@ pub struct TextSpec {
     pub mono: bool,
     /// Shape without ligatures and contextual alternates (`liga`, `clig`, `calt`,
     /// `dlig` off), so code keeps `=>` and `->` as plain glyph pairs. Set by
-    /// [`TextSpec::with_mono`] and [`crate::El::mono`].
+    /// [`crate::El::mono`].
     pub no_ligatures: bool,
     /// Named font family; `None` uses the default mono or proportional face.
     pub family: Option<Arc<str>>,
@@ -351,56 +357,5 @@ impl TextSpec {
             max_lines: 0,
             ellipsis: false,
         }
-    }
-
-    /// Wrap at word boundaries, showing at most `max_lines` (0 = all) lines.
-    #[must_use]
-    pub const fn with_wrap(mut self, max_lines: u16) -> Self {
-        self.wrap = true;
-        self.max_lines = max_lines;
-        self
-    }
-
-    /// Mark cut-off text with `…`.
-    #[must_use]
-    pub const fn with_ellipsis(mut self, ellipsis: bool) -> Self {
-        self.ellipsis = ellipsis;
-        self
-    }
-
-    /// Monospace face.
-    #[must_use]
-    pub const fn with_mono(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self.no_ligatures = mono;
-        self
-    }
-
-    /// Turn ligatures and contextual alternates off (or back on).
-    #[must_use]
-    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
-        self.no_ligatures = off;
-        self
-    }
-
-    /// Named font family for this text run.
-    #[must_use]
-    pub fn with_family(mut self, family: impl Into<Arc<str>>) -> Self {
-        self.family = Some(family.into());
-        self
-    }
-
-    /// Font weight.
-    #[must_use]
-    pub const fn with_weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    /// Synthetic italic.
-    #[must_use]
-    pub const fn with_italic(mut self, italic: bool) -> Self {
-        self.italic = italic;
-        self
     }
 }

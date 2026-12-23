@@ -6,10 +6,9 @@ use std::path::{Path, PathBuf};
 
 use lumen_share::util::slug;
 use lumen_share::{
-    BundleFile, BundleMeta, DestinationKind, HttpFetcher, ImportPreview, ImportSource,
-    ProvenanceStore, S3Config, ShareError, ShareSettings, ShareStore, SharedLink, SkillProvenance,
-    SystemGit, TrustDecision, destination_from_settings, import_from, install_preview,
-    publish_and_record, read_skill_folder,
+    BundleMeta, DestinationKind, HttpFetcher, ImportPreview, ImportSource, ProvenanceStore,
+    ShareError, ShareSettings, ShareStore, SharedLink, SkillProvenance, SystemGit, TrustDecision,
+    destination_from_settings, import_from, install_preview, publish_and_record, read_skill_folder,
 };
 
 use crate::status::StatusMessage;
@@ -27,7 +26,7 @@ pub const SHARE_DESTINATION_LABELS: [&str; 4] = [
 ];
 
 impl State {
-    /// Destination chosen in Settings → Sharing.
+    /// Destination chosen in Settings → Account & sharing.
     #[must_use]
     pub fn share_destination_kind(&self) -> DestinationKind {
         DestinationKind::ALL
@@ -44,32 +43,7 @@ impl State {
         settings
     }
 
-    /// Save destination-specific settings (credentials, bucket) to `<data dir>/sharing.json` (0600).
-    pub fn save_share_settings(&mut self, settings: &ShareSettings) -> bool {
-        match settings.save(&self.data_dir) {
-            Ok(()) => true,
-            Err(err) => {
-                self.share_error(&err);
-                false
-            }
-        }
-    }
-
-    /// Store S3 bucket and credentials from the Settings UI or a test.
-    pub fn sharing_set_s3(&mut self, config: S3Config) {
-        let mut settings = self.share_settings();
-        settings.s3 = Some(config);
-        let _ = self.save_share_settings(&settings);
-    }
-
-    /// Store a gist token (empty clears it and falls back to `gh`).
-    pub fn sharing_set_gist_token(&mut self, token: Option<String>) {
-        let mut settings = self.share_settings();
-        settings.gist.token = token.filter(|value| !value.trim().is_empty());
-        let _ = self.save_share_settings(&settings);
-    }
-
-    /// Pick the destination row in Settings → Sharing.
+    /// Pick the destination row in Settings → Account & sharing.
     pub fn sharing_set_destination(&mut self, index: u8) {
         self.set_share_destination(index);
     }
@@ -245,9 +219,9 @@ impl State {
         let path = artifact.abs_path;
         let meta = fs::metadata(&path).ok()?;
         if meta.len() > lumen_share::bundle::MAX_FILE_BYTES as u64 {
-            self.share_error(&ShareError::TooLarge(format!(
-                "{} is larger than the artifact share limit",
-                path.display()
+            self.share_error(&ShareError::TooLarge(crate::i18n::tr_with(
+                "korean.msg.is_larger_than_the_artifact_share_limit",
+                &[("path", &path.display())],
             )));
             return None;
         }
@@ -338,44 +312,10 @@ impl State {
         Some(shown)
     }
 
-    /// Share the workspace settings files (redacted) as a bundle.
-    pub fn share_workspace_settings(&mut self) -> Option<SharedLink> {
-        let files = workspace_settings_files(&self.cwd);
-        if files.is_empty() {
-            self.share_error(&ShareError::Bundle(
-                "no workspace settings files found in .lumen".to_owned(),
-            ));
-            return None;
-        }
-        let name = bundle_name(
-            &self
-                .cwd
-                .file_name()
-                .map(|value| value.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            "workspace",
-        );
-        let meta = BundleMeta {
-            name: name.clone(),
-            description: "Workspace settings".to_owned(),
-            creator: "lumen".to_owned(),
-            created_at: lumen_core::timeutil::now_secs(),
-        };
-        let home = util::home_dir();
-        let packed = lumen_share::workspace_bundle(&name, files, meta, home.as_deref());
-        self.publish_bundle(packed)
-    }
-
     /// Preview available for the import dialog.
     #[must_use]
     pub fn skills_import_preview(&self) -> Option<&ImportPreview> {
         self.pages.skills.import_preview.as_ref()
-    }
-
-    /// Error from the last import preview attempt.
-    #[must_use]
-    pub fn skills_import_error(&self) -> Option<&str> {
-        self.pages.skills.import_error.as_deref()
     }
 
     /// Open the import dialog with a prefilled source (or empty).
@@ -423,7 +363,8 @@ impl State {
             }
             Err(err) => {
                 self.pages.skills.import_preview = None;
-                self.pages.skills.import_error = Some(err.to_string());
+                self.pages.skills.import_error =
+                    Some(crate::error_text::localize(&err.to_string()));
                 self.share_error(&err);
                 false
             }
@@ -500,22 +441,6 @@ fn bundle_name(source: &str, fallback: &str) -> String {
     }
 }
 
-/// Bundle files for workspace settings, kept for callers that export them.
-pub(crate) fn workspace_settings_files(workspace: &Path) -> Vec<BundleFile> {
-    let mut files = Vec::new();
-    for relative in [
-        ".lumen/settings.json",
-        ".lumen/repo.json",
-        ".lumen/notes.json",
-    ] {
-        let path = workspace.join(relative);
-        if let Ok(data) = fs::read(&path) {
-            files.push(BundleFile::new(relative, data));
-        }
-    }
-    files
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,6 +499,7 @@ mod tests {
 
     #[test]
     fn import_cancel_does_not_install() {
+        use lumen_share::BundleFile;
         let (mut state, dir) = temp_state("import-cancel");
         let bundle = lumen_share::pack(
             BundleKind::Skills,

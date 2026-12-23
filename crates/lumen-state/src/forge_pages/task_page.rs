@@ -339,7 +339,7 @@ impl State {
 
     /// The New button: back to the chat with `/forge create-issue ` ready to complete.
     pub fn begin_new_issue(&mut self) {
-        self.close_special_tab(lumen_core::tabs::TabKind::Tasks);
+        self.close_page();
         self.draft = "/forge create-issue ".to_owned();
         self.cursor = self.draft.len();
         self.focus_composer();
@@ -468,9 +468,6 @@ impl State {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {}
 
 /// Unix seconds of an ISO-8601 timestamp (`2026-12-19T10:00:00Z`, `+09:00` offsets included).
 pub(crate) fn parse_iso8601(text: &str) -> Option<i64> {

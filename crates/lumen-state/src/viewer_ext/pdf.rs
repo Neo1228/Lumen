@@ -163,7 +163,7 @@ impl PdfUi {
                 }
                 self.trim();
             }
-            Err(err) => self.error = Some(err),
+            Err(err) => self.error = Some(crate::error_text::localize(&err)),
         }
     }
 

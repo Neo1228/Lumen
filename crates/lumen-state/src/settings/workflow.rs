@@ -135,20 +135,12 @@ pub struct WorkflowPrefs {
     /// Which surface handles a shortcut both the app and a terminal use: `app-first` or
     /// `terminal-first`.
     pub terminal_shortcut_policy: String,
-    /// Case of Jira issue keys in suggested workspace and branch names: `lowercase` or `preserve`.
-    pub jira_issue_key_case: String,
     /// Fast-forward the local base branch before a new workspace starts.
     pub update_local_base_branch: bool,
     /// Which Source Control group comes first: `changes-first` or `staged-first`.
     pub source_control_group_order: String,
     /// Compare commits against the branch upstream instead of the repository default.
     pub compare_against_upstream: bool,
-    /// Rename a generated branch from the work once an agent starts.
-    pub auto_rename_branch_from_work: bool,
-    /// How the phone reaches this computer: `automatic` (relay) or `local-only`.
-    pub mobile_connection_mode: String,
-    /// Network interface used for local mobile pairing.
-    pub mobile_network_interface: String,
     /// When the terminal restores the desktop size after leaving mobile: `indefinite`, `60s`,
     /// `5m` or `30m`.
     pub mobile_auto_restore: String,
@@ -156,23 +148,12 @@ pub struct WorkflowPrefs {
     pub show_privacy_details: bool,
     /// Show Source Control AI action buttons.
     pub source_control_ai_enabled: bool,
-    /// Command line used when a Source Control AI action runs a custom agent.
-    pub source_control_ai_custom_command: String,
-    /// Per-action recipe overrides: action id -> command template / CLI arguments.
-    pub source_control_ai_templates: std::collections::BTreeMap<String, String>,
-    pub source_control_ai_args: std::collections::BTreeMap<String, String>,
-    /// The action card currently open for editing in the Git pane.
-    pub source_control_ai_action: String,
     /// Prefer repository pull request templates when no description is set.
     pub pr_use_template: bool,
     /// Open a hosted review in the browser after creation.
     pub pr_open_after_create: bool,
     /// How often pull requests and checks refresh: `default`, `reduced` or `off`.
     pub pr_auto_refresh: String,
-    /// Offer to import cookies from another browser on sign-in pages.
-    pub browser_suggest_sign_in_import: bool,
-    /// Run Chrome extensions from local browser profiles.
-    pub browser_extensions_enabled: bool,
     /// Repository roots hidden from the sidebar.
     pub hidden_repositories: Vec<String>,
 }
@@ -207,25 +188,15 @@ impl Default for WorkflowPrefs {
             remote_hosts: Vec::new(),
             fetch_due: None,
             terminal_shortcut_policy: "app-first".to_owned(),
-            jira_issue_key_case: "lowercase".to_owned(),
             update_local_base_branch: false,
             source_control_group_order: "changes-first".to_owned(),
             compare_against_upstream: false,
-            auto_rename_branch_from_work: true,
-            mobile_connection_mode: "automatic".to_owned(),
-            mobile_network_interface: "any".to_owned(),
             mobile_auto_restore: "indefinite".to_owned(),
             show_privacy_details: false,
             source_control_ai_enabled: true,
-            source_control_ai_custom_command: String::new(),
-            source_control_ai_templates: std::collections::BTreeMap::new(),
-            source_control_ai_args: std::collections::BTreeMap::new(),
-            source_control_ai_action: "commitMessage".to_owned(),
             pr_use_template: true,
             pr_open_after_create: false,
             pr_auto_refresh: "default".to_owned(),
-            browser_suggest_sign_in_import: true,
-            browser_extensions_enabled: true,
             hidden_repositories: Vec::new(),
         }
     }
@@ -382,16 +353,6 @@ impl State {
         self.settings_note(text.to_owned());
     }
 
-    /// Status text in the interface language.
-    pub(crate) fn workflow_note(&mut self, en: &str, ko: &str) {
-        let text = if self.lang() == crate::Language::En {
-            en
-        } else {
-            ko
-        };
-        self.settings_note(text);
-    }
-
     // Tasks
 
     /// Start the Tasks page and pull request page on the saved defaults. Runs before the first
@@ -479,10 +440,7 @@ impl State {
         if raw.is_empty() {
             self.settings_ui.workflow.browser_home.clear();
             self.save_workflow();
-            self.workflow_note(
-                "Browser home page cleared",
-                "브라우저 홈페이지를 지웠습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_cleared"));
             return;
         }
         match crate::browser::normalize_address(&raw) {
@@ -490,24 +448,11 @@ impl State {
                 self.settings_set_text(SettingsField::BrowserHome, &url);
                 self.settings_ui.workflow.browser_home = url;
                 self.save_workflow();
-                self.workflow_note(
-                    "Browser home page saved",
-                    "브라우저 홈페이지를 저장했습니다",
-                );
+                self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_saved"));
             }
             Err(err) => {
                 self.status = StatusMessage::error(err);
             }
-        }
-    }
-
-    /// Open the home page in the browser panel.
-    pub fn settings_open_browser_home(&mut self) {
-        let home = self.settings_ui.workflow.browser_home.clone();
-        if home.is_empty() {
-            self.browser_show_panel();
-        } else {
-            self.browser_navigate_to(&home);
         }
     }
 
@@ -536,14 +481,11 @@ impl State {
             .trim()
             .to_owned();
         if command.is_empty() {
-            self.workflow_note("Enter a command to save", "저장할 명령을 입력하세요");
+            self.settings_note(crate::i18n::tr("korean.msg.enter_a_command_to_save"));
             return;
         }
         if self.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
-            self.workflow_note(
-                "The quick command list is full",
-                "빠른 명령 목록이 가득 찼습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.the_quick_command_list_is_full"));
             return;
         }
         let before = self.nav.quick.commands.len();
@@ -557,7 +499,7 @@ impl State {
         if self.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
             self.settings_set_text(SettingsField::QuickCommand, "");
-            self.workflow_note("Quick command saved", "빠른 명령을 저장했습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.quick_command_saved"));
         }
     }
 
@@ -615,14 +557,6 @@ impl State {
         self.settings_set_branch_prefix_mode(mode);
     }
 
-    pub fn settings_set_jira_issue_key_case(&mut self, mode: &'static str) {
-        if !matches!(mode, "lowercase" | "preserve") {
-            return;
-        }
-        self.settings_ui.workflow.jira_issue_key_case = mode.to_owned();
-        self.save_workflow();
-    }
-
     pub fn settings_set_update_local_base_branch(&mut self, on: bool) {
         self.settings_ui.workflow.update_local_base_branch = on;
         self.save_workflow();
@@ -641,32 +575,11 @@ impl State {
         self.save_workflow();
     }
 
-    pub fn settings_set_auto_rename_branch(&mut self, on: bool) {
-        self.settings_ui.workflow.auto_rename_branch_from_work = on;
-        self.save_workflow();
-    }
-
     pub fn settings_set_terminal_shortcut_policy(&mut self, policy: &'static str) {
         if !matches!(policy, "app-first" | "terminal-first") {
             return;
         }
         self.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();
-        self.save_workflow();
-    }
-
-    pub fn settings_set_mobile_connection_mode(&mut self, mode: &'static str) {
-        if !matches!(mode, "automatic" | "local-only") {
-            return;
-        }
-        self.settings_ui.workflow.mobile_connection_mode = mode.to_owned();
-        self.save_workflow();
-    }
-
-    pub fn settings_set_mobile_network_interface(&mut self, interface: &'static str) {
-        if !matches!(interface, "any" | "loopback") {
-            return;
-        }
-        self.settings_ui.workflow.mobile_network_interface = interface.to_owned();
         self.save_workflow();
     }
 
@@ -698,80 +611,6 @@ impl State {
         self.save_workflow();
     }
 
-    /// Fill the recipe editor fields for the active Source Control AI action.
-    pub fn sc_ai_sync_fields(&mut self) {
-        let id = self.settings_ui.workflow.source_control_ai_action.clone();
-        let template = self
-            .settings_ui
-            .workflow
-            .source_control_ai_templates
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| "{basePrompt}".to_owned());
-        let args = self
-            .settings_ui
-            .workflow
-            .source_control_ai_args
-            .get(&id)
-            .cloned()
-            .unwrap_or_default();
-        self.settings_set_text(SettingsField::ScAiTemplate, &template);
-        self.settings_set_text(SettingsField::ScAiArgs, &args);
-    }
-
-    pub fn settings_select_sc_ai_action(&mut self, action: &str) {
-        self.settings_ui.workflow.source_control_ai_action = action.to_owned();
-        self.settings_blur();
-        self.sc_ai_sync_fields();
-    }
-
-    pub fn settings_save_sc_ai_recipe(&mut self) {
-        let id = self.settings_ui.workflow.source_control_ai_action.clone();
-        let template = self
-            .settings_ui
-            .text(SettingsField::ScAiTemplate)
-            .trim()
-            .to_owned();
-        let args = self
-            .settings_ui
-            .text(SettingsField::ScAiArgs)
-            .trim()
-            .to_owned();
-        if template.is_empty() || template == "{basePrompt}" {
-            self.settings_ui
-                .workflow
-                .source_control_ai_templates
-                .remove(&id);
-        } else {
-            self.settings_ui
-                .workflow
-                .source_control_ai_templates
-                .insert(id.clone(), template);
-        }
-        if args.is_empty() {
-            self.settings_ui.workflow.source_control_ai_args.remove(&id);
-        } else {
-            self.settings_ui
-                .workflow
-                .source_control_ai_args
-                .insert(id, args);
-        }
-        self.save_workflow();
-        self.settings_note("Source Control AI recipe saved");
-    }
-
-    pub fn settings_reset_sc_ai_recipe(&mut self) {
-        let id = self.settings_ui.workflow.source_control_ai_action.clone();
-        self.settings_ui
-            .workflow
-            .source_control_ai_templates
-            .remove(&id);
-        self.settings_ui.workflow.source_control_ai_args.remove(&id);
-        self.save_workflow();
-        self.sc_ai_sync_fields();
-        self.settings_note("Source Control AI recipe reset");
-    }
-
     pub fn settings_set_pr_use_template(&mut self, on: bool) {
         self.settings_ui.workflow.pr_use_template = on;
         self.save_workflow();
@@ -787,16 +626,6 @@ impl State {
             return;
         }
         self.settings_ui.workflow.pr_auto_refresh = cadence.to_owned();
-        self.save_workflow();
-    }
-
-    pub fn settings_set_browser_suggest_sign_in_import(&mut self, on: bool) {
-        self.settings_ui.workflow.browser_suggest_sign_in_import = on;
-        self.save_workflow();
-    }
-
-    pub fn settings_set_browser_extensions_enabled(&mut self, on: bool) {
-        self.settings_ui.workflow.browser_extensions_enabled = on;
         self.save_workflow();
     }
 
@@ -842,7 +671,7 @@ impl State {
             .collect();
         self.settings_ui.workflow.commit_prompt = prompt;
         self.save_workflow();
-        self.workflow_note("Commit prompt saved", "커밋 프롬프트를 저장했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.commit_prompt_saved"));
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
@@ -861,7 +690,7 @@ impl State {
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&format!("{raw}x")).is_ok() {
             self.settings_ui.workflow.branch_prefix = raw;
             self.save_workflow();
-            self.workflow_note("Branch prefix saved", "브랜치 접두사를 저장했습니다");
+            self.settings_note(crate::i18n::tr("korean.msg.branch_prefix_saved"));
         } else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_prefix"));
@@ -879,7 +708,7 @@ impl State {
             .collect();
         self.settings_ui.workflow.commit_hint = hint;
         self.save_workflow();
-        self.workflow_note("Commit instructions saved", "커밋 지침을 저장했습니다");
+        self.settings_note(crate::i18n::tr("korean.msg.commit_instructions_saved"));
     }
 
     /// Run the background fetch when its interval has passed. True when it started one.

@@ -107,7 +107,9 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 84.0,
                 false,
             )
-            .on_press(|s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Usage)),
+            .on_press(|s: &mut State| {
+                s.show_settings_anchor(crate::state::SettingsPane::Account, "usage-source-claude")
+            }),
         );
     blocks.push(filters);
     total += FILTER_H + GAP;
@@ -150,25 +152,32 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
             )
         };
         let h = 120.0;
-        blocks.push(
-            col()
-                .key("history.cli.empty")
-                .size(Size::Fixed(width), Size::Fixed(h))
-                .center()
-                .gap(6.0)
-                .child(fixed_label_medium(
-                    &fit_text(&tr(title), FS_BODY, width - 16.0, false),
-                    FS_BODY,
-                    fg_text(),
-                    20.0,
-                ))
-                .child(fixed_label(
-                    &fit_text(&tr(hint), FS_SMALL, width - 16.0, false),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
-                )),
-        );
+        let mut empty = col()
+            .key("history.cli.empty")
+            .size(Size::Fixed(width), Size::Fixed(h))
+            .center()
+            .gap(6.0)
+            .child(fixed_label_medium(
+                &fit_text(&tr(title), FS_BODY, width - 16.0, false),
+                FS_BODY,
+                fg_text(),
+                20.0,
+            ))
+            .child(fixed_label(
+                &fit_text(&tr(hint), FS_SMALL, width - 16.0, false),
+                FS_SMALL,
+                muted(),
+                18.0,
+            ));
+        if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
+            state,
+            "history.cli.open_pane",
+            &tr(hint),
+            24.0,
+        ) {
+            empty = empty.child(open);
+        }
+        blocks.push(empty);
         total += h;
     } else {
         let now = std::time::SystemTime::now()

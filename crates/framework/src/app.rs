@@ -138,6 +138,8 @@ pub struct AppSpec<S: 'static> {
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
     pub window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
+    /// The count on the application's Dock icon; see [`AppSpec::dock_badge`].
+    pub dock_badge: Option<fn(&S) -> usize>,
     /// Asked before the window closes or the app quits from the window, menu or a
     /// [`WindowCommand::Close`]. Return `false` to stay open (for example to show a prompt about
     /// unsaved work); request [`WindowCommand::Close`] again once the user has answered.
@@ -249,6 +251,7 @@ impl<S: 'static> AppSpec<S> {
             on_focus_change: None,
             on_window_focus: None,
             window_command: None,
+            dock_badge: None,
             on_close_request: None,
             native_menu: None,
             on_menu: None,
@@ -533,6 +536,12 @@ impl<S: 'static> AppSpec<S> {
     /// Callback when the OS window gains (`true`) or loses (`false`) focus.
     pub const fn on_window_focus(mut self, callback: fn(&mut S, bool)) -> Self {
         self.on_window_focus = Some(callback);
+        self
+    }
+
+    /// Show a count on the Dock icon; zero clears it. Only macOS has one here.
+    pub const fn dock_badge(mut self, count: fn(&S) -> usize) -> Self {
+        self.dock_badge = Some(count);
         self
     }
 

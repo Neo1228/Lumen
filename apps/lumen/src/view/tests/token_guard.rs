@@ -61,11 +61,24 @@ fn exempt(rel: &str) -> bool {
 /// Non-test, non-comment, non-ignored source lines of a file.
 fn active_lines(source: &str) -> Vec<&str> {
     let mut lines = Vec::new();
+    // Indentation of the `#[cfg(test)]` item being skipped, if any.
+    let mut skipping: Option<usize> = None;
     for line in source.lines() {
-        if line.contains("#[cfg(test)]") {
-            break;
-        }
         let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if let Some(level) = skipping {
+            // The item ends at its closing brace, or at `;` for a braceless item.
+            if indent <= level
+                && (trimmed.starts_with('}') || trimmed.ends_with(';') || trimmed.ends_with("{}"))
+            {
+                skipping = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("#[cfg(test)]") {
+            skipping = Some(indent);
+            continue;
+        }
         if trimmed.starts_with("//") || line.contains("// token-ignore:") {
             continue;
         }

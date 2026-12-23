@@ -282,8 +282,9 @@ impl State {
             return false;
         };
         let Some(skill) = self.find_enabled_skill(name) else {
-            self.push_system(format!(
-                "Unknown skill {name}. Run /skills to list enabled skills."
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.unknown_skill_run_skills_to_list_enabled",
+                &[("name", &name)],
             ));
             return true;
         };
@@ -440,7 +441,7 @@ impl State {
                 ("/skill:코드-리뷰", "", Skill),
                 (
                     "/skill:마이그레이션",
-                    "작업 공간 마이그레이션 점검 목록 실행",
+                    "워크스페이스 마이그레이션 점검 목록 실행",
                     Skill,
                 ),
             ],

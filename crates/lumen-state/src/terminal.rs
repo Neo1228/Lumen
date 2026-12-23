@@ -400,7 +400,7 @@ impl State {
 
     pub fn open_terminal(&mut self) {
         self.exit_edit_mode();
-        self.bench.show_in_primary(TabKind::Terminal);
+        self.show_tab(TabKind::Terminal);
         self.picker = PickerKind::None;
         self.searching = false;
         if self.spawn_terminal_session() {
@@ -457,11 +457,6 @@ impl State {
     /// Number of terminal tabs in the strip (0 when no terminal exists).
     pub fn terminal_tab_count(&self) -> usize {
         self.term.tab_count()
-    }
-
-    /// Index of the active terminal tab.
-    pub fn terminal_active_tab(&self) -> usize {
-        self.term.active_tab_index()
     }
 
     /// The window title the shell set, if any. Scenes ignore it: it names the host's user,
@@ -809,12 +804,6 @@ impl State {
                 }
             }
         }
-    }
-
-    /// The viewed screen as owned cells (headless readers; the view uses [`State::terminal_view`]).
-    pub fn terminal_cells(&self) -> Option<Vec<Vec<lumen_terminal::terminal::TerminalCell>>> {
-        self.terminal_view()
-            .map(|view| view.snapshot.cells.iter().map(|row| row.to_vec()).collect())
     }
 
     pub fn terminal_screen(&self) -> Option<TerminalScreen> {

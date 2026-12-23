@@ -40,6 +40,8 @@ const SETUP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TIMEOUT_SECS: u64 = 3_600;
 /// The event whose hooks run when a new worktree is created.
 pub const SETUP_EVENT: &str = "on_worktree_created";
+/// Event name handed to a repository archive script.
+pub const ARCHIVE_EVENT: &str = "on_worktree_archive";
 /// Longest output line handed to a streaming sink.
 const MAX_STREAM_LINE_BYTES: usize = 400;
 const OUTPUT_GRACE: Duration = Duration::from_millis(100);
@@ -252,39 +254,6 @@ pub fn event_commands(data_dir: &Path, cwd: &Path, event: &str) -> Vec<String> {
 /// while that file is trusted.
 pub fn event_hooks(data_dir: &Path, cwd: &Path, event: &str) -> Vec<HookConfig> {
     trusted_hooks(data_dir, cwd, event)
-}
-
-/// Run the trusted hooks of `event` one by one, streaming each output line to `sink` as it
-/// arrives. Stops after the current command when `cancel` becomes true. Each command uses its own
-/// `timeoutSeconds` (see [`run_event`]); a cancelled command is killed and never reported `ok`.
-pub fn run_event_streaming(
-    data_dir: &Path,
-    cwd: &Path,
-    event: &str,
-    payload: &str,
-    cancel: &AtomicBool,
-    sink: &mut dyn FnMut(HookStream, &str),
-) -> Vec<HookOutcome> {
-    let hooks = trusted_hooks(data_dir, cwd, event);
-    let mut outcomes = Vec::with_capacity(hooks.len());
-    for hook in hooks {
-        if cancel.load(Ordering::SeqCst) {
-            break;
-        }
-        outcomes.push(run_shell_streaming(
-            cwd,
-            &hook.command,
-            event,
-            payload,
-            hook.timeout,
-            cancel,
-            sink,
-        ));
-        if cancel.load(Ordering::SeqCst) {
-            break;
-        }
-    }
-    outcomes
 }
 
 /// Run a list of hook entries (from [`event_hooks`]) in `cwd`, streaming output to `sink`.

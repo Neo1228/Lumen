@@ -37,7 +37,7 @@ Navigation groups, in order: General and Plugins (General, Plugins); **Agents** 
 | Usage & sessions | External agent session sources (Claude, Codex, OpenCode, Gemini, Copilot, Cursor) with opt-in switches, local-only note, rescan and Claude/Codex rate-limit polling; stored in `agent-history.json` |
 | Orchestration | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery |
 | Browser | Address-bar search engine, home page, clear cookies, cache or everything |
-| Remote hosts | Saved SSH hosts for `lumen remote` servers: label, address, port, Copy and Remove; Connect opens a real SSH session (stdio JSON channel to `lumen remote --stdio`) sharing one ControlMaster socket, with session status, Disconnect, Reconnect, Terminal (`ssh -tt` in the selected workspace), remote workspaces with Open, expandable remote file tree with Reload, a Prompt row that runs on the remote headless state, and an SSH forward (`-L` to the remote companion) with Copy and Stop |
+| Remote hosts | Saved SSH hosts for `lumen remote` servers: label, address, port, identity file, jump host, Edit and Remove; Connect opens a real SSH session (stdio JSON channel to `lumen remote --stdio`) sharing one ControlMaster socket, with session status, Disconnect, Reconnect, Terminal (`ssh -tt` in the selected workspace), remote workspaces with Open, expandable remote file tree with Reload, a Prompt row that runs on the remote headless state, and an SSH forward (`-L` to the remote companion) with Copy and Stop |
 | Experimental | Feature flags: native menu bar, translucent window, multiple windows, product tour; Reset flags |
 
 ## Rows and controls

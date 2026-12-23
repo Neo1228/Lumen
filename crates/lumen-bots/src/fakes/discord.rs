@@ -22,8 +22,6 @@ pub struct Created {
 #[derive(Clone, Debug)]
 enum Command {
     Dispatch(Value),
-    Close(u16),
-    InvalidSession(bool),
     Reconnect,
 }
 
@@ -127,62 +125,9 @@ impl FakeDiscord {
             .unwrap_or_default()
     }
 
-    /// Close the live socket with `code`.
-    pub fn close_with(&self, code: u16) {
-        self.queue(Command::Close(code));
-    }
-
-    /// Send an Invalid Session (op 9) with the `resumable` flag.
-    pub fn invalid_session(&self, resumable: bool) {
-        if let Ok(mut state) = self.state.lock() {
-            state.session_valid = resumable;
-        }
-        self.queue(Command::InvalidSession(resumable));
-    }
-
     /// Send a Reconnect (op 7).
     pub fn reconnect(&self) {
         self.queue(Command::Reconnect);
-    }
-
-    /// Stop answering heartbeats with an ACK (a zombie connection).
-    pub fn stop_acking(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.ack_heartbeats = false;
-        }
-    }
-
-    /// Make the next create-message call answer with this status and body (once).
-    pub fn fail_next_create(&self, status: u16, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.create_failures.push_back((status, body.clone()));
-        }
-    }
-
-    /// Opcodes of the frames the client sent, as `(connection, op)`.
-    #[must_use]
-    pub fn client_ops(&self) -> Vec<(usize, u64)> {
-        self.state
-            .lock()
-            .map(|s| {
-                s.received
-                    .iter()
-                    .map(|(i, f)| (*i, f.get("op").and_then(Value::as_u64).unwrap_or_default()))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// The first client frame with opcode `op`.
-    #[must_use]
-    pub fn client_frame(&self, op: u64) -> Option<Value> {
-        self.state
-            .lock()
-            .ok()?
-            .received
-            .iter()
-            .find(|(_, f)| f.get("op").and_then(Value::as_u64) == Some(op))
-            .map(|(_, f)| f.clone())
     }
 
     /// Messages the bot created.
@@ -278,13 +223,6 @@ fn gateway(
                     frame["op"] = json!(0);
                     frame["s"] = json!(seq.unwrap_or_default());
                     send(&mut conn, &frame)
-                }
-                Command::Close(code) => {
-                    let _ = conn.send_close(code);
-                    return;
-                }
-                Command::InvalidSession(resumable) => {
-                    send(&mut conn, &json!({"op": 9, "d": resumable}))
                 }
                 Command::Reconnect => send(&mut conn, &json!({"op": 7, "d": null})),
             };

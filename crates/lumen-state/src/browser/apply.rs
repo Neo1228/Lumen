@@ -82,38 +82,49 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
         state.browser_ui.screenshot_path = Some(path);
     }
     if let Some(message) = result.message {
-        state.browser_ui.notice = Some(message.clone());
+        state.browser_ui.notice = Some(crate::error_text::localize(&message));
         state.status = common::subject_status(&crate::i18n::tr("state.msg.browser"), &message);
     } else {
         state.status = common::subject_status(
             &crate::i18n::tr("state.msg.browser"),
-            state.browser_ui.status.describe(),
+            super::status_text(&state.browser_ui.status),
         );
     }
     if announce {
-        let mut lines = vec![state.browser_ui.status.describe()];
+        let mut lines = vec![super::status_text(&state.browser_ui.status)];
         let page = &state.browser_ui.page;
         if !page.url.is_empty() || !page.title.is_empty() {
-            lines.push(format!(
-                "Page: {}{} ({} tab(s), back {}, forward {}, {})",
-                if page.title.is_empty() {
-                    "(untitled)"
-                } else {
-                    &page.title
-                },
-                if page.url.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {}", page.url)
-                },
-                state.browser_ui.tabs.len(),
-                page.can_back,
-                page.can_forward,
-                if result_loading(&state.browser_ui) {
-                    "loading"
-                } else {
-                    "idle"
-                },
+            lines.push(crate::i18n::tr_with(
+                "korean.msg.page_tab_s_back_forward",
+                &[
+                    (
+                        "a1",
+                        &(if page.title.is_empty() {
+                            "(untitled)"
+                        } else {
+                            &page.title
+                        }),
+                    ),
+                    (
+                        "a2",
+                        &(if page.url.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {}", page.url)
+                        }),
+                    ),
+                    ("a3", &state.browser_ui.tabs.len()),
+                    ("a4", &page.can_back),
+                    ("a5", &page.can_forward),
+                    (
+                        "a6",
+                        &(if result_loading(&state.browser_ui) {
+                            "loading"
+                        } else {
+                            "idle"
+                        }),
+                    ),
+                ],
             ));
         }
         if let Some(notice) = &state.browser_ui.notice {
@@ -150,8 +161,10 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         {
             state.browser_profile = Some(BrowserProfile { port });
         }
-        state.status =
-            common::subject_status(&crate::i18n::tr("state.msg.browser"), ui.status.describe());
+        state.status = common::subject_status(
+            &crate::i18n::tr("state.msg.browser"),
+            super::status_text(&ui.status),
+        );
         if matches!(
             ui.status,
             BrowserStatus::Disconnected { .. } | BrowserStatus::Unavailable { .. }
@@ -270,7 +283,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     if snapshot.notice != ui.live_notice {
         ui.live_notice.clone_from(&snapshot.notice);
         if let Some(notice) = snapshot.notice {
-            ui.notice = Some(notice);
+            ui.notice = Some(super::text::notice_text(&notice));
         }
     }
     let visited = snapshot.url.starts_with("http") && snapshot.url != previous_url;
@@ -306,7 +319,7 @@ pub(super) fn apply_failure(
                     reason: reason.clone(),
                 },
             };
-            state.browser_ui.notice = Some(reason.clone());
+            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
             state.browser_ui.page.loading = false;
             if let Some(url) = fallback_url
                 && open_in_browser(&url)
@@ -323,10 +336,13 @@ pub(super) fn apply_failure(
             }
             state.status = common::subject_status(
                 &crate::i18n::tr("state.msg.browser"),
-                state.browser_ui.status.describe(),
+                super::status_text(&state.browser_ui.status),
             );
             if announce {
-                state.push_system(format!("Browser error: {reason}"));
+                state.push_system(crate::i18n::tr_with(
+                    "korean.msg.browser_error",
+                    &[("reason", &reason)],
+                ));
             }
         }
         BrowserFailure::Operation {
@@ -345,14 +361,17 @@ pub(super) fn apply_failure(
             }
             state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
             state.browser_ui.page.loading = false;
-            state.browser_ui.notice = Some(reason.clone());
+            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
             state.status = common::short_subject_status(
                 &crate::i18n::tr("state.msg.browser"),
                 &reason,
                 super::model::REASON_SHOWN_CHARS,
             );
             if announce {
-                state.push_system(format!("Browser error: {reason}"));
+                state.push_system(crate::i18n::tr_with(
+                    "korean.msg.browser_error",
+                    &[("reason", &reason)],
+                ));
             }
         }
     }

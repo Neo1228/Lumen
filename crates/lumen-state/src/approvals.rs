@@ -301,11 +301,6 @@ impl State {
             .is_some_and(|denied| denied.contains(hunk_id))
     }
 
-    pub fn toggle_approval_hunk(&mut self, id: u64, hunk_id: &str) {
-        let denied = !self.approval_hunk_denied(id, hunk_id);
-        self.set_approval_hunk_denied(id, hunk_id, denied);
-    }
-
     /// Mark one preview hunk approved or denied.
     pub fn set_approval_hunk_denied(&mut self, id: u64, hunk_id: &str, denied: bool) {
         let entry = self.approval.ui.denied.entry(id).or_default();

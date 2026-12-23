@@ -35,11 +35,6 @@ impl State {
     pub(crate) fn invalidate_todos(&mut self) {
         self.todos_stamp = None;
     }
-
-    /// True when the workspace has a non-empty todo list.
-    pub fn has_todos(&self) -> bool {
-        !self.todos.is_empty()
-    }
 }
 
 #[cfg(test)]
@@ -58,7 +53,7 @@ mod tests {
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(&workspace);
         assert!(state.todos().is_empty());
-        assert!(!state.has_todos());
+        assert!(state.todos().is_empty());
 
         let items = vec![
             TodoItem {
@@ -73,7 +68,7 @@ mod tests {
         lumen_provider::todo::save_todos(&workspace, &items).expect("save todos");
         state.invalidate_todos();
         assert!(state.sync_todos());
-        assert!(state.has_todos());
+        assert!(!state.todos().is_empty());
         assert_eq!(state.todos().len(), 2);
         assert_eq!(state.todos()[1].status, TodoStatus::InProgress);
 

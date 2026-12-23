@@ -63,7 +63,7 @@ impl MermaidUi {
         let entry = match result {
             Ok(Some(png)) => Entry::Ready(Arc::new(png)),
             Ok(None) => Entry::Missing,
-            Err(err) => Entry::Failed(err),
+            Err(err) => Entry::Failed(crate::error_text::localize(&err)),
         };
         self.insert(source_hash(source), entry);
     }

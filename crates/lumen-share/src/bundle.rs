@@ -311,26 +311,6 @@ pub fn artifact_bundle(
     )
 }
 
-/// Pack workspace settings files.
-pub fn workspace_bundle(
-    name: &str,
-    files: Vec<BundleFile>,
-    meta: BundleMeta,
-    home: Option<&Path>,
-) -> Result<(PackedBundle, RedactionReport), ShareError> {
-    let mut prefixed = Vec::with_capacity(files.len());
-    for file in files {
-        validate_path(&file.path)?;
-        prefixed.push(BundleFile {
-            path: format!("workspace/{}", file.path),
-            data: file.data,
-            executable: file.executable,
-        });
-    }
-    let meta = fill_meta(meta, name);
-    pack_redacted(BundleKind::Workspace, &meta, prefixed, home)
-}
-
 /// Pack skill folders under `skills/<skill>/...`. Each folder must contain `SKILL.md`.
 pub fn skills_bundle(
     name: &str,

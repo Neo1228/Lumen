@@ -121,6 +121,8 @@ impl<S: 'static> WindowState<S> {
             window_outline: spec.window_outline,
             header_clicks: Default::default(),
             window_command: spec.window_command,
+            dock_badge: spec.dock_badge,
+            badge_shown: 0,
             title: spec.title,
             left_down: false,
             press_origin: None,
@@ -278,7 +280,27 @@ impl<S: 'static> WindowState<S> {
         }
     }
 
+    /// Put the app's count on the Dock icon when it changed.
+    fn apply_dock_badge(&mut self) {
+        let count = self
+            .dock_badge
+            .map_or(0, |count| count(self.runtime.state()));
+        if count == self.badge_shown {
+            return;
+        }
+        self.badge_shown = count;
+        #[cfg(target_os = "macos")]
+        if let Some(main_thread) = objc2::MainThreadMarker::new() {
+            let label =
+                (count > 0).then(|| objc2_foundation::NSString::from_str(&count.to_string()));
+            objc2_app_kit::NSApplication::sharedApplication(main_thread)
+                .dockTile()
+                .setBadgeLabel(label.as_deref());
+        }
+    }
+
     pub(super) fn apply_window_commands(&mut self) {
+        self.apply_dock_badge();
         let Some(window_command) = self.window_command else {
             return;
         };

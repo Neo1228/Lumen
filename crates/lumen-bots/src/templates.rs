@@ -1,7 +1,6 @@
 //! Bot templates: ready-made bots with a soul, bundled skills, schedules (created turned off)
 //! and event suggestions. The catalog is data; [`apply`] turns one into a [`Bot`].
 
-use crate::home::starter_soul;
 use crate::model::{Bot, BotSchedule, ConnectorKind};
 
 pub use crate::template_data::TEMPLATES;
@@ -228,12 +227,6 @@ pub fn apply(bot: &mut Bot, template: &Template, now: u64) {
             last_run: now,
         })
         .collect();
-}
-
-/// The starter soul of a blank bot.
-#[must_use]
-pub fn blank_soul(name: &str) -> String {
-    starter_soul(name)
 }
 
 #[cfg(test)]

@@ -622,7 +622,7 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
     right = right.child(crate::view::widgets::hit_target(
         crate::view::widgets::press::Pressable::new(
             format!("{key}.copy"),
-            tr("forge.pr.files.copy_path"),
+            tr("git.forge.pr.files.copy_path"),
         )
         .build(row(), move |s: &mut State| s.copy_text(&copy_path, "path")),
         row()

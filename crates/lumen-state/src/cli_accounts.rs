@@ -167,6 +167,11 @@ fn read_sign_in(kind: CliKind, home: &Path) -> SignIn {
     }
 }
 
+/// Whether the CLI left a login in `home`.
+pub(crate) fn signed_in_at(kind: CliKind, home: &Path) -> bool {
+    read_sign_in(kind, home).signed_in
+}
+
 impl State {
     fn cli_accounts_root(&self) -> PathBuf {
         self.data_dir.join(HOMES_DIR)
@@ -225,11 +230,11 @@ impl State {
             return fail(self, "serialize");
         };
         if let Err(err) = lumen_core::fsutil::ensure_private_dir(&self.data_dir) {
-            return fail(self, &err.to_string());
+            return fail(self, &crate::error_text::localize(&err.to_string()));
         }
         match lumen_core::fsutil::write_private(&self.data_dir.join(CLI_ACCOUNTS_FILE), text) {
             Ok(()) => true,
-            Err(err) => fail(self, &err.to_string()),
+            Err(err) => fail(self, &crate::error_text::localize(&err.to_string())),
         }
     }
 
@@ -428,7 +433,7 @@ impl State {
         ));
         let mut args: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
         args.extend(row.spec.login.iter().skip(1).map(|arg| (*arg).to_owned()));
-        let title = format!("{} sign in", kind.label());
+        let title = crate::i18n::tr_with("korean.msg.sign_in", &[("a1", &kind.label())]);
         self.agent_launch.failure = None;
         if self
             .open_terminal_program(&program, &args, &env, &title)

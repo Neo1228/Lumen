@@ -465,11 +465,6 @@ impl State {
             .unwrap_or_else(|| "Default".to_owned())
     }
 
-    pub fn accounts_count(&mut self) -> usize {
-        self.accounts_ensure_loaded();
-        self.pages.accounts.profiles.len()
-    }
-
     /// Short note written by the last account action.
     pub fn accounts_note(&self) -> &str {
         &self.pages.accounts.last_note
@@ -720,6 +715,9 @@ impl State {
             )
             .is_some()
         {
+            // A saved key has to reach the model list without a second click.
+            self.providers = Arc::new(ProviderRegistry::discover());
+            self.ensure_valid_model();
             self.pages.accounts.editing = None;
             self.settings_blur();
         }
@@ -862,15 +860,18 @@ impl State {
                     )
                 })
                 .collect();
-            self.push_system(format!(
-                "Account profiles: {} · use /account <name>",
-                lines.join(" | ")
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.account_profiles_use_account_name",
+                &[("a1", &(lines.join(" | ")))],
             ));
             self.show_settings_pane(crate::SettingsPane::Agent);
             return;
         }
         if !self.accounts_select_by_name(query) {
-            self.push_system(format!("Unknown account profile: {query}"));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.unknown_account_profile",
+                &[("query", &query)],
+            ));
         }
     }
 

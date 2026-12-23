@@ -53,7 +53,8 @@ fn section_count_is_flush_right() {
 
 #[test]
 fn empty_bots_card_uses_compact_xs_buttons() {
-    let runtime = scene("home");
+    // The card waits for a first project.
+    let runtime = scene("workspaces");
     let text = runtime.tree_text();
     let new_bot = rect_of(line_with(text, "key=sidebar.bots.empty.new "));
     let skip = rect_of(line_with(text, "key=sidebar.bots.empty.skip "));

@@ -371,13 +371,22 @@ impl State {
     /// Open the dialog on the project rooted at `root` (a project header's New workspace), and
     /// optionally nest the created worktree under `parent`.
     pub(crate) fn open_new_workspace_in(&mut self, root: Option<&Path>, parent: Option<String>) {
+        // A plain folder has no branches to make a worktree from.
+        let folder_asked = root.is_some_and(|root| self.is_folder_project(root));
         let mut repos: Vec<PathBuf> = self
             .nav
             .list
             .repos
             .iter()
+            .filter(|repo| repo.git)
             .map(|repo| repo.root.clone())
             .collect();
+        if folder_asked {
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.open_a_git_repository_to_create_a_workspace",
+            ));
+            return;
+        }
         if repos.is_empty() {
             match worktree_scan::main_checkout(&self.cwd) {
                 Ok(root) => repos.push(root),
@@ -446,14 +455,14 @@ impl State {
         };
         self.nav.create.branches_job = Some((
             root,
-            Job::spawn(move || {
+            Job::spawn(crate::i18n::inherit(move || {
                 let default = if settings_base.is_empty() {
                     worktree_scan::default_base(&work_root)
                 } else {
                     settings_base
                 };
                 (default, worktree_scan::branches(&work_root))
-            }),
+            })),
         ));
         self.create_revalidate();
     }
@@ -488,7 +497,7 @@ impl State {
             .and_then(|run| run.progress.lock().ok().map(|text| text.clone()))
             .unwrap_or_default();
         let preset_label = if create.preset == 0 {
-            "Full checkout".to_owned()
+            crate::i18n::tr("korean.msg.full_checkout")
         } else {
             create
                 .presets
@@ -634,15 +643,6 @@ impl State {
         self.nav.create.create_more = !self.nav.create.create_more;
     }
 
-    /// Choose the `Create from` source: a name (`false`) or an issue or pull request link.
-    pub fn new_workspace_set_source(&mut self, link: bool) {
-        self.new_workspace_focus(if link {
-            CreateField::Link
-        } else {
-            CreateField::Name
-        });
-    }
-
     /// Step to the next (`1`) or previous (`-1`) repository.
     pub fn new_workspace_cycle_repo(&mut self, delta: i32) {
         let count = self.nav.create.repos.len();
@@ -687,14 +687,16 @@ impl State {
             return;
         }
         if text.chars().count() > MAX_QUEUED_CHARS {
-            self.nav.create.error = Some(format!(
-                "A queued prompt must be at most {MAX_QUEUED_CHARS} characters"
+            self.nav.create.error = Some(crate::i18n::tr_with(
+                "korean.msg.a_queued_prompt_must_be_at_most_characte",
+                &[("MAX_QUEUED_CHARS", &MAX_QUEUED_CHARS)],
             ));
             return;
         }
         if self.nav.create.queued.len() >= MAX_QUEUED_PROMPTS {
-            self.nav.create.error = Some(format!(
-                "At most {MAX_QUEUED_PROMPTS} prompts can be queued"
+            self.nav.create.error = Some(crate::i18n::tr_with(
+                "korean.msg.at_most_prompts_can_be_queued",
+                &[("MAX_QUEUED_PROMPTS", &MAX_QUEUED_PROMPTS)],
             ));
             return;
         }
@@ -702,13 +704,6 @@ impl State {
         self.nav.create.queue.set_text("");
         self.nav.create.queue.move_doc_end(false);
         self.nav.create.error = None;
-    }
-
-    /// Remove the last queued prompt.
-    pub fn new_workspace_remove_queued_prompt(&mut self) {
-        if self.nav.create.run.is_none() {
-            self.nav.create.queued.pop();
-        }
     }
 
     /// The base-branch chip: step to the next (`1`) or previous (`-1`) known branch.
@@ -850,6 +845,7 @@ impl State {
         if self.nav.overlay != NavOverlay::NewWorkspace || self.nav.create.run.is_some() {
             return;
         }
+        let update_base = self.settings_ui().workflow().update_local_base_branch;
         self.create_revalidate();
         let (root, spec, run_setup, mut queued, prompt) = {
             let create = &mut self.nav.create;
@@ -884,9 +880,9 @@ impl State {
         let create = &mut self.nav.create;
         let progress = Arc::new(Mutex::new(
             if spec.fetch {
-                "Fetching the base ref and creating the worktree…"
+                crate::i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
             } else {
-                "Creating the worktree…"
+                crate::i18n::tr("korean.msg.creating_the_worktree")
             }
             .to_owned(),
         ));
@@ -896,7 +892,11 @@ impl State {
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
         create.run = Some(CreateRun {
-            job: Job::spawn(move || {
+            job: Job::spawn(crate::i18n::inherit(move || {
+                // Best effort: the workspace is still created when the base cannot be refreshed.
+                let stale = update_base
+                    .then(|| worktree_scan::update_local_base(&root, &spec.base).err())
+                    .flatten();
                 create_worker(
                     &root,
                     &spec,
@@ -906,7 +906,11 @@ impl State {
                     &log,
                     &cancel,
                 )
-            }),
+                .map(|mut created| {
+                    created.warnings.extend(stale.map(|err| err.to_string()));
+                    created
+                })
+            })),
             progress,
             name,
             branch,
@@ -942,12 +946,13 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(err)) => {
-                    self.nav.create.link_error = Some(err);
+                    self.nav.create.link_error = Some(crate::error_text::localize(&err));
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.nav.create.link_error =
-                        Some("The forge lookup stopped unexpectedly".to_owned());
+                    self.nav.create.link_error = Some(crate::i18n::tr(
+                        "korean.msg.the_forge_lookup_stopped_unexpectedly",
+                    ));
                     changed = true;
                 }
             }
@@ -964,11 +969,12 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
-                    self.nav.create.error = Some(message);
+                    self.nav.create.error = Some(crate::error_text::localize(&message));
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.nav.create.error = Some("Creating the worktree failed".to_owned());
+                    self.nav.create.error =
+                        Some(crate::i18n::tr("korean.msg.creating_the_worktree_failed"));
                     changed = true;
                 }
             }
@@ -991,7 +997,7 @@ impl State {
         self.nav.prompt_queue_last = Some(prompt.clone());
         let sent = self.send_prompt_text(&prompt);
         if !sent && self.nav.prompt_queue.is_empty() {
-            self.push_system("Queued prompts finished");
+            self.push_system(crate::i18n::tr("korean.msg.queued_prompts_finished"));
         }
         true
     }
@@ -999,11 +1005,6 @@ impl State {
     /// Prompts waiting to run in order after creation.
     pub fn queued_prompts(&self) -> Vec<String> {
         self.nav.prompt_queue.iter().cloned().collect()
-    }
-
-    /// The last queued prompt that was handed to the chat turn.
-    pub fn last_sent_queued_prompt(&self) -> Option<&str> {
-        self.nav.prompt_queue_last.as_deref()
     }
 
     /// `Create more`: stay in the dialog with empty fields, ready for the next worktree.
@@ -1060,9 +1061,9 @@ impl State {
         self.nav.overlay = NavOverlay::None;
         self.set_workspace(&created.path);
         if self.cwd != created.path {
-            self.push_system(format!(
-                "Created worktree {} on branch {branch}; switch to it from the workspace list.",
-                created.path.display()
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.created_worktree_on_branch_switch_to_it",
+                &[("a1", &created.path.display()), ("branch", &branch)],
             ));
             return;
         }
@@ -1084,29 +1085,41 @@ impl State {
                 ),
             ],
         ));
-        let mut note = format!("Created worktree {} on branch {branch}", self.cwd.display());
+        let mut note = crate::i18n::tr_with(
+            "korean.msg.created_worktree_on_branch",
+            &[("cwd", &self.cwd.display()), ("branch", &branch)],
+        );
         for warning in &created.warnings {
             note.push_str("\nSetup: ");
             note.push_str(warning);
         }
         self.push_system(note);
         if !prompt.is_empty() && start_agent && self.send_prompt_text(prompt) {
-            self.push_system("Started the agent with your prompt");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.started_the_agent_with_your_prompt",
+            ));
         } else if !prompt.is_empty() {
             self.prefill_composer(prompt);
-            self.push_system("Prompt is in the composer · press Enter to send it");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.prompt_is_in_the_composer_press_enter_to",
+            ));
         }
         if !queued.is_empty() {
             self.nav.prompt_queue = queued.iter().cloned().collect();
             self.nav.prompt_queue_last = None;
-            self.push_system(format!(
-                "{} queued {} will run in order",
-                queued.len(),
-                if queued.len() == 1 {
-                    "prompt"
-                } else {
-                    "prompts"
-                }
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.queued_will_run_in_order",
+                &[
+                    ("count", &queued.len()),
+                    (
+                        "a2",
+                        &(if queued.len() == 1 {
+                            "prompt"
+                        } else {
+                            "prompts"
+                        }),
+                    ),
+                ],
             ));
         }
         self.save();
@@ -1174,6 +1187,7 @@ fn create_worker(
     log: &Mutex<SetupLog>,
     cancel: &AtomicBool,
 ) -> Result<Created, String> {
+    let cancelled = crate::i18n::tr_source("Setup cancelled");
     let say = |text: &str| {
         if let Ok(mut slot) = progress.lock() {
             text.clone_into(&mut slot);
@@ -1185,21 +1199,21 @@ fn create_worker(
         }
     };
     let initial = if spec.fetch {
-        "Fetching the base ref and creating the worktree…"
+        crate::i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
     } else {
-        "Creating the worktree…"
+        crate::i18n::tr("korean.msg.creating_the_worktree")
     };
-    say(initial);
-    push(initial);
+    say(&initial);
+    push(&initial);
     let path = worktree_scan::create(root, spec)?;
-    push("Worktree created");
+    push(&crate::i18n::tr("korean.msg.worktree_created"));
     let mut warnings = Vec::new();
     if !run_setup {
         return Ok(Created { path, warnings });
     }
     if cancel.load(Ordering::SeqCst) {
-        push("Setup cancelled");
-        warnings.push("Setup cancelled".to_owned());
+        push(&cancelled);
+        warnings.push(cancelled.clone());
         return Ok(Created { path, warnings });
     }
     let payload = serde_json::json!({
@@ -1211,8 +1225,8 @@ fn create_worker(
     .to_string();
     let hooks = hooks::event_hooks(data_dir, root, SETUP_EVENT);
     if !hooks.is_empty() {
-        say("Running setup hooks…");
-        push("Running setup hooks");
+        say(&crate::i18n::tr("korean.msg.running_setup_hooks"));
+        push(&crate::i18n::tr_source("Running setup hooks"));
         let mut sink = |stream: HookStream, line: &str| {
             if let Ok(mut log) = log.lock() {
                 if stream == HookStream::Stderr {
@@ -1230,21 +1244,23 @@ fn create_worker(
             }
         }
         if cancel.load(Ordering::SeqCst) {
-            push("Setup cancelled");
-            warnings.push("Setup cancelled".to_owned());
+            push(&cancelled.clone());
+            warnings.push(cancelled.clone());
         }
     }
     let settings = repo_config::load(root);
     let script = settings.setup_script.trim().to_owned();
     if !script.is_empty() {
         if cancel.load(Ordering::SeqCst) {
-            if !warnings.iter().any(|w| w == "Setup cancelled") {
-                warnings.push("Setup cancelled".to_owned());
+            if !warnings.contains(&cancelled) {
+                warnings.push(cancelled.clone());
             }
         } else if let Some(trusted) = repo_config::load_trusted(data_dir, root) {
             let script = trusted.setup_script.trim().to_owned();
             if !script.is_empty() {
-                say("Running the repository setup script…");
+                say(&crate::i18n::tr(
+                    "korean.msg.running_the_repository_setup_script",
+                ));
                 push(&format!("$ {script}"));
                 let mut sink = |stream: HookStream, line: &str| {
                     if let Ok(mut log) = log.lock() {
@@ -1268,18 +1284,21 @@ fn create_worker(
                     warnings.push(describe_outcome(&outcome));
                 }
                 if cancel.load(Ordering::SeqCst) {
-                    push("Setup cancelled");
-                    warnings.push("Setup cancelled".to_owned());
+                    push(&cancelled);
+                    warnings.push(cancelled.clone());
                 }
             }
         } else {
-            let line = "Repository setup script skipped: .lumen/repo.json is not trusted";
-            push(line);
-            warnings.push(format!("{line} · trust it in Settings → Repository"));
+            let line = crate::i18n::tr("korean.msg.repository_setup_script_skipped_lumen_re");
+            push(&line);
+            warnings.push(crate::i18n::tr_with(
+                "korean.msg.trust_it_in_settings_repository",
+                &[("line", &line)],
+            ));
         }
     }
     if warnings.is_empty() {
-        push("Setup finished");
+        push(&crate::i18n::tr("korean.msg.setup_finished"));
     } else {
         push("Setup finished with warnings");
     }

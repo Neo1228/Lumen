@@ -458,10 +458,6 @@ impl State {
             .map(|(id, field)| (id.as_str(), *field, self.agent_launch.edit_field.text()))
     }
 
-    pub fn agent_edit_preedit(&self) -> &str {
-        self.agent_launch.edit_field.preedit()
-    }
-
     /// The editing state of the active catalog field, when it is `field`.
     pub(crate) fn agent_edit_field(&self, field: AgentField) -> Option<&TextField> {
         let (_, active) = self.agent_launch.editing.as_ref()?;
@@ -527,14 +523,6 @@ impl State {
         self.agent_launch.edit_field.set_text("");
         self.agent_launch.expanded = None;
         self.agent_launch.catalog_scroll = 0.0;
-    }
-
-    pub fn toggle_agent_catalog(&mut self) {
-        if self.agent_catalog_open() {
-            self.close_agent_catalog();
-        } else {
-            self.open_agent_catalog();
-        }
     }
 
     /// Start (or restart) detection of every catalog CLI off the UI thread.
@@ -1149,7 +1137,7 @@ impl State {
                 self.agent_launch.failure = Some(AgentFailure {
                     agent_id: row.id.to_owned(),
                     name: row.name.to_owned(),
-                    summary: format!("could not start: {err}"),
+                    summary: crate::i18n::tr_with("korean.msg.could_not_start_2", &[("err", &err)]),
                     command,
                     output: String::new(),
                     kind: classified.kind,

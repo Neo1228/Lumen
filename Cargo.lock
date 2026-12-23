@@ -2460,7 +2460,6 @@ dependencies = [
  "lumen-integrations",
  "lumen-provider",
  "lumen-workspace",
- "rand",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2480,7 +2479,6 @@ dependencies = [
  "lumen-state",
  "lumen-workspace",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -2498,14 +2496,17 @@ dependencies = [
 name = "lumen-companion"
 version = "0.1.0"
 dependencies = [
+ "lumen-common",
  "lumen-core",
  "lumen-platform",
  "lumen-share",
  "rcgen",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
  "sha2",
+ "ureq",
 ]
 
 [[package]]
@@ -2548,6 +2549,9 @@ dependencies = [
  "lumen-render",
  "lumen-ui",
  "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "pollster",
  "serde_json",
  "thiserror 2.0.21",

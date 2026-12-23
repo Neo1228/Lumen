@@ -226,6 +226,9 @@ impl State {
     }
 
     pub(crate) fn open_tab_in_split(&mut self, tab: TabKind, axis: SplitAxis) {
+        if self.open_destination(&tab) {
+            return;
+        }
         let edge = match axis {
             SplitAxis::Horizontal => DockEdge::Right,
             SplitAxis::Vertical => DockEdge::Bottom,
@@ -234,6 +237,9 @@ impl State {
     }
 
     pub(crate) fn open_tab_in_split_at(&mut self, tab: TabKind, target_group: u32, edge: DockEdge) {
+        if self.open_destination(&tab) {
+            return;
+        }
         if self.split_source_blocked(&tab, target_group) {
             self.status = StatusMessage::error(crate::i18n::tr(
                 "state.msg.cannot_split_a_single_tab_pane_by_itself",

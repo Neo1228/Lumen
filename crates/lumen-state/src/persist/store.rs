@@ -36,10 +36,8 @@ pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
         // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
         // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
         persisted.approval = Cow::Borrowed("ask");
-        note = Some(
-            "Tool approvals were reset to \"ask\": Lumen now asks before it runs a tool. Use /approvals auto to allow tools without asking."
-                .to_owned(),
-        );
+        note =
+            Some(crate::i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
     }
     persisted.version = PERSIST_VERSION;
     note
@@ -553,16 +551,5 @@ impl SessionsCache {
     pub(super) fn clear(&mut self) {
         self.entries.clear();
         self.list_fingerprint = None;
-    }
-
-    /// Bytes of transcript JSON held in memory by the cache.
-    pub(crate) fn resident_bytes(&self) -> usize {
-        self.entries
-            .values()
-            .map(|cached| match &cached.body {
-                Body::Resident(raw) => raw.byte_len(),
-                Body::Spilled(_) | Body::Dirty => 0,
-            })
-            .sum()
     }
 }

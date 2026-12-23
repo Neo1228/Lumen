@@ -326,9 +326,9 @@ impl State {
         if command.trim().is_empty() {
             quick.error = Some(
                 if quick.action == QuickAction::AgentPrompt {
-                    "Prompt is required"
+                    crate::i18n::tr("korean.msg.prompt_is_required")
                 } else {
-                    "Command is required"
+                    crate::i18n::tr("korean.msg.command_is_required")
                 }
                 .to_owned(),
             );
@@ -336,7 +336,10 @@ impl State {
             return;
         }
         if quick.commands.len() >= MAX_QUICK_COMMANDS {
-            quick.error = Some(format!("At most {MAX_QUICK_COMMANDS} quick commands"));
+            quick.error = Some(crate::i18n::tr_with(
+                "korean.msg.at_most_quick_commands",
+                &[("MAX_QUICK_COMMANDS", &MAX_QUICK_COMMANDS)],
+            ));
             return;
         }
         let label = quick.label.text().trim();

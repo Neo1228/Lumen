@@ -279,6 +279,18 @@ fn toast_card(
             }
         },
     ));
+    if let Some(pane) = crate::state::i18n::referenced_pane(&toast.body) {
+        actions = actions.child(action_button(
+            state,
+            &format!("toast.pane.{toast_id}"),
+            &crate::state::i18n::open_pane_label(pane),
+            false,
+            move |s: &mut State| {
+                s.dismiss_toast(toast_id);
+                s.show_settings_pane(pane);
+            },
+        ));
+    }
     if toast.kind == ToastKind::Approval && toast.approval_id.is_some() && approve_pending {
         let approve_label = tr("toast.approve");
         actions = actions.child(action_button(

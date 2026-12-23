@@ -600,26 +600,29 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                     let hovered = is_hovered(state, &key);
                     let shown = short.clone();
                     row_el = row_el.child(
-                        crate::view::widgets::press::Pressable::new(key, format!("Parent {short}"))
-                            .rest(if hovered {
-                                mix_alpha(t().accent, 60.0, 255)
-                            } else {
-                                Color::TRANSPARENT
-                            })
-                            .build(
-                                row()
-                                    .size(
-                                        Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
-                                        Size::Fixed(18.0),
-                                    )
-                                    .radius(RADIUS_SM)
-                                    .center()
-                                    .child(
-                                        El::mono(shown, FS_TINY, git_color(ScmKind::Modified))
-                                            .fit_content(),
-                                    ),
-                                move |s: &mut State| s.scm_select_commit(&target),
-                            ),
+                        crate::view::widgets::press::Pressable::new(
+                            key,
+                            tr_args("korean.git.parent", &[("short", Arg::Str(&short))]),
+                        )
+                        .rest(if hovered {
+                            mix_alpha(t().accent, 60.0, 255)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .build(
+                            row()
+                                .size(
+                                    Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
+                                    Size::Fixed(24.0),
+                                )
+                                .radius(RADIUS_SM)
+                                .center()
+                                .child(
+                                    El::mono(shown, FS_TINY, git_color(ScmKind::Modified))
+                                        .fit_content(),
+                                ),
+                            move |s: &mut State| s.scm_select_commit(&target),
+                        ),
                     );
                 }
                 return row_el;

@@ -93,9 +93,8 @@ pub use palette::{TerminalColors, TerminalPalette};
 pub use predict::{PredictMode, PredictStyle};
 pub use program_status::{
     BlockedKind, Osc7501Scanner, PROGRAM_STATUS_MAX_BODY_BYTES, PROGRAM_STATUS_OSC_PREFIX,
-    PROGRAM_STATUS_QUERY_REPLY, PROGRAM_STATUS_RUNTIME_CAPABILITY, ProgramState,
-    ProgramStatusEvent, ProgramStatusMessage, ProgramStatusReport, ReportedState,
-    parse_program_status_body,
+    PROGRAM_STATUS_QUERY_REPLY, ProgramState, ProgramStatusEvent, ProgramStatusMessage,
+    ProgramStatusReport, ReportedState, parse_program_status_body,
 };
 pub use search::{MatchSegment, TerminalLink, TerminalMatch, TerminalSpan};
 
@@ -957,11 +956,6 @@ impl TerminalSession {
         self.shared.changed();
     }
 
-    /// Switch the named palette used for the sixteen ANSI colours and snapshots.
-    pub fn set_palette(&self, palette: TerminalPalette) {
-        self.set_colors(palette.colors());
-    }
-
     /// Switch to a resolved colour scheme (a named palette or an imported theme).
     pub fn set_colors(&self, colors: TerminalColors) {
         if *lock(&self.shared.palette) == colors {
@@ -1105,12 +1099,6 @@ impl TerminalSession {
         self.shared.changed();
     }
 
-    pub fn select_clear(&self) {
-        if self.emu().term.selection.take().is_some() {
-            self.shared.changed();
-        }
-    }
-
     pub fn has_selection(&self) -> bool {
         self.emu().selected_text().is_some()
     }
@@ -1217,14 +1205,6 @@ impl TerminalSession {
             return slot.remote();
         }
         self.remote.clone()
-    }
-
-    /// True while a deferred session still waits for the terminal daemon.
-    pub fn is_starting(&self) -> bool {
-        #[cfg(unix)]
-        return self.deferred.as_ref().is_some_and(|slot| slot.pending());
-        #[cfg(not(unix))]
-        false
     }
 
     /// True when a deferred session found nothing to run or join.

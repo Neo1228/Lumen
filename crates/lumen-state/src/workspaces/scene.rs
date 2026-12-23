@@ -26,6 +26,8 @@ impl State {
     pub fn begin_scene(&mut self) {
         self.scene_snap_scrolls = true;
         self.scene_fixed = true;
+        self.provider = crate::connections::FIXTURE_PROVIDER.into();
+        self.model = crate::connections::FIXTURE_MODEL.into();
         self.isolate_nav_for_scene();
         self.seed_scene_host();
     }
@@ -249,7 +251,8 @@ impl State {
         self.settings_ui.workflow.remote_hosts = vec![crate::RemoteHost {
             label: "Build machine".to_owned(),
             host: "build.internal".to_owned(),
-            port: 2222,
+            port: Some(2222),
+            ..crate::RemoteHost::default()
         }];
         let _ = self.accounts_save_profile(
             None,

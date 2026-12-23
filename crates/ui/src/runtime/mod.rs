@@ -29,9 +29,9 @@ mod scroll;
 mod spring;
 
 pub use animate_spec::{
-    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, FLASH_STOPS,
-    Flash, FlashStop, SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD,
-    SPINNER_STEPS, SWEEP_LAYERS, Transition, loop_phase, transitions,
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, Flash, FlashStop,
+    SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS,
+    SWEEP_LAYERS, Transition, loop_phase, transitions,
 };
 pub use focus::FOCUS_REQUEST_FRAMES;
 
@@ -377,12 +377,6 @@ impl<S: 'static> Runtime<S> {
     /// The active theme.
     pub const fn theme(&self) -> Theme {
         self.theme
-    }
-
-    /// Measurement context of this runtime: scale and theme revision. Layout,
-    /// paint, hit testing and accessibility share one text-measure cache.
-    pub const fn text_measure_context(&self) -> (f32, u64) {
-        (self.env.scale, self.theme_revision)
     }
 
     /// Install this runtime's measurement context on the calling thread.

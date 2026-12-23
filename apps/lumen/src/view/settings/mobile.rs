@@ -208,27 +208,17 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             "mobile-install",
             settings_action_row(
                 cols,
-                "settings.install_lumen_mobile_from_the_app_store_or_google_play",
-                "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
-                vec![
-                    action_button(
-                        state,
-                        kp,
-                        "mobile.open-page",
-                        "settings_a.mobile_page.open",
-                        |s| {
-                            s.open_mobile_page();
-                        },
-                    ),
-                    action_button(state, kp, "mobile.store", "settings.app_store", |s| {
-                        s.settings_show_note(&tr(
-                            "settings.lumen_mobile_is_not_on_the_app_store_yet",
-                        ));
-                    }),
-                    action_button(state, kp, "mobile.apk", "settings.android_apk", |s| {
-                        s.settings_show_note(&tr("settings.lumen_mobile_apk_is_not_published_yet"));
-                    }),
-                ],
+                "settings_a.mobile_web.install_title",
+                "settings_a.mobile_web.install_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    "mobile.open-page",
+                    "settings_a.mobile_page.open",
+                    |s| {
+                        s.open_mobile_page();
+                    },
+                )],
             ),
         ),
         settings_switch_row(
@@ -277,7 +267,7 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             settings_action_row(
                 cols,
                 "settings.pair_a_phone",
-                "settings.generate_a_qr_code_then_scan_it_with_lumen_mobile_the",
+                "settings_a.mobile_web.pair_desc",
                 vec![action_button(
                     state,
                     kp,
@@ -462,70 +452,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         tr("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave").to_string()
     };
     let network = mobile.network();
-    let prefs = state.pane_prefs();
-    let workflow = state.settings_ui().workflow();
-    let connection_mode = workflow.mobile_connection_mode.as_str();
-    let connection_options: [(&'static str, &'static str, bool, &'static str); 2] = [
-        (
-            "settings_b.mobile.anywhere",
-            "settings.mobile.connection.automatic",
-            connection_mode == "automatic",
-            "automatic",
-        ),
-        (
-            "settings_b.mobile.local_only",
-            "settings.mobile.connection.local",
-            connection_mode == "local-only",
-            "local-only",
-        ),
-    ];
-    let interface = workflow.mobile_network_interface.as_str();
-    let interface_options: [(&'static str, &'static str, bool, &'static str); 2] = [
-        (
-            "settings.automatic",
-            "settings.mobile.interface.any",
-            interface == "any",
-            "any",
-        ),
-        (
-            "settings_b.mobile.interface_computer",
-            "settings.mobile.interface.loopback",
-            interface == "loopback",
-            "loopback",
-        ),
-    ];
-    let _ = prefs;
     let mut rows = vec![
-        anchored(
-            state,
-            kp,
-            "mobile-connection-mode",
-            settings_select_row(
-                state,
-                small,
-                "settings_b.mobile.connection_mode",
-                "settings_b.mobile.connection_mode_desc",
-                &connection_options,
-                "mobile_connection_mode",
-                kp,
-                State::settings_set_mobile_connection_mode,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "mobile-network-interface",
-            settings_select_row(
-                state,
-                small,
-                "settings_b.mobile.network_interface",
-                "settings_b.mobile.network_interface_desc",
-                &interface_options,
-                "mobile_network_interface",
-                kp,
-                State::settings_set_mobile_network_interface,
-            ),
-        ),
         anchored(
             state,
             kp,
@@ -728,7 +655,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             ));
         }
     }
-    let auto_restore = workflow.mobile_auto_restore.as_str();
+    let auto_restore = state.settings_ui().workflow().mobile_auto_restore.as_str();
     let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
         (
             "settings_b.mobile.keep_phone",
@@ -780,10 +707,8 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         None => (tr("settings.tailscale_not_checked"), false),
         Some(status) if !status.installed => (
             status
-                .error
-                .clone()
-                .filter(|err| !err.trim().is_empty())
-                .unwrap_or_else(|| tr("settings.tailscale_cli_missing")),
+                .reported_error()
+                .map_or_else(|| tr("settings.tailscale_cli_missing"), str::to_owned),
             false,
         ),
         Some(status) if !status.running => (

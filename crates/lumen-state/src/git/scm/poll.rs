@@ -6,7 +6,7 @@ use std::time::Instant;
 use lumen_core::jobs::{Job, JobPoll};
 
 use super::read::{ScmReadError, ScmReadRequest, list_refs, read_repository};
-use super::{InspectorTab, REFRESH_EVERY, RefreshJob, RefsJob, ScmLoad, ScmState};
+use super::{REFRESH_EVERY, RefreshJob, RefsJob, ScmLoad, ScmState};
 use crate::State;
 
 impl State {
@@ -49,13 +49,14 @@ impl State {
         let request = ScmReadRequest {
             cwd: self.cwd.clone(),
             base_pick: self.scm.base_pick.clone(),
+            compare_upstream: self.settings_ui().workflow().compare_against_upstream,
             load_notes: (!self.scm.notes.is_loaded()).then(|| self.data_dir.clone()),
             timeout: self.shell_timeout,
         };
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
             cwd,
-            job: Job::spawn(move || read_repository(&request)),
+            job: Job::spawn(crate::i18n::inherit(move || read_repository(&request))),
         });
         self.scm.last_read = Some(Instant::now());
     }
@@ -109,7 +110,9 @@ impl State {
             match running.job.poll() {
                 JobPoll::Pending => self.scm.refresh = Some(running),
                 JobPoll::Lost => {
-                    self.scm.load = ScmLoad::Failed("The git read stopped unexpectedly".to_owned());
+                    self.scm.load = ScmLoad::Failed(crate::i18n::tr(
+                        "korean.msg.the_git_read_stopped_unexpectedly",
+                    ));
                     changed = true;
                 }
                 JobPoll::Done(result) => {
@@ -212,13 +215,7 @@ impl State {
         let timeout = self.shell_timeout;
         self.scm.refs_job = Some(RefsJob {
             cwd,
-            job: Job::spawn(move || list_refs(&root, timeout)),
+            job: Job::spawn(crate::i18n::inherit(move || list_refs(&root, timeout))),
         });
-    }
-
-    /// A tab other than Source Control became the visible one: the diff of the panel stays open
-    /// for when it comes back.
-    pub fn scm_tab_is(&self, tab: InspectorTab) -> bool {
-        self.scm.tab == tab
     }
 }

@@ -1,5 +1,5 @@
 //! The General pane's sub-pages (`Workspace folder`, `Worktrees from other tools`, `Open in`,
-//! `Editor and diffs`): the page title with its round back button, and the rows of each page.
+//! `Editor and diffs`): the page title and the rows of each page.
 
 use crate::state::open_in::{self, OpenInApp};
 use crate::state::worktree_sources::BUILT_IN;
@@ -25,8 +25,8 @@ use crate::view::widgets::{
     switch_control_with,
 };
 
-/// Round back button beside the sub-page title (`size-8 rounded-full bg-accent`).
-const BACK_D: f32 = 32.0;
+/// Height of the sub-page title row.
+const TITLE_ROW_H: f32 = 32.0;
 /// `h-9` input of a sub-page row.
 const INPUT_H: f32 = 36.0;
 /// Height of a `size-8` outline button and of a list row's ghost button.
@@ -35,29 +35,12 @@ const ICON_BUTTON: f32 = 28.0;
 /// Pane rows' `py-[9px]`.
 const PAD_Y: f32 = 9.0;
 
-/// The title row of a sub-page: the round back button, then the page title.
-pub(super) fn sub_title(state: &State, kp: &str, sub: SettingsSub) -> El {
-    let key = format!("{kp}settings.sub.back");
-    let hovered = is_hovered(state, &key);
+/// The title row of a sub-page. The header's parent crumb leads back.
+pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
     let title = tr(sub.title());
     row()
-        .size(Size::Grow(1.0), Size::Fixed(BACK_D))
+        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H))
         .align(Align::Center)
-        .gap(8.0)
-        .child(crate::view::widgets::controls::icon_button(
-            state,
-            IconButtonSpec::new(&key, &tr("Back"), icons::svg(AppIcon::ArrowLeft))
-                .size(BACK_D)
-                .icon_size(ICON_LG)
-                .ink(fg_text())
-                .fill(if hovered {
-                    crate::theme_tokens::mix(t().accent, fg_text(), 90.0)
-                } else {
-                    t().accent
-                })
-                .radius(BACK_D / 2.0),
-            |s: &mut State| s.settings_close_sub(),
-        ))
         .child(
             row()
                 .key(format!("{kp}settings.title"))

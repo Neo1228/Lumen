@@ -50,8 +50,9 @@ pub(super) fn read(path: &Path) -> Result<Read, String> {
         .read_to_string(&mut text)
         .map_err(|err| format!("keybindings.json: {err}"))?;
     if text.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!(
-            "keybindings.json is larger than {MAX_FILE_BYTES} bytes"
+        return Err(crate::i18n::tr_with(
+            "korean.msg.keybindings_json_is_larger_than_bytes",
+            &[("MAX_FILE_BYTES", &MAX_FILE_BYTES)],
         ));
     }
     let document: Document =
@@ -61,11 +62,17 @@ pub(super) fn read(path: &Path) -> Result<Read, String> {
     let mut problems = Vec::new();
     for (id, texts) in document.bindings {
         let Some(def) = action(&id) else {
-            problems.push(format!("keybindings.json: unknown action `{id}`"));
+            problems.push(crate::i18n::tr_with(
+                "korean.msg.keybindings_json_unknown_action",
+                &[("id", &id)],
+            ));
             continue;
         };
         if def.kind == Kind::Fixed {
-            problems.push(format!("keybindings.json: `{id}` cannot be rebound"));
+            problems.push(crate::i18n::tr_with(
+                "korean.msg.keybindings_json_cannot_be_rebound",
+                &[("id", &id)],
+            ));
             continue;
         }
         if is_hold_action(&id) {
@@ -179,6 +186,7 @@ impl super::Keymap {
         let count = read.overrides.len() + usize::from(read.hold.is_some());
         self.overrides = read.overrides;
         self.hold_override = read.hold;
+        self.file_problems = read.problems.len();
         self.diagnostics = read.problems;
         self.rebuild();
         Ok(count)

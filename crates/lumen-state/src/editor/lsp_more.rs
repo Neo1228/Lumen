@@ -151,7 +151,9 @@ impl State {
     /// Open the workspace symbol search (with `query` typed already).
     pub(crate) fn lsp_workspace_symbols(&mut self, query: &str) {
         if self
-            .lsp_require("symbol search", |c| c.workspace_symbols)
+            .lsp_require(&crate::i18n::tr("korean.msg.symbol_search"), |c| {
+                c.workspace_symbols
+            })
             .is_none()
         {
             return;
@@ -159,12 +161,12 @@ impl State {
         let caret = self.caret_line_col();
         let mut menu = LspMenu::new(
             MenuKind::Symbols,
-            "Symbols in the workspace".into(),
+            crate::i18n::tr("korean.msg.symbols_in_the_workspace"),
             Vec::new(),
             caret,
         );
         menu.query = query.to_owned();
-        menu.note = Some("Type to search".into());
+        menu.note = Some(crate::i18n::tr("korean.msg.type_to_search"));
         self.lsp_open_menu(menu);
         if !query.is_empty() {
             self.lsp_request_workspace_symbols(query);
@@ -178,7 +180,7 @@ impl State {
         if query.trim().is_empty() {
             if let Some(menu) = self.tools.lsp_x.menu.as_mut() {
                 menu.set_items(Vec::new());
-                menu.note = Some("Type to search".into());
+                menu.note = Some(crate::i18n::tr("korean.msg.type_to_search"));
             }
             if let Some(session) = self.tools.lsp.as_mut() {
                 session.cancel_kind(Kind::WorkspaceSymbol);
@@ -197,7 +199,9 @@ impl State {
     // ---- code actions --------------------------------------------------------------------------
 
     pub(crate) fn lsp_code_actions(&mut self) {
-        let Some(path) = self.lsp_require("code actions", |c| c.code_actions.is_some()) else {
+        let Some(path) = self.lsp_require(&crate::i18n::tr("korean.msg.code_actions"), |c| {
+            c.code_actions.is_some()
+        }) else {
             return;
         };
         let Some(editor) = self.editor.as_ref() else {
@@ -271,7 +275,12 @@ impl State {
             })
             .collect();
         let caret = self.caret_line_col();
-        let mut menu = LspMenu::new(MenuKind::Actions, "Code actions".into(), items, caret);
+        let mut menu = LspMenu::new(
+            MenuKind::Actions,
+            crate::i18n::tr("korean.msg.code_actions_2"),
+            items,
+            caret,
+        );
         menu.actions = actions;
         self.lsp_open_menu(menu);
         self.status = StatusMessage::info(crate::i18n::tr(
@@ -394,7 +403,9 @@ impl State {
 
     /// `/lsp signature`: ask for the signature at the caret now.
     pub(crate) fn lsp_signature_command(&mut self) {
-        let Some(path) = self.lsp_require("signature help", |c| c.signature_help.is_some()) else {
+        let Some(path) = self.lsp_require(&crate::i18n::tr("korean.msg.signature_help"), |c| {
+            c.signature_help.is_some()
+        }) else {
             return;
         };
         let (offset, token) = (
@@ -440,9 +451,9 @@ impl State {
                 let targets = parse_targets(&value);
                 self.jump_or_list(
                     MenuKind::TypeDefinitions,
-                    "Type definitions",
+                    &crate::i18n::tr("korean.msg.type_definitions"),
                     &targets,
-                    "type definition",
+                    &crate::i18n::tr("korean.msg.type_definition"),
                 );
             }
             (Kind::References | Kind::Implementation | Kind::TypeDefinition, Ok(_)) => {
@@ -605,7 +616,9 @@ impl State {
         else {
             return;
         };
-        menu.note = items.is_empty().then(|| "No matching symbols".to_owned());
+        menu.note = items
+            .is_empty()
+            .then(|| crate::i18n::tr("korean.msg.no_matching_symbols"));
         menu.set_items(items);
     }
 

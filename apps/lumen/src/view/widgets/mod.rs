@@ -29,8 +29,8 @@ use crate::view::theme::{
 
 pub(super) use forms::input_frame;
 pub(super) use overlay::{
-    dialog_surface, drop_shadow, modal_overlay, overlay_root, pane_focus_rim, popover_surface,
-    scrim, workspace_reveal_glow,
+    dialog_surface, drop_shadow, lift, modal_overlay, overlay_root, pane_focus_rim,
+    popover_surface, scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
     checkbox, segment_group, segment_group_height, segment_group_natural_width, switch_control,
@@ -484,6 +484,9 @@ pub(super) trait ElExt {
         Self: Sized;
     /// Keyed, labelled, focusable `button` role.
     fn button(self, key: impl Into<String>, label: impl Into<String>) -> Self;
+    /// Pointer feedback for a hand-built pressable: a wash over the element's own fill while
+    /// its key is hovered. Call it after `key` and `fill`.
+    fn hover_wash(self, state: &State) -> Self;
 }
 
 impl ElExt for El {
@@ -493,6 +496,25 @@ impl ElExt for El {
 
     fn button(self, key: impl Into<String>, label: impl Into<String>) -> Self {
         self.key(key).role("button").label(label).focusable(true)
+    }
+
+    fn hover_wash(self, state: &State) -> Self {
+        if !self
+            .key
+            .as_deref()
+            .is_some_and(|key| is_hovered(state, key))
+        {
+            return self;
+        }
+        let wash = fg_u8(ALPHA_HOVER);
+        let fill = match self.style.fill {
+            Some(base) if base.a == u8::MAX => crate::view::theme::over(wash, base),
+            Some(base) if base.a > 0 => {
+                Color::rgba(base.r, base.g, base.b, base.a.saturating_add(ALPHA_HOVER))
+            }
+            _ => wash,
+        };
+        self.fill(fill)
     }
 }
 

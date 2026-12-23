@@ -5,6 +5,7 @@ use lumen_core::tabs::{TabKind, TabModel};
 
 use crate::INBOX_TAB;
 use crate::PULL_REQUEST_TAB;
+use crate::PageKind;
 use crate::SETTINGS_TAB;
 use crate::State;
 use crate::TASKS_TAB;
@@ -133,16 +134,23 @@ impl State {
 
     /// What the centre pane shows: derived from the primary strip's active tab, never stored.
     pub(crate) fn center_tab(&self) -> CenterTab {
+        // These destinations cover the workbench; the other pages leave its centre as it was.
+        match self.page() {
+            Some(PageKind::Settings) => return CenterTab::Settings,
+            Some(PageKind::Inbox) => return CenterTab::Inbox,
+            Some(PageKind::Tasks) => return CenterTab::Tasks,
+            _ => {}
+        }
         match self.bench.center() {
-            TabKind::Settings => CenterTab::Settings,
-            TabKind::Inbox => CenterTab::Inbox,
             TabKind::Terminal => CenterTab::Terminal,
-            TabKind::Tasks => CenterTab::Tasks,
             TabKind::PullRequest => CenterTab::PullRequest,
             TabKind::Editor(_) => CenterTab::Editor,
             TabKind::Diff => CenterTab::Diff,
             TabKind::Browser => CenterTab::Browser,
-            TabKind::Session(_) => CenterTab::Chat,
+            // Old state files may name the destinations as tabs; they are never opened.
+            TabKind::Session(_) | TabKind::Settings | TabKind::Inbox | TabKind::Tasks => {
+                CenterTab::Chat
+            }
         }
     }
 
@@ -256,18 +264,18 @@ impl State {
                 self.save();
             }
             TabKind::Diff => {
-                self.bench.show_in_primary(TabKind::Diff);
+                self.show_tab(TabKind::Diff);
                 self.set_focus(FocusArea::Viewer);
                 self.save();
             }
             TabKind::Browser => {
-                self.bench.show_in_primary(TabKind::Browser);
+                self.show_tab(TabKind::Browser);
                 self.apply_active_tab();
                 self.save();
             }
             TabKind::Terminal => {
                 self.exit_edit_mode();
-                self.bench.show_in_primary(TabKind::Terminal);
+                self.show_tab(TabKind::Terminal);
                 if self.term.session.is_none() {
                     self.open_terminal();
                 }
@@ -336,7 +344,7 @@ impl State {
                 .sessions
                 .iter()
                 .find(|session| &session.id == id)
-                .map(|session| session.title.clone())
+                .map(|session| Self::display_session_title(&session.title))
                 .unwrap_or_default(),
         }
     }
@@ -508,7 +516,9 @@ impl State {
             .map(|session| session.id.clone())
             .filter(|id| !id.is_empty());
         if let Some(id) = active_id {
-            self.bench.show_in_primary(TabKind::Session(id));
+            self.show_tab(TabKind::Session(id));
+        } else {
+            self.close_page();
         }
         self.set_focused_group(PRIMARY_GROUP);
         self.sync_open_tabs();
@@ -520,22 +530,6 @@ impl State {
         if self.focus() == FocusArea::Terminal && !self.terminal_visible_live() {
             self.set_focus(FocusArea::Chat);
         }
-    }
-
-    /// Close a special tab (settings, inbox) and fall back to the chat when it was showing.
-    pub(super) fn close_special_tab(&mut self, kind: TabKind) {
-        if self.guard_pinned_tab_close(PRIMARY_GROUP, &kind) {
-            return;
-        }
-        self.set_focused_group(PRIMARY_GROUP);
-        let closed = self.bench.close(&kind);
-        if closed.removed {
-            self.note_tab_closed(kind.clone());
-        }
-        if closed.primary_changed && !closed.primary_emptied {
-            self.apply_active_tab();
-        }
-        self.sync_open_tabs();
     }
 }
 

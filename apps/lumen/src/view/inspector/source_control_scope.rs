@@ -481,6 +481,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
             row()
                 .key("scm.menu.scrim")
                 .role("presentation")
+                .label(tr("shell.popovers.close_menu"))
                 .size(Size::Fixed(width), Size::Fixed(panel_h))
                 .on_press(|s: &mut State| s.scm_close_menu())
                 .absolute(0.0, 0.0),

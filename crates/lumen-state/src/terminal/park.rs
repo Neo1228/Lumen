@@ -213,7 +213,7 @@ impl State {
         if !self.headless && lumen_terminal::daemon::available(&self.data_dir) {
             let data_dir = self.data_dir.clone();
             let prefix = super::persist::workspace_prefix(Path::new(root));
-            std::thread::spawn(move || {
+            std::thread::spawn(crate::i18n::inherit(move || {
                 let Ok(report) = lumen_terminal::daemon::status(&data_dir) else {
                     return;
                 };
@@ -222,7 +222,7 @@ impl State {
                         let _ = lumen_terminal::daemon::kill_session(&data_dir, &info.key);
                     }
                 }
-            });
+            }));
         }
         #[cfg(not(unix))]
         let _ = root;

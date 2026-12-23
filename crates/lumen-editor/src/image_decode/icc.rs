@@ -398,18 +398,6 @@ pub fn icc_profile(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// Apply the embedded profile of a JPEG, PNG or WebP to RGBA pixels; absent, LUT-based or
-/// malformed profiles leave the pixels untouched.
-pub fn apply_embedded_icc(bytes: &[u8], rgba: &mut [u8]) {
-    let Some(profile) = icc_profile(bytes) else {
-        return;
-    };
-    let Some(transform) = IccTransform::from_profile(&profile) else {
-        return;
-    };
-    transform.map_rgba(rgba);
-}
-
 #[cfg(test)]
 /// Build a minimal matrix/TRC sRGB-like profile for tests.
 pub(crate) fn synthetic_srgb_profile() -> Vec<u8> {
@@ -483,8 +471,5 @@ mod tests {
         entry.copy_from_slice(b"A2B0");
         assert!(IccTransform::from_profile(&lut).is_none());
         assert!(IccTransform::from_profile(b"junk").is_none());
-        let mut pixels = vec![10, 20, 30, 255];
-        apply_embedded_icc(&pixels.clone(), &mut pixels);
-        assert_eq!(pixels, [10, 20, 30, 255]);
     }
 }

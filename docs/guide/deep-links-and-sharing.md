@@ -17,7 +17,7 @@ Token links are single-purpose and expire; Lumen validates the route and token b
 
 ## Sharing pane
 
-Settings -> Sharing (also reachable from the sidebar/CLI share commands) publishes redacted `.lumenshare` bundles, companion links, GitHub secret gists, and SigV4 S3 uploads. Published links stay active until revoked; the pane lists active links with copy and revoke actions. Bundle contents are redacted before writing; review the preview before publishing.
+Settings -> Account & sharing (also reachable from the sidebar/CLI share commands) publishes redacted `.lumenshare` bundles, companion links, GitHub secret gists, and SigV4 S3 uploads. Published links stay active until revoked; the pane lists active links with copy and revoke actions. Bundle contents are redacted before writing; review the preview before publishing.
 
 ## CLI and docs
 

@@ -204,6 +204,9 @@ struct WindowState<S: 'static> {
     window_outline: Option<lumen_ui::Color>,
     header_clicks: pointer::HeaderClicks,
     window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
+    dock_badge: Option<fn(&S) -> usize>,
+    /// The count the Dock icon shows now.
+    badge_shown: usize,
     title: &'static str,
     left_down: bool,
     press_origin: Option<(f32, f32)>,

@@ -57,6 +57,8 @@ pub struct Keymap {
     hold: Vec<HoldChord>,
     /// Problems found while reading the file or building the map.
     diagnostics: Vec<String>,
+    /// How many leading diagnostics come from the file; `rebuild` replaces the conflicts after them.
+    file_problems: usize,
 }
 
 /// Default hold shortcuts from the table.
@@ -114,6 +116,7 @@ impl Keymap {
             hold_override: None,
             hold: Vec::new(),
             diagnostics: Vec::new(),
+            file_problems: 0,
         }
     }
 
@@ -138,6 +141,7 @@ impl Keymap {
             }
             Err(problem) => map.diagnostics.push(problem),
         }
+        map.file_problems = map.diagnostics.len();
         map.rebuild();
         map
     }
@@ -183,13 +187,12 @@ impl Keymap {
                 }
             })
             .collect();
-        self.diagnostics
-            .retain(|line| !line.starts_with("Conflict:"));
+        self.diagnostics.truncate(self.file_problems);
         let conflicts = self.conflicts();
         self.diagnostics.extend(conflicts);
     }
 
-    /// `Conflict:` lines for chords two actions share in the effective map.
+    /// One line each for chords two actions share in the effective map.
     fn conflicts(&self) -> Vec<String> {
         let mut out = Vec::new();
         let mac = cfg!(target_os = "macos");
@@ -206,11 +209,13 @@ impl Keymap {
                         .iter()
                         .any(|y| overlap((*x, a.digits), (*y, b.digits)))
                     {
-                        out.push(format!(
-                            "Conflict: {} is bound to both {} and {}",
-                            chord::display(*x, mac),
-                            a.title,
-                            b.title
+                        out.push(crate::i18n::tr_with(
+                            "korean.msg.conflict_is_bound_to_both_and",
+                            &[
+                                ("a1", &(chord::display(*x, mac))),
+                                ("a2", &a.title),
+                                ("a3", &b.title),
+                            ],
                         ));
                     }
                 }
@@ -228,11 +233,13 @@ impl Keymap {
                     .iter()
                     .any(|y| hold_key::overlaps_chord(*x, *y, mac));
                 if claimed && table::scopes_overlap(Scope::Global, other.scope) {
-                    out.push(format!(
-                        "Conflict: {} is bound to both {} and {}",
-                        hold_key::display(*x, mac),
-                        hold_def.title,
-                        other.title
+                    out.push(crate::i18n::tr_with(
+                        "korean.msg.conflict_is_bound_to_both_and",
+                        &[
+                            ("a1", &(hold_key::display(*x, mac))),
+                            ("a2", &hold_def.title),
+                            ("a3", &other.title),
+                        ],
                     ));
                 }
             }
@@ -431,10 +438,12 @@ impl Keymap {
     pub fn conflict_for(&self, id: &str, chord: Chord) -> Option<String> {
         let other = self.conflicting_def(id, chord)?;
         let mac = cfg!(target_os = "macos");
-        Some(format!(
-            "{} is already used by {}",
-            chord::display(chord::normalize(chord), mac),
-            other.title
+        Some(crate::i18n::tr_with(
+            "korean.msg.is_already_used_by",
+            &[
+                ("a1", &(chord::display(chord::normalize(chord), mac))),
+                ("a2", &other.title),
+            ],
         ))
     }
 
@@ -450,9 +459,13 @@ impl Keymap {
         chord: Chord,
         swap: bool,
     ) -> Result<(), String> {
-        let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
+        let def = action(id)
+            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed {
-            return Err(format!("{} cannot be rebound", def.title));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.cannot_be_rebound",
+                &[("a1", &def.title)],
+            ));
         }
         let chord = chord::normalize(chord);
         let previous = self.chords(id).get(slot).copied();
@@ -468,10 +481,12 @@ impl Keymap {
                     false
                 };
                 if taken {
-                    return Err(format!(
-                        "{} is already used by {}",
-                        chord::display(chord, cfg!(target_os = "macos")),
-                        other.title
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.is_already_used_by",
+                        &[
+                            ("a1", &(chord::display(chord, cfg!(target_os = "macos")))),
+                            ("a2", &other.title),
+                        ],
                     ));
                 }
                 continue;
@@ -538,12 +553,19 @@ impl Keymap {
     /// # Errors
     /// The action cannot be rebound, or the chord is taken.
     pub fn bind(&mut self, id: &str, slot: usize, chord: Chord) -> Result<(), String> {
-        let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
+        let def = action(id)
+            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed {
-            return Err(format!("{} cannot be rebound", def.title));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.cannot_be_rebound",
+                &[("a1", &def.title)],
+            ));
         }
         if table::is_hold_action(id) {
-            return Err(format!("{} takes a hold key combination", def.title));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.takes_a_hold_key_combination",
+                &[("a1", &def.title)],
+            ));
         }
         let chord = chord::normalize(chord);
         if let Some(problem) = self.conflict_for(id, chord) {
@@ -580,10 +602,12 @@ impl Keymap {
                     .any(|c| hold_key::overlaps_chord(chord, *c, mac))
             };
             if taken {
-                return Some(format!(
-                    "{} is already used by {}",
-                    hold_key::display(chord, mac),
-                    other.title
+                return Some(crate::i18n::tr_with(
+                    "korean.msg.is_already_used_by",
+                    &[
+                        ("a1", &(hold_key::display(chord, mac))),
+                        ("a2", &other.title),
+                    ],
                 ));
             }
         }
@@ -595,11 +619,12 @@ impl Keymap {
     /// # Errors
     /// The action cannot be rebound, or the combination is taken.
     pub fn bind_hold(&mut self, id: &str, slot: usize, chord: HoldChord) -> Result<(), String> {
-        let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
+        let def = action(id)
+            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed || !table::is_hold_action(id) {
-            return Err(format!(
-                "{} does not take a hold key combination",
-                def.title
+            return Err(crate::i18n::tr_with(
+                "korean.msg.does_not_take_a_hold_key_combination",
+                &[("a1", &def.title)],
             ));
         }
         let chord = hold_key::normalize(chord);

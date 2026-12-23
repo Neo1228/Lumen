@@ -107,10 +107,4 @@ impl State {
         self.persist_keymap();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcut_saved"));
     }
-
-    /// Actions that share a chord with another action.
-    #[must_use]
-    pub fn shortcut_conflicts(&self) -> BTreeSet<&'static str> {
-        self.keys.map.conflicting_actions()
-    }
 }

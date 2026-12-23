@@ -191,10 +191,10 @@ impl State {
             return;
         }
         let data_dir = self.data_dir.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let _ = lumen_platform::telemetry::flush_dir(&data_dir);
             running.store(false, Ordering::SeqCst);
-        });
+        }));
     }
 
     /// Set the status line to an info message.

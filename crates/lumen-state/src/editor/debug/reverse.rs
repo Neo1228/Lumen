@@ -13,7 +13,9 @@ pub(super) fn terminal_command_line(arguments: &Value) -> Result<String, String>
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     if words.is_empty() {
-        return Err("runInTerminal without a command".into());
+        return Err(crate::i18n::tr(
+            "korean.msg.runinterminal_without_a_command",
+        ));
     }
     let shell = arguments["argsCanBeInterpretedByShell"].as_bool() == Some(true);
     let mut line = String::new();
@@ -44,7 +46,10 @@ impl State {
         let result = match command {
             "runInTerminal" => self.debug_run_in_terminal(arguments),
             "startDebugging" => self.debug_start_child_request(arguments),
-            other => Err(format!("`{other}` is not supported by this client")),
+            other => Err(crate::i18n::tr_with(
+                "korean.msg.is_not_supported_by_this_client",
+                &[("other", &other)],
+            )),
         };
         if let Some(client) = self.tools.debug.client.as_mut() {
             client.respond(seq, command, result);
@@ -56,7 +61,9 @@ impl State {
     fn debug_run_in_terminal(&mut self, arguments: &Value) -> Result<Value, String> {
         let line = terminal_command_line(arguments)?;
         if !self.ensure_terminal_session() {
-            return Err("the integrated terminal could not start".into());
+            return Err(crate::i18n::tr(
+                "korean.msg.the_integrated_terminal_could_not_start",
+            ));
         }
         if !self.terminal_visible_live() {
             self.toggle_split_terminal();

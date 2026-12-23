@@ -206,6 +206,75 @@ pub fn add_member(
     Ok(member)
 }
 
+/// The id of the project `selector` names, or why there is none.
+fn require(store: &ProjectStore, selector: &str) -> Result<String, String> {
+    resolve(store, selector)
+        .map(|project| project.id.clone())
+        .ok_or_else(|| format!("project not found: {selector}"))
+}
+
+/// Rename a project. Its id stays, so the active selection survives.
+///
+/// # Errors
+///
+/// Rejects an unknown project, an empty or over-long name and a name another project has.
+pub fn rename(store: &mut ProjectStore, selector: &str, name: &str) -> Result<(), String> {
+    let id = require(store, selector)?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(format!(
+            "project name must be 1..{MAX_NAME_CHARS} characters"
+        ));
+    }
+    let lowered = name.to_lowercase();
+    if store
+        .projects
+        .iter()
+        .any(|project| project.id != id && project.name.to_lowercase() == lowered)
+    {
+        return Err(format!("project name already exists: {name}"));
+    }
+    if let Some(project) = store.projects.iter_mut().find(|project| project.id == id) {
+        name.clone_into(&mut project.name);
+    }
+    Ok(())
+}
+
+/// Forget a project. The repositories on disk are not touched.
+///
+/// # Errors
+///
+/// Rejects an unknown project.
+pub fn delete(store: &mut ProjectStore, selector: &str) -> Result<(), String> {
+    let id = require(store, selector)?;
+    store.projects.retain(|project| project.id != id);
+    if store.active.as_ref() == Some(&id) {
+        store.active = None;
+    }
+    Ok(())
+}
+
+/// Drop the member repository called `name` from a project.
+///
+/// # Errors
+///
+/// Rejects an unknown project or member.
+pub fn remove_member(store: &mut ProjectStore, selector: &str, name: &str) -> Result<(), String> {
+    let id = require(store, selector)?;
+    let wanted = name.trim().to_lowercase();
+    let Some(project) = store.projects.iter_mut().find(|project| project.id == id) else {
+        return Err(format!("project not found: {selector}"));
+    };
+    let before = project.members.len();
+    project
+        .members
+        .retain(|member| member.name.trim().to_lowercase() != wanted);
+    if project.members.len() == before {
+        return Err(format!("member not found: {name}"));
+    }
+    Ok(())
+}
+
 pub fn set_active(store: &mut ProjectStore, selector: Option<&str>) -> Result<(), String> {
     let Some(selector) = selector else {
         store.active = None;
@@ -467,5 +536,24 @@ mod tests {
         let kept = fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&data.join(FILE_NAME)));
         assert_eq!(kept.unwrap_or_default(), "{not valid json");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_delete_and_member_removal() {
+        let root = temp_dir("edit");
+        let root_text = root.to_string_lossy().into_owned();
+        let mut store = load(&root.join("data"));
+        assert!(create(&mut store, "One", &root_text).is_ok());
+        assert!(create(&mut store, "Two", &root_text).is_ok());
+        assert!(rename(&mut store, "one", "two").is_err());
+        assert_eq!(rename(&mut store, "one", "Uno"), Ok(()));
+        assert_eq!(resolve(&store, "one").map(|p| p.name.as_str()), Some("Uno"));
+        assert!(add_member(&mut store, "one", "repo", &root_text, "").is_ok());
+        assert!(remove_member(&mut store, "one", "other").is_err());
+        assert_eq!(remove_member(&mut store, "one", "REPO"), Ok(()));
+        assert_eq!(set_active(&mut store, Some("one")), Ok(()));
+        assert_eq!(delete(&mut store, "one"), Ok(()));
+        assert!(store.active.is_none());
+        assert_eq!(store.projects.len(), 1);
     }
 }

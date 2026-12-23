@@ -21,7 +21,7 @@ impl State {
         let config = self.accounts_path();
         let known = self.settings_ui.integrations.store.clone();
         self.spawn_task(
-            "Checking secret storage",
+            crate::i18n::tr("korean.msg.checking_secret_storage"),
             move || {
                 let store = known.unwrap_or_else(|| Arc::new(SecretStore::open(&dir)));
                 let status = store.status();
@@ -52,7 +52,7 @@ impl State {
         let config = self.accounts_path();
         let known = self.settings_ui.integrations.store.clone();
         self.spawn_task(
-            "Moving provider keys",
+            crate::i18n::tr("korean.msg.moving_provider_keys"),
             move || {
                 let store = known.unwrap_or_else(|| Arc::new(SecretStore::open(&dir)));
                 let candidates: Vec<MigrationCandidate> = scan_provider_config(&config);

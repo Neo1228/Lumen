@@ -225,15 +225,6 @@ impl BotManager {
         }
     }
 
-    /// Tidy `bot`'s memory with its model: ask the model to deduplicate and merge facts, then
-    /// save the result as one undoable snapshot. Returns the number of facts changed.
-    ///
-    /// # Errors
-    /// The runner or file failure text.
-    pub fn tidy_memory_with_model(&self, bot: &Bot, now: u64) -> Result<usize, String> {
-        tidy_memory(&self.deps, bot, now)
-    }
-
     /// Tidy `bot`'s memory on a background thread and log the outcome on the hub.
     pub fn spawn_tidy_memory(&self, bot: &Bot, now: u64) {
         let (deps, bot) = (self.deps.clone(), bot.clone());

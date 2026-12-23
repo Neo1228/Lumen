@@ -133,7 +133,9 @@ impl State {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    drain.error = Some("Provider ended without a response.".into());
+                    drain.error = Some(crate::i18n::tr(
+                        "korean.msg.provider_ended_without_a_response",
+                    ));
                     drain.finished = true;
                     drain.changed = true;
                     break;
@@ -272,7 +274,8 @@ impl State {
             "state.msg.error_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(error, 60)))),
+                // Localized before shortening: a cut message matches no template.
+                crate::i18n::Arg::Str(&shorten(&crate::error_text::localize(error), 60)),
             )],
         ));
     }

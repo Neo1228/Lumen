@@ -8,6 +8,7 @@ mod draw;
 mod edge;
 mod image;
 mod italic;
+mod layers;
 mod rotate;
 mod shape;
 mod text;

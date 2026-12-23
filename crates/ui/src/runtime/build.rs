@@ -13,7 +13,7 @@ use crate::runtime::animate_spec::transitions;
 use crate::runtime::focus::focus_ring_style;
 use crate::runtime::input::{FieldState, sync_field};
 use crate::runtime::{Cx, FocusFrame, MotionTrack, Runtime};
-use crate::scene::{RectPrimitive, build_scene_into};
+use crate::scene::{HitTarget, RectPrimitive, build_scene_into};
 
 impl<S: 'static> Runtime<S> {
     pub(super) fn commit(&mut self) {
@@ -218,8 +218,8 @@ impl<S: 'static> Runtime<S> {
             .find(|hit| {
                 hit.key.as_deref() == Some(key) && hit.press && hit.layer == self.active_layer
             })
-            .map(|hit| (hit.shape, hit.radii, hit.clip, hit.clip_round, hit.layer));
-        let Some((rect, radii, clip, clip_round, layer)) = target else {
+            .map(|hit| (outline_of(hit), hit.clip, hit.clip_round, hit.layer));
+        let Some(((rect, radii), clip, clip_round, layer)) = target else {
             return;
         };
         let fill = if self.theme.dark {
@@ -284,15 +284,14 @@ impl<S: 'static> Runtime<S> {
             .find(|hit| hit.key.as_deref() == Some(key) && hit.layer == self.active_layer)
             .map(|hit| {
                 (
-                    hit.shape,
-                    hit.radii,
+                    outline_of(hit),
                     hit.clip,
                     hit.clip_round,
                     hit.layer,
                     hit.role.clone(),
                 )
             });
-        let Some((rect, radii, clip, clip_round, layer, role)) = focus_hit else {
+        let Some(((rect, radii), clip, clip_round, layer, role)) = focus_hit else {
             return;
         };
         let (width, color) = focus_ring_style(role.as_deref(), &self.theme);
@@ -315,6 +314,13 @@ impl<S: 'static> Runtime<S> {
             layer,
         });
     }
+}
+
+/// The shape and corner radii the hover tint and focus ring of `hit` follow.
+fn outline_of(hit: &HitTarget) -> (Rect, [f32; 4]) {
+    hit.outline.map_or((hit.shape, hit.radii), |rect| {
+        (rect, [rect.w.min(rect.h) * 0.5; 4])
+    })
 }
 
 /// One depth-first pass over a freshly built view, replacing three separate walks (access-tree

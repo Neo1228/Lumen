@@ -105,7 +105,7 @@ impl State {
         let result = match pending.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(result) => result,
-            JobPoll::Lost => Err("formatter stopped unexpectedly".into()),
+            JobPoll::Lost => Err(crate::i18n::tr("korean.msg.formatter_stopped_unexpectedly")),
         };
         let Some(done) = self.tools.format_job.take() else {
             return false;
@@ -171,6 +171,8 @@ impl State {
         changed_verb: &str,
         same_verb: &str,
     ) {
+        let changed_verb = &crate::i18n::tr_source(changed_verb);
+        let same_verb = &crate::i18n::tr_source(same_verb);
         let Some(editor) = self.editor.as_mut() else {
             return;
         };

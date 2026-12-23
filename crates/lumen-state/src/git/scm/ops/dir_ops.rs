@@ -20,11 +20,6 @@ impl State {
             .collect()
     }
 
-    /// How many files of `area` sit below `dir`.
-    pub fn scm_dir_count(&self, area: ScmArea, dir: &str) -> usize {
-        self.scm_dir_paths(area, dir).len()
-    }
-
     /// Stage every file under `dir` (a deletion included).
     pub fn scm_stage_dir(&mut self, area: ScmArea, dir: &str) {
         let paths: Vec<String> = self

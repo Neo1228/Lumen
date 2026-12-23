@@ -585,8 +585,6 @@ pub struct Prefs {
     pub dictation_whisper_model: String,
     /// Stop recording after a pause once speech was heard (energy VAD).
     pub dictation_silence_stop: bool,
-    /// Whether the product tour has been completed or skipped.
-    pub tour_seen: bool,
     /// Which tab the tab-cycling shortcuts move to.
     pub tab_order: super::TabOrder,
     /// Single-clicking a file opens it in a reusable preview tab (italic title).
@@ -623,13 +621,7 @@ pub struct Prefs {
     pub confirm_close_pinned: bool,
     /// Ask before removing an automation.
     pub confirm_delete_automation: bool,
-    /// Ask before deleting a chat or artifact, or force-pushing a branch.
-    pub confirm_delete_chat: bool,
-    pub confirm_delete_artifact: bool,
     pub confirm_force_push: bool,
-    /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
-    /// telemetry endpoint, so nothing is sent either way.
-    pub telemetry_opted_in: bool,
     /// Managed agent status hooks installed in each CLI config (opt-in, after consent).
     pub agent_status_hooks: bool,
     /// The user accepted the agent status hooks consent dialog.
@@ -689,7 +681,6 @@ impl Default for Prefs {
             dictation_model: String::new(),
             dictation_whisper_model: String::new(),
             dictation_silence_stop: false,
-            tour_seen: false,
             tab_order: super::TabOrder::MostRecent,
             preview_tabs: true,
             open_files_in_side_panel: false,
@@ -708,10 +699,7 @@ impl Default for Prefs {
             confirm_close_running: true,
             confirm_close_pinned: true,
             confirm_delete_automation: true,
-            confirm_delete_chat: true,
-            confirm_delete_artifact: true,
             confirm_force_push: true,
-            telemetry_opted_in: false,
             agent_status_hooks: false,
             agent_status_hooks_consented: false,
         }
@@ -1147,25 +1135,6 @@ impl State {
         self.save_prefs();
     }
 
-    /// Set (or clear with an empty command) the external formatter for `language`
-    /// (a language id or file extension, without the dot).
-    pub fn set_editor_formatter(&mut self, language: &str, command: &str) {
-        let key = language.trim().trim_start_matches('.').to_ascii_lowercase();
-        if key.is_empty() {
-            return;
-        }
-        let command = command.trim();
-        if command.is_empty() {
-            self.settings_ui.prefs.editor_formatters.remove(&key);
-        } else {
-            self.settings_ui
-                .prefs
-                .editor_formatters
-                .insert(key, command.to_owned());
-        }
-        self.save_prefs();
-    }
-
     pub fn set_word_wrap(&mut self, on: bool) {
         self.settings_ui.prefs.word_wrap = on;
         self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
@@ -1280,7 +1249,6 @@ impl State {
 
     /// SetPanesC43: record the telemetry opt-in choice (off by default; nothing is sent).
     pub fn set_telemetry_opt_in(&mut self, on: bool) {
-        self.settings_ui.prefs.telemetry_opted_in = on;
         self.save_prefs();
         self.set_telemetry_choice(on);
         self.status = StatusMessage::info(crate::i18n::tr(if on {
@@ -1288,17 +1256,6 @@ impl State {
         } else {
             "state.msg.telemetry_opted_out_saved"
         }));
-    }
-
-    pub fn set_notify_sound(&mut self, on: bool) {
-        self.settings_ui.prefs.notify_sound = on;
-        self.save_prefs();
-        let id = if on {
-            "state.prefs.sounds_on"
-        } else {
-            "state.prefs.sounds_off"
-        };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
     /// Set the sound used for `event`.
@@ -1313,35 +1270,9 @@ impl State {
         self.save_prefs();
     }
 
-    pub fn notification_custom_file_hint(&mut self) {
-        self.status = StatusMessage::info(crate::i18n::tr("settings_a.notify.custom_file"));
-    }
-
     pub fn set_notification_custom_file(&mut self, path: &str) {
         self.settings_ui.prefs.notification_custom_file = path.trim().to_owned();
         self.save_prefs();
-    }
-
-    pub fn set_notify_sound_choice(&mut self, event: NotifyEvent, sound: NotifySound) {
-        match event {
-            NotifyEvent::TurnComplete => self.settings_ui.prefs.sound_turn = sound,
-            NotifyEvent::AgentComplete => self.settings_ui.prefs.sound_agent = sound,
-            _ => return,
-        }
-        self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.arg0_sound_arg1",
-            &[
-                ("arg0", Arg::Str(&crate::i18n::display_arg(&event.label()))),
-                ("arg1", Arg::Str(&crate::i18n::display_arg(&sound.label()))),
-            ],
-        ));
-    }
-
-    /// Cycle the sound used for `event`.
-    pub fn cycle_notify_sound(&mut self, event: NotifyEvent) {
-        let current = self.settings_ui.prefs.sound_for_kind(event.kind());
-        self.set_notify_sound_choice(event, current.next());
     }
 
     /// In-app reduced-motion preference.
@@ -1400,11 +1331,6 @@ impl State {
         self.settings_ui.os_high_contrast_seen.set(enabled);
     }
 
-    /// The interface language preference as chosen in Settings.
-    pub fn language_pref(&self) -> Lang {
-        self.settings_ui.prefs.lang
-    }
-
     /// The concrete interface language every view and status message uses.
     pub fn lang(&self) -> crate::Language {
         self.settings_ui.prefs.lang.resolve()
@@ -1455,14 +1381,6 @@ impl State {
 
     pub fn set_notify_approval(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::ApprovalNeeded, on);
-    }
-
-    pub fn set_notify_error(&mut self, on: bool) {
-        self.set_notify_event(NotifyEvent::Error, on);
-    }
-
-    pub fn set_notify_job(&mut self, on: bool) {
-        self.set_notify_event(NotifyEvent::BackgroundJob, on);
     }
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
@@ -1546,16 +1464,6 @@ impl State {
         self.save_prefs();
     }
 
-    pub fn set_quiet_start(&mut self, minutes: u16) {
-        let end = self.settings_ui.prefs.quiet_end;
-        self.set_quiet_hours_range(minutes, end);
-    }
-
-    pub fn set_quiet_end(&mut self, minutes: u16) {
-        let start = self.settings_ui.prefs.quiet_start;
-        self.set_quiet_hours_range(start, minutes);
-    }
-
     /// Move one quiet-hours edge by `delta_minutes`, wrapping around midnight.
     pub fn adjust_quiet_start(&mut self, delta_minutes: i32) {
         let start = self.settings_ui.prefs.quiet_start;
@@ -1567,10 +1475,6 @@ impl State {
         let start = self.settings_ui.prefs.quiet_start;
         let end = self.settings_ui.prefs.quiet_end;
         self.set_quiet_hours_range(start, Self::wrap_day(end, delta_minutes));
-    }
-
-    pub fn set_notify_turn(&mut self, on: bool) {
-        self.set_notify_event(NotifyEvent::TurnComplete, on);
     }
 
     pub fn set_notify_agent(&mut self, on: bool) {
@@ -1612,6 +1516,9 @@ impl State {
             return;
         }
         self.settings_ui.prefs.terminal_shell = shell.to_owned();
+        if !shell.is_empty() {
+            self.set_terminal_shell_mode(true);
+        }
         self.save_prefs();
         self.status = StatusMessage::info(if shell.is_empty() {
             crate::i18n::text(self.lang(), "state.prefs.shell_default")
@@ -1632,7 +1539,11 @@ impl State {
         cols: u16,
     ) -> Result<TerminalSession, String> {
         let config = self.settings_ui.prefs.terminal_config();
-        let custom = self.settings_ui.prefs.terminal_shell.trim();
+        let custom = if self.pane_prefs().terminal_shell_mode == "custom" {
+            self.settings_ui.prefs.terminal_shell.trim()
+        } else {
+            ""
+        };
         let pane_key = self.terminal_pane_key();
         let mut hook_env = self.agent_status.hook_env(&pane_key);
         let plugin_shell = self
@@ -1803,7 +1714,6 @@ mod tests {
         state.set_terminal_font_size(15.0);
         state.set_word_wrap(false);
         state.set_terminal_scrollback(20_000);
-        state.set_notify_sound(false);
         drop(state);
         let loaded = Prefs::load(&dir);
         assert_eq!(loaded.density, Density::Compact);
@@ -1811,7 +1721,6 @@ mod tests {
         assert_eq!(loaded.terminal_font_size, 15.0);
         assert!(!loaded.word_wrap);
         assert_eq!(loaded.terminal_scrollback, 20_000);
-        assert!(!loaded.notify_sound);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

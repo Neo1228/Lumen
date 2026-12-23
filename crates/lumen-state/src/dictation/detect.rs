@@ -371,8 +371,12 @@ fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = lumen_common::proc::spawn_group(&mut command)
-        .map_err(|err| format!("Could not list DirectShow devices: {err}"))?;
+    let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.could_not_list_directshow_devices",
+            &[("err", &err)],
+        )
+    })?;
     let captured = lumen_common::proc::capture(
         &mut child,
         lumen_common::proc::CaptureLimits {
@@ -384,9 +388,8 @@ fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
     );
     let mut text = String::from_utf8_lossy(&captured.stderr).into_owned();
     text.push_str(&String::from_utf8_lossy(&captured.stdout));
-    parse_dshow_audio_device(&text).ok_or_else(|| {
-        "No DirectShow microphone was found. Connect a microphone or install sox.".to_owned()
-    })
+    parse_dshow_audio_device(&text)
+        .ok_or_else(|| crate::i18n::tr("korean.msg.no_directshow_microphone_was_found_conne"))
 }
 
 /// Extract the first audio device name from `ffmpeg -list_devices true` output.

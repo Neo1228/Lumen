@@ -19,7 +19,7 @@ use crate::view::theme::{FS_CAPTION, RADIUS_XS, divider, fg_text, muted, over};
 
 /// Height of the chip row.
 pub(super) const CHIP_ROW_H: f32 = 30.0;
-const CHIP_H: f32 = 22.0;
+const CHIP_H: f32 = 24.0;
 const THUMB: f32 = 16.0;
 const CHIP_MAX_W: f32 = 150.0;
 /// Largest file decoded for a thumbnail.
@@ -67,7 +67,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(8.0, 4.0))
+        .padding(Edges::xy(8.0, 3.0))
         .gap(6.0)
         .align(Align::Center)
         .clip();
@@ -122,7 +122,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
                         Size::Fixed(16.0),
                     )),
                 move |s: &mut State| s.terminal_open_recent_image(index),
-            ),
+            )
+            .hover_wash(state),
         );
     }
     chips

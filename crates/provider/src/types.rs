@@ -458,16 +458,6 @@ impl ApprovalDecision {
         }
     }
 
-    /// Whether selected hunk `id` is approved. `Approve` approves every hunk.
-    #[must_use]
-    pub fn allows_hunk(&self, id: &str) -> bool {
-        match self {
-            Self::Approve | Self::ApproveAlways | Self::Answers(_) => true,
-            Self::Deny | Self::DenyWith(_) => false,
-            Self::ApproveHunks(ids) => ids.iter().any(|selected| selected == id),
-        }
-    }
-
     /// The reason text of a denial, when the user gave one.
     #[must_use]
     pub fn feedback(&self) -> Option<&str> {

@@ -259,6 +259,85 @@ impl State {
         self.forget_workspace_lineage(path);
     }
 
+    pub(crate) fn note_workspace_press(&mut self, shift: bool, cmd: bool) {
+        self.nav.list.press_mods = Some((shift, cmd));
+    }
+
+    /// A click on a row: Cmd/Ctrl toggles it, Shift selects the range, a plain click opens it.
+    pub fn press_workspace_row(&mut self, path: &str) {
+        match self.nav.list.press_mods.take().unwrap_or_default() {
+            (false, false) => {
+                self.clear_workspace_selection();
+                self.open_workspace_row(path);
+            }
+            (true, _) => self.select_workspace_range(path),
+            (false, true) => {
+                let list = &mut self.nav.list;
+                if !list.selected.remove(path) {
+                    list.selected.insert(path.to_owned());
+                }
+                list.select_anchor = Some(path.to_owned());
+            }
+        }
+    }
+
+    fn select_workspace_range(&mut self, path: &str) {
+        let rows: Vec<String> = (0..)
+            .map_while(|index| self.workspace_row_view(index))
+            .map(|row| row.path)
+            .collect();
+        let anchor = self.nav.list.select_anchor.clone().or_else(|| {
+            rows.iter()
+                .find(|row| self.cwd.as_os_str() == row.as_str())
+                .cloned()
+        });
+        let position = |wanted: &str| rows.iter().position(|row| row == wanted);
+        match (anchor.as_deref().and_then(position), position(path)) {
+            (Some(a), Some(b)) => {
+                let range = rows[a.min(b)..=a.max(b)].iter().cloned();
+                self.nav.list.selected.extend(range);
+            }
+            _ => {
+                self.nav.list.selected.insert(path.to_owned());
+                self.nav.list.select_anchor = Some(path.to_owned());
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn workspace_selected(&self, path: &str) -> bool {
+        self.nav.list.selected.contains(path)
+    }
+
+    pub(crate) fn workspace_selection_len(&self) -> usize {
+        self.nav.list.selected.len()
+    }
+
+    pub(crate) fn clear_workspace_selection(&mut self) {
+        self.nav.list.selected.clear();
+        self.nav.list.select_anchor = None;
+    }
+
+    /// Set the status of every selected workspace.
+    pub(crate) fn set_selection_status(&mut self, status: &str) {
+        let paths: Vec<String> = self.nav.list.selected.iter().cloned().collect();
+        for path in paths {
+            self.run_menu_action(crate::menus::MenuAction::SetWorkspaceStatus {
+                path,
+                status: status.to_owned(),
+            });
+        }
+    }
+
+    /// Batch delete goes through the cleanup review, preselected: it shows uncommitted
+    /// work, asks to confirm and runs the archive script.
+    pub(crate) fn remove_selected_workspaces(&mut self) {
+        let selected = std::mem::take(&mut self.nav.list.selected);
+        self.nav.list.select_anchor = None;
+        self.open_cleanup();
+        self.cleanup_select_paths(&selected);
+    }
+
     /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
     /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
     pub(crate) fn remove_workspace_row(&mut self, path: &str) {
@@ -282,9 +361,11 @@ impl State {
         let parked_root = crate::persist::ws_key(std::path::Path::new(&removed_path));
         let label = format!("Removing {name}");
         let delete_branch = self.settings_ui().workflow().delete_branch_on_remove;
+        let data_dir = self.data_dir.clone();
         self.spawn_task(
             label,
             move || {
+                lumen_workspace::repo_config::run_archive(&data_dir, &root, &canonical)?;
                 worktree_scan::remove_with_branch(
                     &root,
                     &canonical,
@@ -292,6 +373,7 @@ impl State {
                     false,
                     delete_branch,
                 )
+                .map_err(|err| err.to_string())
             },
             move |s, result| match result {
                 Ok(()) => {
@@ -370,11 +452,17 @@ impl State {
             .iter()
             .map(|path| crate::persist::ws_key(std::path::Path::new(path)))
             .collect();
+        let data_dir = self.data_dir.clone();
         self.spawn_task(
             format!("Removing {name}"),
             move || {
                 let mut done = 0usize;
                 for (root, canonical, branch) in &work {
+                    if let Err(err) =
+                        lumen_workspace::repo_config::run_archive(&data_dir, root, canonical)
+                    {
+                        return (done, Some(err));
+                    }
                     if let Err(err) = worktree_scan::remove_with_branch(
                         root,
                         canonical,

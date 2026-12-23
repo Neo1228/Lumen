@@ -19,6 +19,7 @@ use crate::view::theme::{
     fg_text, green, muted, over, readable_ink, red, t, yellow,
 };
 use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     blank, fixed_label_semibold, hairline, is_hovered, loading_row, spacer,
@@ -1420,6 +1421,7 @@ fn conversation_right(
                 row()
                     .key(format!("{key_prefix}pr.side_check.{index}"))
                     .role("listitem")
+                    .focusable(true)
                     .label(tr_args(
                         "forge.comment_meta",
                         &[
@@ -1432,6 +1434,7 @@ fn conversation_right(
                     .gap(8.0)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
+                    .hover_wash(state)
                     .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
                     .child(
                         El::text(shown_name, FS_BODY, fg_text())

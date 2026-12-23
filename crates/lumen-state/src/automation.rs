@@ -284,17 +284,19 @@ impl State {
                 )],
             ));
         }
-        if !automation.agent.trim().is_empty() {
-            if !self.launch_agent_cli_with(&automation.agent, None, Some(&automation.prompt)) {
-                return Err(self.status.to_string());
+        self.keeping_route(|state| {
+            let started = if automation.agent.trim().is_empty() {
+                state.new_session();
+                state.send_prompt_text(&automation.prompt)
+            } else {
+                state.launch_agent_cli_with(&automation.agent, None, Some(&automation.prompt))
+            };
+            if started {
+                Ok(())
+            } else {
+                Err(state.status.to_string())
             }
-        } else {
-            self.new_session();
-            if !self.send_prompt_text(&automation.prompt) {
-                return Err(self.status.to_string());
-            }
-        }
-        Ok(())
+        })
     }
 
     /// Watch launched runs: once the agent that was seen working goes quiet, record the run as
@@ -464,7 +466,9 @@ impl State {
     fn list_automations(&mut self) {
         let mut out = Vec::new();
         if self.automations.items.is_empty() {
-            out.push("No automations. Add: /automate add <name> --schedule @daily --workspace <dir> --prompt <text>".to_owned());
+            out.push(crate::i18n::tr(
+                "korean.msg.no_automations_add_automate_add_name_sch",
+            ));
         }
         for item in &self.automations.items {
             out.push(format!(
@@ -595,7 +599,7 @@ impl State {
             })
             .collect();
         let text = if lines.is_empty() {
-            "No automation runs.".to_owned()
+            crate::i18n::tr("korean.msg.no_automation_runs")
         } else {
             lines.join("\n")
         };

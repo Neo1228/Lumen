@@ -158,6 +158,7 @@ struct SshSession {
     pty_size: Option<PtySize>,
     username: String,
     started: bool,
+    stdio: bool,
 }
 
 impl SshSession {
@@ -179,11 +180,13 @@ impl SshSession {
         (self.on_session)(RemoteChannel {
             input: input_rx,
             output: output_tx,
+            stdio: self.stdio,
             username: self.username.clone(),
             pty_size: self.pty_size,
             resize: resize_rx,
         });
         let handle = session.handle();
+        let stdio = self.stdio;
         tokio::spawn(async move {
             while let Some(bytes) = output_rx.recv().await {
                 if handle.data(channel, bytes).await.is_err() {
@@ -191,6 +194,11 @@ impl SshSession {
                 }
             }
             let _ = handle.eof(channel).await;
+            // A command has an exit status; without the close the client waits for one.
+            if stdio {
+                let _ = handle.exit_status_request(channel, 0).await;
+                let _ = handle.close(channel).await;
+            }
         });
         let _ = session.channel_success(channel);
     }
@@ -270,10 +278,25 @@ impl Handler for SshSession {
     ) -> Result<(), Self::Error> {
         let command = String::from_utf8_lossy(data);
         let trimmed = command.trim();
-        if trimmed.is_empty() || matches!(trimmed, "lumen" | "chat" | "status" | "help") {
+        if trimmed == crate::STDIO_COMMAND {
+            self.stdio = !self.started;
+            self.start_repl(channel, session);
+        } else if trimmed.is_empty() || matches!(trimmed, "lumen" | "chat" | "status" | "help") {
             self.start_repl(channel, session);
         } else {
             let _ = session.channel_failure(channel);
+        }
+        Ok(())
+    }
+
+    async fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        // The line protocol ends with its input; a terminal session keeps running.
+        if self.stdio && self.channel == Some(channel) {
+            self.input = None;
         }
         Ok(())
     }
@@ -403,6 +426,7 @@ pub(crate) async fn accept_loop(
             pty_size: None,
             username: String::new(),
             started: false,
+            stdio: false,
         };
         let config = Arc::clone(&config);
         tokio::spawn(async move {

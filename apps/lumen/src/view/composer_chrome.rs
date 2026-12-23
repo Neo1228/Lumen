@@ -218,13 +218,19 @@ pub(super) fn mode_chip(state: &State) -> El {
     )
 }
 
+/// Width of the pill's effort segment: its word, but never narrower than the 24px press target
+/// a short word such as the Korean one would otherwise leave.
+fn effort_segment_w(effort: &str) -> f32 {
+    (text_width_px(effort, FS_SMALL, true).ceil() + 1.0).max(24.0)
+}
+
 /// Natural width of the model pill for `model` and `effort`.
 pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
     let model_w = text_width_px(model, FS_SMALL, true).ceil() + 1.0;
     let effort_w = if effort.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(effort, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(effort)
     };
     PILL_INSET_PX * 2.0
         + PILL_GLYPH_PX
@@ -235,6 +241,9 @@ pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
         + CHEVRON_PX
 }
 
+/// Narrowest model name the pill keeps room for: enough to tell models apart.
+const MODEL_MIN_PX: f32 = 56.0;
+
 /// `NativeChatSessionOptionPickerTrigger`: `[model] [effort] v` in one `h-6` pill. The model
 /// and the effort part both open the one combined popover (models, search, effort slider).
 pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w: f32) -> El {
@@ -244,14 +253,15 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     let raw_effort_w = if effort_raw.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(effort_raw, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(effort_raw)
     };
     let effort_shown = if effort_raw.is_empty() {
         String::new()
-    } else if fixed + raw_effort_w + 24.0 <= max_w {
+    } else if fixed + raw_effort_w + MODEL_MIN_PX <= max_w {
         effort_raw.to_owned()
     } else {
-        let budget = (max_w - fixed - PILL_GAP_PX - 24.0).max(0.0);
+        // The effort gives way before the model name shrinks to an initial.
+        let budget = (max_w - fixed - PILL_GAP_PX - MODEL_MIN_PX).max(0.0);
         if budget < 18.0 {
             String::new()
         } else {
@@ -261,7 +271,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     let effort_w = if effort_shown.is_empty() {
         0.0
     } else {
-        PILL_GAP_PX + text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0
+        PILL_GAP_PX + effort_segment_w(&effort_shown)
     };
     let room = (max_w - fixed - effort_w).max(24.0);
     let model = fit_text(model_raw, FS_SMALL, room, true);
@@ -310,7 +320,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 ))
                 .focusable(true)
                 .size(
-                    Size::Fixed(text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0),
+                    Size::Fixed(effort_segment_w(&effort_shown)),
                     Size::Fixed(PILL_H_PX),
                 )
                 .align(Align::Center)
@@ -328,6 +338,35 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
         CHEVRON_PX,
         muted_toolbar(),
     ))
+}
+
+/// The model pill's place with nothing connected: one button that opens the connect step.
+pub(super) fn connect_pill(state: &State, max_w: f32) -> El {
+    let label = fit_text(
+        &tr("onboarding.provider.title"),
+        FS_SMALL,
+        (max_w - 2.0 * PILL_INSET_PX).max(24.0),
+        true,
+    );
+    let width = (text_width_px(&label, FS_SMALL, true).ceil() + 1.0 + 2.0 * PILL_INSET_PX)
+        .min(max_w.max(40.0));
+    row()
+        .key("ctrl.model")
+        .role("button")
+        .label(tr("onboarding.provider.title"))
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(PILL_H_PX))
+        .fill(if is_hovered(state, "ctrl.model") {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .border(composer_border(), 1.0)
+        .radius(RADIUS_MD)
+        .center()
+        .on_press(|s: &mut State| s.open_onboarding())
+        .child(fixed_label_medium(&label, FS_SMALL, fg_body(), 16.0))
 }
 
 /// `NativeChatContextUsageRing`: a 28 px button holding a 16 px progress ring of the context

@@ -204,7 +204,7 @@ impl State {
         self.viewer.as_ref()?;
         let frames = self.viewer_image_animation().map(|anim| anim.frame_count());
         if self.viewer_image_is_png() {
-            let mut note = "PNG image".to_owned();
+            let mut note = crate::i18n::tr("korean.msg.png_image");
             if let Some(count) = frames.filter(|&n| n > 1) {
                 note.push_str(&format!(
                     " · {}×{} · animated · {count} frames",
@@ -450,15 +450,6 @@ impl State {
             return false;
         }
         self.image_wheel_zoom(delta)
-    }
-
-    /// Pinch gesture: `delta` is the magnification delta (positive zooms in).
-    pub fn handle_pinch(&mut self, _x: f32, _y: f32, delta: f32) {
-        if !delta.is_finite() {
-            return;
-        }
-        let factor = (delta.clamp(-4.0, 4.0)).exp();
-        self.image_zoom_by(factor);
     }
 
     /// Toggle the transparency checkerboard behind the picture.

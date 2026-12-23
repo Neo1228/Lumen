@@ -208,11 +208,6 @@ impl State {
         self.nav.board.rows_focus = rows;
     }
 
-    /// Typed prompt text of the board.
-    pub fn board_prompt_text(&self) -> &str {
-        self.nav.board.prompt.text()
-    }
-
     fn board_path_at(&self, index: usize) -> Option<String> {
         self.board_rows().into_iter().nth(index).map(|row| row.path)
     }
@@ -253,7 +248,7 @@ impl State {
     pub fn board_run_prompt_path(&mut self, path: &str) {
         let prompt = self.nav.board.prompt.text().trim().to_owned();
         if prompt.is_empty() {
-            self.nav.board.error = Some("Type a prompt to run".to_owned());
+            self.nav.board.error = Some(crate::i18n::tr("korean.msg.type_a_prompt_to_run"));
             return;
         }
         let target = PathBuf::from(path);

@@ -189,8 +189,9 @@ impl State {
 
     /// The `/keys` listing: one line per action, grouped.
     pub(crate) fn keys_listing(&self) -> String {
-        let mut lines = vec![format!(
-            "Keyboard shortcuts · rebind in Settings > Shortcuts or {KEYBINDINGS_FILE}"
+        let mut lines = vec![crate::i18n::tr_with(
+            "korean.msg.keyboard_shortcuts_rebind_in_settings_ke",
+            &[("KEYBINDINGS_FILE", &KEYBINDINGS_FILE)],
         )];
         for group in self.shortcut_groups() {
             lines.push(String::new());

@@ -97,9 +97,6 @@ macro_rules! ignore_scalars {
         fn visit_unit<E: de::Error>(self) -> Result<$ty, E> {
             Ok($empty)
         }
-        fn visit_none<E: de::Error>(self) -> Result<$ty, E> {
-            Ok($empty)
-        }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<$ty, A::Error> {
             while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
             Ok($empty)

@@ -70,12 +70,13 @@ fn tr(text: &str) -> String {
     })
 }
 
-fn fmt(template: &str, pairs: &[(&str, &str)]) -> String {
-    let mut out = tr(template);
-    for (name, value) in pairs {
-        out = out.replace(&format!("{{{name}}}"), value);
-    }
-    out
+/// The catalog template `id` in the page language with `pairs` filled in.
+fn fmt(id: &str, pairs: &[(&str, &str)]) -> String {
+    let args: Vec<(&str, crate::state::i18n::Arg<'_>)> = pairs
+        .iter()
+        .map(|(name, value)| (*name, crate::state::i18n::Arg::Str(value)))
+        .collect();
+    crate::view::i18n::tr_args(id, &args)
 }
 
 // ---- filters ---------------------------------------------------------------------------

@@ -96,6 +96,12 @@ pub enum ConfirmFocus {
     /// The reference search field of the Edit Details dialog.
     Link,
     DontAsk,
+    /// The emoji button of the Edit Details name field.
+    Emoji,
+    /// The remove button of one linked reference in the Edit Details dialog.
+    Unlink(usize),
+    /// The close button in the corner of the Edit Details dialog.
+    Close,
 }
 
 /// One open confirmation dialog.
@@ -399,29 +405,54 @@ impl OverlayDialogs {
             || self.large_paste.open
             || self.feature_wall.open
     }
-
-    /// True while the export task is allowed to close without a prompt.
-    pub const fn is_destructive_confirm(&self) -> bool {
-        matches!(&self.confirm, Some(c) if c.destructive)
-    }
 }
 
 /// Controls of the open dialog in Tab order.
-fn confirm_focus_order(has_input: bool, has_notes: bool, has_dont_ask: bool) -> Vec<ConfirmFocus> {
+fn confirm_focus_order(
+    has_input: bool,
+    links: Option<&[usize]>,
+    has_dont_ask: bool,
+) -> Vec<ConfirmFocus> {
     let mut order = Vec::with_capacity(5);
     if has_input {
         order.push(ConfirmFocus::Input);
     }
-    if has_notes {
+    if let Some(links) = links {
+        order.push(ConfirmFocus::Emoji);
         order.push(ConfirmFocus::Link);
+        order.extend(links.iter().copied().map(ConfirmFocus::Unlink));
         order.push(ConfirmFocus::Notes);
     }
     order.push(ConfirmFocus::Cancel);
     order.push(ConfirmFocus::Confirm);
+    if links.is_some() {
+        order.push(ConfirmFocus::Close);
+    }
     if has_dont_ask {
         order.push(ConfirmFocus::DontAsk);
     }
     order
+}
+
+/// Tab and Shift+Tab: move to the next or previous control of the open dialog.
+fn move_confirm_focus(confirm: &mut ConfirmState, forward: bool) {
+    // Reviews are listed above issues and tasks.
+    let links = confirm.details.as_ref().map(|details| {
+        let mut links: Vec<usize> = (0..details.links.len()).collect();
+        links.sort_by_key(|&index| !details.links[index].is_review());
+        links
+    });
+    let has_input = confirm.input.is_some();
+    let mut order = confirm_focus_order(has_input, links.as_deref(), confirm.show_dont_ask);
+    if confirm.kind.has_save_all() {
+        order.push(ConfirmFocus::Alt);
+    }
+    let at = order
+        .iter()
+        .position(|focus| *focus == confirm.focus)
+        .unwrap_or(0);
+    let step = if forward { 1 } else { order.len() - 1 };
+    confirm.focus = order[(at + step) % order.len()];
 }
 
 fn fresh_field(text: &str) -> (String, usize) {
@@ -498,11 +529,6 @@ fn edit_confirm_input(input: &mut String, cursor: &mut usize, key: &KeyInput) ->
 
 impl State {
     // ---- modal routing -------------------------------------------------------------
-
-    /// True while one of the product dialogs covers the workspace.
-    pub fn overlay_dialog_open(&self) -> bool {
-        self.overlay_dialogs.any_open() || self.agent_status_consent_pending()
-    }
 
     /// Every product dialog's state, for the view.
     pub fn overlay_dialogs_state(&self) -> &OverlayDialogs {
@@ -598,14 +624,6 @@ impl State {
         false
     }
 
-    /// Horizontal offset of a card during a swipe, for the stack view.
-    pub fn toast_swipe_offset(&self, id: u64) -> f32 {
-        match self.overlay_dialogs.toast_swipe {
-            Some((swiped, start, current)) if swiped == id => current - start,
-            _ => 0.0,
-        }
-    }
-
     /// Toast whose card the pointer is over, from the hovered key (`toast.*.<id>`).
     pub fn hovered_toast(&self) -> Option<u64> {
         let key = self.hovered.as_deref()?;
@@ -626,22 +644,6 @@ impl State {
 
     pub fn close_shortcuts_sheet(&mut self) {
         self.overlay_dialogs.shortcuts.open = false;
-    }
-
-    pub fn toggle_shortcuts_sheet(&mut self) {
-        if self.overlay_dialogs.shortcuts.open {
-            self.close_shortcuts_sheet();
-        } else {
-            self.open_shortcuts_sheet();
-        }
-    }
-
-    pub fn shortcuts_sheet_open(&self) -> bool {
-        self.overlay_dialogs.shortcuts.open
-    }
-
-    pub fn shortcuts_sheet_state(&self) -> &ShortcutsSheet {
-        &self.overlay_dialogs.shortcuts
     }
 
     /// The shortcut groups after the category chip and query filter, for the cheat sheet view.
@@ -678,14 +680,6 @@ impl State {
                 .map(|group| group.title.to_owned()),
         );
         names
-    }
-
-    pub fn shortcuts_sheet_scroll(&self) -> usize {
-        self.overlay_dialogs.shortcuts.scroll
-    }
-
-    pub fn set_shortcuts_sheet_scroll(&mut self, scroll: usize) {
-        self.overlay_dialogs.shortcuts.scroll = scroll;
     }
 
     pub fn set_shortcuts_sheet_category(&mut self, category: usize) {
@@ -780,10 +774,6 @@ impl State {
 
     pub fn whats_new_open(&self) -> bool {
         self.overlay_dialogs.whats_new
-    }
-
-    pub fn whats_new_seen_version(&self) -> &str {
-        &self.overlay_dialogs.persisted.whats_new_seen
     }
 
     fn whats_new_key(&mut self, key: &KeyInput) -> bool {
@@ -1220,7 +1210,7 @@ impl State {
                 details.link_cursor = 0;
                 details.link_error = None;
             }
-            Err(message) => details.link_error = Some(message),
+            Err(message) => details.link_error = Some(crate::error_text::localize(&message)),
         }
     }
 
@@ -1432,8 +1422,6 @@ impl State {
         let Some(confirm) = self.overlay_dialogs.confirm.as_mut() else {
             return false;
         };
-        let has_input = confirm.input.is_some();
-        let has_dont_ask = confirm.show_dont_ask;
         match key {
             KeyInput::Escape
                 if confirm
@@ -1457,21 +1445,7 @@ impl State {
                 return true;
             }
             KeyInput::Tab | KeyInput::BackTab => {
-                let mut order =
-                    confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
-                if confirm.kind.has_save_all() {
-                    order.push(ConfirmFocus::Alt);
-                }
-                let at = order
-                    .iter()
-                    .position(|focus| *focus == confirm.focus)
-                    .unwrap_or(0);
-                let next = if matches!(key, KeyInput::Tab) {
-                    (at + 1) % order.len()
-                } else {
-                    (at + order.len() - 1) % order.len()
-                };
-                confirm.focus = order[next];
+                move_confirm_focus(confirm, matches!(key, KeyInput::Tab));
                 return true;
             }
             _ => {}
@@ -1525,6 +1499,18 @@ impl State {
         let activate_confirm =
             matches!(key, KeyInput::Enter) || matches!(key, KeyInput::Text(text) if text == " ");
         if activate_confirm {
+            match confirm.focus {
+                ConfirmFocus::Emoji => {
+                    self.confirm_toggle_emoji();
+                    return true;
+                }
+                ConfirmFocus::Unlink(index) => {
+                    self.confirm_link_remove(index);
+                    self.confirm_set_focus(ConfirmFocus::Link);
+                    return true;
+                }
+                _ => {}
+            }
             if confirm.focus == ConfirmFocus::Alt {
                 if confirm.kind == ConfirmKind::QuitUnsaved {
                     self.quit_saving_all();
@@ -1579,13 +1565,6 @@ impl State {
         };
     }
 
-    pub fn export_dialog(&self) -> Option<&ExportDialog> {
-        self.overlay_dialogs
-            .export
-            .open
-            .then_some(&self.overlay_dialogs.export)
-    }
-
     pub fn export_cancel(&mut self) {
         self.overlay_dialogs.export.open = false;
     }
@@ -1615,14 +1594,6 @@ impl State {
 
     pub fn close_notification_setup(&mut self) {
         self.overlay_dialogs.notifications.open = false;
-    }
-
-    pub fn notification_card_open(&self) -> bool {
-        self.overlay_dialogs.notifications.open
-    }
-
-    pub fn notification_card_result(&self) -> Option<&str> {
-        self.overlay_dialogs.notifications.result.as_deref()
     }
 
     pub fn notification_toggle(&mut self) {
@@ -1681,14 +1652,6 @@ impl State {
     pub fn large_paste_info(&self) -> (usize, usize) {
         let text = &self.overlay_dialogs.large_paste.text;
         (text.chars().count(), text.lines().count().max(1))
-    }
-
-    pub fn large_paste_open(&self) -> bool {
-        self.overlay_dialogs.large_paste.open
-    }
-
-    pub fn large_paste_focus(&self) -> usize {
-        self.overlay_dialogs.large_paste.focus
     }
 
     pub fn large_paste_cancel(&mut self) {
@@ -1778,14 +1741,6 @@ impl State {
             self.overlay_dialogs.persisted.feature_wall_seen = true;
             self.overlay_dialogs.save();
         }
-    }
-
-    pub fn feature_wall_open(&self) -> bool {
-        self.overlay_dialogs.feature_wall.open
-    }
-
-    pub fn feature_wall_state(&self) -> &FeatureWall {
-        &self.overlay_dialogs.feature_wall
     }
 
     pub fn feature_wall_seen(&self) -> bool {

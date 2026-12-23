@@ -27,7 +27,6 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use gateway::config_problems;
 pub(crate) use gateway::{
     direct_api_base, direct_api_keys, direct_api_models, openai_keys, opengateway_bases,
     opengateway_keys,

@@ -189,42 +189,11 @@ impl State {
         );
     }
 
-    /// Cycle stable -> beta -> stable.
-    pub fn cycle_update_channel(&mut self) {
-        self.set_update_channel(self.updates.settings.channel.other());
-    }
-
     /// Choose what the app may do about updates on its own.
     pub fn set_update_mode(&mut self, mode: Mode) {
         self.updates.settings.mode = mode;
         self.persist_updates();
         self.platform_info("platform.update.mode_set", &[("mode", mode.as_str())]);
-    }
-
-    /// Cycle off -> notify -> download.
-    pub fn cycle_update_mode(&mut self) {
-        let modes = Mode::ALL;
-        let at = modes
-            .iter()
-            .position(|mode| *mode == self.updates.settings.mode)
-            .unwrap_or(0);
-        self.set_update_mode(modes[(at + 1) % modes.len()]);
-    }
-
-    /// Cycle the adoption delay through 0, 1, 3, 7, 14 and 30 days.
-    pub fn cycle_update_delay(&mut self) {
-        let delays = lumen_platform::updater::schedule::DELAYS;
-        let at = delays
-            .iter()
-            .position(|days| *days == self.updates.settings.delay_days)
-            .unwrap_or(0);
-        self.updates.settings.delay_days = delays[(at + 1) % delays.len()];
-        self.persist_updates();
-        let days = self.updates.settings.delay_days.to_string();
-        self.platform_info(
-            "a11y_i18n.plural.platform.update.delay_set",
-            &[("days", &days)],
-        );
     }
 
     /// Set the adoption delay to one of the offered values.

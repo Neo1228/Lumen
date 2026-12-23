@@ -2,7 +2,7 @@
 //! worktrees the workspace list shows. Built-in sources are Claude Code (`.claude/worktrees`) and
 //! GSD (`.gsd-workspaces`) inside a repository; up to 32 custom roots can be added.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 /// Most custom roots.
 pub const MAX_CUSTOM_SOURCES: usize = 32;
@@ -260,13 +260,4 @@ pub fn origin_label(visibility: &Visibility, origin: &Origin) -> String {
             .map_or_else(String::new, |source| source.root.clone()),
         Origin::Other => "Other locations".to_owned(),
     }
-}
-
-/// The folder a built-in source lives in for the repository at `root`.
-#[must_use]
-pub fn built_in_folder(root: &Path, id: &str) -> Option<PathBuf> {
-    BUILT_IN
-        .iter()
-        .find(|source| source.id == id)
-        .map(|source| root.join(source.folder))
 }

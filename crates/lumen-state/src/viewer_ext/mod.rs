@@ -98,9 +98,9 @@ fn launch_default(command: &PlayerCommand) -> Result<(), String> {
         .spawn()
         .map_err(|err| err.to_string())?;
     // Reap the launcher so it never lingers as a zombie; the player itself is detached.
-    std::thread::spawn(move || {
+    std::thread::spawn(crate::i18n::inherit(move || {
         let _ = child.wait();
-    });
+    }));
     Ok(())
 }
 
@@ -200,10 +200,10 @@ impl State {
         match request {
             Request::PdfInfo { path, key } => {
                 self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(move || Outcome::PdfInfo {
+                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfInfo {
                         info: pdf::read_info(&path),
                         key,
-                    }),
+                    })),
                 });
             }
             Request::PdfPage {
@@ -214,20 +214,20 @@ impl State {
             } => {
                 let out = self.viewer_cache_dir("pdf");
                 self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(move || Outcome::PdfPage {
+                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfPage {
                         result: pdf::render(&path, page, dpi, &out, &dirs),
                         key,
                         page,
                         dpi,
-                    }),
+                    })),
                 });
             }
             Request::Media { path, key } => {
                 self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(move || Outcome::Media {
+                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Media {
                         info: media::read_info(&path),
                         key,
-                    }),
+                    })),
                 });
             }
             Request::Mermaid { source } => {
@@ -235,10 +235,10 @@ impl State {
                 let out = self.viewer_cache_dir("mermaid");
                 let sequence = self.tools.ext.mermaid.next_sequence();
                 self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(move || Outcome::Mermaid {
+                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Mermaid {
                         result: mermaid::render(&source, &dirs, &out, sequence),
                         source,
-                    }),
+                    })),
                 });
             }
         }

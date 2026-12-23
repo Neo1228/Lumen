@@ -118,15 +118,6 @@ impl ServiceRecord {
     }
 }
 
-/// Browse (discover) arguments for the same tools.
-#[must_use]
-pub fn browse_args(tool: MdnsTool) -> Vec<String> {
-    match tool {
-        MdnsTool::DnsSd => vec!["-B".to_owned(), SERVICE_TYPE.to_owned(), DOMAIN.to_owned()],
-        MdnsTool::AvahiPublish => vec!["-rt".to_owned(), SERVICE_TYPE.to_owned()],
-    }
-}
-
 fn clean_name(name: &str) -> String {
     let cleaned: String = name
         .chars()

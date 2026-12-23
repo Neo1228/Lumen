@@ -267,7 +267,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut grid = col()
         .key(format!("{kp}bots.picture.grid"))
         .role("radiogroup")
-        .label("Bot picture")
+        .label(tr("Bot picture"))
         .size(Size::Fixed(grid_w), Size::Fixed(grid_h))
         .gap(gap);
     for chunk in (1..=50).collect::<Vec<_>>().chunks(per_row) {
@@ -276,38 +276,40 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             let selected = current_blob == number;
             let key = format!("{kp}bots.blob.{number}");
             let hovered = is_hovered(state, &key);
-            let mut button =
-                crate::view::widgets::press::Pressable::new(key, format!("Blob {number}"))
-                    .rest(if selected || hovered {
-                        fg_u8(ALPHA_SOFT)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .role("radio")
-                            .checked(selected)
-                            .size(Size::Fixed(cell), Size::Fixed(cell))
-                            .radius(RADIUS_MD)
-                            .border(
-                                if selected {
-                                    t().ring
-                                } else {
-                                    Color::TRANSPARENT
-                                },
-                                if selected { 2.0 } else { 0.0 },
-                            )
-                            .center()
-                            .child(crate::view::widgets::blob::blob_avatar_with(
-                                &bot.id,
-                                &format!("blob:{number:02}"),
-                                &format!("Blob {number}"),
-                                20.0,
-                            )),
-                        move |s: &mut State| {
-                            s.bots_set_blob_avatar(number);
+            let mut button = crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("korean.bots.blob", &[("number", Arg::Usize(number))]),
+            )
+            .rest(if selected || hovered {
+                fg_u8(ALPHA_SOFT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .role("radio")
+                    .checked(selected)
+                    .size(Size::Fixed(cell), Size::Fixed(cell))
+                    .radius(RADIUS_MD)
+                    .border(
+                        if selected {
+                            t().ring
+                        } else {
+                            Color::TRANSPARENT
                         },
-                    );
+                        if selected { 2.0 } else { 0.0 },
+                    )
+                    .center()
+                    .child(crate::view::widgets::blob::blob_avatar_with(
+                        &bot.id,
+                        &format!("blob:{number:02}"),
+                        &tr_args("korean.bots.blob", &[("number", Arg::Usize(number))]),
+                        20.0,
+                    )),
+                move |s: &mut State| {
+                    s.bots_set_blob_avatar(number);
+                },
+            );
             if hovered {
                 button = button.fill(fg_u8(ALPHA_SOFT));
             }
@@ -317,8 +319,8 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     rows.push(settings_action_row(
         cols,
-        "Bot picture",
-        "Pick a blob character; each bot starts with one chosen from its id.",
+        &crate::view::i18n::tr("korean.bots.bot_picture"),
+        &crate::view::i18n::tr("korean.bots.pick_a_blob_character_each_bot_starts_with_one_c"),
         vec![grid],
     ));
     rows.push(settings_switch_row(
@@ -373,7 +375,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows.push(settings_action_row(
         cols,
         "Home chat",
-        "Open or continue this bot’s chat as a Lumen chat session.",
+        &crate::view::i18n::tr("korean.bots.open_or_continue_this_bot_s_chat_as_a_lumen_chat"),
         vec![named_button(
             state,
             kp,
@@ -688,7 +690,7 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
     rows.push(settings_action_row(
         cols,
         "Open memory file",
-        "MEMORY.md in the bot’s folder.",
+        &crate::view::i18n::tr("korean.bots.memory_md_in_the_bot_s_folder"),
         vec![
             action_button(state, kp, "bots.memory.tidy", "Remove duplicates", |s| {
                 s.bots_memory_tidy()
@@ -697,7 +699,7 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
                 state,
                 kp,
                 "bots.memory.tidy_model",
-                "Tidy with model",
+                &crate::view::i18n::tr("korean.bots.tidy_with_model"),
                 |s| s.bots_memory_tidy_model(),
             ),
             action_button(state, kp, "bots.memory.open", "Open memory file", |s| {
@@ -711,7 +713,7 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
 fn connector_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(
         "Connectors",
-        "Chat services the bot listens on. Tokens are stored apart from the bot’s files.",
+        &crate::view::i18n::tr("korean.bots.chat_services_the_bot_listens_on_tokens_are_stor"),
     )];
     for kind in ConnectorKind::ALL {
         let config = bot.connector(kind);
@@ -779,7 +781,7 @@ fn connector_form(
         } else if lark && index == 0 {
             "From Credentials & Basic Info in the developer console. Turn on the bot and the event \"Receive messages\" with the long connection."
         } else {
-            "Paste it here. It is stored apart from the bot’s files."
+            &crate::view::i18n::tr("korean.bots.paste_it_here_it_is_stored_apart_from_the_bot_s")
         };
         rows.push(settings_action_row(
             cols,
@@ -802,7 +804,7 @@ fn connector_form(
         rows.push(settings_action_row(
             cols,
             "Create Slack app",
-            "Paste a configuration token (xoxe-) above, then create the app from the bot’s manifest. Open the install link, then paste the bot token and app token.",
+            &crate::view::i18n::tr("korean.bots.paste_a_configuration_token_xoxe_above_then_crea"),
             vec![action_button(
                 state,
                 kp,
@@ -854,7 +856,10 @@ fn connector_form(
     {
         rows.push(settings_info_row(
             "Telegram pairing code",
-            format!("{code} · send it to the bot in a Telegram private chat to claim it"),
+            tr_args(
+                "korean.bots.send_it_to_the_bot_in_a_telegram_private_chat_to",
+                &[("code", Arg::Str(&code))],
+            ),
         ));
     }
     let ready = kind
@@ -991,7 +996,7 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
             state,
             kp,
             SettingsField::BotPrompt,
-            "Summarise yesterday’s pull requests",
+            &crate::view::i18n::tr("korean.bots.summarise_yesterday_s_pull_requests"),
             field_w,
         )],
     ));
@@ -1209,7 +1214,7 @@ fn tool_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<E
     rows.push(settings_action_row(
         cols,
         "MCP servers",
-        "Comma-separated names from the bot’s mcp.json. Empty uses every configured server.",
+        &crate::view::i18n::tr("korean.bots.comma_separated_names_from_the_bot_s_mcp_json_em"),
         vec![text_field(
             state,
             kp,
@@ -1251,7 +1256,7 @@ fn pr_watch_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
         settings_action_row(
             cols,
             "Token",
-            "Saved apart from the bot’s files. Leave empty for public repositories.",
+            &crate::view::i18n::tr("korean.bots.saved_apart_from_the_bot_s_files_leave_empty_for"),
             vec![text_field(
                 state,
                 kp,
@@ -1266,7 +1271,7 @@ fn pr_watch_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
 fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(
         "Webhooks",
-        "Signed deliveries from GitHub or Linear start the bot. Point the provider at the companion server’s webhook address.",
+        &crate::view::i18n::tr("korean.bots.signed_deliveries_from_github_or_linear_start_th"),
     )];
     for hook in &bot.webhooks {
         let id = hook.id.clone();
@@ -1303,7 +1308,7 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
     rows.push(settings_action_row(
         cols,
         "Signing secret",
-        "At least 8 characters. Stored apart from the bot’s files.",
+        &crate::view::i18n::tr("korean.bots.at_least_8_characters_stored_apart_from_the_bot"),
         vec![text_field(
             state,
             kp,
@@ -1322,7 +1327,10 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                 kp,
                 "bots.webhook.add.github",
                 "GitHub",
-                Some(format!("{} GitHub webhook", tr("Add"))),
+                Some(tr_args(
+                    "korean.settings.github_webhook",
+                    &[("action", Arg::Str(&tr("Add")))],
+                )),
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::GitHub),
             ),
@@ -1331,7 +1339,10 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                 kp,
                 "bots.webhook.add.linear",
                 "Linear",
-                Some(format!("{} Linear webhook", tr("Add"))),
+                Some(tr_args(
+                    "korean.settings.linear_webhook",
+                    &[("action", Arg::Str(&tr("Add")))],
+                )),
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::Linear),
             ),

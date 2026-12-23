@@ -7,6 +7,9 @@ target/
 *.trace
 node_modules/
 
+# Pixel hashes depend on the local GPU and fonts; record your own with scripts/regression_gate.sh
+/tests/pixel-gate-baseline.txt
+
 # Scene fixtures written next to the current directory
 /scene-workspace/
 

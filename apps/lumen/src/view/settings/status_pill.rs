@@ -34,29 +34,37 @@ pub(in crate::view) fn settings_status_pill(
         false,
     );
     let text_w = crate::view::text::text_width_px(&text, FS_BODY, false) + 1.0;
-    let w = text_w + 32.0;
+    let open = crate::view::settings::fields::open_pane_button(
+        state,
+        "settings.status.open_pane",
+        state.status(),
+        24.0,
+    );
+    let w = text_w + 32.0 + open.as_ref().map_or(0.0, |(_, button_w)| button_w + 8.0);
     let error = kind.is_error();
-    Some(
-        row()
-            .key("settings.status")
-            .role("status")
-            .label(state.status().to_owned())
-            .size(Size::Fixed(w), Size::Fixed(PILL_H))
-            .absolute(width - w - BOTTOM_GAP, top + height - PILL_H - BOTTOM_GAP)
-            .fill(t().popover)
-            .border(if error { red() } else { t().border }, 1.0)
-            .radius(RADIUS_MD)
-            .padding(Edges::xy(16.0, 0.0))
-            .align(Align::Center)
-            .child(fixed_label(
-                &text,
-                FS_BODY,
-                if error { red() } else { fg_text() },
-                20.0,
-            ))
-            .enter(crate::view::widgets::enter::popover(
-                "settings.status",
-                crate::view::widgets::enter::Side::Top,
-            )),
-    )
+    let mut pill = row()
+        .key("settings.status")
+        .role("status")
+        .label(state.status().to_owned())
+        .size(Size::Fixed(w), Size::Fixed(PILL_H))
+        .absolute(width - w - BOTTOM_GAP, top + height - PILL_H - BOTTOM_GAP)
+        .fill(t().popover)
+        .border(if error { red() } else { t().border }, 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(16.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label(
+            &text,
+            FS_BODY,
+            if error { red() } else { fg_text() },
+            20.0,
+        ));
+    if let Some((button, _)) = open {
+        pill = pill.child(button);
+    }
+    Some(pill.enter(crate::view::widgets::enter::popover(
+        "settings.status",
+        crate::view::widgets::enter::Side::Top,
+    )))
 }

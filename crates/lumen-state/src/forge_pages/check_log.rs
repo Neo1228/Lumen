@@ -43,7 +43,7 @@ impl State {
         log.loading = false;
         match result {
             Ok(text) => log.lines = text.lines().map(clean_line).collect(),
-            Err(err) => log.error = Some(err),
+            Err(err) => log.error = Some(crate::error_text::localize(&err)),
         }
     }
 

@@ -3,7 +3,6 @@
 //! with Lumen's local-first targets.
 
 use crate::icons::AppIcon;
-use crate::state::SettingsPane;
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
@@ -39,7 +38,10 @@ fn link_row(
         kp,
         &format!("sharing.link.{index}.copy"),
         "Copy",
-        format!("Copy link for {}", link.name),
+        crate::view::i18n::tr_args(
+            "korean.settings.copy_link_for",
+            &[("name", crate::state::i18n::Arg::Str(&link.name))],
+        ),
         move |s| {
             s.sharing_copy_link(&copy_id);
         },
@@ -57,7 +59,10 @@ fn link_row(
             } else {
                 "Revoke"
             },
-            format!("Revoke link for {}", link.name),
+            crate::view::i18n::tr_args(
+                "korean.settings.revoke_link_for",
+                &[("name", crate::state::i18n::Arg::Str(&link.name))],
+            ),
             move |s| {
                 if s.settings_confirm(crate::state::Confirm::ShareRevoke(revoke_id.clone())) {
                     s.sharing_revoke(&revoke_id);
@@ -124,53 +129,6 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 &format!("{kp}settings.share.show_button"),
                 State::set_show_artifacts_button,
             ),
-        ),
-        anchored(
-            state,
-            kp,
-            "share-signin",
-            if signed_in {
-                settings_action_row(
-                    cols,
-                    "settings_a.account_signin.signed_in",
-                    "settings_a.account_signin.signed_desc",
-                    vec![action_button(
-                        state,
-                        kp,
-                        "sharing.signout",
-                        "Sign out",
-                        |s| {
-                            s.set_share_signed_in(false);
-                        },
-                    )],
-                )
-            } else {
-                settings_action_row(
-                    cols,
-                    "settings_a.account_signin.share_title",
-                    "settings_a.account_signin.share_desc",
-                    vec![
-                        action_button(
-                            state,
-                            kp,
-                            "sharing.signin",
-                            "settings_a.account_signin.sign_in",
-                            |s| {
-                                s.set_share_signed_in(true);
-                            },
-                        ),
-                        action_button(
-                            state,
-                            kp,
-                            "sharing.open_account",
-                            "settings_a.account_signin.open_account",
-                            |s| {
-                                s.show_settings_pane(SettingsPane::Accounts);
-                            },
-                        ),
-                    ],
-                )
-            },
         ),
         settings_group_marker_desc(
             "How to use Artifacts",
@@ -306,10 +264,16 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     rows.push(settings_action_row(
         cols,
         "Share session or artifact",
-        "Session export dialog and the Artifacts preview carry a Share button. Settings → Skills imports skills from a link or bundle.",
-        vec![action_button(state, kp, "sharing.import", "Import skills", |s| {
-            s.skills_import_open("");
-        })],
+        "settings_a.ia.share_import",
+        vec![action_button(
+            state,
+            kp,
+            "sharing.import",
+            "Import skills",
+            |s| {
+                s.skills_import_open("");
+            },
+        )],
     ));
     rows
 }

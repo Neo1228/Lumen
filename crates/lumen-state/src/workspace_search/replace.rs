@@ -140,25 +140,31 @@ fn run_apply(
             break;
         }
         let Some(full) = resolve_file(&root, &path) else {
-            outcome.errors.push(format!(
-                "Skipped {path} (outside workspace, secret or unreadable)"
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.skipped_outside_workspace_secret_or_unre",
+                &[("path", &path)],
             ));
             continue;
         };
         let Ok(meta) = fs::metadata(&full) else {
-            outcome.errors.push(format!("Cannot inspect {path}"));
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.cannot_inspect",
+                &[("path", &path)],
+            ));
             continue;
         };
         if meta.len() > MAX_FILE_BYTES {
-            outcome
-                .errors
-                .push(format!("Skipped {path} (larger than 5 MB)"));
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.skipped_larger_than_5_mb",
+                &[("path", &path)],
+            ));
             continue;
         }
         let Ok(text) = fs::read_to_string(&full) else {
-            outcome
-                .errors
-                .push(format!("Skipped {path} (not UTF-8 text)"));
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.skipped_not_utf_8_text",
+                &[("path", &path)],
+            ));
             continue;
         };
         if !outcome.changed.is_empty()
@@ -199,7 +205,10 @@ fn run_apply(
             continue;
         }
         if lumen_core::fsutil::write_atomic(&full, new_text.as_bytes()).is_err() {
-            outcome.errors.push(format!("Cannot write {path}"));
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.cannot_write",
+                &[("path", &path)],
+            ));
             continue;
         }
         checkpoint_bytes = checkpoint_bytes.saturating_add(text.len());
@@ -214,14 +223,17 @@ fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
     let mut outcome = ReplaceOutcome::empty();
     for file in files {
         let Some(full) = resolve_file(&root, &file.path) else {
-            outcome.errors.push(format!(
-                "Skipped {} (outside workspace, secret or unreadable)",
-                file.path
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.skipped_outside_workspace_secret_or_unre_2",
+                &[("a1", &file.path)],
             ));
             continue;
         };
         if lumen_core::fsutil::write_atomic(&full, file.before.as_bytes()).is_err() {
-            outcome.errors.push(format!("Cannot write {}", file.path));
+            outcome.errors.push(crate::i18n::tr_with(
+                "korean.msg.cannot_write_2",
+                &[("a1", &file.path)],
+            ));
             continue;
         }
         outcome.restored += 1;
@@ -291,7 +303,7 @@ impl State {
         let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let files = checkpoint.files.clone();
         self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(move || run_undo(root, files)),
+            job: Job::spawn(crate::i18n::inherit(move || run_undo(root, files))),
             kind: ReplaceKind::Undo,
         });
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.restoring_files"));
@@ -331,7 +343,9 @@ impl State {
             ReplaceTarget::Paths(_) => self.search_panel.match_count(),
         };
         self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(move || run_apply(root, options, target, replacement)),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                run_apply(root, options, target, replacement)
+            })),
             kind: ReplaceKind::Apply,
         });
         self.status = StatusMessage::info(crate::i18n::tr_args(

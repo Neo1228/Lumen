@@ -44,10 +44,7 @@ fn summarizable(msg: &Msg) -> bool {
     if msg.error {
         return false;
     }
-    if msg
-        .text
-        .starts_with(crate::chat_context::CONTEXT_MARKER_PREFIX)
-    {
+    if crate::chat_context::is_context_marker(msg) {
         return false;
     }
     !msg.text.trim().is_empty() || !msg.tools.is_empty()

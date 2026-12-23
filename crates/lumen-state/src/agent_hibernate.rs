@@ -516,21 +516,4 @@ impl State {
     pub fn set_hibernate_idle_minutes(&mut self, minutes: u32) {
         self.edit_pane_prefs(|p| p.hibernate_idle_minutes = minutes.clamp(1, 1_440));
     }
-
-    /// Step the idle window through the offered values (5 minutes to 4 hours).
-    pub fn step_hibernate_idle(&mut self, up: bool) {
-        const STEPS: [u32; 9] = [1, 5, 10, 15, 30, 60, 120, 240, 1_440];
-        self.edit_pane_prefs(|p| {
-            let at = STEPS
-                .iter()
-                .position(|&m| m >= p.hibernate_idle_minutes)
-                .unwrap_or(STEPS.len() - 1);
-            let next = if up {
-                (at + 1).min(STEPS.len() - 1)
-            } else {
-                at.saturating_sub(1)
-            };
-            p.hibernate_idle_minutes = STEPS[next];
-        });
-    }
 }

@@ -4,32 +4,22 @@
 //! [`SCENES`] and write the `impl State` helper below the table.
 
 use super::super::SceneBuilder;
-use crate::{AgentSurface, OnboardingStep, State};
+use crate::{OnboardingStep, State};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
-    ("onboarding-language", |state| {
-        state.scene_onboarding_step(OnboardingStep::Language);
+    ("onboarding-folder", |state| {
+        state.scene_onboarding_step(OnboardingStep::Folder);
     }),
-    ("onboarding-theme", |state| {
-        state.scene_onboarding_step(OnboardingStep::Theme);
+    ("onboarding-approval", |state| {
+        state.scene_onboarding_step(OnboardingStep::Approval);
     }),
-    ("onboarding-notifications", |state| {
-        state.scene_onboarding_step(OnboardingStep::Notifications);
-    }),
-    ("onboarding-integrations", |state| {
-        state.scene_onboarding_step(OnboardingStep::Integrations);
-    }),
-    ("onboarding-surface", |state| {
-        state.set_agent_default_surface(AgentSurface::Chat);
-        state.scene_onboarding_step(OnboardingStep::AgentSurface);
-    }),
-    ("onboarding-theme-ko", |state| {
+    ("onboarding-folder-ko", |state| {
         state.set_language(crate::Lang::Ko);
-        state.scene_onboarding_step(OnboardingStep::Theme);
+        state.scene_onboarding_step(OnboardingStep::Folder);
     }),
-    ("onboarding-surface-ko", |state| {
+    ("onboarding-approval-ko", |state| {
         state.set_language(crate::Lang::Ko);
-        state.scene_onboarding_step(OnboardingStep::AgentSurface);
+        state.scene_onboarding_step(OnboardingStep::Approval);
     }),
     ("home-landing", |state| state.scene_home_landing()),
 ];

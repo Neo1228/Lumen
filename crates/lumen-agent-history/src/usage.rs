@@ -97,17 +97,6 @@ pub struct UsageReport {
     pub providers: Vec<ProviderUsage>,
 }
 
-/// Scan opted-in sources and roll up usage.
-pub fn scan_usage(home: &Path, prefs: &SourcePrefs, limits: &ScanLimits) -> UsageReport {
-    let mut events = Vec::new();
-    for source in Source::ALL {
-        if prefs.allows(source) {
-            events.extend(scan_source_usage(home, source, limits));
-        }
-    }
-    rollup(&events)
-}
-
 /// Scan one source regardless of preferences.
 pub fn scan_source_usage(home: &Path, source: Source, limits: &ScanLimits) -> Vec<UsageEvent> {
     match source {

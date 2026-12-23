@@ -83,13 +83,23 @@ fn search_lists_results_and_opening_one_scrolls_to_its_row() {
 fn every_pane_and_searchable_title_has_a_korean_entry() {
     for pane in SettingsPane::ALL {
         assert!(ko(pane.title()).is_some(), "pane {}", pane.title());
-        if let Some(title) = pane.group().title() {
-            assert!(ko(title).is_some(), "group {title}");
-        }
+        let title = pane.group().title();
+        assert!(ko(title).is_some(), "group {title}");
     }
     for entry in SETTINGS_ENTRIES.iter() {
         assert!(ko(entry.title).is_some(), "entry {}", entry.title);
     }
+}
+
+#[test]
+fn a_message_naming_a_pane_offers_a_button_that_opens_it() {
+    let (_dir, mut state) = fresh("pane-reference");
+    state.show_settings_pane(SettingsPane::General);
+    state.settings_show_note("Turn it on in Settings > Terminal");
+    state.handle_resize(1512.0, 900.0);
+    let mut runtime = runtime_at(state, 1512.0, 900.0);
+    click(&mut runtime, "settings.status.open_pane");
+    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
 }
 
 #[test]
@@ -303,4 +313,22 @@ fn shortcuts_filter_chips_and_find_box_narrow_the_list() {
             .tree_text()
             .contains("No shortcuts match those filters.")
     );
+}
+
+#[test]
+fn every_route_keeps_the_rail_with_exactly_one_current_button() {
+    for kind in crate::state::PageKind::ALL {
+        let (_dir, mut state) = fresh(&format!("route-rail-{}", kind.key()));
+        state.open_page(kind);
+        let runtime = runtime_at(state, 1512.0, 948.0);
+        let current: Vec<&str> = runtime
+            .scene()
+            .hits
+            .iter()
+            .filter(|hit| hit.access.as_ref().is_some_and(|access| access.current))
+            .filter_map(|hit| hit.key.as_deref())
+            .filter(|key| key.starts_with("rail."))
+            .collect();
+        assert_eq!(current.len(), 1, "{kind:?}: {current:?}");
+    }
 }

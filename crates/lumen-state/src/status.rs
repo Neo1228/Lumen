@@ -78,6 +78,12 @@ impl StatusKind {
     }
 }
 
+/// A failure line in the UI language (see [`crate::error_text`]).
+fn localized(text: Cow<'static, str>) -> Cow<'static, str> {
+    let shown = crate::error_text::localize(&text);
+    if shown == text { text } else { shown.into() }
+}
+
 /// The status line plus what it means.
 ///
 /// Text is a `Cow` so the many literal statuses ("Ready", "Saved", …) never allocate and
@@ -126,12 +132,12 @@ impl StatusMessage {
 
     /// A failure the user can act on.
     pub fn error(text: impl Into<Cow<'static, str>>) -> Self {
-        Self::new(StatusKind::Error, text)
+        Self::new(StatusKind::Error, localized(text.into()))
     }
 
     /// The session store could not be written.
     pub fn save_failed(text: impl Into<Cow<'static, str>>) -> Self {
-        Self::new(StatusKind::SaveFailed, text)
+        Self::new(StatusKind::SaveFailed, localized(text.into()))
     }
 
     /// What this line means.

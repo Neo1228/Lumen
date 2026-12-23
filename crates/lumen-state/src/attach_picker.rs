@@ -91,9 +91,9 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-attach-picker".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = tx.send(run_chooser(command));
-            });
+            }));
         if spawned.is_err() {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));

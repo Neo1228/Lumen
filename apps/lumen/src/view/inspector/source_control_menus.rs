@@ -37,6 +37,7 @@ fn scrim(width: f32, height: f32) -> El {
     row()
         .key("scm.menu.scrim")
         .role("presentation")
+        .label(tr("shell.popovers.close_menu"))
         .size(Size::Fixed(width), Size::Fixed(height))
         .on_press(|s: &mut State| s.scm_close_menu())
         .absolute(0.0, 0.0)
@@ -58,7 +59,9 @@ fn menu_label(action: ScmAction, fallback: &'static str) -> String {
         ScmAction::UndoCommit => tr("git.menu.undo"),
         ScmAction::RebaseBase => tr("git.menu.rebase"),
         ScmAction::CreatePr => tr("git.menu.pr"),
-        _ => fallback.to_owned(),
+        ScmAction::ForkSync => tr("git.menu.fork_sync"),
+        ScmAction::UpdateSubmodules => tr("git.menu.submodules"),
+        _ => crate::state::i18n::tr_source(fallback),
     }
 }
 
@@ -146,7 +149,13 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
 /// The scope row's overflow menu: History, Stashes, Branches, the base ref picker and refresh.
 pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
     let w = MENU_W.min(width - 16.0);
-    let entries: [(&'static str, &'static str, &'static str, u8); 5] = [
+    let entries: [(&'static str, &'static str, &'static str, u8); 6] = [
+        (
+            "all",
+            "editor_files.diff.show_all_files",
+            "scm.overflow.all",
+            0,
+        ),
         ("history", "git.view.history", "scm.overflow.history", 0),
         ("stashes", "git.view.stashes", "scm.overflow.stashes", 0),
         ("branches", "git.view.branches", "scm.overflow.branches", 0),
@@ -192,6 +201,10 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
                             .size(Size::Fixed(label_w), Size::Fixed(16.0)),
                     ),
                 move |s: &mut State| match suffix {
+                    "all" => {
+                        s.scm_close_menu();
+                        s.diff_show_all();
+                    }
                     "history" => s.scm_set_view(ScmView::History),
                     "stashes" => s.scm_set_view(ScmView::Stashes),
                     "branches" => s.scm_set_view(ScmView::Branches),
@@ -517,6 +530,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
             "scm.dconfirm.scrim"
         })
         .role("presentation")
+        .label(title_shown.clone())
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
         .fill(crate::view::brand::black(SCRIM_ALPHA))

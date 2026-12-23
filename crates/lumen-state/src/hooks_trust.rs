@@ -36,18 +36,20 @@ impl State {
         match rest.trim() {
             "" | "status" => match hooks::pending_trust(&self.data_dir, &self.cwd) {
                 Some(pending) => self.push_system(pending_note(&pending)),
-                None => self.push_system(
-                    "No workspace hooks are waiting for approval. /hooks untrust withdraws trust.",
-                ),
+                None => self.push_system(crate::i18n::tr(
+                    "korean.msg.no_workspace_hooks_are_waiting_for_appro",
+                )),
             },
             "trust" => match hooks::pending_trust(&self.data_dir, &self.cwd) {
-                None => self.push_system("There are no workspace hooks to trust."),
+                None => self.push_system(crate::i18n::tr(
+                    "korean.msg.there_are_no_workspace_hooks_to_trust",
+                )),
                 Some(pending) => match hooks::trust(&self.data_dir, &pending) {
                     Ok(()) => {
                         self.hooks_announced = None;
-                        self.push_system(format!(
-                            "Trusted the hooks in {}. They run on the events they name.",
-                            pending.workspace.display()
+                        self.push_system(crate::i18n::tr_with(
+                            "korean.msg.trusted_the_hooks_in_they_run_on_the_eve",
+                            &[("a1", &pending.workspace.display())],
                         ));
                     }
                     Err(err) => {
@@ -64,7 +66,9 @@ impl State {
             "untrust" => match hooks::untrust(&self.data_dir, &self.cwd) {
                 Ok(()) => {
                     self.hooks_announced = None;
-                    self.push_system("Workspace hooks are no longer trusted.");
+                    self.push_system(crate::i18n::tr(
+                        "korean.msg.workspace_hooks_are_no_longer_trusted",
+                    ));
                 }
                 Err(err) => {
                     self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -88,34 +92,54 @@ impl State {
         match sub {
             "status" => match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
                 Some(pending) => self.push_system(mcp_note(&pending)),
-                None => self.push_system(
-                    "No workspace MCP servers are waiting for approval. /mcp untrust withdraws trust.",
-                ),
+                None => self.push_system(crate::i18n::tr(
+                    "korean.msg.no_workspace_mcp_servers_are_waiting_for",
+                )),
             },
             "trust" => match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
-                None => self.push_system("There is no workspace MCP configuration to trust."),
-                Some(pending) => match lumen_provider::trust_workspace_mcp_in(&self.data_dir, &pending) {
+                None => self.push_system(crate::i18n::tr(
+                    "korean.msg.there_is_no_workspace_mcp_configuration",
+                )),
+                Some(pending) => {
+                    match lumen_provider::trust_workspace_mcp_in(&self.data_dir, &pending) {
+                        Ok(()) => {
+                            self.mcp_announced = None;
+                            self.push_system(crate::i18n::tr_with(
+                                "korean.msg.trusted_the_mcp_servers_in_they_start_wh",
+                                &[("a1", &pending.workspace.display())],
+                            ));
+                        }
+                        Err(err) => {
+                            self.status = StatusMessage::error(crate::i18n::tr_args(
+                                "state.msg.could_not_trust_the_mcp_servers_err",
+                                &[(
+                                    "err",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                                )],
+                            ));
+                        }
+                    }
+                }
+            },
+            "untrust" => {
+                match lumen_provider::untrust_workspace_mcp_in(&self.data_dir, &self.cwd) {
                     Ok(()) => {
                         self.mcp_announced = None;
-                        self.push_system(format!(
-                            "Trusted the MCP servers in {}. They start when a tool needs them.",
-                            pending.workspace.display()
+                        self.push_system(crate::i18n::tr(
+                            "korean.msg.workspace_mcp_servers_are_no_longer_trus",
                         ));
                     }
                     Err(err) => {
-                        self.status = StatusMessage::error(crate::i18n::tr_args("state.msg.could_not_trust_the_mcp_servers_err", &[("err", crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)))]));
+                        self.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.could_not_withdraw_trust_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
                     }
-                },
-            },
-            "untrust" => match lumen_provider::untrust_workspace_mcp_in(&self.data_dir, &self.cwd) {
-                Ok(()) => {
-                    self.mcp_announced = None;
-                    self.push_system("Workspace MCP servers are no longer trusted.");
                 }
-                Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args("state.msg.could_not_withdraw_trust_err", &[("err", crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)))]));
-                }
-            },
+            }
             _ => self.push_system("Usage: /mcp [status|trust|untrust]"),
         }
     }
@@ -137,11 +161,11 @@ impl State {
 }
 
 fn mcp_note(pending: &lumen_common::trust::Pending) -> String {
-    let mut note = String::from(if pending.changed {
-        "The MCP servers in this workspace changed since you trusted them and will not start until you approve them again:"
+    let mut note = if pending.changed {
+        crate::i18n::tr("korean.msg.the_mcp_servers_in_this_workspace_change")
     } else {
-        "This workspace defines MCP servers (commands Lumen would start) and they will not start until you approve them:"
-    });
+        crate::i18n::tr("korean.msg.this_workspace_defines_mcp_servers_comma")
+    };
     for (path, text) in &pending.files {
         note.push_str(&format!(
             "\n\n{}\n{}",
@@ -149,16 +173,18 @@ fn mcp_note(pending: &lumen_common::trust::Pending) -> String {
             truncate_output(text.trim(), SHOWN_CHARS)
         ));
     }
-    note.push_str("\n\nRun /mcp trust to allow them, or ignore this to keep them off.");
+    note.push_str(&crate::i18n::tr_source(
+        "\n\nRun /mcp trust to allow them, or ignore this to keep them off.",
+    ));
     note
 }
 
 fn pending_note(pending: &lumen_common::trust::Pending) -> String {
-    let mut note = String::from(if pending.changed {
-        "The hooks in this workspace changed since you trusted them and will not run until you approve them again:"
+    let mut note = if pending.changed {
+        crate::i18n::tr("korean.msg.the_hooks_in_this_workspace_changed_sinc")
     } else {
-        "This workspace defines hooks (commands that run on app events) and they will not run until you approve them:"
-    });
+        crate::i18n::tr("korean.msg.this_workspace_defines_hooks_commands_th")
+    };
     for (path, text) in &pending.files {
         note.push_str(&format!(
             "\n\n{}\n{}",
@@ -166,6 +192,8 @@ fn pending_note(pending: &lumen_common::trust::Pending) -> String {
             truncate_output(text.trim(), SHOWN_CHARS)
         ));
     }
-    note.push_str("\n\nRun /hooks trust to allow them, or ignore this to keep them off.");
+    note.push_str(&crate::i18n::tr_source(
+        "\n\nRun /hooks trust to allow them, or ignore this to keep them off.",
+    ));
     note
 }

@@ -226,13 +226,13 @@ impl State {
                     .edit_buffer(|field| field.copy().map(str::to_owned))
                     .flatten();
                 let (text, what) = match selected {
-                    Some(text) => (text, "editor selection"),
+                    Some(text) => (text, crate::i18n::tr("korean.msg.editor_selection")),
                     None => (
                         self.editor
                             .as_ref()
                             .map(|e| e.text.clone())
                             .unwrap_or_default(),
-                        "editor buffer",
+                        crate::i18n::tr("korean.msg.editor_buffer"),
                     ),
                 };
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {

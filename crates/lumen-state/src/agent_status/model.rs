@@ -62,11 +62,6 @@ pub enum AgentOutcome {
 }
 
 impl AgentOutcome {
-    /// Faults outrank combined state as news; cancellation/supersession marks wait for done.
-    pub const fn ends_uncleanly(self) -> bool {
-        !matches!(self, Self::Success)
-    }
-
     /// Intentional Stop/replacement is not news.
     pub const fn ended_on_purpose(self) -> bool {
         matches!(self, Self::Cancellation | Self::Superseded)
@@ -129,19 +124,6 @@ impl StatusPayload {
             agent_type: Some(agent_type.to_owned()),
             ..Self::default()
         }
-    }
-
-    pub fn resolved_state(&self) -> Option<AgentStatusState> {
-        self.state
-    }
-
-    /// True when child work holds the lead's done open (`monitoring` or live children).
-    pub fn held_by_child_work(&self) -> bool {
-        self.working_mode.as_deref() == Some("monitoring")
-            || self
-                .subagents
-                .iter()
-                .any(|child| child.state != AgentStatusState::Done)
     }
 }
 

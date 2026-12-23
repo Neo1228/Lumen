@@ -30,6 +30,9 @@ use tokio::sync::mpsc as tokio_mpsc;
 pub use files::{add_authorized_key, ensure_host_key, ensure_password_file, load_authorized_keys};
 pub use server::serve_blocking;
 
+/// The exec command of a desktop workspace connection.
+pub const STDIO_COMMAND: &str = "lumen remote --stdio";
+
 #[derive(Debug, Error)]
 pub enum RemoteError {
     #[error("io error: {0}")]
@@ -81,6 +84,9 @@ impl PtySize {
 /// than the application reads it is disconnected.
 #[derive(Debug)]
 pub struct RemoteChannel {
+    /// True when the client ran [`STDIO_COMMAND`]: the channel carries that line protocol
+    /// instead of a terminal.
+    pub stdio: bool,
     pub input: std_mpsc::Receiver<Vec<u8>>,
     pub output: tokio_mpsc::Sender<Vec<u8>>,
     /// User name the client authenticated as (not a local OS account).

@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 use super::bpe::BpeVocab;
 use super::calibration::TokenCalibration;
 use super::{CountKind, TokenCount, TokenEncoding, TokenError, estimate_for_family, vocab};
-use crate::model_table::{ModelFamily, family_for};
+use crate::model_table::family_for;
 
 /// Maximum entries in the per-text exact-count cache before it resets.
 const TEXT_CACHE_CAP: usize = 4096;
@@ -99,15 +99,6 @@ impl TokenCounter {
         }
     }
 
-    /// Exact local count for `encoding`, if its vocabulary is installed.
-    pub fn count_exact(&self, encoding: TokenEncoding, text: &str) -> Option<usize> {
-        if text.is_empty() {
-            return Some(0);
-        }
-        let vocab = vocab::load_local(encoding, &self.data_dir)?;
-        Some(self.exact_cached(encoding, &vocab, text))
-    }
-
     fn exact_cached(&self, encoding: TokenEncoding, vocab: &BpeVocab, text: &str) -> usize {
         let key = (encoding, hash_text(text), text.len());
         {
@@ -147,11 +138,6 @@ impl TokenCounter {
             let _ = snapshot.save(&self.data_dir);
         }
         changed
-    }
-
-    /// Current calibration factor for a family (`1.0` with no measurements).
-    pub fn calibration_factor(&self, family: ModelFamily) -> f64 {
-        lock(&self.calibration).factor_for(family)
     }
 }
 
@@ -274,7 +260,6 @@ mod tests {
         );
 
         let reopened = TokenCounter::new(dir.clone());
-        assert!(reopened.calibration_factor(ModelFamily::DeepSeek) > 1.0);
         assert_eq!(
             reopened
                 .count_text("opengateway", "deepseek/deepseek-v4.1-flash-eco", &text)

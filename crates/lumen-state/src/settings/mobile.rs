@@ -40,9 +40,8 @@ pub struct MobileUi {
     /// Override for the mDNS publisher (tests).
     mdns_tool: Option<(MdnsTool, PathBuf)>,
     mdns_error: Option<String>,
-    /// App-level Mobile page flow: 0 intro, 1 download, 2 pair; 0 iOS, 1 Android.
+    /// App-level Mobile page flow: 0 intro, 1 pair.
     page_step: u8,
-    page_platform: u8,
 }
 
 impl Default for MobileUi {
@@ -64,7 +63,6 @@ impl Default for MobileUi {
             mdns_tool: None,
             mdns_error: None,
             page_step: 0,
-            page_platform: 0,
         }
     }
 }
@@ -125,13 +123,6 @@ impl MobileUi {
             .as_ref()
             .filter(|server| server.pairing_available())
             .map(CompanionServer::pairing_code)
-    }
-
-    /// True when the running server has no usable code left (used, or older than its lifetime).
-    pub fn code_spent(&self) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|server| !server.pairing_available())
     }
 
     /// Whole minutes the code still works (rounded up), `None` when there is no usable code.
@@ -245,7 +236,9 @@ impl State {
         let record = ServiceRecord::companion(port, scheme, fingerprint.as_deref());
         match Advertiser::spawn_with(&program, kind, record) {
             Ok(advertiser) => self.settings_ui.mobile.mdns = Some(advertiser),
-            Err(err) => self.settings_ui.mobile.mdns_error = Some(err),
+            Err(err) => {
+                self.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
+            }
         }
     }
 
@@ -283,7 +276,7 @@ impl State {
                 ));
             }
             Err(err) => {
-                self.settings_ui.mobile.error = Some(err.clone());
+                self.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
                 if serving {
                     self.stop_tailscale_serve();
                 }
@@ -339,19 +332,21 @@ impl State {
             );
         }
         if !status.running {
-            return Some(format!(
-                "Tailscale is not running ({})",
-                if status.backend_state.is_empty() {
-                    "unknown"
-                } else {
-                    status.backend_state.as_str()
-                }
+            return Some(crate::i18n::tr_with(
+                "korean.msg.tailscale_is_not_running",
+                &[(
+                    "a1",
+                    &(if status.backend_state.is_empty() {
+                        "unknown"
+                    } else {
+                        status.backend_state.as_str()
+                    }),
+                )],
             ));
         }
         if status.magic_dns_name().is_none() {
             return Some(
-                "Tailscale has no MagicDNS name for this machine; enable MagicDNS and HTTPS certificates in the tailnet admin console"
-                    .to_owned(),
+                crate::i18n::tr("korean.msg.tailscale_has_no_magicdns_name_for_this").to_owned(),
             );
         }
         None
@@ -381,7 +376,9 @@ impl State {
         self.settings_ui.mobile.tailscale_serving = true;
         self.settings_ui.mobile.tailscale_cert = false;
         self.mobile_start(false);
-        self.settings_note("Serving the companion on the tailnet");
+        self.settings_note(crate::i18n::tr(
+            "korean.msg.serving_the_companion_on_the_tailnet",
+        ));
     }
 
     /// Remove the `tailscale serve` configuration and return to the previous listener.
@@ -391,7 +388,7 @@ impl State {
             let network = self.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note("Tailscale serving stopped");
+        self.settings_note(crate::i18n::tr("korean.msg.tailscale_serving_stopped"));
     }
 
     /// Fetch a certificate with `tailscale cert` into the data dir and serve it directly on a
@@ -427,7 +424,9 @@ impl State {
         self.settings_ui.mobile.tailscale_cert = true;
         self.settings_ui.mobile.tailscale_serving = false;
         self.mobile_start(true);
-        self.settings_note("Tailscale certificate fetched; serving HTTPS on the tailnet");
+        self.settings_note(crate::i18n::tr(
+            "korean.msg.tailscale_certificate_fetched_serving_ht",
+        ));
     }
 
     /// Remove the certificate fetched with `tailscale cert` (returns to the local CA / plain HTTP).
@@ -441,7 +440,7 @@ impl State {
             let network = self.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note("Tailscale certificate removed");
+        self.settings_note(crate::i18n::tr("korean.msg.tailscale_certificate_removed"));
     }
 
     /// Copy the tailnet pairing URL shown in the pane.
@@ -508,43 +507,26 @@ impl State {
         self.mobile_refresh_devices();
     }
 
-    /// App-level Mobile page: current step (0 intro, 1 download, 2 pair).
+    /// App-level Mobile page: current step (0 intro, 1 pair).
     #[must_use]
     pub const fn mobile_page_step(&self) -> u8 {
         self.settings_ui.mobile.page_step
     }
 
-    /// Set the Mobile page step (0..=2).
+    /// Set the Mobile page step (0 or 1).
     pub fn mobile_page_set_step(&mut self, step: u8) {
-        self.settings_ui.mobile.page_step = step.min(2);
-    }
-
-    /// Selected Mobile platform (0 iOS, 1 Android).
-    #[must_use]
-    pub const fn mobile_page_platform(&self) -> u8 {
-        self.settings_ui.mobile.page_platform
-    }
-
-    /// Select the Mobile page platform (0 iOS, 1 Android).
-    pub fn mobile_page_set_platform(&mut self, platform: u8) {
-        self.settings_ui.mobile.page_platform = platform.min(1);
-    }
-
-    /// Copy the install link shown on the Mobile page.
-    pub fn mobile_copy_install_link(&mut self) {
-        self.copy_text("https://lumen.app/mobile", "mobile install link");
-        self.settings_note("Install link copied.");
+        self.settings_ui.mobile.page_step = step.min(1);
     }
 
     pub fn mobile_copy_pair_url(&mut self) {
         if let Some(url) = self.settings_ui.mobile.pair_url() {
-            self.copy_text(&url, "pairing address");
+            self.copy_text(&url, &crate::i18n::tr("korean.msg.pairing_address"));
         }
     }
 
     pub fn mobile_copy_code(&mut self) {
         if let Some(code) = self.settings_ui.mobile.code().map(str::to_owned) {
-            self.copy_text(&code, "pairing code");
+            self.copy_text(&code, &crate::i18n::tr("korean.msg.pairing_code"));
         }
     }
 

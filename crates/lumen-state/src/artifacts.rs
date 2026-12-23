@@ -419,10 +419,6 @@ impl State {
         self.artifacts_reload_preview();
     }
 
-    pub fn artifacts_query(&self) -> &str {
-        self.pages.artifacts.query.text()
-    }
-
     pub fn artifacts_query_field(&self) -> &lumen_core::textfield::TextField {
         &self.pages.artifacts.query
     }
@@ -595,7 +591,7 @@ impl State {
             return false;
         };
         if let Some(error) = preview.error {
-            self.status = StatusMessage::info(error);
+            self.status = StatusMessage::info(crate::error_text::localize(&error));
             return false;
         }
         if preview.binary {
@@ -631,12 +627,6 @@ impl State {
         self.route_to_page(crate::pages::PageKind::Artifacts);
         self.set_focus(FocusArea::Chat);
         self.save();
-    }
-
-    /// Test hook: forget cached artifacts so the next open collects again.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn artifacts_forget_cache(&mut self) {
-        self.pages.artifacts.loaded = false;
     }
 }
 

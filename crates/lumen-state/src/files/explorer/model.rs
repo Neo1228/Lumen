@@ -224,10 +224,6 @@ pub(super) fn inline_field(text: &str) -> TextField {
     field
 }
 
-pub(super) fn sibling_ignored_heuristic(path: &str) -> bool {
-    path.split('/').any(super::super::tree::is_ignored_entry)
-}
-
 pub(crate) fn drop_dir_from_key(key: &str) -> Option<String> {
     if let Some(dir) = key.strip_prefix("dir.") {
         return Some(dir.trim_matches('/').to_owned());

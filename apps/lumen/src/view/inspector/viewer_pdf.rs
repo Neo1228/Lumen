@@ -20,6 +20,7 @@ use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, small_button, spacer};
 
 /// Width of the thumbnail strip (tile 76px + 8px padding on both sides).
@@ -130,7 +131,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             .label(tr("inspector.pdf.zoom_in"))
             .on_press(|s: &mut State| s.pdf_zoom_in()),
     ];
-    let mut tools = vec![image_tool_row("viewer.pdf.nav", nav)];
+    let mut tools = vec![image_tool_row(state, "viewer.pdf.nav", nav)];
     let zoom_sum: f32 = zooms
         .iter()
         .map(|el| match el.style.width {
@@ -152,7 +153,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             s.pdf_open_external();
         }),
     );
-    tools.push(image_tool_row("viewer.pdf.zoom", zoom_row));
+    tools.push(image_tool_row(state, "viewer.pdf.zoom", zoom_row));
 
     let thumbs_w = if pdf.thumbs && !narrow {
         THUMB_STRIP_W
@@ -371,7 +372,8 @@ fn thumb_strip(
                             ),
                     ),
                 move |s: &mut State| s.pdf_goto(number),
-            ),
+            )
+            .hover_wash(state),
         );
     }
     strip

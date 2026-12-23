@@ -1,7 +1,5 @@
 //! Scrolling of the forge pages.
 
-use lumen_core::layout::INBOX_SCROLL_STEP;
-
 use crate::State;
 use crate::extents::ScrollRegion;
 
@@ -43,10 +41,5 @@ impl State {
         }
         let max = self.max_forge_pr_scroll();
         self.forge.pr.scroll = (self.forge.pr.scroll - delta).clamp(0.0, max);
-    }
-
-    /// Scroll step used by both forge pages (same granularity as the Inbox page).
-    pub fn forge_scroll_step() -> f32 {
-        INBOX_SCROLL_STEP
     }
 }

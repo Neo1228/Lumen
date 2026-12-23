@@ -68,7 +68,8 @@ fn settings_controls_write_their_setting() {
 #[test]
 fn picker_rows_choose_mode_effort_and_model() {
     use crate::state::PickerKind;
-    let (_dir, state) = fresh("pickers-ctl");
+    let (_dir, mut state) = fresh("pickers-ctl");
+    state.assume_connected();
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     for (opener, prefix, kind) in [
         ("ctrl.mode", "mode.", PickerKind::Modes),

@@ -61,13 +61,6 @@ pub(crate) fn is_success(status: u16) -> bool {
     (200..300).contains(&status)
 }
 
-/// Fetch a public `http(s)` URL and return readable text under the strict outbound policy:
-/// redirects are followed manually and every hop is re-validated, bodies are capped in bytes,
-/// time and characters, and only readable content types are accepted.
-pub fn fetch_readable_text(url: &str) -> Result<String, String> {
-    fetch_with_limits(url, FetchLimits::default())
-}
-
 /// Resolver that answers with addresses already validated by [`validate_url_with`], so the
 /// connection cannot be redirected by a second DNS answer.
 #[derive(Debug)]
@@ -115,7 +108,9 @@ fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {
     )
 }
 
-/// [`fetch_readable_text`] with explicit limits (tests and callers with tighter budgets).
+/// Fetch a public `http(s)` URL and return readable text under the strict outbound policy:
+/// redirects are followed manually and every hop is re-validated, bodies are capped in bytes,
+/// time and characters, and only readable content types are accepted.
 pub fn fetch_with_limits(url: &str, limits: FetchLimits) -> Result<String, String> {
     let mut current = url.trim().to_string();
     for hop in 0..=limits.max_redirects {
@@ -267,7 +262,7 @@ mod tests {
             "http://169.254.169.254/latest/meta-data/",
             "file:///etc/passwd",
         ] {
-            let err = fetch_readable_text(url).unwrap_err();
+            let err = fetch_with_limits(url, FetchLimits::default()).unwrap_err();
             assert!(
                 err.contains("refused") || err.contains("unsupported scheme"),
                 "{url}: {err}"

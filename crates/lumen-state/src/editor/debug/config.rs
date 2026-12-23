@@ -293,8 +293,9 @@ fn parse_compound(raw: &Value) -> Option<Compound> {
 }
 
 fn parse_document(text: &str, vars: &Variables) -> Result<Launch, String> {
-    let value: Value = serde_json::from_str(&strip_jsonc(text))
-        .map_err(|err| format!("launch.json is not valid JSON: {err}"))?;
+    let value: Value = serde_json::from_str(&strip_jsonc(text)).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.launch_json_is_not_valid_json", &[("err", &err)])
+    })?;
     let configs = value
         .get("configurations")
         .and_then(Value::as_array)
@@ -391,8 +392,9 @@ fn parse_task(raw: &Value, workspace: &Path) -> Option<Task> {
 }
 
 fn parse_tasks(text: &str, vars: &Variables) -> Result<Vec<Task>, String> {
-    let mut value: Value = serde_json::from_str(&strip_jsonc(text))
-        .map_err(|err| format!("tasks.json is not valid JSON: {err}"))?;
+    let mut value: Value = serde_json::from_str(&strip_jsonc(text)).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.tasks_json_is_not_valid_json", &[("err", &err)])
+    })?;
     substitute_value(&mut value, vars);
     Ok(value
         .get("tasks")
@@ -425,9 +427,15 @@ pub(crate) fn load_task(vars: &Variables, label: &str) -> Result<Task, String> {
         }
     }
     Err(if labels.is_empty() {
-        format!("No task named `{label}`: add tasks to .lumen/tasks.json (or .vscode/tasks.json)")
+        crate::i18n::tr_with(
+            "korean.msg.no_task_named_add_tasks_to_lumen_tasks_j",
+            &[("label", &label)],
+        )
     } else {
-        format!("No task named `{label}` (available: {})", labels.join(", "))
+        crate::i18n::tr_with(
+            "korean.msg.no_task_named_available",
+            &[("label", &label), ("a1", &(labels.join(", ")))],
+        )
     })
 }
 

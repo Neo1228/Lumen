@@ -49,19 +49,18 @@ fn friendly_error_in(language: crate::Language, raw: &str, agent: &str) -> Strin
             &[("agent", Arg::Str(agent))],
         )
     } else if lower.contains("cancelled") {
-        return raw.to_owned();
+        return crate::error_text::localize_in(language, raw);
     } else {
+        // Localized before the trim: templates keep their closing period.
+        let detail = crate::error_text::localize_in(language, raw);
         return crate::i18n::text_args(
             language,
             "state.status.response_failed",
             &[
                 ("agent", Arg::Str(agent)),
-                ("detail", Arg::Str(raw.trim_end_matches('.'))),
+                ("detail", Arg::Str(detail.trim_end_matches(['.', '。']))),
             ],
         );
     };
     format!("{lead}\n\n`{}`", raw.replace('`', "'"))
 }
-
-#[cfg(test)]
-mod tests {}

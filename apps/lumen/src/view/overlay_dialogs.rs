@@ -940,6 +940,19 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
             |s: &mut State| s.update_open_release_notes(),
         ));
     }
+    if let Some(pane) = crate::state::i18n::referenced_pane(&body) {
+        buttons.push(dialog_button(
+            state,
+            "update.open_pane",
+            &crate::state::i18n::open_pane_label(pane),
+            ButtonTone::Outline,
+            false,
+            move |s: &mut State| {
+                s.close_update_dialog();
+                s.show_settings_pane(pane);
+            },
+        ));
+    }
     let can_download = available
         && state
             .update_assurance()
@@ -1476,7 +1489,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else if !status.desktop_supported || !status.tool_available {
         (
             tr("overlay.notify.unsupported"),
-            status.permission_note.to_owned(),
+            crate::state::i18n::tr_source(status.permission_note),
             yellow(),
         )
     } else if let Some(block) = status.blocked_by
@@ -1484,13 +1497,13 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     {
         (
             tr("overlay.notify.blocked"),
-            block.label().to_owned(),
+            crate::state::i18n::tr_source(block.label()),
             yellow(),
         )
     } else {
         (
             tr("overlay.notify.on"),
-            status.permission_note.to_owned(),
+            crate::state::i18n::tr_source(status.permission_note),
             green(),
         )
     };

@@ -36,7 +36,7 @@ Platform-specific defaults from the table:
 | Action | macOS | Other |
 | --- | --- | --- |
 | Select session 1–9 | `Mod+Alt+1` | `Mod+Shift+1` |
-| Session history back/forward | `Mod+Alt+Left`/`Right` | `Alt+Left`/`Right` |
+| Go back/forward | `Mod+Alt+Left`/`Right` | `Alt+Left`/`Right` |
 | Previous/next chat message | `Mod+Alt+Up`/`Down` | `Mod+Shift+Up`/`Down` |
 | Split terminal right | `Mod+D` | `Mod+Shift+D` |
 | Split terminal down | `Mod+Shift+D` | `Mod+Shift+\` |

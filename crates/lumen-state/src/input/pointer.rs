@@ -356,6 +356,12 @@ impl State {
         self.plugin_pointer_down(key.as_deref());
         self.pointer = (x, y);
         self.scm_note_modifiers(shift, cmd);
+        if key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("ws.open."))
+        {
+            self.note_workspace_press(shift, cmd);
+        }
         self.focused_seam = None;
         self.toast_pointer_down(key.as_deref(), x);
         self.editor_tab_drag_start(key.as_deref(), x);
@@ -504,6 +510,9 @@ impl State {
             .and_then(|index| index.parse::<usize>().ok())
             && let Some(row) = self.workspace_row_view(index)
         {
+            if shift || cmd {
+                return;
+            }
             self.drag = Drag::Workspace(WorkspaceDrag::Pressed {
                 path: row.path,
                 start: (x, y),
@@ -725,7 +734,7 @@ impl State {
             }
             return;
         }
-        if self.pages.open.is_some()
+        if self.page_hosted()
             && x > left_total
             && (widths.inspector <= 0.0 || x < self.viewport.0 - widths.inspector)
         {
@@ -763,7 +772,8 @@ impl State {
         if x <= left_total {
             return;
         }
-        if self.dock().is_split() {
+        // A page covers the workbench: panes hidden under it must not take the wheel.
+        if self.page().is_none() && self.dock().is_split() {
             let geometry = self.dock_geometry_abs();
             if let Some((group, _)) = geometry
                 .groups

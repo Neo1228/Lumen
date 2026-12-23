@@ -25,7 +25,7 @@ const SEG_GAP: f32 = 4.0;
 /// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
 const ICON_BTN: f32 = 24.0;
 const SEG_ICON: f32 = 12.0;
-const CHIP_H: f32 = 20.0;
+const CHIP_H: f32 = 24.0;
 const CHIP_PAD: f32 = 4.0;
 const CHIP_GAP: f32 = 4.0;
 
@@ -155,7 +155,7 @@ fn icon_button(
         )
 }
 
-/// Icon + text segment: 20px high chip with 12px leading glyph and 11px text.
+/// Icon + text segment: 24px high chip with 12px leading glyph and 11px text.
 #[allow(clippy::too_many_arguments)]
 fn chip_button(
     state: &State,
@@ -275,7 +275,7 @@ fn attention_pill(state: &State) -> Option<El> {
             .focusable(true)
             .size(
                 Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
-                Size::Fixed(18.0),
+                Size::Fixed(CHIP_H),
             )
             .radius(RADIUS_LG)
             .padding(Edges::xy(6.0, 0.0))

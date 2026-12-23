@@ -19,6 +19,7 @@ mod scan_cache;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 
 use glyphon::fontdb::{Database, FaceInfo, Source, Weight};
@@ -61,6 +62,41 @@ fn mono_family() -> &'static str {
     } else {
         PLATFORM_MONO_FAMILY
     }
+}
+
+/// Installed interface faces of each platform, best first.
+const SYSTEM_UI_FAMILIES: [&str; 7] = [
+    ".SF NS",
+    "Helvetica Neue",
+    "Segoe UI",
+    "Cantarell",
+    "Ubuntu",
+    "Noto Sans",
+    "DejaVu Sans",
+];
+static SYSTEM_UI: AtomicBool = AtomicBool::new(false);
+
+/// Draw proportional interface text in the platform's own face instead of Geist.
+pub fn set_system_ui_font(on: bool) {
+    SYSTEM_UI.store(on, Ordering::Relaxed);
+}
+
+/// The system face that stands in for the default proportional font, when chosen and installed.
+/// Measure and shape caches key on this name, so switching never reuses the other face.
+pub(crate) fn ui_family_override() -> Option<&'static str> {
+    static FOUND: OnceLock<Option<&'static str>> = OnceLock::new();
+    if !SYSTEM_UI.load(Ordering::Relaxed) || bundled_only() {
+        return None;
+    }
+    *FOUND.get_or_init(|| {
+        let fonts = font_system();
+        SYSTEM_UI_FAMILIES.into_iter().find(|wanted| {
+            fonts
+                .db()
+                .faces()
+                .any(|face| face.families.iter().any(|(known, _)| known == wanted))
+        })
+    })
 }
 
 /// The UI font family for proportional or monospaced text.
@@ -354,7 +390,7 @@ pub fn prewarm_fonts() {
     static PREWARM: Once = Once::new();
     PREWARM.call_once(|| {
         #[cfg(test)]
-        PREWARM_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        PREWARM_SPAWNS.fetch_add(1, Ordering::Relaxed);
         let _ = std::thread::Builder::new()
             .name("lumen-fonts".into())
             .spawn(|| drop(font_system()));

@@ -148,6 +148,8 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
 /// box are folded into a 3px inset because Lumen does not spend layout space on borders.
 const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = 20.0;
+/// The pointer target around the 20px track (WCAG 2.5.8).
+const SWITCH_TARGET_H: f32 = 24.0;
 const SWITCH_INSET: f32 = 3.0;
 const SWITCH_THUMB: f32 = 14.0;
 
@@ -191,21 +193,36 @@ pub(in crate::view) fn switch_control_disabled(
         )
         .radius(SWITCH_THUMB / 2.0)
         .fill(wash(background, 200));
+    let track = switch_track(key, dim_fg, thumb);
+    switch_target(key, label, on, track).access(
+        lumen_framework::AccessInfo::default()
+            .with_disabled(true)
+            .with_value(if on { "on" } else { "off" }),
+    )
+}
+
+/// The painted pill inside the switch target.
+fn switch_track(key: &str, fill: Color, thumb: El) -> El {
+    row()
+        .key(format!("{key}.track"))
+        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
+        .radius(SWITCH_H / 2.0)
+        .fill(fill)
+        .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
+        .child(thumb)
+}
+
+/// The keyed, named switch node: a 24px target centring the track.
+fn switch_target(key: &str, label: &str, on: bool, track: El) -> El {
     row()
         .key(key)
         .role("switch")
         .label(label.to_owned())
         .checked(on)
-        .access(
-            lumen_framework::AccessInfo::default()
-                .with_disabled(true)
-                .with_value(if on { "on" } else { "off" }),
-        )
-        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
-        .radius(SWITCH_H / 2.0)
-        .fill(dim_fg)
-        .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
-        .child(thumb)
+        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_TARGET_H))
+        .radius(SWITCH_TARGET_H / 2.0)
+        .center()
+        .child(track)
 }
 
 /// [`switch_control`] whose change handler may capture (a switch per list entry).
@@ -231,25 +248,16 @@ pub(in crate::view) fn switch_control_with(
         .radius(SWITCH_THUMB / 2.0)
         .shadow(lumen_framework::Shadow::sm())
         .fill(t().background);
-    row()
-        .key(key)
-        .role("switch")
-        .label(label.to_owned())
-        .checked(on)
+    let track = switch_track(key, switch_track_fill(on, hovered), thumb).fade_fill();
+    switch_target(key, label, on, track)
         .focusable(true)
-        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
-        .radius(SWITCH_H / 2.0)
-        .fill(switch_track_fill(on, hovered))
-        .fade_fill()
-        .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
         .on_press(move |s: &mut State| action(s, !on))
-        .child(thumb)
 }
 
 /// `SettingsSegmentedControl` sizes: `md` is `px-3 text-sm`, `sm` is `px-2.5 py-0.5 text-xs`.
 fn segment_metrics(small: bool) -> (f32, f32, f32) {
     if small {
-        (12.0, 20.0, 20.0)
+        (12.0, 20.0, 24.0)
     } else {
         (14.0, 24.0, 28.0)
     }
@@ -347,7 +355,7 @@ mod tests {
     #[test]
     fn segment_metrics_follow_the_two_settings_sizes() {
         // sm: `px-2.5 py-0.5 text-xs` -> 12px text, 20px horizontal padding, 20px high.
-        assert_eq!(segment_metrics(true), (12.0, 20.0, 20.0));
+        assert_eq!(segment_metrics(true), (12.0, 20.0, 24.0));
         // md: `px-3 py-1 text-sm` -> 14px text, 24px horizontal padding, 28px high.
         assert_eq!(segment_metrics(false), (14.0, 24.0, 28.0));
         // One 28px row wrapped in a 2px-padded `p-0.5` group (border folded into the padding).

@@ -16,7 +16,7 @@ Automations run a prompt in a workspace on a schedule. Definitions live in `auto
 
 Aliases: `/automation`, `/automations`. New automations start disabled. Enable one after checking its schedule and prompt.
 
-The **Settings → Automations** pane lists definitions with enable, run now, and remove controls.
+The **Settings → Agents** pane (Automations section) lists definitions with enable, run now, and remove controls.
 
 ## Schedule syntax
 

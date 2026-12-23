@@ -11,6 +11,8 @@ Platform services independent of the UI: the signed self-updater, opt-in telemet
 - `mcp`: `Server<B: Backend>` over any `BufRead` and `Write`, `tools::TOOLS`
 - `http`: `check_endpoint` (https only, loopback `http`), redirect-safe `get`
 - `testing` (feature `test-support`): `FakeServer`, archive builders
+- `process`: `stdout_of`, a helper command for background workers
+- `notifier` (macOS): `deliver` and `click_file`, banners whose click returns to Lumen
 
 ## Dependencies
 

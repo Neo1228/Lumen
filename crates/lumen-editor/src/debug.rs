@@ -363,13 +363,7 @@ impl Client {
         Self::spawn_inner(command, args, cwd, false).map(|(client, _)| client)
     }
 
-    /// Start `command` as a TCP server (every `{port}` in `args` becomes a free port) and
-    /// connect to it from a worker thread, so the UI thread never waits for the adapter.
-    pub fn spawn_tcp(command: &Path, args: &[String], cwd: &Path) -> Result<Self, String> {
-        Self::spawn_inner(command, args, cwd, true).map(|(client, _)| client)
-    }
-
-    /// Like [`Self::spawn_tcp`], also returning the port the adapter listens on.
+    /// Spawn over TCP, also returning the port the adapter listens on.
     pub fn spawn_tcp_with_port(
         command: &Path,
         args: &[String],
@@ -382,7 +376,7 @@ impl Client {
 
     /// Connect to a DAP server another process is already serving (a `debugpy --listen`
     /// target, or a second session of a TCP debug adapter). Connection retries happen off
-    /// the UI thread, as with [`Self::spawn_tcp`].
+    /// the UI thread, as with [`Self::spawn_tcp_with_port`].
     pub fn connect_tcp(host: &str, port: u16) -> Result<Self, String> {
         let (out_tx, out_rx) = mpsc::sync_channel::<Vec<u8>>(MESSAGE_QUEUE);
         let (tx, rx) = mpsc::sync_channel::<Value>(MESSAGE_QUEUE);

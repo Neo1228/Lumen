@@ -1,8 +1,9 @@
 //! App rail, sidebar header and search row, and the session rows of the sidebar.
 
 use crate::icons::{self, AppIcon};
+use crate::state::FeatureFlag;
 use crate::state::i18n::Arg;
-use crate::state::{CenterTab, Session};
+use crate::state::{PageKind, Session, SettingsPane};
 use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -113,13 +114,13 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
             "nav.history.back",
             tr("shell.rail.go_back"),
             AppIcon::ArrowLeft,
-            state.can_go_back_session(),
+            state.can_go_back(),
         ),
         HistoryDir::Forward => (
             "nav.history.forward",
             tr("shell.rail.go_forward"),
             AppIcon::ArrowRight,
-            state.can_go_forward_session(),
+            state.can_go_forward(),
         ),
     };
     let hovered = enabled && is_hovered(state, key);
@@ -143,8 +144,8 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
         .child(El::icon(icons::svg(icon), ICON_SM, tint));
     button = match dir {
         _ if !enabled => button.focusable(false),
-        HistoryDir::Back => button.on_press(|s: &mut State| s.go_back_session()),
-        HistoryDir::Forward => button.on_press(|s: &mut State| s.go_forward_session()),
+        HistoryDir::Back => button.on_press(|s: &mut State| s.go_back()),
+        HistoryDir::Forward => button.on_press(|s: &mut State| s.go_forward()),
     };
     button
 }
@@ -200,29 +201,41 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             .absolute(crate::theme_tokens::RAIL_W - 1.0, 2.0), // 10px inset less the rail's 8px top padding
     );
     let shown = state.rail_shown(height);
+    let activity = state.feature_enabled(FeatureFlag::ActivityCenter);
+    let current = current_rail_key(state, shown);
+    let handle_y = auto_hide_handle_y(state, shown, height);
     rail = rail
         .child(rail_button(
             state,
             "rail.workspaces",
             nav_icons::LAYERS,
-            state.panels().sidebar_open,
+            current == "rail.workspaces",
             &tr("settings_a.rail.workspaces"),
-            |s: &mut State| s.toggle_sidebar(),
+            |s: &mut State| {
+                // From a page this returns to the chat; on the chat it toggles the sidebar.
+                if s.page().is_some() {
+                    s.close_open_page();
+                } else {
+                    s.toggle_sidebar();
+                }
+            },
         ))
-        .child(rail_button(
-            state,
-            "rail.inbox",
-            icons::svg(AppIcon::Inbox),
-            state.panels().center_tab == CenterTab::Inbox,
-            &tr("settings_a.rail.activity"),
-            |s: &mut State| s.toggle_inbox(),
-        ))
+        .children(activity.then(|| {
+            rail_button(
+                state,
+                "rail.inbox",
+                icons::svg(AppIcon::Inbox),
+                current == "rail.inbox",
+                &tr("shell.rail.inbox"),
+                |s: &mut State| s.toggle_inbox(),
+            )
+        }))
         .children(shown[0].then(|| {
             rail_button(
                 state,
                 "rail.tasks",
                 nav_icons::LIST,
-                state.panels().center_tab == CenterTab::Tasks,
+                current == "rail.tasks",
                 &tr("shell.rail.tasks"),
                 |s: &mut State| s.open_tasks(),
             )
@@ -232,7 +245,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 state,
                 "rail.automations",
                 nav_icons::CALENDAR_CLOCK,
-                state.page() == Some(crate::state::PageKind::Automations),
+                current == "rail.automations",
                 &tr("shell.rail.automations"),
                 |s: &mut State| s.open_automations_page(),
             )
@@ -243,7 +256,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     state,
                     "rail.artifacts",
                     icons::svg(AppIcon::Files),
-                    state.page() == Some(crate::state::PageKind::Artifacts),
+                    current == "rail.artifacts",
                     &tr("artifacts.title"),
                     |s: &mut State| s.open_artifacts_page(),
                 )
@@ -255,7 +268,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     state,
                     "rail.skills",
                     icons::svg(AppIcon::Brain),
-                    state.page() == Some(crate::state::PageKind::Skills),
+                    current == "rail.skills",
                     &tr("settings_a.skills.page_title"),
                     |s: &mut State| s.open_skills_page(),
                 )
@@ -267,10 +280,9 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     state,
                     "rail.plugins",
                     icons::svg(AppIcon::Plug),
-                    state.panels().center_tab == CenterTab::Settings
-                        && state.settings_ui().pane() == crate::state::SettingsPane::Plugins,
+                    current == "rail.plugins",
                     &tr("settings.plugins"),
-                    |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Plugins),
+                    |s: &mut State| s.show_settings_pane(SettingsPane::Plugins),
                 )
             }),
         )
@@ -280,7 +292,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     state,
                     "rail.mobile",
                     icons::svg(AppIcon::Globe),
-                    state.page() == Some(crate::state::PageKind::Mobile),
+                    current == "rail.mobile",
                     &tr("settings_a.mobile_page.page_title"),
                     |s: &mut State| s.open_mobile_page(),
                 )
@@ -290,14 +302,15 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             state,
             "rail.more",
             nav_icons::ELLIPSIS,
-            false,
+            current == "rail.more",
             &tr("shell.rail.more"),
             |s: &mut State| {
                 // Beside the button: the rail starts under the title bar, pads 8px and spaces its
                 // 28px buttons 14px apart; More follows the buttons above it.
                 let shown = s.rail_shown(s.sidebar_height());
                 let prefs = s.pane_prefs();
-                let above = 2
+                let above = 1
+                    + usize::from(s.feature_enabled(FeatureFlag::ActivityCenter))
                     + usize::from(shown[0] && prefs.show_tasks_button)
                     + usize::from(shown[1] && prefs.show_automations_button)
                     + usize::from(shown[2] && prefs.show_artifacts_button)
@@ -329,7 +342,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             state,
             "rail.account",
             icons::svg(AppIcon::Settings),
-            state.panels().center_tab == CenterTab::Settings,
+            current == "rail.account",
             &tr("shell.rail.settings"),
             |s: &mut State| {
                 let body_top =
@@ -356,10 +369,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 row()
                     .size(Size::Fixed(24.0), Size::Fixed(40.0))
                     .center()
-                    .absolute(
-                        crate::theme_tokens::RAIL_W - 20.0,
-                        (height / 2.0 - 20.0).max(8.0),
-                    )
+                    .absolute(crate::theme_tokens::RAIL_W - 20.0, handle_y)
                     .child(
                         row()
                             .size(Size::Fixed(18.0), Size::Fixed(24.0))
@@ -384,6 +394,54 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             ),
         );
     rail
+}
+
+/// Top of the auto-hide handle in the rail's content box: centred, but moved into the gap
+/// between the top and bottom button stacks (28px buttons, 14px apart) when centre is taken.
+fn auto_hide_handle_y(state: &State, shown: [bool; 7], height: f32) -> f32 {
+    let prefs = state.pane_prefs();
+    let top = 2
+        + usize::from(state.feature_enabled(FeatureFlag::ActivityCenter))
+        + [
+            shown[0],
+            shown[1],
+            shown[2] && prefs.show_artifacts_button,
+            shown[3] && prefs.show_skills_button,
+            shown[4] && prefs.show_plugins_button,
+            shown[5] && prefs.show_mobile_button,
+        ]
+        .into_iter()
+        .filter(|visible| *visible)
+        .count();
+    let bottom = 1 + usize::from(shown[6]);
+    let below_top = top as f32 * 42.0 - 10.0;
+    // 12px of rail padding, the bottom stack, 4px of air and the 40px handle.
+    let above_bottom = height - 12.0 - (bottom as f32 * 42.0 - 14.0) - 44.0;
+    (height / 2.0 - 20.0)
+        .max(below_top)
+        .min(above_bottom)
+        .max(8.0)
+}
+
+/// The rail button that stands for the route, so exactly one is active. A destination without a
+/// button of its own (Stats, History, Dashboard, a hidden button) belongs to More.
+fn current_rail_key(state: &State, shown: [bool; 7]) -> &'static str {
+    let Some(page) = state.page() else {
+        return "rail.workspaces";
+    };
+    match page {
+        PageKind::Inbox => "rail.inbox",
+        PageKind::Tasks if shown[0] => "rail.tasks",
+        PageKind::Automations if shown[1] => "rail.automations",
+        PageKind::Artifacts if shown[2] => "rail.artifacts",
+        PageKind::Skills if shown[3] => "rail.skills",
+        PageKind::Mobile if shown[5] => "rail.mobile",
+        PageKind::Settings if shown[4] && state.settings_ui().pane() == SettingsPane::Plugins => {
+            "rail.plugins"
+        }
+        PageKind::Settings => "rail.account",
+        _ => "rail.more",
+    }
 }
 
 /// The unread dot's blue: the sidebar's `bg-unread` token.
@@ -418,7 +476,9 @@ pub(in crate::view) fn rail_button(
     // A popup opener and a one-shot action are plain buttons; the page buttons mark the current
     // page, which is not a toggle state.
     let access = match key {
-        "rail.more" | "rail.account" => lumen_framework::AccessInfo::default().with_menu_popup(),
+        "rail.more" | "rail.account" => lumen_framework::AccessInfo::default()
+            .with_menu_popup()
+            .with_current(active),
         _ => lumen_framework::AccessInfo::default().with_current(active),
     };
     let mut button = crate::view::widgets::press::Pressable::new(key, label_text)
@@ -623,24 +683,24 @@ pub(in crate::view) fn session_row(
     let selected = state.active_index() == index;
     let unread = session.unread && !selected;
     let title_budget = (width - 32.0 - if unread { 18.0 } else { 0.0 }).max(60.0);
-    let title = fit_text(&session.title, FS_BODY, title_budget, selected);
+    let shown = State::display_session_title(&session.title);
+    let title = fit_text(&shown, FS_BODY, title_budget, selected);
     let row_key = format!("session.{index}");
     let hovered = is_hovered(state, &row_key);
-    let mut row_el = crate::view::widgets::press::Pressable::new(row_key, session.title.clone())
-        .build(
-            row()
-                .role("listitem")
-                .checked(selected)
-                .size(
-                    Size::Grow(1.0),
-                    Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
-                )
-                .radius(RADIUS_LG)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center),
-            move |s: &mut State| s.select_session(index),
-        );
+    let mut row_el = crate::view::widgets::press::Pressable::new(row_key, shown).build(
+        row()
+            .role("listitem")
+            .checked(selected)
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
+            )
+            .radius(RADIUS_LG)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center),
+        move |s: &mut State| s.select_session(index),
+    );
     // main.css:3272-3296 v2 card: active = worktree-sidebar-foreground 9% (dark) / 7.5% (light)
     // (capture ~#3c3c3c); hover = 5.5% (dark) / 4.5% (light), `.worktree-sidebar-card-hover`.
     let dark = t().dark;

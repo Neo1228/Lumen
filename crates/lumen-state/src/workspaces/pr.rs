@@ -46,8 +46,19 @@ impl WorkspacePr {
         if checks.is_empty() {
             String::new()
         } else {
-            format!("CI {checks}")
+            checks_text(checks)
         }
+    }
+
+    /// The review state in the interface language.
+    #[must_use]
+    pub fn state_text(&self) -> String {
+        crate::i18n::tr(match self.state_label() {
+            "draft" => "shell.workspaces.state_draft",
+            "merged" => "shell.workspaces.state_merged",
+            "closed" => "shell.workspaces.state_closed",
+            _ => "shell.workspaces.state_open",
+        })
     }
 
     /// Short badge text (`#42`) and whether it is a draft (muted).
@@ -154,7 +165,12 @@ impl PrCache {
     }
 
     /// Poll the in-flight fetch and start another for any repository whose cache is stale.
-    pub(crate) fn poll(&mut self, roots: &[PathBuf], live: bool) -> bool {
+    pub(crate) fn poll(
+        &mut self,
+        roots: &[PathBuf],
+        live: bool,
+        refresh: Option<Duration>,
+    ) -> bool {
         let mut changed = false;
         if let Some(job) = self.job.take() {
             match job.poll() {
@@ -183,7 +199,7 @@ impl PrCache {
                 let key = root.to_string_lossy().into_owned();
                 self.attempted
                     .get(&key)
-                    .is_none_or(|at| now.duration_since(*at) >= PR_TTL)
+                    .is_none_or(|at| refresh.is_some_and(|ttl| now.duration_since(*at) >= ttl))
             })
             .cloned()
             .collect();
@@ -194,14 +210,14 @@ impl PrCache {
             self.attempted
                 .insert(root.to_string_lossy().into_owned(), now);
         }
-        self.job = Some(Job::spawn(move || {
+        self.job = Some(Job::spawn(crate::i18n::inherit(move || {
             due.into_iter()
                 .map(|root| {
                     let prs = fetch_repo(&root);
                     (root, prs)
                 })
                 .collect()
-        }));
+        })));
         changed
     }
 
@@ -220,12 +236,44 @@ impl State {
             .iter()
             .map(|repo| repo.root.clone())
             .collect();
-        self.nav.pr.poll(&roots, self.nav.live)
+        // "Manual" reads each repository once; "Less often" waits three times as long.
+        let refresh = match self.settings_ui().workflow().pr_auto_refresh.as_str() {
+            "off" => None,
+            "reduced" => Some(PR_TTL * 3),
+            _ => Some(PR_TTL),
+        };
+        self.nav.pr.poll(&roots, self.nav.live, refresh)
     }
 
     pub(super) fn prs_pending(&self) -> bool {
         self.nav.pr.pending()
     }
+}
+
+/// `CI <summary>` in the interface language. The forges report `none`, one word, or counts such
+/// as `3 passed, 1 failed`; wording this does not know is shown as sent.
+fn checks_text(checks: &str) -> String {
+    match checks {
+        "passing" => return crate::i18n::tr("korean.pr.ci_passing"),
+        "failing" => return crate::i18n::tr("korean.pr.ci_failing"),
+        "pending" => return crate::i18n::tr("korean.pr.ci_pending"),
+        "none" => return crate::i18n::tr("korean.pr.ci_none"),
+        _ => {}
+    }
+    let parts: Vec<String> = checks
+        .split(", ")
+        .map(|part| {
+            let id = match part.split_once(' ') {
+                Some((_, "passed")) => "korean.pr.passed",
+                Some((_, "failed")) => "chat_agents.tool.failed_count",
+                Some((_, "pending")) => "korean.pr.pending",
+                _ => return part.to_owned(),
+            };
+            let n = part.split(' ').next().unwrap_or_default();
+            crate::i18n::tr_with(id, &[("n", &n)])
+        })
+        .collect();
+    crate::i18n::tr_with("korean.pr.ci", &[("checks", &parts.join(", "))])
 }
 
 #[cfg(test)]
@@ -281,11 +329,11 @@ mod tests {
         cache.seed(other, &[pr(2, "main", "OPEN")]);
         assert!(cache.badge_for(atlas, "main").is_some());
         assert!(cache.badge_for(other, "main").is_some());
-        cache.poll(&[atlas.to_path_buf()], false);
+        cache.poll(&[atlas.to_path_buf()], false, None);
         assert!(cache.badge_for(atlas, "main").is_some());
         assert!(cache.badge_for(other, "main").is_none());
         assert!(!cache.repos.contains_key("/work/other"));
-        cache.poll(&[], false);
+        cache.poll(&[], false, None);
         assert!(cache.repos.is_empty());
     }
 }

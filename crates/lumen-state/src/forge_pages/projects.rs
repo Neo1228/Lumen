@@ -49,7 +49,7 @@ impl State {
                 }
                 Err(err) => {
                     projects.list.clear();
-                    projects.list_error = Some(err);
+                    projects.list_error = Some(crate::error_text::localize(&err));
                 }
             }
         });
@@ -106,11 +106,6 @@ impl State {
     /// Empty the table's local filter.
     pub fn projects_clear_search(&mut self) {
         self.forge.tasks.projects.search.clear();
-    }
-
-    /// Drop the keyboard focus from any Projects field.
-    pub fn projects_blur(&mut self) {
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::None;
     }
 
     /// Pick the `index`-th project of the filtered picker list.
@@ -191,7 +186,7 @@ impl State {
                     Err(err) => {
                         projects.views.clear();
                         projects.table = None;
-                        projects.table_error = Some(err);
+                        projects.table_error = Some(crate::error_text::localize(&err));
                     }
                 }
             },
@@ -261,7 +256,7 @@ impl State {
                     }
                     Err(err) => {
                         if projects.table_generation == generation {
-                            projects.paste_error = Some(err);
+                            projects.paste_error = Some(crate::error_text::localize(&err));
                         }
                     }
                 }
@@ -493,7 +488,8 @@ impl State {
                 match result {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
                     Err(err) => {
-                        s.forge.tasks.projects.mutation_error = Some(err);
+                        s.forge.tasks.projects.mutation_error =
+                            Some(crate::error_text::localize(&err));
                         if let Some(table) = s.forge.tasks.projects.table.as_mut() {
                             table.rows = original;
                         }
@@ -544,7 +540,7 @@ impl State {
                 }
                 s.forge.tasks.projects.pending_mutation = false;
                 if let Err(err) = result {
-                    s.forge.tasks.projects.mutation_error = Some(err);
+                    s.forge.tasks.projects.mutation_error = Some(crate::error_text::localize(&err));
                 }
             },
         );
@@ -626,7 +622,10 @@ impl State {
                 s.forge.tasks.projects.pending_mutation = false;
                 match result {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
-                    Err(err) => s.forge.tasks.projects.mutation_error = Some(err),
+                    Err(err) => {
+                        s.forge.tasks.projects.mutation_error =
+                            Some(crate::error_text::localize(&err))
+                    }
                 }
             },
         );
@@ -773,22 +772,6 @@ fn valid_date(text: &str) -> bool {
     day <= max
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_must_be_calendar_days() {
-        assert!(valid_date("2026-12-20"));
-        assert!(valid_date("2024-02-29"));
-        assert!(!valid_date("2026-02-29"));
-        assert!(!valid_date("2026-13-01"));
-        assert!(!valid_date("2026-12-32"));
-        assert!(!valid_date("2026/12/20"));
-        assert!(!valid_date(""));
-    }
-}
-
 /// Lane key of a row for the board field.
 fn row_lane(row: &lumen_integrations::forge::ProjectRow, field: &ProjectField) -> String {
     match row.value(&field.id) {
@@ -827,4 +810,17 @@ fn reorder_rows(
 }
 
 #[cfg(test)]
-mod reorder_tests {}
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_must_be_calendar_days() {
+        assert!(valid_date("2026-12-20"));
+        assert!(valid_date("2024-02-29"));
+        assert!(!valid_date("2026-02-29"));
+        assert!(!valid_date("2026-13-01"));
+        assert!(!valid_date("2026-12-32"));
+        assert!(!valid_date("2026/12/20"));
+        assert!(!valid_date(""));
+    }
+}

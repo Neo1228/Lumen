@@ -14,6 +14,7 @@ mod auth;
 mod events;
 mod http;
 mod inner;
+mod push;
 mod routes;
 mod server;
 mod share;
@@ -25,6 +26,7 @@ mod webhook;
 #[cfg(test)]
 mod tests;
 
+pub use push::push_notify;
 pub use server::{CompanionServer, start};
 pub use store::take_approvals;
 pub use tls::TlsMode;

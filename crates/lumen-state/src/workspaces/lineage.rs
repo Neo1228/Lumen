@@ -55,6 +55,15 @@ pub(super) fn nest_rows(rows: &mut [WorkspaceRowView]) {
     }
 }
 
+/// Whether `path` can be a project of its own: neither a file-system root nor the home
+/// directory, which hold everything else.
+pub(crate) fn is_project_root(path: &Path) -> bool {
+    let canonical =
+        |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = canonical(path);
+    path.parent().is_some() && crate::util::home_dir().is_none_or(|home| canonical(&home) != path)
+}
+
 impl State {
     /// Worktrees of `path`'s repository that may become its parent: every other worktree that
     /// is not one of its descendants. Pairs of (path, display name).
@@ -222,23 +231,71 @@ impl State {
         self.open_new_workspace_in(Some(Path::new(root)), None);
     }
 
+    /// Name of the launch folder the fresh home offers to open as a project: not the home
+    /// directory or a file-system root, which are no project.
+    #[must_use]
+    pub fn launch_folder_name(&self) -> Option<String> {
+        if !self.cwd.is_dir() || !is_project_root(&self.cwd) {
+            return None;
+        }
+        Some(self.cwd.file_name()?.to_string_lossy().into_owned())
+    }
+
+    /// Whether the project at `root` is a plain folder without git.
+    pub(crate) fn is_folder_project(&self, root: &Path) -> bool {
+        self.nav
+            .list
+            .repos
+            .iter()
+            .any(|repo| !repo.git && repo.root == root)
+    }
+
+    /// The home button: the launch folder becomes a project.
+    pub fn open_launch_folder(&mut self) {
+        let folder = self.cwd.clone();
+        self.set_workspace(&folder);
+        self.remember_folder_project(&folder);
+    }
+
+    /// The person opened `path` as a project: list it even without git, and list it again if
+    /// it was removed.
+    pub(crate) fn remember_folder_project(&mut self, path: &Path) {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let root = canonical.to_string_lossy().into_owned();
+        let prefs = &mut self.nav.list.prefs;
+        prefs.removed_projects.remove(&root);
+        // The home directory and a file-system root hold everything else: never a plain-folder
+        // project (a git repository there is still listed by the scan).
+        if is_project_root(&canonical) {
+            prefs.folders.insert(root);
+        }
+        self.save_nav_prefs();
+        self.request_workspace_scan();
+        self.setup_note_repo_added();
+    }
+
     /// Project header menu: remove the project from the sidebar. The folder and its worktrees
     /// stay on disk; the project holding the open workspace cannot be removed.
     pub(crate) fn remove_project(&mut self, root: &str) {
-        let root_path = PathBuf::from(root);
-        let canonical = std::fs::canonicalize(&root_path).unwrap_or(root_path);
-        let holds_cwd = self
+        let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
+        // The open workspace belongs to the deepest worktree that contains it: a folder project
+        // above that one does not hold it.
+        let owner = self
             .nav
             .list
             .repos
             .iter()
-            .filter(|repo| repo.root.to_string_lossy() == root)
-            .any(|repo| {
-                repo.items
-                    .iter()
-                    .any(|item| self.cwd.starts_with(&item.entry.path))
-            });
-        if holds_cwd || self.cwd.starts_with(&canonical) {
+            .flat_map(|repo| repo.items.iter().map(move |item| (repo, &item.entry.path)))
+            .filter(|(_, path)| self.cwd.starts_with(path))
+            .max_by_key(|(_, path)| path.components().count())
+            .map(|(repo, _)| repo);
+        let holds_cwd = owner.map_or_else(
+            || self.cwd.starts_with(&canonical),
+            |repo| repo.root.to_string_lossy() == root,
+        );
+        // A home or root folder saved by an earlier build can always be removed.
+        let removable = !is_project_root(&canonical) && self.is_folder_project(Path::new(root));
+        if holds_cwd && !removable {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.switch_to_another_workspace_first",
             ));

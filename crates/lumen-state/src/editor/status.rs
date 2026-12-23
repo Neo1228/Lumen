@@ -47,9 +47,15 @@ impl State {
         editor.eol = eol;
         editor.dirty = true;
         self.tools.status_picker = None;
-        self.status = StatusMessage::info(format!(
-            "Line ending set to {} (saved on next save)", // i18n-ignore
-            eol.label()
+        self.status = StatusMessage::info(crate::i18n::tr_with(
+            "korean.msg.line_ending_set_to_saved_on_next_save",
+            &[(
+                "a1",
+                &(
+                    // i18n-ignore
+                    eol.label()
+                ),
+            )],
         ));
     }
 
@@ -61,9 +67,15 @@ impl State {
         editor.encoding = encoding;
         editor.dirty = true;
         self.tools.status_picker = None;
-        self.status = StatusMessage::info(format!(
-            "Encoding set to {} (saved on next save)", // i18n-ignore
-            encoding.label()
+        self.status = StatusMessage::info(crate::i18n::tr_with(
+            "korean.msg.encoding_set_to_saved_on_next_save",
+            &[(
+                "a1",
+                &(
+                    // i18n-ignore
+                    encoding.label()
+                ),
+            )],
         ));
     }
 
@@ -75,7 +87,10 @@ impl State {
             IndentStyle::Tabs => "Tabs".to_owned(),
             IndentStyle::Spaces(n) => format!("Spaces: {n}"),
         };
-        self.status = StatusMessage::info(format!("Indentation set to {label}")); // i18n-ignore
+        self.status = StatusMessage::info(crate::i18n::tr_with(
+            "korean.msg.indentation_set_to",
+            &[("label", &label)],
+        )); // i18n-ignore
     }
 
     /// Options for the open picker: `(label, active)` pairs in display order.
