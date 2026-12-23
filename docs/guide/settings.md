@@ -1,44 +1,37 @@
 # Settings
 
-Open Settings with `Cmd/Ctrl+,`, `/settings`, or the rail settings button. Settings takes over the whole window below the title bar: the app sidebar, rail, session tabs, inspector, dock and status bar are hidden while it is open. A 256px navigation column (Back to app, Search settings, then the panes in five groups) sits on the left; the breadcrumb `Settings > Pane` and a close button run along the top of the content, which is a centred column of titled cards. **Esc**, **Back to app** and the close button return to the tab you came from. Below 760px the navigation collapses to an icon rail (the magnifier opens the full list with search). The last status message ("Saved", an error) shows as a small pill at the bottom of the window because the status bar is hidden. Changes save immediately.
+Open Settings with `Cmd/Ctrl+,`, `/settings`, or the rail settings button. Settings takes over the whole window below the title bar: the app sidebar, rail, session tabs, inspector, dock and status bar are hidden while it is open. A 256px navigation column (Back to app, Search settings, then the panes in six groups) sits on the left; the breadcrumb `Settings > Pane` and a close button run along the top of the content, which is a centred column of titled cards. **Esc**, **Back to app** and the close button return to the tab you came from. Below 760px the navigation collapses to an icon rail (the magnifier opens the full list with search). The last status message ("Saved", an error) shows as a small pill at the bottom of the window because the status bar is hidden. Changes save immediately.
 
-Navigation groups, in order: General and Plugins (General, Plugins); **Agents** (Chat & agent, Bots, Voice, MCP servers, Share skills, Automations, Artifacts, Usage & sessions); **Connections** (Remote hosts, Orchestration, Mobile, Sharing, Integrations); **Workspace** (Workspaces & input, Editor, Terminal, Quick commands, Git, Repository, Task sources, Browser & computer use); **App** (Appearance, Notifications, Keyboard shortcuts, Privacy & security, Advanced, Experimental, About).
-
+Navigation groups, in order: **App**, **Agents & models**, **Workspace**, **Editor & terminal**, **Connections** and **Advanced**.
 
 ## Panes
 
-| Pane | What it controls |
-| --- | --- |
-| General | Workspaces (working directory, opens the Workspaces pane), Tabs (tab order: most recent or position, used by the tab-cycling shortcuts), Editor (auto save after a 1.2s pause in typing; link to the Editor pane), Confirmations (closing a running chat or terminal, deleting a workspace, deleting an automation: each asks first unless switched off; the automation Remove button then arms for a second press), Preferences (language, keep-awake mode, menu bar placement, product tour) |
-| Appearance | Theme, colour theme picker, UI zoom, density across lists and Settings, reduce motion, sidebar and inspector visibility, wide inspector |
-| Chat & agent | Model, reasoning effort, harness mode, approval policy, account profiles, rate-limit note |
-| Voice | Dictation engine, language, stop after silence, transcription endpoint and model, local Whisper model, detected recorders, privacy note |
-| MCP servers | User `mcp.json` server list, add/edit/enable/disable/remove, workspace MCP trust |
-| Plugins | Discovered plugins, trust/untrust, enable/disable |
-| Automations | Scheduled automations, enable, run now, remove, history |
-| Editor | Vim keybindings, font size, word wrap, format on save, default indentation |
-| Terminal | Shell (program, session actions), Appearance (font size, line height, font family, palette, colour-scheme import), Behaviour (bell notifications, scrollback, copy on select) |
-| Git | Repository facts (root, remote, branch), Git identity, worktree count, background fetch interval, default base branch, branch prefix and location for `/worktree new`, Conventional Commits style and extra instructions for the generated commit message |
-| Workspaces & input | Multi-repository project list and active project |
-| Repository | Repository settings fields (default base branch, setup script, setup timeout, include globs) saved to `.lumen/repo.json`, repository settings trust, workspace hooks trust, workspace MCP trust, mute workspace, `.worktreeinclude`, checkpoint |
-| Notifications | Desktop notifications, sounds, per-event toggles (turn, agent, approval, error, background job), per-event sound choices, do not disturb, quiet hours, test notification, delivery status card, muted workspaces |
-| Keyboard shortcuts | Keymap editor with recording, per-chord remove, Disable/Enable per action, per-action reset, Reset all, find box, All/Modified/Unassigned/Conflicts chips, file diagnostics and chord conflict notes |
-| Mobile | Companion server start/stop, loopback or local-network HTTPS mode, connection security, certificate fingerprint and CA address, pairing code, QR code with pinned fingerprint, paired devices and revoke; Tailscale detection with Serve on tailnet / Stop serving and Get certificate / Remove certificate plus the copyable MagicDNS address and QR code; Local discovery mDNS state for `_lumen._tcp` |
-| Privacy & security | Telemetry switch and status, local event log, telemetry endpoint, crash report upload endpoint, data directory and size, secret storage status and names, clear history/inbox/recents, forget trust |
-| Advanced | Workspace diagnostics run, environment doctor for tools |
-| About | Version, release notes, update check |
-| Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup sweep, the bot list and one page per bot: home chat session, agent, soul, memory with model tidy, items board, look around, connectors, group rooms, tools and MCP servers, pull request watch, webhooks and schedules ([Bots](bots.md)) |
-| Artifacts | Shortcut to the Artifacts page, how many edited files are listed, how much of a file the preview reads |
-| Sharing | Artifact link gate, Show artifacts button, share destination (file export, this computer, GitHub secret gist, S3-compatible bucket), how-to steps, shared links registry with Copy and Revoke |
-| Share skills | Every skill and custom command found for the workspace with an on/off switch, refresh and a shortcut to the Skills page; publish gate, Show Skills button, destination picker, import from a link or bundle with preview/trust, installed-skill provenance |
-| Quick commands | Saved terminal commands: run, remove, add (label, command, press Enter after typing) |
-| Integrations | Review providers (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea) and task providers (Linear, Jira): status chip, setup form, connection test with scopes and rate limit, several accounts per provider; see [Connecting providers](forge.md#connecting-providers-settings--integrations) |
-| Task sources | Source, type and state the Tasks page starts on, default merge method of the pull request page, shortcut to the page |
-| Usage & sessions | External agent session sources (Claude, Codex, OpenCode, Gemini, Copilot, Cursor) with opt-in switches, local-only note, rescan and Claude/Codex rate-limit polling; stored in `agent-history.json` |
-| Orchestration | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery |
-| Browser | Address-bar search engine, home page, clear cookies, cache or everything |
-| Remote hosts | Saved SSH hosts for `lumen remote` servers: label, address, port, identity file, jump host, Edit and Remove; Connect opens a real SSH session (stdio JSON channel to `lumen remote --stdio`) sharing one ControlMaster socket, with session status, Disconnect, Reconnect, Terminal (`ssh -tt` in the selected workspace), remote workspaces with Open, expandable remote file tree with Reload, a Prompt row that runs on the remote headless state, and an SSH forward (`-L` to the remote companion) with Copy and Stop |
-| Experimental | Feature flags: native menu bar, translucent window, multiple windows, product tour; Reset flags |
+| Pane | Group | What it controls |
+| --- | --- | --- |
+| General | App | Working directory, worktrees from other tools, Open in apps, tab order, preview tabs, auto save, confirmations |
+| Appearance | App | Language, menu bar, theme, colour theme, UI zoom, reduce motion, window translucency, sidebar, inspector, status bar, title bar, terminal palette matching |
+| Notifications | App | Desktop banners, sounds, per-event switches, do not disturb, quiet hours, focus muting, test notification, muted workspaces |
+| Keyboard shortcuts | App | Keymap editor with recording, per-action disable and reset, filters, conflict notes |
+| Privacy & security | App | Telemetry, provider endpoints, API key storage, permissions, data directory, clear history, forget workspace trust |
+| Account & sharing | App | Lumen account, usage and session history sources, shared links and publish gates, skills and commands, artifacts |
+| Agents | Agents & models | Model, reasoning effort, harness mode, approval policy, default agent, agent permissions, folder trust, hibernation, status hooks, keep computer awake, automations, orchestration |
+| AI Accounts | Agents & models | Claude and Codex logins, provider account profiles, switch on rate limit |
+| Bots | Agents & models | Enable bots, create and configure bots ([Bots](bots.md)) |
+| Voice | Agents & models | Dictation engine and language, silence stop, filler-word removal, transcription endpoint, local Whisper model |
+| Workspaces & input | Workspace | Multi-repository project list and active project |
+| Repository | Workspace | Base branch, setup script, include globs, worktree location, branch name pattern, repository and workspace trust, checkpoint |
+| Git & source control | Workspace | Branch prefix, commit style and message prompt, comparison base, pull request defaults, forge API budgets |
+| Task sources | Workspace | Default task source, type, state and merge method |
+| Editor | Editor & terminal | Vim bindings, fonts, indentation, wrap, format on save, minimap, inline blame, diff view defaults, Markdown view |
+| Terminal | Editor & terminal | Shell, font, scrollback, palette and theme import, bell, saved quick commands |
+| Integrations | Connections | GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear and Jira accounts ([Forge](forge.md)) |
+| MCP servers | Connections | User and workspace MCP servers |
+| Plugins | Connections | Installed plugins, trust, catalogs |
+| Browser & computer use | Connections | Search engine, home page, zoom, session data, agent browser tools, computer use |
+| Remote Lumen servers | Connections | Saved SSH hosts: add, edit, remove, import from `~/.ssh/config`, connect ([Remote](remote-companion.md)) |
+| Mobile | Connections | Companion server, pairing, paired devices, Tailscale, local discovery |
+| Advanced | Advanced | Diagnostics, environment doctor, experimental features (pet, idle-agent sleep, app rail, Activity Center) |
+| About | Advanced | Version and update check |
 
 ## Rows and controls
 
@@ -53,13 +46,13 @@ Every pane is a stack of titled cards. A row has a 14px title over a wrapping de
 | Text field | Paths, names, URLs | click or `Tab`; `Enter` applies |
 | Key recorder | Shortcuts | click a chord, press the new keys, `Esc` cancels |
 
-The select list floats above the page, so it is never clipped by the card or the scroll area, and it opens upward when there is no room below the trigger. The Chat & agent **Model** row shows the current model in a select-shaped button that opens the model picker.
+The select list floats above the page, so it is never clipped by the card or the scroll area, and it opens upward when there is no room below the trigger. The **Agents** pane's **Model** row shows the current model in a select-shaped button that opens the model picker.
 
 The Keyboard shortcuts pane has a find box and **All / Modified / Unassigned / Conflicts** chips with counts above the action list; both narrow the list together. Each action row has **Disable** (unbinds every chord and remembers them until restart; the row then offers **Enable**), a **×** next to each chord when an action has several, and **Reset** when it differs from the defaults. A row whose chord another action also uses is flagged and listed under the Conflicts chip.
 
 The working directory and other long paths keep their end and lose the middle; the full path shows on hover.
 
-**Experimental** flags are a registry in `lumen-state`: each reads and writes a real setting (the native menu bar and translucency use `preferences.json`; multiple windows and the product tour are stored in `workflow.json` and gate `File > New Window`, Move Workspace and the tour entry points).
+**Experimental** features are rows at the bottom of the **Advanced** pane. Each reads and writes a real setting, stored in `preferences.json` or `workflow.json`.
 
 **Default base branch** applies to `/worktree new` and the New workspace dialog when the repository's own `.lumen/repo.json` sets none.
 
@@ -67,15 +60,15 @@ Search results highlight the matched part of a title in bold, show the pane name
 
 ## Language and localisation
 
-**Settings → General → Language** offers `System` and the eleven built-in interface languages, each written in its own script: `English`, `한국어`, `中文（简体）`, `繁體中文（台灣）`, `日本語`, `Español`, `Français`, `Português (Brasil)`, `Русский`, `Türkçe` and `Deutsch`. `System` reads the process locale from `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`, normalises BCP 47 tags (script and region subtags, `@` modifiers, `zh-TW`/`zh-HK`/`zh-MO` → `zh-Hant`) and falls back to English. The choice is stored as `lang` in `preferences.json` (`system`, `en`, `ko`, `zh`, `zh-hant`, `ja`, `es`, `fr`, `pt`, `ru`, `tr` or `de`) and applies immediately without a restart.
+**Settings → Appearance → Language** offers `System` and the eleven built-in interface languages, each written in its own script: `English`, `한국어`, `中文（简体）`, `繁體中文（台灣）`, `日本語`, `Español`, `Français`, `Português (Brasil)`, `Русский`, `Türkçe` and `Deutsch`. `System` reads the process locale from `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`, normalises BCP 47 tags (script and region subtags, `@` modifiers, `zh-TW`/`zh-HK`/`zh-MO` → `zh-Hant`) and falls back to English. The choice is stored as `lang` in `preferences.json` (`system`, `en`, `ko`, `zh`, `zh-hant`, `ja`, `es`, `fr`, `pt`, `ru`, `tr` or `de`) and applies immediately without a restart.
 
-English is the source language for every message. The catalog keys each message by a stable id, so translations never depend on English wording; it is the frozen `crates/lumen-state/src/i18n/catalog.rs` plus the per-owner part files in `crates/lumen-state/src/i18n/parts/`, merged at start-up. Every other language is a sparse overlay in its own file (`crates/lumen-state/src/i18n/lang_<code>.rs`) plus the part entries, which carry all ten translations; ids missing from an overlay fall back to the English source at runtime, so a locale can grow without breaking the UI. Each language's facts (code, native name, CLDR plural rule, date and number formats, writing direction, whether it is shipped) live in the data-driven language table (`i18n/language.rs`). Messages support `{name}` arguments, `{count, plural, …}` plural blocks (`#` is the formatted count) using CLDR categories (`one`/`other`, French `one` for 0 and 1, Russian `one`/`few`/`many`/`other`, and a single `other` form for Japanese, Chinese and Korean) and `{value, josa, 을, 를}` particles for Korean. Numbers, dates, clock times and relative times follow the active language without external crates. The `i18n::` tests print coverage percentages for every locale and fail when a shipped locale drops below the coverage floor; terminology, register, direction and font-fallback rules live in the [localisation guide](../development/i18n-glossary.md).
+English is the source language for every message. The catalog keys each message by a stable id, so translations never depend on English wording; it is the frozen `crates/lumen-state/src/i18n/catalog.rs` plus the per-owner part files in `crates/lumen-state/src/i18n/parts/`, merged at start-up. Every other language is a sparse overlay in its own file (`crates/lumen-state/src/i18n/lang_<code>.rs`) plus the part entries, which carry all ten translations; ids missing from an overlay fall back to the English source at runtime, so a locale can grow without breaking the UI. Each language's facts (code, native name, CLDR plural rule, date and number formats, writing direction, whether it is shipped) live in the data-driven language table (`i18n/language.rs`). Messages support `{name}` arguments, `{count, plural, …}` plural blocks (`#` is the formatted count) using CLDR categories (`one`/`other`, French `one` for 0 and 1, Russian `one`/`few`/`many`/`other`, and a single `other` form for Japanese, Chinese and Korean) and `{value, josa, 을, 를}` particles for Korean. Numbers, dates, clock times and relative times follow the active language without external crates.
 
 The localized surfaces include the shell (rail, header, sidebar, tabs, status bar, panels, popovers), Settings, chat chrome and empty states, pickers and command palette titles, onboarding, dialogs, source control, workspace lists, and status and error messages produced by state. User content, file paths, tool output and model text stay exactly as written.
 
 ## Menu bar
 
-**Settings → General → Menu bar** chooses where the File, Edit, View, Go, Window and Help menus live (stored as `menu_bar_mode` in `preferences.json`):
+**Settings → Appearance → Menu bar** chooses where the File, Edit, View, Go, Window and Help menus live (stored as `menu_bar_mode` in `preferences.json`):
 
 - **Native** (default on macOS) uses the system menu bar and hides the bar inside the window. Edit rows (Undo, Redo, Cut, Copy, Paste, Select All) act on whatever has the keyboard, exactly like their shortcuts. Shortcut rows are disabled while a dialog is open or a shortcut is being recorded, so the key still reaches the window. Settings…, About Lumen and Check for Updates… are in the Lumen application menu, the Window menu lists open windows and Help has the system search field. Rows show the keymap's current chord. Where there is no system menu bar (Windows, Linux, headless runs) this mode draws the in-window bar.
 - **In window** (default on Windows and Linux) draws the bar at the top of the window. macOS still shows its minimal application menu (About, Settings, Hide, Quit).
@@ -135,6 +128,6 @@ The Settings search filters the catalogue of every setting row across panes, up 
 - [Configuration and data directories](../getting-started/configuration.md)
 
 
-Settings → Agents → **Status** includes **Agent status hooks**: enabling it asks for consent once, then installs Lumen's managed hook into each agent CLI config and starts the loopback hook server. Turning it off removes the managed entries and restores untouched configs.
+**Settings → Agents** includes **Agent status hooks**: enabling it asks for consent once, then installs Lumen's managed hook into each agent CLI config and starts the loopback hook server. Turning it off removes the managed entries and restores untouched configs.
 
 See also: [Deep links and sharing](deep-links-and-sharing.md).

@@ -76,7 +76,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         }
         "sidebar.checklist.open" => Some(tr("shell.sidebar.checklist")),
         "sidebar.checklist.hide" => Some(tr("shell.sidebar.checklist_hide")),
-        "sidebar.agents.launch" => Some(tr("shell.rail.launch_agent")),
         "usage.close" => Some(tr("shell.popovers.close_menu")),
         "nav.sidebar_toggle" | "sidebar.toggle" => Some(tr_args(
             "overlays.toggle_sidebar_key",

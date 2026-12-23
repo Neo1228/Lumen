@@ -240,6 +240,7 @@ impl State {
                 .start(&goal, repo.as_deref(), base.as_deref(), None, depth)
                 .map_err(failed)?
         };
+        self.orchestration_drive(&run.meta.id);
         Ok(json!(run))
     }
 
@@ -249,6 +250,7 @@ impl State {
         let config = engine.config().clone();
         let spec = spec_param(params, &config)?;
         let task = engine.add_task(&run_id, spec).map_err(failed)?;
+        self.orchestration_drive(&run_id);
         Ok(json!(task))
     }
 
@@ -318,6 +320,11 @@ impl State {
 
     fn orchestration_tick(&mut self, params: &Value) -> Reply {
         let run_id = resolve_run(self, params)?;
+        // The background scheduler already owns this run: report where it is.
+        if self.orchestration_driving(&run_id) {
+            let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
+            return Ok(json!({ "run": run, "dispatched": [], "finished": [] }));
+        }
         let report = self.orchestration_engine().tick(&run_id).map_err(failed)?;
         Ok(json!({
             "run": report.run,

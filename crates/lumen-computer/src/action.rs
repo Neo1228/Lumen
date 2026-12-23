@@ -1,6 +1,8 @@
-//! Desktop actions, key chords, per-OS blocked shortcuts and SendKeys translation.
+//! Desktop actions, key chords, and per-OS blocked shortcuts.
 
 use serde::{Deserialize, Serialize};
+
+use crate::policy::Mapping;
 
 /// Operating system whose helper binaries are used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +181,12 @@ pub struct Region {
 pub enum ComputerAction {
     Screenshot {
         region: Option<Region>,
+        /// 1-based display number, main display first. Ignored with a region.
+        display: Option<u32>,
+    },
+    /// Bring an application to the front and make it the target of later input.
+    Activate {
+        app: String,
     },
     MouseMove {
         x: f64,
@@ -214,10 +222,44 @@ pub enum ComputerAction {
 }
 
 impl ComputerAction {
+    /// Translate coordinates given as screenshot pixels into screen coordinates.
+    #[must_use]
+    pub fn mapped(mut self, mapping: &Mapping) -> Self {
+        match &mut self {
+            Self::Screenshot {
+                region: Some(region),
+                ..
+            } => {
+                (region.x, region.y) = mapping.point(region.x, region.y);
+                region.width *= mapping.scale_x;
+                region.height *= mapping.scale_y;
+            }
+            Self::MouseMove { x, y } | Self::Click { x, y, .. } | Self::Scroll { x, y, .. } => {
+                (*x, *y) = mapping.point(*x, *y);
+            }
+            Self::Drag {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+                ..
+            } => {
+                (*from_x, *from_y) = mapping.point(*from_x, *from_y);
+                (*to_x, *to_y) = mapping.point(*to_x, *to_y);
+            }
+            Self::Screenshot { region: None, .. }
+            | Self::Activate { .. }
+            | Self::Type { .. }
+            | Self::Key { .. } => {}
+        }
+        self
+    }
+
     /// Short tool-visible name of the action.
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Screenshot { .. } => "screenshot",
+            Self::Activate { .. } => "activate",
             Self::MouseMove { .. } => "mouse_move",
             Self::Click { .. } => "click",
             Self::Drag { .. } => "drag",
@@ -267,57 +309,6 @@ pub fn blocked_shortcut(os: TargetOs, chord: &KeyChord) -> Option<&'static str> 
     }
 }
 
-/// Windows Forms SendKeys text for a key chord (`{TAB}`, `^+t`, `%{F4}`).
-pub fn sendkeys_chord(chord: &KeyChord) -> Result<String, String> {
-    let key = match chord.key.as_str() {
-        "return" => "{ENTER}".to_owned(),
-        "tab" => "{TAB}".to_owned(),
-        "escape" => "{ESC}".to_owned(),
-        "delete" => "{DEL}".to_owned(),
-        "space" => " ".to_owned(),
-        "arrowup" => "{UP}".to_owned(),
-        "arrowdown" => "{DOWN}".to_owned(),
-        "arrowleft" => "{LEFT}".to_owned(),
-        "arrowright" => "{RIGHT}".to_owned(),
-        "home" => "{HOME}".to_owned(),
-        "end" => "{END}".to_owned(),
-        "pageup" => "{PGUP}".to_owned(),
-        "pagedown" => "{PGDN}".to_owned(),
-        key if key.starts_with('f')
-            && key.len() >= 2
-            && key[1..].chars().all(|c| c.is_ascii_digit()) =>
-        {
-            format!("{{{}}}", key.to_ascii_uppercase())
-        }
-        key if key.chars().count() == 1 => {
-            let ch = key.chars().next().unwrap_or_default();
-            if matches!(
-                ch,
-                '+' | '^' | '%' | '~' | '(' | ')' | '{' | '}' | '[' | ']'
-            ) {
-                format!("{{{ch}}}")
-            } else {
-                ch.to_string()
-            }
-        }
-        other => return Err(format!("unknown key: {other}")),
-    };
-    let mut prefix = String::new();
-    if chord.modifiers.control {
-        prefix.push('^');
-    }
-    if chord.modifiers.alt {
-        prefix.push('%');
-    }
-    if chord.modifiers.shift && chord.key.chars().count() == 1 {
-        prefix.push('+');
-    } else if chord.modifiers.shift {
-        // Shift is expressed by wrapping named keys in `+`.
-        return Ok(format!("{prefix}+{key}"));
-    }
-    Ok(format!("{prefix}{key}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,21 +333,5 @@ mod tests {
         assert!(blocked_shortcut(TargetOs::Linux, &linux).is_some());
         let safe = KeyChord::parse("cmd+c").unwrap();
         assert!(blocked_shortcut(TargetOs::MacOs, &safe).is_none());
-    }
-
-    #[test]
-    fn sendkeys_translates_chords() {
-        assert_eq!(
-            sendkeys_chord(&KeyChord::parse("ctrl+shift+t").unwrap()).unwrap(),
-            "^+t"
-        );
-        assert_eq!(
-            sendkeys_chord(&KeyChord::parse("alt+f4").unwrap()).unwrap(),
-            "%{F4}"
-        );
-        assert_eq!(
-            sendkeys_chord(&KeyChord::parse("enter").unwrap()).unwrap(),
-            "{ENTER}"
-        );
     }
 }

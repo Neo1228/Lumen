@@ -178,7 +178,9 @@ ChatAgents	crates/lumen-state/src/attachments.rs
 ChatAgents	crates/lumen-state/src/automation.rs
 ChatAgents	crates/lumen-state/src/automations_ui.rs
 ChatAgents	crates/lumen-state/src/bots_ui.rs
+ChatAgents	crates/lumen-state/src/bots_ui/*
 ChatAgents	crates/lumen-state/src/bots_ui/pages.rs
+ChatAgents	crates/lumen-state/src/bots_ui/activity.rs
 ChatAgents	crates/lumen-state/src/chat.rs
 ChatAgents	crates/lumen-state/src/chat_compact.rs
 ChatAgents	crates/lumen-state/src/chat_context.rs
@@ -253,7 +255,6 @@ ChatAgents	docs/guide/sessions.md
 ChatAgents	docs/guide/computer-use.md
 ChatAgents	docs/guide/command-history.md
 ChatAgents	docs/reference/slash-commands.md
-ChatAgents	docs/architecture/agent-platform.md
 ChatAgents	apps/lumen/src/view/chat_agents_parts.rs
 ChatAgents	apps/lumen/src/view/chat_agents_parts/*
 ChatAgents	apps/lumen/src/view/tests/chat_agents_parts.rs
@@ -590,6 +591,7 @@ PlatformCli	scripts/package_windows.sh
 PlatformCli	scripts/release_checksums.sh
 PlatformCli	scripts/ci/*
 PlatformCli	scripts/e2e/*
+PlatformCli	scripts/linux_computer_live.sh
 PlatformCli	scripts/real-tools.sh
 PlatformCli	scripts/check.sh
 PlatformCli	scripts/retro_guards.sh
@@ -597,6 +599,8 @@ PlatformCli	scripts/clean_artifacts.sh
 PlatformCli	scripts/ownership_check.sh
 PlatformCli	scripts/changelog_assemble.sh
 PlatformCli	docs/development/packaging.md
+Fixup	docs/development/design-tokens.md
+Fixup	docs/development/retrospective.md
 PlatformCli	docs/development/platforms.md
 PlatformCli	docs/guide/mcp-server.md
 PlatformCli	docs/guide/notifications.md
@@ -609,7 +613,6 @@ PlatformCli	docs/reference/environment.md
 PlatformCli	docs/reference/ipc.md
 PlatformCli	docs/reference/telemetry.md
 PlatformCli	docs/architecture/companion-tls.md
-PlatformCli	docs/architecture/platform-services.md
 PlatformCli	docs/architecture/security.md
 PlatformCli	docs/getting-started/install.md
 PlatformCli	docs/getting-started/first-run.md
@@ -651,9 +654,7 @@ A11yI18n	crates/framework/src/window/a11y.rs
 A11yI18n	crates/framework/src/window/ime.rs
 A11yI18n	crates/render/src/fonts/*
 A11yI18n	assets/fonts/*
-A11yI18n	docs/development/i18n-glossary.md
 A11yI18n	docs/guide/accessibility.md
-A11yI18n	docs/architecture/accessibility-ime.md
 A11yI18n	scripts/ax_check.sh
 A11yI18n	scripts/axprobe.swift
 A11yI18n	apps/lumen/src/view/a11y_i18n_parts.rs
@@ -720,7 +721,6 @@ Pixel	scripts/screenshots.sh
 Pixel	scripts/verify_icons.sh
 Pixel	scripts/glass_preview.py
 Pixel	scripts/window_shape_check.sh
-Pixel	docs/development/design-tokens.md
 Pixel	docs/architecture/framework.md
 Pixel	docs/screenshots/*
 Pixel	!apps/lumen/src/view/widgets/enter.rs
@@ -863,25 +863,13 @@ Fixup	crates/lumen-workspace/src/test_dir.rs
 Fixup	apps/agent-console/*
 Fixup	tools/*
 Fixup	docs/README.md
-Fixup	docs/architecture/overview.md
 Fixup	docs/architecture/crates.md
 Fixup	docs/architecture/data-flow.md
-Fixup	docs/architecture/configuration.md
-Fixup	docs/architecture/performance.md
 Fixup	docs/architecture/persistence.md
 Fixup	docs/architecture/threading.md
 Fixup	docs/architecture/README.md
-Fixup	docs/diagrams/*
 Fixup	docs/schemas/*
-Fixup	docs/development/README.md
-Fixup	docs/development/dependencies.md
-Fixup	docs/development/quality-gates.md
-Fixup	docs/development/repository-workflow.md
-Fixup	docs/development/retrospective.md
-Fixup	docs/development/roadmap.md
-Fixup	docs/development/style.md
 Fixup	docs/development/testing.md
-Fixup	docs/development/parallel-work.md
 Fixup	docs/development/ownership.tsv
 Fixup	docs/reference/file-formats.md
 Fixup	changelog.d/*

@@ -1,7 +1,7 @@
 //! Orchestration runtime: start runs, dispatch agents into worktrees, run gates, collect
 //! mailbox messages, tick timeouts and recover after a restart.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use lumen_workspace::placement::Placement;
 use lumen_workspace::worktree_scan::{self, CreateSpec};
 
-use crate::agent::{AgentEnv, AgentOutput, run_agent};
+use crate::agent::{AgentEnv, AgentOutput, run_agent_until};
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::graph::{self, Outcome};
 use crate::model::{
@@ -31,7 +31,18 @@ pub struct TickReport {
     pub finished: Vec<String>,
 }
 
+/// True once the user cancelled the run or this task, from any process sharing the store.
+fn cancel_requested(store: &Store, run_id: &str, task_id: &str) -> bool {
+    store.load_run(run_id).is_ok_and(|run| {
+        run.cancelled
+            || run
+                .task(task_id)
+                .is_some_and(|task| task.state == TaskState::Cancelled)
+    })
+}
+
 struct Finished {
+    run_id: String,
     dispatch_id: String,
     task_id: String,
     output: AgentOutput,
@@ -55,6 +66,7 @@ pub struct Orchestrator {
     config: OrchestrationConfig,
     tx: mpsc::Sender<Finished>,
     rx: Receiver<Finished>,
+    /// Dispatches with a running process, by dispatch id, with the run they belong to.
     live: HashMap<String, String>,
 }
 
@@ -191,15 +203,24 @@ impl Orchestrator {
 
     /// Drain finished agent results and refresh task states without dispatching new workers.
     pub fn poll(&mut self, run_id: &str) -> Result<Run, String> {
-        let mut results = Vec::new();
+        self.drain_finished()?;
+        self.refresh_and_persist(run_id)
+    }
+
+    /// Runs with a worker or reviewer process started by this engine and not yet collected.
+    pub fn live_runs(&self) -> BTreeSet<String> {
+        self.live.values().cloned().collect()
+    }
+
+    /// Apply every finished agent result to its own run; returns the finished task ids.
+    fn drain_finished(&mut self) -> Result<Vec<(String, String)>, String> {
+        let mut done = Vec::new();
         while let Ok(finished) = self.rx.try_recv() {
             self.live.remove(&finished.dispatch_id);
-            results.push(finished);
+            done.push((finished.run_id.clone(), finished.task_id.clone()));
+            self.handle_finished(finished)?;
         }
-        for finished in results {
-            self.handle_finished(run_id, finished)?;
-        }
-        self.refresh_and_persist(run_id)
+        Ok(done)
     }
 
     /// Add one task manually to a running run.
@@ -754,12 +775,14 @@ impl Orchestrator {
         let tx = self.tx.clone();
         let dispatch_id = request.dispatch_id.clone();
         let task_id = request.task_id.clone();
-        self.live.insert(dispatch_id.clone(), task_id.clone());
+        self.live
+            .insert(dispatch_id.clone(), request.run_id.clone());
         let depth = request.depth;
         let role = request.role;
         let run_id = request.run_id.clone();
         let data_dir = self.store.data_dir().to_path_buf();
         let worktree = request.worktree.to_string_lossy().into_owned();
+        let store = Store::new(&data_dir);
         thread::spawn(move || {
             let env = AgentEnv::default()
                 .set("LUMEN_PROMPT", request.prompt.clone())
@@ -775,12 +798,13 @@ impl Orchestrator {
             } else {
                 Some(Duration::from_secs(request.timeout_secs))
             };
-            let output = run_agent(
+            let output = run_agent_until(
                 &request.config,
                 &request.prompt,
                 Some(&request.worktree),
                 &env,
                 timeout,
+                || cancel_requested(&store, &run_id, &task_id),
             )
             .unwrap_or_else(|err| AgentOutput {
                 code: None,
@@ -789,6 +813,7 @@ impl Orchestrator {
                 timed_out: false,
             });
             let _ = tx.send(Finished {
+                run_id,
                 dispatch_id,
                 task_id,
                 output,
@@ -823,16 +848,11 @@ impl Orchestrator {
     /// One driver step: collect finished agents, apply results, start gates, refresh ready tasks
     /// and dispatch new workers up to the concurrency limit.
     pub fn tick(&mut self, run_id: &str) -> Result<TickReport, String> {
-        let mut finished_ids = Vec::new();
-        let mut results = Vec::new();
-        while let Ok(finished) = self.rx.try_recv() {
-            self.live.remove(&finished.dispatch_id);
-            finished_ids.push(finished.task_id.clone());
-            results.push(finished);
-        }
-        for finished in results {
-            self.handle_finished(run_id, finished)?;
-        }
+        let finished_ids = self
+            .drain_finished()?
+            .into_iter()
+            .filter_map(|(run, task)| (run == run_id).then_some(task))
+            .collect();
 
         // Refresh ready/terminal tasks.
         self.refresh_and_persist(run_id)?;
@@ -856,11 +876,15 @@ impl Orchestrator {
         })
     }
 
-    fn handle_finished(&mut self, run_id: &str, finished: Finished) -> Result<(), String> {
+    fn handle_finished(&mut self, finished: Finished) -> Result<(), String> {
+        let run_id = finished.run_id.as_str();
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(&finished.task_id) else {
             return Ok(());
         };
+        if task.state == TaskState::Cancelled {
+            return Ok(());
+        }
         let kind = task
             .dispatches
             .iter()
@@ -954,7 +978,9 @@ impl Orchestrator {
                             .ok_or_else(|| format!("unknown task '{task_id}'"))?;
                         (self.task_cwd(&run, task), task.timeout_secs)
                     };
-                    let (passed, output) = run_gate_command(&command, &worktree, timeout);
+                    let (passed, output) = run_gate_command(&command, &worktree, timeout, || {
+                        cancel_requested(&self.store, run_id, task_id)
+                    });
                     outcome = self.store.with_lock(|store| {
                         let mut run = store.load_run(run_id)?;
                         let outcome = graph::complete_gate(
@@ -1020,6 +1046,13 @@ impl Orchestrator {
         let dispatch_id = fresh_id("d");
         let dispatch = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if run.cancelled
+                || run
+                    .task(task_id)
+                    .is_none_or(|task| task.state != TaskState::Ready)
+            {
+                return Ok(None);
+            }
             let dispatch = graph::start_dispatch(
                 &mut run,
                 task_id,
@@ -1350,7 +1383,12 @@ impl Orchestrator {
 }
 
 /// Run a tests gate command (argv, no shell) in `cwd` with the task's timeout.
-fn run_gate_command(command: &[String], cwd: &Path, timeout_secs: u64) -> (bool, String) {
+fn run_gate_command(
+    command: &[String],
+    cwd: &Path,
+    timeout_secs: u64,
+    stop: impl FnMut() -> bool,
+) -> (bool, String) {
     let Some((program, args)) = command.split_first() else {
         return (false, "empty gate command".to_owned());
     };
@@ -1363,7 +1401,7 @@ fn run_gate_command(command: &[String], cwd: &Path, timeout_secs: u64) -> (bool,
     } else {
         Some(Duration::from_secs(timeout_secs))
     };
-    match run_agent(&config, "", Some(cwd), &AgentEnv::default(), timeout) {
+    match run_agent_until(&config, "", Some(cwd), &AgentEnv::default(), timeout, stop) {
         Ok(output) => {
             let mut text = output.stdout.trim().to_owned();
             let err = output.stderr.trim();

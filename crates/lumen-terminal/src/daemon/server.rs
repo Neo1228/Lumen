@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -155,6 +155,27 @@ pub fn run(data_dir: &Path) -> Result<(), String> {
     run_with(data_dir, ServerConfig::default())
 }
 
+/// Serve connections until the hub shuts down.
+fn accept(hub: &Arc<Hub>, listener: &UnixListener) {
+    loop {
+        let accepted = listener.accept();
+        if hub.shutdown.load(Ordering::Acquire) {
+            return;
+        }
+        match accepted {
+            Ok((stream, _)) => {
+                let hub = Arc::clone(hub);
+                let spawned = thread::Builder::new()
+                    .name("lumen-ptyd-conn".into())
+                    .spawn(move || conn::serve(&hub, stream));
+                drop(spawned);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
 pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), String> {
     let dir = data_dir.join("ptyd");
     fs::create_dir_all(&dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
@@ -186,9 +207,6 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
         UnixListener::bind(&socket).map_err(|err| format!("cannot bind the socket: {err}"))?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))
         .map_err(|err| format!("cannot protect the socket: {err}"))?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|err| format!("cannot poll the socket: {err}"))?;
     let hub = Arc::new(Hub {
         sessions: Mutex::new(HashMap::new()),
         token,
@@ -197,38 +215,30 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
         connections: AtomicUsize::new(0),
         config,
     });
-    let mut last_sweep = Instant::now();
+    // Accepting blocks on its own thread, so an idle daemon wakes only to sweep.
+    let accepting = Arc::clone(&hub);
+    let acceptor = thread::Builder::new()
+        .name("lumen-ptyd-accept".into())
+        .spawn(move || accept(&accepting, &listener))
+        .map_err(|err| format!("cannot start the accept thread: {err}"))?;
     let mut idle_since = Instant::now();
     while !hub.shutdown.load(Ordering::Acquire) {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let hub = Arc::clone(&hub);
-                let spawned = thread::Builder::new()
-                    .name("lumen-ptyd-conn".into())
-                    .spawn(move || conn::serve(&hub, stream));
-                drop(spawned);
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(20));
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => thread::sleep(Duration::from_millis(100)),
+        thread::sleep(hub.config.tick);
+        let sessions = hub.sweep();
+        if sessions > 0 || hub.connections.load(Ordering::Acquire) > 0 {
+            idle_since = Instant::now();
         }
-        if last_sweep.elapsed() >= hub.config.tick {
-            last_sweep = Instant::now();
-            let sessions = hub.sweep();
-            if sessions > 0 || hub.connections.load(Ordering::Acquire) > 0 {
-                idle_since = Instant::now();
-            }
-            let retired = hub.retiring.load(Ordering::Acquire) && sessions == 0;
-            if retired || idle_since.elapsed() >= hub.config.idle_exit {
-                break;
-            }
+        let retired = hub.retiring.load(Ordering::Acquire) && sessions == 0;
+        if retired || idle_since.elapsed() >= hub.config.idle_exit {
+            break;
         }
     }
     // Leaving always takes the shells along: nothing may outlive its daemon.
     hub.stop_all();
-    drop(listener);
+    // A last connection wakes the accept thread, which then drops the listener.
+    if UnixStream::connect(&socket).is_ok() {
+        let _ = acceptor.join();
+    }
     let _ = fs::remove_file(&socket);
     let _ = fs::remove_file(dir.join("token"));
     drop(lock_file);

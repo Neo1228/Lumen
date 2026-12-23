@@ -115,8 +115,6 @@ const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 const MAX_CLIPBOARD_QUEUE: usize = 4;
 /// Pixel size reported for a cell (`CSI 14 t` / `CSI 16 t`).
 const CELL_PX: (u16, u16) = (8, 19);
-/// How often the PTY writer wakes to check for shutdown while its queue is idle.
-const WRITER_POLL: Duration = Duration::from_millis(20);
 
 /// Session options chosen by the user: history rows and palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -561,23 +559,21 @@ impl TerminalSession {
         let writer_thread = thread::Builder::new()
             .name("lumen-pty-writer".into())
             .spawn(move || {
-                loop {
-                    match to_pty.recv_timeout(WRITER_POLL) {
-                        Ok(bytes) => {
-                            if writer
-                                .write_all(&bytes)
-                                .and_then(|()| writer.flush())
-                                .is_err()
-                            {
-                                break;
-                            }
+                // Blocks while idle. `Drop` sets the close flag and then sends an empty
+                // message to wake it, so bytes queued before the close are still written.
+                while let Ok(bytes) = to_pty.recv() {
+                    if bytes.is_empty() {
+                        if writer_shared.closing.load(Ordering::Acquire) {
+                            break;
                         }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if writer_shared.closing.load(Ordering::Acquire) {
-                                break;
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        continue;
+                    }
+                    if writer
+                        .write_all(&bytes)
+                        .and_then(|()| writer.flush())
+                        .is_err()
+                    {
+                        break;
                     }
                 }
             })
@@ -1283,6 +1279,15 @@ const EXIT_WAIT_LIMIT: Duration = Duration::from_millis(500);
 /// Longest `Drop` waits for the PTY writer thread to see the close flag and exit.
 const WRITER_JOIN_LIMIT: Duration = Duration::from_millis(300);
 
+impl TerminalSession {
+    /// Drop the input sender and wake the writer so it sees the close flag.
+    fn close_input(&mut self) {
+        if let Some(input) = self.input.take() {
+            let _ = input.send(Vec::new());
+        }
+    }
+}
+
 impl Drop for TerminalSession {
     fn drop(&mut self) {
         #[cfg(unix)]
@@ -1292,14 +1297,14 @@ impl Drop for TerminalSession {
                 slot.abandon();
             }
             self.shared.closing.store(true, Ordering::Release);
-            self.input = None;
+            self.close_input();
             return;
         }
         if let Some(remote) = self.link() {
             // Closing the pane only detaches: the daemon keeps the shell (and an explicit
             // `kill` already told it to end the session). Closing the socket ends the reader.
             self.shared.closing.store(true, Ordering::Release);
-            self.input = None;
+            self.close_input();
             remote.close();
             if let Some(writer) = self.writer.take() {
                 let _ = lumen_core::jobs::join_within(writer, WRITER_JOIN_LIMIT);
@@ -1321,7 +1326,7 @@ impl Drop for TerminalSession {
         }
         // Wakes the writer even while a blocked reader still holds its reply sender.
         self.shared.closing.store(true, Ordering::Release);
-        self.input = None;
+        self.close_input();
         if let Some(writer) = self.writer.take() {
             let _ = lumen_core::jobs::join_within(writer, WRITER_JOIN_LIMIT);
         }

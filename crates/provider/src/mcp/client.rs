@@ -39,22 +39,35 @@ thread_local! {
 }
 
 #[cfg(test)]
-static ACTIVE_HELPERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Live helpers spawned from this thread, so tests running in parallel do not see each other's.
+    static ACTIVE_HELPERS: Arc<std::sync::atomic::AtomicUsize> =
+        Arc::default();
+}
 
 #[cfg(test)]
-struct HelperGuard;
+struct HelperGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+#[cfg(test)]
+impl HelperGuard {
+    fn new() -> Self {
+        let count = ACTIVE_HELPERS.with(Arc::clone);
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
 
 #[cfg(test)]
 impl Drop for HelperGuard {
     fn drop(&mut self) {
-        ACTIVE_HELPERS.fetch_sub(1, Ordering::SeqCst);
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 #[cfg(test)]
 #[cfg(unix)]
 pub(super) fn active_helpers() -> usize {
-    ACTIVE_HELPERS.load(Ordering::SeqCst)
+    ACTIVE_HELPERS.with(|count| count.load(Ordering::SeqCst))
 }
 
 /// Spawn a named MCP helper thread; tests count live helpers.
@@ -62,20 +75,16 @@ fn spawn_helper(
     name: &str,
     work: impl FnOnce() + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
+    // Dropped with the closure, so a failed spawn is not counted.
     #[cfg(test)]
-    ACTIVE_HELPERS.fetch_add(1, Ordering::SeqCst);
-    let result = thread::Builder::new()
+    let guard = HelperGuard::new();
+    thread::Builder::new()
         .name(name.to_string())
         .spawn(move || {
             #[cfg(test)]
-            let _guard = HelperGuard;
+            let _guard = guard;
             work();
-        });
-    if result.is_err() {
-        #[cfg(test)]
-        ACTIVE_HELPERS.fetch_sub(1, Ordering::SeqCst);
-    }
-    result
+        })
 }
 
 fn call_timeout() -> Duration {

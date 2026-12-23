@@ -256,7 +256,7 @@ pub(super) fn scm_filter_field_labeled(
             row()
                 .size(Size::Fixed(1.5), Size::Fixed(14.0))
                 .fill(fg_text())
-                .absolute(caret_x, 1.0)
+                .absolute((caret_x * 2.0).round() / 2.0, 1.0)
                 .blink(),
         );
     }

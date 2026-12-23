@@ -2,7 +2,7 @@
 
 The keymap table (`crates/lumen-state/src/keymap/table.rs`) drives dispatch, `/keys`, palette shortcut labels, the menu bar (File, Edit, View, Go, Window, Help — the system menu bar on macOS, drawn in the window elsewhere), and the Shortcuts settings pane. Every default is listed in the [shortcuts reference](../reference/shortcuts.md).
 
-The menu bar can be native (macOS), in the window or hidden in **Settings → General → Menu bar**; on macOS a native menu row owns its key equivalent while it is enabled, and runs the same action the chord would; the command palette (`Mod+K`) and chords keep working when it is hidden. Every menu row and context-menu row that maps to a keymap action shows the effective chord from the keymap table and runs the same action as its chord or palette row.
+The menu bar can be native (macOS), in the window or hidden in **Settings → Appearance → Menu bar**; on macOS a native menu row owns its key equivalent while it is enabled, and runs the same action the chord would; the command palette (`Mod+K`) and chords keep working when it is hidden. Every menu row and context-menu row that maps to a keymap action shows the effective chord from the keymap table and runs the same action as its chord or palette row.
 
 ## Common shortcuts
 

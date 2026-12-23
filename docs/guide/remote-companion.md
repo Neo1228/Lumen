@@ -12,7 +12,7 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 
 ## SSH remote workspaces
 
-**Settings → Remote hosts → Connect** opens a real remote session with the user's own `ssh`
+**Settings → Remote Lumen servers → Connect** opens a real remote session with the user's own `ssh`
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
 `StrictHostKeyChecking=no` or replaces the known_hosts file).
 
@@ -77,6 +77,7 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 - **Terminal mirror**: **Fit phone** leases the active terminal's grid (30–240 columns by 6–80 rows) to the phone's measured size and resizes the PTY; **Release** hands control back after the Settings → Mobile **Terminal size after leaving mobile** delay (keep phone size, 1, 5 or 30 minutes), and **Restore desktop** reclaims immediately. Rotation refits a fitted terminal; the card also lists terminal tabs (select, New tab, Close tab) and offers Ctrl+C, Esc, Tab, arrows and copying the visible output.
 - Pairing uses a one-time numeric code shown at startup and in **Settings → Mobile**. The code is valid for 10 minutes and single-use.
 - Paired devices receive tokens; revoke them from Settings or the device list. A paired device may unpair itself only.
+- **Web Push**: a paired phone can turn notifications on from the page, so approvals and finished turns arrive while the page is closed. It needs trusted HTTPS (on iPhone, add the page to the Home Screen first). Messages are end-to-end encrypted to the browser and go only to the browser vendor's push service. Subscriptions are stored in `push-subscriptions.json` and the signing key in `push-vapid.p8`.
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
 - `lumen companion` serves the UI and queue files; run `lumen serve` or the desktop app for agent execution.
 - **Settings → Mobile** starts the same server; choosing **Local network** switches the listener to HTTPS with the local CA. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.

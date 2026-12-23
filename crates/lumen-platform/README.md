@@ -26,4 +26,4 @@ cargo test -p lumen-platform --features test-support
 
 ## Status
 
-New in 0.1.0. See [docs/architecture/platform-services.md](../../docs/architecture/platform-services.md) and the workspace map in [docs/architecture/crates.md](../../docs/architecture/crates.md).
+See the workspace map in [docs/architecture/crates.md](../../docs/architecture/crates.md).

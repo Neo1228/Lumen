@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::settings::{Confirm, SettingsField, SettingsPane};
 
+mod activity;
 mod pages;
+pub use activity::BotChatRow;
 pub use pages::BotPage;
 
 /// How often the connectors and schedules are looked at.
@@ -36,6 +38,8 @@ pub struct BotPrefs {
     pub confirm_agent_switch: bool,
     pub queue_followups: bool,
     pub cleanup_finished: bool,
+    /// Time of the newest message the owner has seen, by bot id.
+    pub seen: std::collections::BTreeMap<String, u64>,
 }
 
 impl Default for BotPrefs {
@@ -45,6 +49,7 @@ impl Default for BotPrefs {
             confirm_agent_switch: true,
             queue_followups: false,
             cleanup_finished: true,
+            seen: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -66,8 +71,19 @@ pub struct BotRow {
     pub name: String,
     pub running: bool,
     pub paused: bool,
-    /// Creation time, shown as the row age.
     pub created_at: u64,
+    /// Latest message of any of the bot's conversations; empty while it has none.
+    pub preview: String,
+    /// Time of that message; `0` while there is none.
+    pub last_at: u64,
+    /// An agent run is answering for this bot now.
+    pub working: bool,
+    /// The bot said something the owner has not opened.
+    pub unread: bool,
+    /// Nothing is running or listening for this bot.
+    pub sleeping: bool,
+    /// The home chat followed by the platform conversations.
+    pub chats: Vec<BotChatRow>,
     /// Home chat session id (empty when none yet) and its title.
     pub home_session: String,
     pub home_title: String,
@@ -108,6 +124,10 @@ pub(crate) struct BotsUi {
     /// Sidebar Bots section collapsed and empty-state dismissed.
     collapsed: bool,
     empty_dismissed: bool,
+    /// Conversation summaries behind the sidebar rows.
+    activity: activity::ActivityCache,
+    /// Pixel scroll of the sidebar bot list.
+    sidebar_scroll: f32,
     /// Sidebar search open, and bot ids whose nested chats are expanded.
     search_open: bool,
     open_chats: Vec<String>,
@@ -195,6 +215,8 @@ impl BotsUi {
             empty_dismissed: false,
             search_open: false,
             open_chats: Vec::new(),
+            activity: activity::ActivityCache::default(),
+            sidebar_scroll: 0.0,
             connector_open: None,
             page: BotPage::default(),
             room_store,
@@ -340,21 +362,31 @@ impl State {
         self.bots
             .bots
             .iter()
-            .map(|bot| BotRow {
-                id: bot.id.clone(),
-                name: bot.name.clone(),
-                running: self.bots.manager.is_running(&bot.id),
-                paused: bot.paused,
-                created_at: bot.created_at,
-                home_session: bot.home_session.clone(),
-                home_title: if bot.home_session.is_empty() {
-                    String::new()
-                } else {
-                    self.sessions
-                        .iter()
-                        .find(|s| s.id == bot.home_session)
-                        .map_or_else(|| format!("{} chat", bot.name), |s| s.title.clone())
-                },
+            .map(|bot| {
+                let activity = self.bot_activity(bot);
+                let running = self.bots.manager.is_running(&bot.id);
+                BotRow {
+                    preview: activity.preview,
+                    last_at: activity.last_at,
+                    working: activity.working,
+                    unread: activity.unread,
+                    sleeping: !activity.working && (bot.paused || !running),
+                    chats: activity.chats,
+                    id: bot.id.clone(),
+                    name: bot.name.clone(),
+                    running,
+                    paused: bot.paused,
+                    created_at: bot.created_at,
+                    home_session: bot.home_session.clone(),
+                    home_title: if bot.home_session.is_empty() {
+                        String::new()
+                    } else {
+                        self.sessions
+                            .iter()
+                            .find(|s| s.id == bot.home_session)
+                            .map_or_else(|| format!("{} chat", bot.name), |s| s.title.clone())
+                    },
+                }
             })
             .collect()
     }
@@ -615,6 +647,7 @@ impl State {
 
     /// Collapse or expand the sidebar Bots section.
     pub fn bots_toggle_collapsed(&mut self) {
+        self.bots.sidebar_scroll = 0.0;
         self.bots.collapsed = !self.bots.collapsed;
     }
 
@@ -659,6 +692,38 @@ impl State {
         } else {
             self.bots.open_chats.push(id.to_owned());
         }
+    }
+
+    /// Pixel offset of the sidebar bot list.
+    #[must_use]
+    pub const fn bots_sidebar_scroll(&self) -> f32 {
+        self.bots.sidebar_scroll
+    }
+
+    /// Wheel over the sidebar bot list.
+    pub(crate) fn bots_scroll_sidebar(&mut self, delta: f32) {
+        let (content, view) = self.bots_list_geometry(self.sidebar_height());
+        self.bots.sidebar_scroll =
+            (self.bots.sidebar_scroll - delta).clamp(0.0, (content - view).max(0.0));
+    }
+
+    /// The rows the sidebar lists: all of them, or those matching its search field.
+    #[must_use]
+    pub fn bots_sidebar_visible_rows(&self) -> Vec<BotRow> {
+        let mut rows = self.bots_sidebar_rows();
+        if self.bots_sidebar_search_open() && !self.bots_collapsed() {
+            let query = self
+                .settings_ui
+                .text(SettingsField::BotSidebarSearch)
+                .trim()
+                .to_lowercase();
+            rows.retain(|bot| {
+                query.is_empty()
+                    || bot.name.to_lowercase().contains(&query)
+                    || bot.home_title.to_lowercase().contains(&query)
+            });
+        }
+        rows
     }
 
     /// Select a chat session by id (used by the sidebar chats tree).
@@ -806,6 +871,9 @@ impl State {
 
     /// Open the Bots pane on one bot's page (`None` = the list).
     pub fn bots_open(&mut self, id: Option<&str>) {
+        if let Some(id) = id {
+            self.bots_mark_seen(id);
+        }
         self.note_feature("bots");
         self.bots.selected = id
             .filter(|id| self.bots.bots.iter().any(|bot| bot.id == *id))
@@ -1699,6 +1767,7 @@ impl State {
 
     /// Open (or continue) the bot's home chat as a chat session in the chat view.
     pub fn bots_open_home_chat(&mut self, bot_id: &str) {
+        self.bots_mark_seen(bot_id);
         let Some(bot) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
             return;
         };
@@ -2181,6 +2250,10 @@ impl State {
             return false;
         }
         self.bots.last_poll = Some(Instant::now());
+        self.bots.refresh_logs();
+        if !self.bots.scene {
+            self.bots_baseline_seen();
+        }
         let now = lumen_core::timeutil::now_secs();
         let mut dirty = false;
         if self.bots.prefs.enabled && self.bots.manager.tick(&mut self.bots.bots, now) {
@@ -2258,6 +2331,11 @@ impl State {
                 .hub
                 .access_request_count(&bot.id)
                 .hash(&mut hasher);
+            self.bots
+                .manager
+                .active_conversations(&bot.id)
+                .hash(&mut hasher);
+            self.bots.activity.logs.get(&bot.id).hash(&mut hasher);
         }
         let fingerprint = hasher.finish();
         let changed = fingerprint != self.bots.fingerprint;
@@ -2360,8 +2438,72 @@ impl State {
                 self.bots_open_templates();
                 self.settings_blur();
             }
-            "sidebar" => self.home(),
+            "sidebar" => self.scene_sidebar_bots(),
             _ => self.show_settings_pane(SettingsPane::Bots),
         }
+    }
+}
+
+/// Name, latest message, minutes since, answering now, unread.
+const SCENE_SIDEBAR: [(&str, &str, u64, bool, bool); 7] = [
+    ("Triage Bot", "Fix is ready in #418", 1, false, false),
+    ("Review Bot", "Reviewing PR #418", 1, true, false),
+    ("On-call Bot", "Errors back to normal", 6, false, false),
+    ("Release Bot", "v2.8 notes are ready", 12, false, true),
+    ("Deps Bot", "Updating 4 packages", 3, true, false),
+    ("Support Bot", "Answered 3 in #help", 25, false, false),
+    ("Docs Bot", "Updated checkout guide", 120, false, false),
+];
+
+impl State {
+    /// Several bots at work, one expanded, above a project, with the usage footer.
+    fn scene_sidebar_bots(&mut self) {
+        const NOW: u64 = 1_797_781_320;
+        self.pin_scene_clock(NOW);
+        let summary = |title: &str, preview: &str, minutes: u64| lumen_bots::ConversationSummary {
+            title: title.to_owned(),
+            preview: preview.to_owned(),
+            last_at: NOW - minutes * 60,
+            from_bot: true,
+        };
+        self.bots.bots.clear();
+        for (index, (name, preview, minutes, working, unread)) in
+            SCENE_SIDEBAR.into_iter().enumerate()
+        {
+            let id = format!("bot_scene_{index}");
+            self.bots.bots.push(Bot {
+                id: id.clone(),
+                name: name.to_owned(),
+                folder: id.clone(),
+                ..Bot::default()
+            });
+            let mut logs = vec![("home".to_owned(), summary("", preview, minutes))];
+            if index == 0 {
+                logs.push((
+                    "slack-C1-1".to_owned(),
+                    summary("Flaky login test", "Retried twice", 35),
+                ));
+                self.bots.open_chats = vec![id.clone()];
+            }
+            if working {
+                self.bots
+                    .activity
+                    .scene_working
+                    .insert(id.clone(), vec!["home".to_owned()]);
+            }
+            let seen = if unread { 0 } else { NOW };
+            self.bots.prefs.seen.insert(id.clone(), seen);
+            self.bots.activity.logs.insert(id, logs);
+        }
+        self.home();
+        // The made-up project has no files to list.
+        self.inspector_open = false;
+        // The open project's card counts its chat's age too.
+        let four_minutes_ago = lumen_core::timeutil::now_secs().saturating_sub(240);
+        if let Some(session) = self.active_session_mut() {
+            session.updated = four_minutes_ago;
+        }
+        self.seed_scene_project();
+        self.seed_scene_usage(NOW);
     }
 }

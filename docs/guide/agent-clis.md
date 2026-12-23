@@ -4,7 +4,7 @@ Lumen launches the command-line agents you already use (Claude, Codex, Gemini, O
 
 ## Finding the agents
 
-Detection looks for each agent's command on the process `PATH`, then on the `PATH` your login shell exports (an app started from the dock has a thin one), then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/.bun/bin`, `~/.npm-global/bin`, `~/.volta/bin`, mise shims and the agents' own folders). An agent can have aliases (`codebuddy` or `cbc`, `kimi` or `kimi-code`) and required companions (DeepSeek Harness needs `dsh` next to `dsh-tui`). `--version` runs once per distinct binary, on three workers at most, with a 5 second limit. Settings → Chat & agent → **Detect again** repeats the scan.
+Detection looks for each agent's command on the process `PATH`, then on the `PATH` your login shell exports (an app started from the dock has a thin one), then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/.bun/bin`, `~/.npm-global/bin`, `~/.volta/bin`, mise shims and the agents' own folders). An agent can have aliases (`codebuddy` or `cbc`, `kimi` or `kimi-code`) and required companions (DeepSeek Harness needs `dsh` next to `dsh-tui`). `--version` runs once per distinct binary, on three workers at most, with a 5 second limit. Settings → Agents → **Detect again** repeats the scan.
 
 The New tab menu lists the installed agents; each row shows the agent's own glyph (twelve neutral shapes, shared by agents of one family) and opens a model submenu. A missing agent's install command is shown, and copied, from the catalog overlay and from the failure card. Lumen never runs an install command for you: the command is text you run in a terminal tab.
 
@@ -27,11 +27,11 @@ A prompt that is too large for the command line (about 100 KB, 24 KB on Windows)
 
 ## Permissions
 
-Settings → Chat & agent → **Permissions** chooses what agents may do without asking: **Ask before acting** (the CLI's own prompts), **Approve edits** and **Full access**, with a per-agent override. Lumen adds each agent's own flag (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--auto high`, `--approval-mode yolo`, and so on; 33 agents have a Full access preset, 8 an Approve edits one). A flag you already put in the agent's arguments is never added twice. Claude refuses its bypass flag when it runs as root, so Lumen starts it without the flag and says so, unless `IS_SANDBOX` or `CLAUDE_CODE_BUBBLEWRAP` is set. The default is Ask; Full access is a deliberate choice.
+Settings → Agents → **Permissions** chooses what agents may do without asking: **Ask before acting** (the CLI's own prompts), **Approve edits** and **Full access**, with a per-agent override. Lumen adds each agent's own flag (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--auto high`, `--approval-mode yolo`, and so on; 33 agents have a Full access preset, 8 an Approve edits one). A flag you already put in the agent's arguments is never added twice. Claude refuses its bypass flag when it runs as root, so Lumen starts it without the flag and says so, unless `IS_SANDBOX` or `CLAUDE_CODE_BUBBLEWRAP` is set. The default is Ask; Full access is a deliberate choice.
 
 ## Folder trust
 
-Agents show a "do you trust this folder?" menu on first use in a folder, and that menu eats a pasted prompt. With Settings → Chat & agent → **Trust folders automatically** on (off by default), Lumen marks the launch folder as trusted before Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi or Antigravity starts. That edits the agent's own configuration file, so it is opt-in and conservative:
+Agents show a "do you trust this folder?" menu on first use in a folder, and that menu eats a pasted prompt. With Settings → Agents → **Trust folders automatically** on (off by default), Lumen marks the launch folder as trusted before Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi or Antigravity starts. That edits the agent's own configuration file, so it is opt-in and conservative:
 
 | Agent | File | Entry |
 | --- | --- | --- |
@@ -69,11 +69,11 @@ An agent that is not installed shows **Install** next to **Copy** and **Open pag
 
 An update uses, in order: the agent's own update command when the installed version has one (`claude update`, `codex update` from 0.126.0), the catalog's manual command, `npm install -g <package>@latest` for npm-published agents, and the install command again. Agents whose update is only a web page show **Open page**.
 
-**Check for agent updates** (Settings → Chat & agent, on by default) reads each installed agent's newest release once a day from npm or GitHub (one small request each, no credentials) and raises one notification per new version; **Update** appears on the row. The last check and the versions already announced are kept in `agent_updates.json`. Turn it off and no request is made.
+**Check for agent updates** (Settings → Agents, on by default) reads each installed agent's newest release once a day from npm or GitHub (one small request each, no credentials) and raises one notification per new version; **Update** appears on the row. The last check and the versions already announced are kept in `agent_updates.json`. Turn it off and no request is made.
 
 ## Open agents as
 
-Settings → Chat & agent → **Open agents as** chooses where an agent opens: **Terminal** (default, the agent's own TUI in a terminal tab) or **Chat** (a chat session that drives the CLI through its structured protocol: Claude, Codex and the agents that speak ACP). One agent can override the default (`agent_surfaces` in `pane_prefs.json`). The New tab menu, the launcher and plugins' `agent.launch` follow it; an agent with no chat backend, or whose CLI cannot be found, opens in a terminal tab and the status line says so.
+Settings → Agents → **Open agents as** chooses where an agent opens: **Terminal** (default, the agent's own TUI in a terminal tab) or **Chat** (a chat session that drives the CLI through its structured protocol: Claude, Codex and the agents that speak ACP). One agent can override the default (`agent_surfaces` in `pane_prefs.json`). The New tab menu, the launcher and plugins' `agent.launch` follow it; an agent with no chat backend, or whose CLI cannot be found, opens in a terminal tab and the status line says so.
 
 ## Keys in agent tabs
 
@@ -81,7 +81,7 @@ While a tab runs a known agent (started by Lumen, or recognised from the status 
 
 ## Hibernation
 
-Settings → Chat & agent → **Hibernate idle agents** (off by default) with **Hibernate after** (5 minutes to 4 hours, default 30) stops a finished agent in a background terminal tab and resumes the same conversation when you show the tab. A tab sleeps only when all of these hold: it is not the tab you are looking at; the agent has a resume command (Claude, Codex, Gemini, Antigravity, OpenCode, Pi, MiMo Code, Droid, Grok, Devin, OMP); the agent's turn is finished (for Claude and Codex judged by quiet output, for the other agents by the status hooks' `done` state, with no subagents or background tasks); it has been idle for the whole window; its conversation id is known (read from Claude's and Codex's own session files, or reported by the status hooks for the others — so the other agents sleep only with **Agent status hooks** on). Each agent run has its own status key, so two agent tabs in one pane never share a status row. The sleeping tab keeps its place with "(asleep)" in its title; showing it runs the agent's resume form (`claude --resume <id>`, `codex resume <id>`, `gemini --resume <id>`, …) in the folder the agent ran in, with the same arguments, environment, model and permission. If a resume fails, the failure card appears as for any launch.
+Settings → Agents → **Hibernate idle agents** (off by default) with **Hibernate after** (5 minutes to 4 hours, default 30) stops a finished agent in a background terminal tab and resumes the same conversation when you show the tab. A tab sleeps only when all of these hold: it is not the tab you are looking at; the agent has a resume command (Claude, Codex, Gemini, Antigravity, OpenCode, Pi, MiMo Code, Droid, Grok, Devin, OMP); the agent's turn is finished (for Claude and Codex judged by quiet output, for the other agents by the status hooks' `done` state, with no subagents or background tasks); it has been idle for the whole window; its conversation id is known (read from Claude's and Codex's own session files, or reported by the status hooks for the others — so the other agents sleep only with **Agent status hooks** on). Each agent run has its own status key, so two agent tabs in one pane never share a status row. The sleeping tab keeps its place with "(asleep)" in its title; showing it runs the agent's resume form (`claude --resume <id>`, `codex resume <id>`, `gemini --resume <id>`, …) in the folder the agent ran in, with the same arguments, environment, model and permission. If a resume fails, the failure card appears as for any launch.
 
 ## Per-agent settings
 

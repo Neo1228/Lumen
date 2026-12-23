@@ -135,6 +135,34 @@ impl BotManager {
         hosted + scheduled
     }
 
+    /// Log keys (the file stems under `chats/`) of the conversations being answered now;
+    /// scheduled runs report as the home chat.
+    #[must_use]
+    pub fn active_conversations(&self, bot_id: &str) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .hosts
+            .get(bot_id)
+            .map(|active| active.host.active_keys())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|key| {
+                home::chat_log_path(std::path::Path::new(""), key)
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            })
+            .collect();
+        let prefix = format!("{bot_id}:");
+        if self
+            .running_schedules
+            .lock()
+            .is_ok_and(|set| set.iter().any(|key| key.starts_with(&prefix)))
+        {
+            keys.push(HOME_CHAT.to_owned());
+        }
+        keys.sort();
+        keys
+    }
+
     /// Start every enabled schedule that is due at `now` (unix seconds). Returns true when a
     /// schedule's `last_run` changed, so the caller should save the bots.
     pub fn tick(&mut self, bots: &mut [Bot], now: u64) -> bool {

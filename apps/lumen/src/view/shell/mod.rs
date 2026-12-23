@@ -3,6 +3,7 @@
 pub(super) mod agent_glyphs;
 pub(super) mod agents;
 pub(super) mod board;
+mod bots;
 pub(super) mod dialogs;
 pub(super) mod dialogs_add;
 pub(super) mod dialogs_new;

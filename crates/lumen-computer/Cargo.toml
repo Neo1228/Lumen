@@ -4,7 +4,7 @@ edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 publish.workspace = true
-description = "Desktop computer use through helper processes: screenshots, pointer and keyboard input with policy guards."
+description = "Desktop computer use: screenshots, pointer and keyboard input with policy guards."
 repository.workspace = true
 readme.workspace = true
 license.workspace = true
@@ -17,3 +17,18 @@ workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# Screenshot encoding.
+png.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Safe wrappers over Quartz events and capture; all three are already in the lock.
+core-foundation = "0.9.4"
+core-graphics = { version = "0.23.2", features = ["elcapitan", "highsierra"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Key grab for the global stop chord; pure Rust and already in the lock through winit.
+x11rb.workspace = true
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+enigo = { version = "0.6.1", default-features = false, features = ["x11rb", "wayland"] }
+xcap = "0.11.0"

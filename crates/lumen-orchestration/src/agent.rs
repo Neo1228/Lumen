@@ -26,6 +26,9 @@ pub struct AgentOutput {
     pub timed_out: bool,
 }
 
+/// How often a running agent asks whether its task was cancelled.
+const STOP_POLL: Duration = Duration::from_millis(300);
+
 impl AgentOutput {
     pub fn ok(&self) -> bool {
         !self.timed_out && self.code == Some(0)
@@ -54,6 +57,18 @@ pub fn run_agent(
     env: &AgentEnv,
     timeout: Option<Duration>,
 ) -> Result<AgentOutput, String> {
+    run_agent_until(config, prompt, cwd, env, timeout, || false)
+}
+
+/// Like [`run_agent`], but also kills the agent and its descendants once `stop` returns true.
+pub fn run_agent_until(
+    config: &AgentConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    env: &AgentEnv,
+    timeout: Option<Duration>,
+    mut stop: impl FnMut() -> bool,
+) -> Result<AgentOutput, String> {
     if config.program.trim().is_empty() {
         return Err("no agent program configured".to_owned());
     }
@@ -81,6 +96,8 @@ pub fn run_agent(
     let stderr_handle = thread::spawn(move || capture(stderr_pipe));
     let started = Instant::now();
     let mut timed_out = false;
+    let mut killed = false;
+    let mut asked = started;
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.code(),
@@ -91,13 +108,19 @@ pub fn run_agent(
             && started.elapsed() >= limit
         {
             timed_out = true;
+            killed = true;
+        } else if asked.elapsed() >= STOP_POLL {
+            asked = Instant::now();
+            killed = stop();
+        }
+        if killed {
             lumen_common::proc::kill_tree(&mut child);
             let _ = child.wait();
             break None;
         }
         thread::sleep(POLL);
     };
-    if !timed_out {
+    if !killed {
         // Background processes the agent left behind would hold the pipes open.
         lumen_common::proc::kill_tree(&mut child);
     }

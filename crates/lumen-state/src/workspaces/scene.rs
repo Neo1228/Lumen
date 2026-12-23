@@ -1,10 +1,13 @@
 //! Deterministic scenes of the workspace features for the headless renderer
 //! (`lumen --scene workspaces`, `new-workspace`, `cleanup`, `quick-commands`, `ports`, ...).
 
+use std::path::PathBuf;
+
 use lumen_input::KeyInput;
-use lumen_workspace::worktree_scan::Blame;
+use lumen_workspace::worktree_scan::{Blame, Evidence, WorktreeEntry};
 
 use super::CreateField;
+use super::list::{AgentMark, AgentMarkState, ScanItem, ScanRepo};
 use crate::State;
 
 /// 2026-12-20 15:42 UTC: the fixed "now" of the workspace and status-bar scenes.
@@ -39,6 +42,48 @@ impl State {
         self.nav.ports.abandon_scan();
     }
 
+    /// One project with two worktrees, for the sidebar bots scene.
+    pub(crate) fn seed_scene_project(&mut self) {
+        let now = lumen_core::timeutil::now_secs();
+        let root = PathBuf::from("/work/acme-web");
+        let items = [("checkout-flow-v2", 30), ("eu-promo-vat", 240)]
+            .into_iter()
+            .map(|(name, age)| ScanItem {
+                entry: WorktreeEntry {
+                    path: root.join(name),
+                    branch: Some(name.to_owned()),
+                    ..WorktreeEntry::default()
+                },
+                evidence: Evidence {
+                    last_commit: Some(now - age),
+                    ..Evidence::default()
+                },
+            })
+            .collect();
+        for (name, state) in [
+            ("checkout-flow-v2", AgentMarkState::Working),
+            ("eu-promo-vat", AgentMarkState::Done),
+        ] {
+            let mark = |glyph: &str| AgentMark {
+                glyph: glyph.to_owned(),
+                state,
+                count: 1,
+            };
+            self.nav.list.scene_marks.insert(
+                root.join(name).to_string_lossy().into_owned(),
+                vec![mark("openai"), mark("anthropic")],
+            );
+        }
+        self.cwd = root.join("eu-promo-vat");
+        self.nav.list.repos = vec![ScanRepo {
+            root,
+            base: "main".to_owned(),
+            hidden: Vec::new(),
+            git: true,
+            items,
+        }];
+    }
+
     /// The sidebar with a populated workspace list (and the subagents of the agents scene).
     pub(crate) fn scene_workspaces(&mut self) {
         self.isolate_nav_for_scene();
@@ -56,7 +101,7 @@ impl State {
             .into_iter()
             .flat_map(|group| group.rows)
             .find(|row| row.name.contains("docs-pass"))
-            .map(|row| std::path::PathBuf::from(row.path))
+            .map(|row| PathBuf::from(row.path))
         else {
             return;
         };
@@ -208,7 +253,7 @@ impl State {
         self.pin_scene_clock(SCENE_NOW);
         self.seed_scene_list();
         let cwd = self.cwd.clone();
-        let atlas = std::path::PathBuf::from("/work/atlas");
+        let atlas = PathBuf::from("/work/atlas");
         self.seed_ports(vec![
             (3000, 48211, "node", cwd.as_path()),
             (5173, 48307, "vite", cwd.as_path()),

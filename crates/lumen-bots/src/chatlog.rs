@@ -71,6 +71,52 @@ pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) {
     }
 }
 
+/// What a conversation log says at a glance.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ConversationSummary {
+    /// First message the person sent, the conversation's name.
+    pub title: String,
+    /// Latest message.
+    pub preview: String,
+    /// Unix seconds of the latest message.
+    pub last_at: u64,
+    /// The latest message is the bot's.
+    pub from_bot: bool,
+}
+
+/// Summarize the log at `path`; `None` when it is missing or holds no message.
+#[must_use]
+pub fn summary(path: &Path) -> Option<ConversationSummary> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut lines = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Line>(line).ok());
+    let first = lines.next()?;
+    let title = (first.role == "user").then(|| one_line(&first.text));
+    let last = lines.next_back().unwrap_or(first);
+    Some(ConversationSummary {
+        title: title.unwrap_or_default(),
+        preview: one_line(&last.text),
+        last_at: last.at,
+        from_bot: last.role == "assistant",
+    })
+}
+
+/// The first non-blank line without Markdown lead marks, capped for a list row.
+#[must_use]
+pub fn one_line(text: &str) -> String {
+    text.lines()
+        .map(|line| {
+            line.trim_start_matches(['#', '>', '-', '*', ' '])
+                .trim_end()
+        })
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(120)
+        .collect()
+}
+
 /// Forget the conversation.
 pub(crate) fn clear(path: &Path) {
     let _ = std::fs::remove_file(path);
@@ -106,6 +152,18 @@ mod tests {
         assert!(turns.len() <= HISTORY_TURNS);
         assert!(!turns[0].assistant);
         assert_eq!(turns.last().map(|t| t.text.as_str()), Some("a29"));
+    }
+
+    #[test]
+    fn a_summary_names_the_chat_and_quotes_its_latest_line() {
+        let dir = TestDir::new("chatlog-summary");
+        let path = dir.join("c.jsonl");
+        assert_eq!(summary(&path), None);
+        append(&path, "Flaky login test", "\n## Retried twice\nmore", 7);
+        let found = summary(&path).unwrap_or_default();
+        assert_eq!(found.title, "Flaky login test");
+        assert_eq!(found.preview, "Retried twice");
+        assert_eq!((found.last_at, found.from_bot), (7, true));
     }
 
     #[test]

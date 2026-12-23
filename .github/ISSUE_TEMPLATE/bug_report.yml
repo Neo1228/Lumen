@@ -2,6 +2,15 @@ name: Bug report
 description: Something is broken or behaves unexpectedly.
 labels: [bug, triage]
 body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched existing issues.
+          required: true
+        - label: This is not a security vulnerability (those are reported privately, see SECURITY.md).
+          required: true
   - type: textarea
     id: what
     attributes:
