@@ -219,8 +219,8 @@ impl State {
         } else {
             self.cwd.join(text)
         };
-        let root = std::fs::canonicalize(&self.cwd).ok()?;
-        let dir = std::fs::canonicalize(wanted).ok()?;
+        let root = lumen_common::paths::canonicalize(&self.cwd).ok()?;
+        let dir = lumen_common::paths::canonicalize(wanted).ok()?;
         (dir.is_dir() && dir.starts_with(root)).then_some(dir)
     }
 
@@ -280,7 +280,7 @@ impl State {
                         "path must be an existing absolute folder",
                     );
                 } else {
-                    let path = std::fs::canonicalize(&path).unwrap_or(path);
+                    let path = lumen_common::paths::canonicalize(&path).unwrap_or(path);
                     self.open_workspace_row(&path.display().to_string());
                 }
                 true

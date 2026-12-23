@@ -110,11 +110,16 @@ jobs:
       - run: cargo deny check
 
   # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
-  nextest:
+  nextest-shard:
+    name: nextest-shard (${{ matrix.shard }}/2)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - name: Linux system packages
@@ -126,7 +131,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-nextest
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
@@ -137,38 +142,63 @@ jobs:
       # here; extended.yml enforces them.
       - run: >-
           cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          --partition slice:${{ matrix.shard }}/2
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
-      - run: cargo test --locked --workspace --doc
-      # Launch smoke: the binary starts and answers without a window. The test run above already
-      # built it.
-      - run: |
+      - if: matrix.shard == 1
+        run: cargo test --locked --workspace --doc
+      # Launch smoke: the binary starts and answers without a window.
+      - if: matrix.shard == 2
+        run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: junit
+          name: junit-${{ matrix.shard }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 7
 
-  # Windows lint and tests. Much of the suite assumes a Unix shell and Unix paths, so only the
-  # first test step gates; the whole-workspace run reports until it is green. Widen the gating
-  # filter as packages pass, then drop the report-only step.
+  # The required check. It passes only when every test slice passed, or when
+  # the path filter skipped them (documentation-only changes).
+  nextest:
+    needs: nextest-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.nextest-shard.result }}
+        run: test "$RESULT" = success || test "$RESULT" = skipped
+
+  # Windows lint and tests. The whole workspace gates, split into two slices;
+  # clippy runs once on slice 1 and the launch smoke once on slice 2.
   windows:
+    name: windows (${{ matrix.shard }}/2)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         shell: bash
     steps:
       # Fixtures and golden files are compared byte for byte.
       - run: git config --global core.autocrlf false
+      # TEMP defaults to C:, which is 2-6x slower than D: for many small files
+      # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
+      # tests write their scratch repositories there.
+      - name: Temporary files on D
+        run: |
+          echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
@@ -176,38 +206,32 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
       - name: Clippy
+        if: matrix.shard == 1
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Tests (gating)
+      # ci-windows adds a global timeout; fit_* sweeps only report outside macOS.
+      - name: Tests
         run: >-
-          cargo nextest run --locked --workspace --profile ci --no-fail-fast
-          -E 'package(lumen-ui) | package(lumen-input) | package(lumen-agent-core) | package(lumen-agent-runtime)
-          | (package(lumen-common) & test(/^proc::tests::/))'
-        env:
-          LUMEN_FONTS: bundled
-      - name: Launch smoke
-        run: |
-          cargo run --locked -p lumen -- --version
-          cargo run --locked -p lumen -- --help
-      - name: Tests (whole workspace, report only)
-        continue-on-error: true
-        # A hang here must not run into the job timeout, which would fail the job.
-        timeout-minutes: 35
-        run: >-
-          cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          cargo nextest run --locked --workspace --profile ci-windows --no-fail-fast
+          --partition slice:${{ matrix.shard }}/2
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
+      - name: Launch smoke
+        if: ${{ !cancelled() && matrix.shard == 2 }}
+        run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: junit-windows
-          path: target/nextest/ci/junit.xml
+          name: junit-windows-${{ matrix.shard }}
+          path: target/nextest/ci-windows/junit.xml
           if-no-files-found: ignore
           retention-days: 7

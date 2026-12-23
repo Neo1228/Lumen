@@ -131,7 +131,7 @@ pub fn contain(root: &Path, path: &Path) -> Result<PathBuf, String> {
             break;
         }
     }
-    let mut real = std::fs::canonicalize(&existing).unwrap_or(existing);
+    let mut real = lumen_core::paths::canonicalize(&existing).unwrap_or(existing);
     for name in tail.into_iter().rev() {
         real.push(name);
     }
@@ -340,7 +340,7 @@ pub fn plan(
     encoding: PositionEncoding,
     open: Option<OpenBuffer<'_>>,
 ) -> Result<Plan, String> {
-    let root = std::fs::canonicalize(root).map_err(|err| err.to_string())?;
+    let root = lumen_core::paths::canonicalize(root).map_err(|err| err.to_string())?;
     let open = open.and_then(|open| {
         contain(&root, open.path)
             .ok()
@@ -514,7 +514,7 @@ mod tests {
 
     impl Dir {
         fn new(tag: &str) -> Self {
-            let dir = std::fs::canonicalize(std::env::temp_dir())
+            let dir = lumen_core::paths::canonicalize(std::env::temp_dir())
                 .unwrap_or_default()
                 .join(format!("lumen-apply-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);

@@ -172,7 +172,7 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
     let workspace = workspace
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
-    let workspace = fs::canonicalize(&workspace).unwrap_or(workspace);
+    let workspace = lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace);
 
     println!("Lumen remote SSH server");
     println!("  bind:           {bind}");
@@ -438,7 +438,8 @@ impl Repl {
         state.set_external_polling(false);
         state.set_session_only_writer(true);
         if workspace.is_dir() {
-            let workspace = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+            let workspace = lumen_core::paths::canonicalize(workspace)
+                .unwrap_or_else(|_| workspace.to_path_buf());
             state.set_headless_workspace(workspace);
         }
         let session_id = state

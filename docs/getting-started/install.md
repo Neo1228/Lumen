@@ -114,6 +114,8 @@ chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
 
 ### Windows
 
+Source Control needs [Git for Windows](https://gitforwindows.org/): Lumen runs its Git scripts with the bundled `sh.exe`.
+
 Extract the zip; optionally run `register-associations.ps1` (PowerShell, per-user, additive) to add Markdown/CSV/TSV Open With entries and the `lumen://` protocol, or `unregister-associations.ps1` to remove only those keys. `lumen.cmd` forwards args to `lumen.exe` from a cmd session. The `licenses/` folder carries the project and bundled-font licenses.
 
 ```powershell

@@ -46,10 +46,14 @@ fn catalog_state(name: &str) -> (TempDir, State) {
     let dir = temp_dir(name);
     let workspace = dir.join("workspace");
     fs::create_dir_all(&workspace).expect("workspace");
-    let workspace = fs::canonicalize(&workspace).unwrap_or(workspace);
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&workspace);
+    // Claude names its project folder after the directory it runs in, never after the verbatim
+    // `\\?\` spelling that Windows canonicalisation returns.
+    let cwd = state.raw().cwd.to_string_lossy().into_owned();
+    assert!(!cwd.starts_with(r"\\?\"), "{cwd}");
     let home = dir.join("home");
-    let slug = workspace
-        .to_string_lossy()
+    let slug = cwd
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect::<String>();
@@ -60,8 +64,6 @@ fn catalog_state(name: &str) -> (TempDir, State) {
         "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Fix the build\"}}\n{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"model\":\"claude-sonnet-4\",\"content\":\"done\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n",
     )
     .expect("write session");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.set_workspace(&workspace);
     state.set_agent_sessions_home_for_test(home);
     missing_all(&mut state);
     state.set_agent_cli_status_for_test("claude", installed("/usr/local/bin/claude", "2.1.0"));
@@ -88,7 +90,13 @@ fn catalog_lists_installed_agents_install_hints_and_workspace_sessions() {
     assert!(text.contains("Fix the build"), "{text}");
     assert!(text.contains("15 tokens"));
     assert!(text.contains("v2.1.0"));
-    assert!(text.contains("chatgpt.com/codex/install.sh"), "{text}");
+    // Codex ships a PowerShell installer for Windows and a shell one elsewhere.
+    let installer = if cfg!(windows) {
+        "chatgpt.com/codex/install.ps1"
+    } else {
+        "chatgpt.com/codex/install.sh"
+    };
+    assert!(text.contains(installer), "{text}");
     assert!(is_pressable(&runtime, "agents.launch.claude"));
     assert!(is_pressable(&runtime, "agents.resume.claude.sess-1"));
 }

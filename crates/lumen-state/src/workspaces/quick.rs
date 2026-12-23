@@ -89,8 +89,12 @@ pub struct QuickCommand {
     #[serde(default)]
     pub new_tab: bool,
     /// Canonical workspace path that owns a workspace-scoped command.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_workspace")]
     pub workspace: String,
+}
+
+fn saved_workspace<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    String::deserialize(source).map(crate::util::plain_path_text)
 }
 
 impl QuickCommand {
@@ -214,7 +218,7 @@ impl State {
 
     /// Canonical path of the workspace the app shows; workspace-scoped commands compare to it.
     fn quick_workspace_key(&self) -> String {
-        std::fs::canonicalize(&self.cwd)
+        lumen_common::paths::canonicalize(&self.cwd)
             .unwrap_or_else(|_| self.cwd.clone())
             .to_string_lossy()
             .into_owned()

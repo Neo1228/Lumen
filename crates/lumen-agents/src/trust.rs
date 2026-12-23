@@ -104,12 +104,7 @@ fn err(path: &Path, message: impl ToString) -> TrustError {
 /// The folder as an agent stores it: resolved symlinks, no Windows verbatim prefix.
 #[must_use]
 pub fn canonical_folder(folder: &Path) -> PathBuf {
-    let resolved = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    let text = resolved.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
-        _ => resolved,
-    }
+    lumen_common::paths::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
 }
 
 /// True for filesystem roots, `home` and any ancestor of `home`.

@@ -511,8 +511,8 @@ impl State {
             let belongs = row_workspace == workspace
                 || Path::new(row_workspace).starts_with(workspace_path)
                 || {
-                    let canonical_row = std::fs::canonicalize(row_workspace).ok();
-                    let canonical_ws = std::fs::canonicalize(workspace_path).ok();
+                    let canonical_row = lumen_common::paths::canonicalize(row_workspace).ok();
+                    let canonical_ws = lumen_common::paths::canonicalize(workspace_path).ok();
                     matches!((canonical_row, canonical_ws), (Some(a), Some(b)) if a.starts_with(&b))
                 };
             if !belongs {

@@ -525,7 +525,8 @@ fn build_shell_command(cwd: &Path, command: &str, event: &str) -> Command {
     let mut shell = lumen_core::proc::shell_command(command);
     scrub_secrets(&mut shell);
     shell
-        .current_dir(cwd)
+        // `cmd` rejects a verbatim `\\?\` directory and would run the hook in `C:\Windows`.
+        .current_dir(lumen_common::paths::simplified(cwd))
         .env(EVENT_ENV, event)
         .env(HOOK_EVENT_ENV, event)
         .stdin(Stdio::piped())

@@ -52,9 +52,9 @@ pub(super) fn run(ctx: &HostContext, params: &Value) -> HostResult {
     );
     let cwd = cwd_for(ctx, params)?;
     let exe = if program.starts_with("./") {
-        let dir = std::fs::canonicalize(&ctx.plugin_dir)
+        let dir = lumen_common::paths::canonicalize(&ctx.plugin_dir)
             .map_err(|err| HostError::failed(format!("plugin folder: {err}")))?;
-        let path = std::fs::canonicalize(dir.join(&program))
+        let path = lumen_common::paths::canonicalize(dir.join(&program))
             .map_err(|err| HostError::failed(format!("{program}: {err}")))?;
         if !path.starts_with(&dir) {
             return Err(HostError::new(

@@ -56,7 +56,7 @@ fn focus_from_name(name: &str) -> FocusArea {
 
 /// Canonical key of a workspace in the snapshot map.
 pub(crate) fn key(path: &std::path::Path) -> String {
-    std::fs::canonicalize(path)
+    lumen_common::paths::canonicalize(path)
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned()

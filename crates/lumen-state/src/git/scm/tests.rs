@@ -29,7 +29,7 @@ impl Dir {
         ]
         .into_iter()
         .find(|root| {
-            let root = root.canonicalize().unwrap_or_else(|_| root.clone());
+            let root = lumen_common::paths::canonicalize(root).unwrap_or_else(|_| root.clone());
             !root.ancestors().any(|dir| dir.join(".git").exists())
         })
         .unwrap_or_else(std::env::temp_dir);
@@ -46,7 +46,7 @@ impl Dir {
         ));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::create_dir_all(&dir);
-        Self(dir.canonicalize().unwrap_or(dir))
+        Self(lumen_common::paths::canonicalize(&dir).unwrap_or(dir))
     }
 }
 
@@ -80,6 +80,8 @@ fn init_repo(dir: &Path) {
     // The panel's own git calls read the user's global config; keep its daemons and signing off.
     git(dir, &["config", "tag.gpgsign", "false"]);
     git(dir, &["config", "core.fsmonitor", "false"]);
+    // Git for Windows checks out CRLF by default; the tests compare the bytes they wrote.
+    git(dir, &["config", "core.autocrlf", "false"]);
 }
 
 fn write(dir: &Path, name: &str, text: &str) {
@@ -103,10 +105,26 @@ fn state_in(dir: &Path, data: &Path) -> State {
 /// Tick until `done` holds; a hang fails the test instead of passing silently.
 fn wait_until(state: &mut State, what: &str, mut done: impl FnMut(&State) -> bool) {
     let end = Instant::now() + Duration::from_secs(240);
+    // With no command and no read left, what is awaited will not arrive: report what git said.
+    let mut idle_since = None;
     loop {
         state.tick();
         if done(state) {
             return;
+        }
+        if idle(state) && state.scm.depth.jobs.is_empty() {
+            if let ScmLoad::Failed(said) = &state.scm.load {
+                panic!("waiting for {what}, but the repository read failed: {said}");
+            }
+            let since = *idle_since.get_or_insert_with(Instant::now);
+            assert!(
+                since.elapsed() < Duration::from_secs(30),
+                "nothing left to run while waiting for {what}: status {:?}, notice {:?}",
+                state.status,
+                state.scm.notice
+            );
+        } else {
+            idle_since = None;
         }
         assert!(Instant::now() < end, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(3));

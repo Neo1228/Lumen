@@ -62,6 +62,18 @@ report-name = "lumen"
 store-success-output = false
 store-failure-output = true
 
+# Hosted Windows, one of two slices (about 7 minutes of tests expected). The
+# run stops here instead of idling into the job timeout.
+[profile.ci-windows]
+inherits = "ci"
+global-timeout = "20m"
+
+[profile.ci-windows.junit]
+path = "junit.xml"
+report-name = "lumen"
+store-success-output = false
+store-failure-output = true
+
 # Reproduction profile: every test is retried three times and a pass-on-retry FAILS the run, so a flake is loud.
 #   cargo nextest run --profile flaky-hunt --stress-count 25 [-E 'package(lumen-terminal)']
 [profile.flaky-hunt]

@@ -242,7 +242,7 @@ impl State {
         } else {
             self.cwd.join(trimmed)
         };
-        let target = std::fs::canonicalize(&target).ok()?;
+        let target = lumen_common::paths::canonicalize(&target).ok()?;
         for (index, slot) in self.tools.tabs.slots.iter().enumerate() {
             if slot.id == 0 {
                 continue;
@@ -260,7 +260,7 @@ impl State {
             } else {
                 self.cwd.join(path)
             };
-            if std::fs::canonicalize(&candidate).ok().as_ref() == Some(&target) {
+            if lumen_common::paths::canonicalize(&candidate).ok().as_ref() == Some(&target) {
                 return Some(index);
             }
         }

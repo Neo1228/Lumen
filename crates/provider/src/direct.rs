@@ -1,7 +1,6 @@
 //! Shared tool execution for the direct HTTP API adapters: the built-in workspace tools plus MCP
 //! servers, with the same Plan-mode denial, approval hook and `Tool` events as the native loop.
 
-use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -37,10 +36,11 @@ impl ToolRuntime {
                 "working directory is empty".to_string(),
             ));
         }
-        let root = fs::canonicalize(&request.cwd).map_err(|err| ProviderError::Io {
-            context: "could not resolve working directory",
-            source: err,
-        })?;
+        let root =
+            lumen_common::paths::canonicalize(&request.cwd).map_err(|err| ProviderError::Io {
+                context: "could not resolve working directory",
+                source: err,
+            })?;
         let mcp = start_mcp(&root, request, emit);
         Ok(Self { root, mcp })
     }

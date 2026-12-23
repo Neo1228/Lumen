@@ -2693,6 +2693,7 @@ dependencies = [
 name = "lumen-common"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "serde",
  "serde_json",
  "sha2",

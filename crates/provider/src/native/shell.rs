@@ -109,7 +109,8 @@ pub fn run_shell_bounded(
     if root.as_os_str().is_empty() {
         return Err("working directory is empty".to_string());
     }
-    let root = fs::canonicalize(root).map_err(|err| format!("could not resolve cwd: {err}"))?;
+    let root = lumen_common::paths::canonicalize(root)
+        .map_err(|err| format!("could not resolve cwd: {err}"))?;
     let mut cmd = lumen_common::proc::script_command("-c", command);
     run_command_bounded(&mut cmd, &root, timeout)
 }
@@ -125,7 +126,8 @@ pub fn run_user_shell_bounded(
     if root.as_os_str().is_empty() {
         return Err("working directory is empty".to_string());
     }
-    let root = fs::canonicalize(root).map_err(|err| format!("could not resolve cwd: {err}"))?;
+    let root = lumen_common::paths::canonicalize(root)
+        .map_err(|err| format!("could not resolve cwd: {err}"))?;
     let mut cmd = lumen_common::proc::script_command("-c", command);
     cmd.current_dir(&root)
         .stdin(Stdio::null())

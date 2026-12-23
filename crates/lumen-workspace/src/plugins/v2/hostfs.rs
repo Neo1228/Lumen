@@ -72,7 +72,7 @@ fn base_dir(ctx: &HostContext, root: FsRoot, write: bool) -> Result<PathBuf, Hos
         }
         FsRoot::PluginDir => ctx.plugin_dir.clone(),
     };
-    fs::canonicalize(&dir)
+    lumen_common::paths::canonicalize(&dir)
         .map_err(|err| HostError::failed(format!("{} is not available: {err}", root.name())))
 }
 
@@ -97,7 +97,7 @@ fn resolve(base: &Path, raw: &str, write: bool) -> Result<PathBuf, HostError> {
     };
     let mut probe = joined.clone();
     loop {
-        match fs::canonicalize(&probe) {
+        match lumen_common::paths::canonicalize(&probe) {
             Ok(real) => {
                 if !real.starts_with(base) {
                     return Err(HostError::new(
@@ -223,8 +223,8 @@ fn write_file(target: &Path, params: &Value) -> HostResult {
 }
 
 fn remove(base: &Path, target: &Path, params: &Value) -> HostResult {
-    let canonical =
-        fs::canonicalize(target).map_err(|err| HostError::failed(format!("remove: {err}")))?;
+    let canonical = lumen_common::paths::canonicalize(target)
+        .map_err(|err| HostError::failed(format!("remove: {err}")))?;
     if canonical == base {
         return Err(HostError::new(
             super::host::code::DENIED,

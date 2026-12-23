@@ -1,6 +1,5 @@
 //! Automations: scheduling, running and the /automations command.
 
-use std::fs;
 use std::path::PathBuf;
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -222,7 +221,7 @@ impl State {
                 automation_id: run.automation_id.clone(),
                 started_unix: run.started_unix,
                 detail: run.detail.clone(),
-                workspace: fs::canonicalize(&workspace)
+                workspace: lumen_common::paths::canonicalize(&workspace)
                     .unwrap_or(workspace)
                     .to_string_lossy()
                     .into_owned(),
@@ -273,9 +272,11 @@ impl State {
                 )],
             ));
         }
-        let target = fs::canonicalize(&workspace).unwrap_or(workspace);
+        let target = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
         self.set_workspace(&target);
-        if fs::canonicalize(&self.cwd).ok() != fs::canonicalize(&target).ok() {
+        if lumen_common::paths::canonicalize(&self.cwd).ok()
+            != lumen_common::paths::canonicalize(&target).ok()
+        {
             return Err(crate::i18n::tr_args(
                 "state.msg.automation_workspace_could_not_be_activated_path",
                 &[(

@@ -40,6 +40,7 @@ use crate::approvals::ApprovalMode;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 use crate::util::clamp_boundary;
+use crate::util::plain_path_text;
 
 use self::read::{LoadFailure, parse_persisted};
 use self::store::PERSIST_VERSION;
@@ -164,6 +165,14 @@ pub(super) struct SaveStats {
     /// Bytes written to the main store / the append-only log (write amplification probe).
     pub(super) main_bytes: Cell<u64>,
     pub(super) log_bytes: Cell<u64>,
+}
+
+/// [`plain_path_text`] over the workspace keys of a saved map.
+fn plain_keys<V>(saved: HashMap<String, V>) -> HashMap<String, V> {
+    saved
+        .into_iter()
+        .map(|(key, value)| (plain_path_text(key), value))
+        .collect()
 }
 
 impl State {
@@ -498,7 +507,7 @@ impl State {
         self.total_tokens = persisted.total_tokens;
         self.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
-            self.cwd = PathBuf::from(persisted.cwd.into_owned());
+            self.cwd = PathBuf::from(plain_path_text(persisted.cwd.into_owned()));
         }
         self.counter = persisted.counter.max(self.sessions.len() as u64);
         if let Some(mode) = KeepAwakeMode::parse(&persisted.keepawake) {
@@ -561,11 +570,13 @@ impl State {
             self.approval_mode = mode;
         }
         self.recent_files = persisted.recent_files.into_owned();
-        self.recent_workspaces = persisted.recent_workspaces.into_owned();
+        let recent = persisted.recent_workspaces.into_owned();
+        self.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
         self.inbox = persisted.inbox.into_owned();
-        self.muted_workspaces = persisted.muted_workspaces.into_owned();
-        self.workspace_meta = persisted.workspace_meta.into_owned();
-        let mut workspace_sessions = persisted.workspace_sessions.into_owned();
+        let muted = persisted.muted_workspaces.into_owned();
+        self.muted_workspaces = muted.into_iter().map(plain_path_text).collect();
+        self.workspace_meta = plain_keys(persisted.workspace_meta.into_owned());
+        let mut workspace_sessions = plain_keys(persisted.workspace_sessions.into_owned());
         workspace_sessions.remove(&ws_state::key(&self.cwd));
         self.workspace_sessions = workspace_sessions;
         self.workspace_attached = true;

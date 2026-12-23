@@ -221,7 +221,7 @@ impl State {
             return;
         }
         self.start_file_git_job();
-        let root = match fs::canonicalize(&self.cwd) {
+        let root = match lumen_common::paths::canonicalize(&self.cwd) {
             Ok(root) => root,
             Err(_) => {
                 self.tree.dir_children.clear();
@@ -273,7 +273,7 @@ impl State {
     /// Scan a folder again after its listing failed.
     pub fn retry_dir_scan(&mut self, rel: &str) {
         let rel = rel.trim_matches('/').to_owned();
-        if let Ok(root) = fs::canonicalize(&self.cwd) {
+        if let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) {
             self.request_dir_scan(root, rel);
         }
         self.bump_file_tree();
@@ -297,7 +297,7 @@ impl State {
             self.tree.dir_more.remove(&rel);
             return;
         }
-        if let Ok(root) = fs::canonicalize(&self.cwd) {
+        if let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) {
             self.request_dir_scan_page(root, rel, offset);
         }
     }
@@ -317,7 +317,7 @@ impl State {
             self.tree.expanded_dirs.insert(rel.to_owned());
             if !self.tree.dir_children.contains_key(rel)
                 && !self.tree.loading_dirs.contains(rel)
-                && let Ok(root) = fs::canonicalize(&self.cwd)
+                && let Ok(root) = lumen_common::paths::canonicalize(&self.cwd)
             {
                 self.request_dir_scan(root, rel.to_owned());
             }
@@ -339,7 +339,7 @@ impl State {
         if events.is_empty() {
             return false;
         }
-        let Ok(root) = fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return false;
         };
         if watcher.root() != root.as_path() {
@@ -351,7 +351,7 @@ impl State {
 
     /// Apply events from the watcher directly (tests and a forced rescan).
     pub(crate) fn apply_watch_events(&mut self, events: &[WatchEvent]) -> bool {
-        let Ok(root) = fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return false;
         };
         let mut parents: HashSet<String> = HashSet::new();
@@ -586,7 +586,7 @@ mod tests {
                 panic!("write {name}: {err}");
             }
         }
-        let root = fs::canonicalize(&*dir).expect("canonical root");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical root");
         let first = scan_dir_job(root.clone(), String::new(), 1, 0, &ScanSide::default());
         assert!(first.error.is_none());
         assert_eq!(first.entries.len(), FILE_PAGE_SIZE);
@@ -619,7 +619,7 @@ mod tests {
         fs::create_dir(dir.join("real")).expect("dir");
         fs::write(dir.join("real").join("a.txt"), b"x").expect("file");
         std::os::unix::fs::symlink(dir.join("real"), dir.join("alias")).expect("link");
-        let root = fs::canonicalize(&*dir).expect("canonical root");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical root");
         let side = ScanSide::default();
         let scan = scan_dir_job(root.clone(), String::new(), 1, 0, &side);
         let alias = scan.entries.iter().find(|(name, _)| name == "alias");

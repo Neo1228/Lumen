@@ -136,7 +136,8 @@ impl HiddenKind {
 }
 
 fn canonical_key(workspace: &Path) -> String {
-    let canonical = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let canonical =
+        lumen_common::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     canonical.to_string_lossy().into_owned()
 }
 

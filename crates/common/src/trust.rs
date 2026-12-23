@@ -138,7 +138,7 @@ pub fn read(
     if contents.is_empty() {
         return Ok(Access::NoConfig);
     }
-    let workspace = fs::canonicalize(workspace)
+    let workspace = crate::paths::canonicalize(workspace)
         .map_err(|err| format!("cannot resolve workspace {}: {err}", workspace.display()))?;
     let wanted = fingerprint(&contents);
     let store = load(data_dir);
@@ -172,7 +172,7 @@ pub fn grant(data_dir: &Path, pending: &Pending, files: &[PathBuf]) -> Result<()
 
 /// Withdraw a grant.
 pub fn revoke(data_dir: &Path, workspace: &Path, kind: Kind) -> Result<(), String> {
-    let workspace = fs::canonicalize(workspace)
+    let workspace = crate::paths::canonicalize(workspace)
         .map_err(|err| format!("cannot resolve workspace {}: {err}", workspace.display()))?;
     update(data_dir, |store| {
         store.remove(&key(kind, &workspace));

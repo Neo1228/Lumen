@@ -17,7 +17,9 @@ pub(crate) fn absolute_in(cwd: &Path, path: &str) -> PathBuf {
 
 /// Whether both paths name the same file, following links when the files exist.
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b))
+    a == b
+        || lumen_common::paths::canonicalize(a)
+            .is_ok_and(|a| lumen_common::paths::canonicalize(b).is_ok_and(|b| a == b))
 }
 
 /// Quote one word for a POSIX shell, keeping ordinary path and identifier characters bare.

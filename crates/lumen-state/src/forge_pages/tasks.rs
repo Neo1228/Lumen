@@ -80,20 +80,21 @@ impl State {
         for recent in &self.recent_workspaces {
             paths.push(PathBuf::from(recent));
         }
-        let cwd_canon = std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let cwd_canon =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut out: Vec<TaskRepo> = Vec::new();
         for path in paths {
             if !path.is_dir() {
                 continue;
             }
-            let is_cwd = std::fs::canonicalize(&path)
+            let is_cwd = lumen_common::paths::canonicalize(&path)
                 .map(|canon| canon == cwd_canon)
                 .unwrap_or(false);
             if !is_cwd && !has_git_dir(&path) {
                 continue;
             }
-            let canon = std::fs::canonicalize(&path).unwrap_or(path);
+            let canon = lumen_common::paths::canonicalize(&path).unwrap_or(path);
             if seen.iter().any(|known| known == &canon) {
                 continue;
             }

@@ -469,8 +469,8 @@ fn git_files(root: &Path) -> Option<Vec<String>> {
     if reported.is_empty() {
         return None;
     }
-    let reported_path = fs::canonicalize(&reported).ok()?;
-    let root_path = fs::canonicalize(root).ok()?;
+    let reported_path = lumen_common::paths::canonicalize(&reported).ok()?;
+    let root_path = lumen_common::paths::canonicalize(root).ok()?;
     if reported_path != root_path {
         return None;
     }

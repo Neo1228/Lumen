@@ -105,7 +105,7 @@ pub fn registry_path(data_dir: &Path) -> PathBuf {
 /// Canonical key for comparing workspace paths across processes.
 #[must_use]
 pub fn workspace_key(path: &Path) -> String {
-    std::fs::canonicalize(path)
+    lumen_common::paths::canonicalize(path)
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned()
@@ -810,7 +810,7 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&path);
             let _ = std::fs::create_dir_all(&path);
-            Self(std::fs::canonicalize(&path).unwrap_or(path))
+            Self(lumen_common::paths::canonicalize(&path).unwrap_or(path))
         }
 
         fn dir(&self, name: &str) -> PathBuf {

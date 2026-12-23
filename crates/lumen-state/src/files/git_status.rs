@@ -101,8 +101,10 @@ pub(crate) fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
 
 /// The workspace path under the repository root, with a trailing `/`, or `None` at the root.
 fn relative_prefix(cwd: &Path, top: &Path) -> Option<String> {
-    let canonical_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-    let canonical_top = std::fs::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
+    let canonical_cwd =
+        lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let canonical_top =
+        lumen_common::paths::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
     let rel = canonical_cwd.strip_prefix(&canonical_top).ok()?;
     let text = rel.to_string_lossy().replace('\\', "/");
     let text = text.trim_matches('/');
@@ -129,8 +131,8 @@ impl std::fmt::Display for GitStatusError {
 impl std::error::Error for GitStatusError {}
 
 fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitStatusError> {
-    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(cwd, command, timeout)
-        .map_err(GitStatusError::Shell)?;
+    let (code, stdout, stderr) =
+        crate::git::run_posix_bounded(cwd, command, timeout).map_err(GitStatusError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }

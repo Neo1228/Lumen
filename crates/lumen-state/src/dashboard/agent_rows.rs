@@ -245,8 +245,9 @@ impl State {
         self.close_page();
         if !workspace.is_empty() {
             let target = PathBuf::from(workspace);
-            let same =
-                |a: &Path, b: &Path| a == b || std::fs::canonicalize(a).is_ok_and(|a| a == b);
+            let same = |a: &Path, b: &Path| {
+                a == b || lumen_common::paths::canonicalize(a).is_ok_and(|a| a == b)
+            };
             if !same(&target, &self.cwd) {
                 if !target.is_dir() {
                     return false;

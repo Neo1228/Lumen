@@ -93,12 +93,13 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, FileOpError> {
         return Err(FileOpError::Outside(rel.to_owned()));
     }
     let full = cwd.join(path);
-    let root = fs::canonicalize(cwd).map_err(|err| FileOpError::Workspace(err.to_string()))?;
+    let root = lumen_common::paths::canonicalize(cwd)
+        .map_err(|err| FileOpError::Workspace(err.to_string()))?;
     let landing = full
         .parent()
         .into_iter()
         .flat_map(Path::ancestors)
-        .find_map(|dir| fs::canonicalize(dir).ok());
+        .find_map(|dir| lumen_common::paths::canonicalize(dir).ok());
     match landing {
         Some(dir) if dir.starts_with(&root) => Ok(full),
         _ => Err(FileOpError::LinkEscapes(rel.to_owned())),

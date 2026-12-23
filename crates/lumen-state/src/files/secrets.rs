@@ -25,6 +25,12 @@ const SECRET_EXTENSIONS: [&str; 8] = ["pem", "key", "p12", "pfx", "jks", "keysto
 /// True when one path component names a secret: a credentials directory, an `.env` file, an SSH
 /// private key (`id_*`, not the public half), key material by extension or a `credentials*` file.
 pub(crate) fn is_secret_component(part: &str) -> bool {
+    // Windows opens `key.pem::$DATA` and `key.pem. ` as `key.pem`: judge the file it opens.
+    let part = if cfg!(windows) {
+        windows_file_name(part)
+    } else {
+        part
+    };
     let lower = part.to_ascii_lowercase();
     if SECRET_DIRS.contains(&lower.as_str()) || SECRET_FILES.contains(&lower.as_str()) {
         return true;
@@ -42,6 +48,12 @@ pub(crate) fn is_secret_component(part: &str) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| SECRET_EXTENSIONS.contains(&ext))
+}
+
+/// The part of a Windows name that selects the file: no stream suffix, no trailing dots or spaces.
+fn windows_file_name(part: &str) -> &str {
+    let file = part.split_once(':').map_or(part, |(file, _stream)| file);
+    file.trim_end_matches(['.', ' '])
 }
 
 /// True when any component of `rel` (a path relative to the workspace root) names a secret.
@@ -90,6 +102,18 @@ mod tests {
             "pem.rs",
         ] {
             assert!(!is_secret_component(fine), "{fine}");
+        }
+    }
+
+    #[test]
+    fn windows_stream_and_trailing_dot_spellings_name_the_same_file() {
+        for (spelled, file) in [
+            (".env::$DATA", ".env"),
+            ("server.pem:other", "server.pem"),
+            ("id_rsa. ", "id_rsa"),
+            ("main.rs", "main.rs"),
+        ] {
+            assert_eq!(windows_file_name(spelled), file, "{spelled}");
         }
     }
 

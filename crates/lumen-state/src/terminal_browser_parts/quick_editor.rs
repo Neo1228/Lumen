@@ -171,7 +171,7 @@ impl State {
         let Some(editor) = self.parts.terminal_browser.quick.editor.clone() else {
             return;
         };
-        let workspace = std::fs::canonicalize(&self.cwd)
+        let workspace = lumen_common::paths::canonicalize(&self.cwd)
             .unwrap_or_else(|_| self.cwd.clone())
             .to_string_lossy()
             .into_owned();

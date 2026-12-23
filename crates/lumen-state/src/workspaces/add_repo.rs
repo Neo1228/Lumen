@@ -325,7 +325,7 @@ fn clone_worker(
     };
     let _ = reader.join();
     if status.success() {
-        Ok(std::fs::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf()))
+        Ok(lumen_common::paths::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf()))
     } else {
         if !existed {
             let _ = std::fs::remove_dir_all(dest);
@@ -628,7 +628,7 @@ impl State {
             .output();
         match init {
             Ok(output) if output.status.success() => {
-                let path = std::fs::canonicalize(&dest).unwrap_or(dest);
+                let path = lumen_common::paths::canonicalize(&dest).unwrap_or(dest);
                 self.add_repo_finish(&path);
             }
             Ok(output) => {

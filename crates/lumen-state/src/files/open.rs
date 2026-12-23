@@ -42,7 +42,7 @@ pub(crate) fn read_file_job(
         truncated: false,
         error: Some(crate::error_text::localize(&error)),
     };
-    let Ok(path) = fs::canonicalize(&requested) else {
+    let Ok(path) = lumen_common::paths::canonicalize(&requested) else {
         return fail(crate::i18n::tr_args(
             "state.msg.file_not_found_path",
             &[(
@@ -127,7 +127,7 @@ pub(crate) fn read_file_job(
     }
     let display_path = path
         .strip_prefix(&root)
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(crate::util::relative_text)
         .unwrap_or_else(|_| cleaned.clone());
     let is_png = !truncated
         && path
@@ -224,7 +224,7 @@ impl State {
         if !parent.is_empty() && !self.tree.dir_children.contains_key(parent) {
             return;
         }
-        let Ok(root) = fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return;
         };
         // A scan already in flight may have read the directory before the write: ask again.
@@ -345,8 +345,11 @@ impl State {
                 self.cwd.join(cleaned)
             };
             let same_file = editor.path == cleaned
-                || (fs::canonicalize(&editor_full).ok().is_some()
-                    && fs::canonicalize(&editor_full).ok() == fs::canonicalize(&target_full).ok());
+                || (lumen_common::paths::canonicalize(&editor_full)
+                    .ok()
+                    .is_some()
+                    && lumen_common::paths::canonicalize(&editor_full).ok()
+                        == lumen_common::paths::canonicalize(&target_full).ok());
             if !same_file {
                 let raw = match line_hint {
                     Some(line) => format!("{cleaned}#L{line}"),
@@ -368,7 +371,7 @@ impl State {
         // A line hint scrolls once the file is read: the row of a line depends on how the lines
         // above it wrap, which the open result's text tells (`show_opened_file`).
         self.restore_scroll = None;
-        let Ok(root) = fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_unavailable"));
             return;
         };
@@ -503,11 +506,14 @@ impl State {
         if self.terminal_drop_path(path) {
             return;
         }
-        let display = fs::canonicalize(path)
+        let display = lumen_common::paths::canonicalize(path)
             .ok()
             .map(|canonical| {
                 canonical
-                    .strip_prefix(fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()))
+                    .strip_prefix(
+                        lumen_common::paths::canonicalize(&self.cwd)
+                            .unwrap_or_else(|_| self.cwd.clone()),
+                    )
                     .map(|rel| rel.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_else(|_| canonical.to_string_lossy().into_owned())
             })

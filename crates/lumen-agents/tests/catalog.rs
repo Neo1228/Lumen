@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use lumen_agents::{AGENTS, Platform};
+use lumen_agents::{AGENTS, AgentSpec, InstallCommand, Platform};
 
 const ICONS: &[&str] = &[
     "burst", "atom", "spark", "prompt", "hex", "orbit", "diamond", "bolt", "wave", "cube", "ring",
@@ -72,4 +72,39 @@ fn detect_commands_are_unique_per_agent() {
             assert!(seen.insert(command), "{command} listed twice");
         }
     }
+}
+
+#[test]
+fn windows_install_commands_run_in_powershell() {
+    for agent in &AGENTS {
+        let Some(command) = agent.install_command(Platform::Windows) else {
+            continue;
+        };
+        for posix in ["curl ", "| bash", "| sh", "sudo ", "brew "] {
+            assert!(
+                !command.contains(posix),
+                "{} offers a POSIX command on Windows: {command}",
+                agent.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_piped_installer_without_a_windows_entry_is_not_offered_there() {
+    let piped = AgentSpec {
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://host.invalid/install.sh | bash",
+        }],
+        ..AGENTS[0]
+    };
+    assert_eq!(piped.install_command(Platform::Windows), None);
+    assert!(piped.install_command(Platform::Macos).is_some());
+    let gemini = AGENTS.iter().find(|a| a.id == "gemini").expect("gemini");
+    assert_eq!(
+        gemini.install_command(Platform::Windows),
+        gemini.install_command(Platform::Linux),
+        "a package manager line works in both shells"
+    );
 }

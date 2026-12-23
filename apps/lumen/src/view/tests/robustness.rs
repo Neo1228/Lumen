@@ -705,9 +705,11 @@ fn clipboard_failures_and_huge_pastes_are_handled() {
         before,
         "a failed cut keeps the text"
     );
+    // Paste also asks the host clipboard for an image, through a child process.
     state.handle_key(KeyInput::Paste);
-    let runtime = runtime_for(state, (1200.0, 800.0));
+    let mut runtime = runtime_for(state, (1200.0, 800.0));
     check_invariants("clipboard fail", &runtime);
+    finish_background_work(runtime.state_mut());
 
     // An accepting clipboard stores Unicode intact; an enormous paste goes through the large
     // paste review instead of freezing the composer layout.
@@ -723,8 +725,9 @@ fn clipboard_failures_and_huge_pastes_are_handled() {
     assert!(state.status().to_lowercase().contains("cop"));
     // The host hands pasted text to the app as a Text input.
     state.handle_key(KeyInput::Text(huge));
-    let runtime = runtime_for(state, (1200.0, 800.0));
+    let mut runtime = runtime_for(state, (1200.0, 800.0));
     check_invariants("clipboard huge", &runtime);
+    finish_background_work(runtime.state_mut());
 
     // Empty clipboard text and none: paste must be a no-op, not a crash.
     for content in [None, Some(String::new())] {
@@ -737,8 +740,9 @@ fn clipboard_failures_and_huge_pastes_are_handled() {
         state.handle_key(KeyInput::Paste);
         state.handle_key(KeyInput::Copy);
         state.handle_key(KeyInput::Cut);
-        let runtime = runtime_for(state, (700.0, 480.0));
+        let mut runtime = runtime_for(state, (700.0, 480.0));
         check_invariants("clipboard empty", &runtime);
+        finish_background_work(runtime.state_mut());
     }
 }
 
@@ -989,6 +993,8 @@ fn state_fuzz_never_panics_and_keeps_scene_invariants() {
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(&ws);
         state.set_clipboard_backend(Box::new(MemClipboard(std::sync::Mutex::new(Vec::new()))));
+        // A fuzzed walk into the Mobile pane must not start the host's `adb` server.
+        state.set_mobile_emulator_enabled(false);
         let mut runtime = runtime_for(state, (1200.0, 800.0));
         let mut rng = Rng(seed);
 
@@ -1203,5 +1209,6 @@ fn state_fuzz_never_panics_and_keeps_scene_invariants() {
             }
         }
         assert!(seen.len() <= focusable.max(1));
+        finish_background_work(runtime.state_mut());
     }
 }

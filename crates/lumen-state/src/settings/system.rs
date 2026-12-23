@@ -374,7 +374,7 @@ impl State {
         self.spawn_task(
             crate::i18n::tr("korean.msg.reading_repository"),
             move || {
-                lumen_provider::run_user_shell_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
+                crate::git::run_posix_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
                     .map(|(_, stdout, _)| stdout)
                     .unwrap_or_default()
             },

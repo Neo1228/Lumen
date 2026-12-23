@@ -1,6 +1,5 @@
 //! Notification inbox and attention (hook) jobs.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -177,7 +176,7 @@ impl State {
 
     pub(super) fn is_workspace_muted(&self, path: &Path) -> bool {
         let text = path.to_string_lossy().into_owned();
-        let canonical = fs::canonicalize(path)
+        let canonical = lumen_common::paths::canonicalize(path)
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.muted_workspaces.iter().any(|entry| {
@@ -190,7 +189,7 @@ impl State {
             if entry == &canonical {
                 return true;
             }
-            fs::canonicalize(entry)
+            lumen_common::paths::canonicalize(entry)
                 .map(|value| value.to_string_lossy().into_owned())
                 .is_ok_and(|resolved| resolved == canonical)
         })
