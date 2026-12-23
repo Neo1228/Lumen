@@ -857,6 +857,31 @@ impl El {
         self
     }
 
+    /// Move this whole subtree `by` layers up: every explicit layer in it keeps its order,
+    /// so a window-level overlay composites above everything a lower one paints.
+    pub fn raise(mut self, by: u8) -> Self {
+        fn shift(el: &mut El, by: u8) {
+            if el.style.layer > 0 {
+                el.style.layer = el.style.layer.saturating_add(by);
+            }
+            for child in &mut el.children {
+                shift(child, by);
+            }
+        }
+        for child in &mut self.children {
+            shift(child, by);
+        }
+        self.style.layer = self.style.layer.saturating_add(by);
+        self
+    }
+
+    /// Draw the focus ring and hover tint as a pill inset `x`, `y` px from the box: for a
+    /// hit target larger than its visual, such as a thin step bar.
+    pub fn outline_inset(mut self, x: f32, y: f32) -> Self {
+        self.style.outline_inset = Some([x, y]);
+        self
+    }
+
     /// Animate position changes with this spring.
     pub fn motion(mut self, motion: Motion) -> Self {
         self.style.motion = Some(motion);

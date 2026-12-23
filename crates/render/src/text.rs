@@ -370,15 +370,8 @@ pub(crate) fn collect_text_areas(
     out: &mut Vec<TextAreaSpec>,
 ) {
     out.clear();
-    let on_layer = |text: &TextPrimitive| {
-        if layer == 0 {
-            text.layer == 0
-        } else {
-            text.layer > 0
-        }
-    };
     for (index, (text, key)) in scene.texts.iter().zip(text_keys.iter()).enumerate() {
-        if !on_layer(text) {
+        if text.layer != layer {
             continue;
         }
         if !text.rect.is_finite() {

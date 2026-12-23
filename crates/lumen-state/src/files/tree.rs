@@ -127,7 +127,7 @@ pub(super) fn scan_dir_job(
                 entries: Vec::new(),
                 offset,
                 has_more: false,
-                error: Some(message),
+                error: Some(crate::error_text::localize(&message)),
             }
         }
     }
@@ -177,7 +177,7 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
                                 entries: Vec::new(),
                                 offset: request.offset,
                                 has_more: false,
-                                error: Some(message),
+                                error: Some(crate::error_text::localize(&message)),
                             }
                         }
                     }

@@ -11,6 +11,7 @@ mod frame;
 mod icon_stage;
 pub(crate) mod icons;
 pub use icons::TextureStats;
+mod layers;
 mod new;
 mod passes;
 mod rect_stage;
@@ -52,8 +53,10 @@ pub struct Renderer {
     text_keys: Vec<TextKey>,
     /// Indices into the scene's texts that missed `text_cache` this frame.
     text_misses: Vec<usize>,
-    /// Text areas of each layer, reused across frames (no `Vec<TextArea>` per frame).
-    text_areas: [Vec<TextAreaSpec>; 2],
+    /// Text areas of one layer, reused across layers and frames (no `Vec<TextArea>` per frame).
+    text_areas: Vec<TextAreaSpec>,
+    /// The layers of the current frame, ascending.
+    frame_layers: Vec<layers::LayerDraw>,
     bg_instances: Vec<f32>,
     main_instances: Vec<f32>,
     bg_buffer: wgpu::Buffer,
@@ -63,7 +66,8 @@ pub struct Renderer {
     format: TextureFormat,
     swash_cache: SwashCache,
     atlas: TextAtlas,
-    text_renderers: [TextRenderer; 2],
+    /// Indexed like `frame_layers`; grows with the deepest frame seen.
+    text_renderers: Vec<TextRenderer>,
     viewport: Viewport,
     icon_pipeline: RenderPipeline,
     icon_globals_bind_group: BindGroup,

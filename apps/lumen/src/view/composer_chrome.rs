@@ -241,6 +241,9 @@ pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
         + CHEVRON_PX
 }
 
+/// Narrowest model name the pill keeps room for: enough to tell models apart.
+const MODEL_MIN_PX: f32 = 56.0;
+
 /// `NativeChatSessionOptionPickerTrigger`: `[model] [effort] v` in one `h-6` pill. The model
 /// and the effort part both open the one combined popover (models, search, effort slider).
 pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w: f32) -> El {
@@ -254,10 +257,11 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     };
     let effort_shown = if effort_raw.is_empty() {
         String::new()
-    } else if fixed + raw_effort_w + 24.0 <= max_w {
+    } else if fixed + raw_effort_w + MODEL_MIN_PX <= max_w {
         effort_raw.to_owned()
     } else {
-        let budget = (max_w - fixed - PILL_GAP_PX - 24.0).max(0.0);
+        // The effort gives way before the model name shrinks to an initial.
+        let budget = (max_w - fixed - PILL_GAP_PX - MODEL_MIN_PX).max(0.0);
         if budget < 18.0 {
             String::new()
         } else {

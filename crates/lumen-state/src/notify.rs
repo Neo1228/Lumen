@@ -635,6 +635,7 @@ impl State {
         session_id: &str,
         approval_id: Option<u64>,
     ) -> u64 {
+        let body = &crate::error_text::localize(body);
         let now = self.store.clock.now();
         let expires_at = kind.ttl().map(|ttl| now + ttl);
         if kind.groupable()

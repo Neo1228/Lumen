@@ -161,7 +161,11 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
     let page_label = if ui.new_tab {
         tr("browser.new_tab")
     } else {
-        ui.page_label()
+        // The state's fallback for a page without title or address is the English word.
+        match ui.page_label() {
+            label if label == "Browser" => tr("tab.browser"), // i18n-ignore
+            label => label,
+        }
     };
     let suggestions = if ui.menu_open || state.browser_reload_menu_open() {
         Vec::new()
@@ -1654,8 +1658,24 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(canvas())
-        .clip()
-        .child(content);
+        .clip();
+    // The download banner floats over the bottom edge: page text must end above it, since
+    // text of one layer paints over every fill of that layer.
+    view = if ui.download_notice().is_some() {
+        let notice = ui.notice.as_deref().is_some_and(|n| !n.trim().is_empty());
+        let reserve = if notice { 64.0 } else { 36.0 };
+        view.child(
+            col()
+                .size(
+                    Size::Fixed(width),
+                    Size::Fixed((height - reserve).max(10.0)),
+                )
+                .clip()
+                .child(content),
+        )
+    } else {
+        view.child(content)
+    };
     if ui.page.loading {
         let progress = ui.load_progress.clamp(0.0, 1.0);
         let filled = (width * progress).max(2.0).min(width);

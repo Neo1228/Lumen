@@ -34,7 +34,8 @@ fn the_launch_folder_becomes_a_project_without_git() {
 }
 
 #[test]
-fn progress_of_the_nine_step_flow_keeps_its_choices_done() {
+fn a_seen_marker_alone_ticks_no_checklist_step() {
+    // The nine-step flow wrote the same marker when it was skipped on its first screen.
     let (_, dir) = fresh_state("checklist-migration");
     let data = dir.join("migrated");
     std::fs::create_dir_all(&data).expect("data dir");
@@ -49,13 +50,9 @@ fn progress_of_the_nine_step_flow_keeps_its_choices_done() {
         .filter(|step| step.done)
         .map(|step| step.milestone)
         .collect();
-    for milestone in [
-        SetupMilestone::Appearance,
-        SetupMilestone::AgentSurface,
-        SetupMilestone::CodeHosts,
-        SetupMilestone::Browser,
-    ] {
-        assert!(done.contains(&milestone), "{milestone:?} in {done:?}");
+    assert!(done.contains(&SetupMilestone::Browser), "{done:?}");
+    for milestone in [SetupMilestone::Appearance, SetupMilestone::AgentSurface] {
+        assert!(!done.contains(&milestone), "{milestone:?} in {done:?}");
     }
 }
 

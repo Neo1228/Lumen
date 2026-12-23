@@ -82,7 +82,9 @@ impl State {
                 }
                 match result {
                     Ok(read) => s.apply_pr_threads(read),
-                    Err(err) => s.forge.pr.threads_load = PrLoad::Failed(err),
+                    Err(err) => {
+                        s.forge.pr.threads_load = PrLoad::Failed(crate::error_text::localize(&err))
+                    }
                 }
             },
         );
@@ -132,7 +134,9 @@ impl State {
                 }
                 match result {
                     Ok((files, key, viewed)) => s.apply_pr_files(files, key, viewed),
-                    Err(err) => s.forge.pr.files.load = PrLoad::Failed(err),
+                    Err(err) => {
+                        s.forge.pr.files.load = PrLoad::Failed(crate::error_text::localize(&err))
+                    }
                 }
             },
         );
@@ -359,7 +363,7 @@ impl State {
                     }
                     s.forge.pr.thread_toggled.remove(&id);
                 }
-                Err(err) => s.forge.pr.action_error = Some(err),
+                Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
             },
         );
     }
@@ -431,7 +435,7 @@ impl State {
                         s.forge.pr.action_error = None;
                         s.load_pr_threads();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(err),
+                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
                 }
             },
         );
@@ -471,7 +475,7 @@ impl State {
                         s.status = StatusMessage::info(text);
                         s.reload_forge_pr();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(err),
+                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
                 }
             },
         );

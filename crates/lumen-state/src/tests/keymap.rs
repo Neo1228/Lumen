@@ -267,3 +267,26 @@ fn reference_actions_for_features_lumen_has_are_bindable() {
         );
     }
 }
+
+/// Conflicts are replaced on every rebuild, whatever language words them.
+#[test]
+fn rebuilding_never_repeats_a_conflict_in_korean() {
+    let dir = std::env::temp_dir().join(format!("lumen-keymap-ko-{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("dir");
+    let taken = r#"["Mod+Alt+Shift+Y"]"#;
+    fs::write(
+        dir.join("keybindings.json"),
+        format!(r#"{{"bindings":{{"session.new":{taken},"sidebar.toggle":{taken}}}}}"#),
+    )
+    .expect("write");
+    let before = crate::i18n::current();
+    crate::i18n::set_current(crate::Language::Ko);
+    let mut map = Keymap::load(&dir);
+    let listed = map.diagnostics().len();
+    map.reset("app.quit");
+    map.reset("app.quit");
+    crate::i18n::set_current(before);
+    assert_eq!(listed, 1, "{:?}", map.diagnostics());
+    assert_eq!(map.diagnostics().len(), listed);
+    fs::remove_dir_all(dir).ok();
+}

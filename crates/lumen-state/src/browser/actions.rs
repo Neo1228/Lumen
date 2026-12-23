@@ -64,13 +64,22 @@ impl State {
 
     /// Show the browser panel without launching anything.
     pub fn browser_show_panel(&mut self) {
+        self.browser_reveal_tab();
+        self.setup_note_browser_used();
+        self.browser_load_bookmarks();
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+    }
+
+    /// Put the browser tab on screen, leaving any page that covers the workbench.
+    pub(super) fn browser_reveal_tab(&mut self) {
+        let from = self.page().map(crate::session_nav::Place::Page);
         self.browser_ui.open = true;
         self.drop_page();
         self.bench
             .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
-        self.setup_note_browser_used();
-        self.browser_load_bookmarks();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+        if let Some(from) = from {
+            self.note_navigation(from);
+        }
     }
 
     /// Hide the browser panel and stop the live stream; the external browser
@@ -353,7 +362,7 @@ impl State {
                 }
             }
             Err(err) => {
-                self.browser_ui.notice = Some(err.clone());
+                self.browser_ui.notice = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.browser_err",
                     &[(
@@ -497,9 +506,7 @@ impl State {
             Ok(url) => {
                 self.note_feature("browser");
                 self.browser_ui.address = url.clone();
-                self.browser_ui.open = true;
-                self.bench
-                    .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+                self.browser_reveal_tab();
                 self.browser_ui.new_tab = false;
                 self.browser_ui.overlay = super::model::BrowserOverlay::None;
                 self.browser_ui.notice = Some(crate::i18n::tr_args(
@@ -518,7 +525,7 @@ impl State {
                 self.browser_run(BrowserOp::Navigate(url.clone()), false, Some(url));
             }
             Err(err) => {
-                self.browser_ui.notice = Some(err.clone());
+                self.browser_ui.notice = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.usage_browser_open_http_s_url_err",
                     &[(

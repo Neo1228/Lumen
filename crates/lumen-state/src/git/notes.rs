@@ -220,7 +220,7 @@ impl State {
         }
         let path = notes_path(&self.data_dir, &root);
         let items = self.scm.notes.items.clone();
-        self.scm.notes.save = Some(Job::spawn(move || {
+        self.scm.notes.save = Some(Job::spawn(crate::i18n::inherit(move || {
             let text = serde_json::to_string_pretty(&items)
                 .map_err(|e| NotesSaveError::Encode(e.to_string()))?;
             if let Some(dir) = path.parent() {
@@ -229,7 +229,7 @@ impl State {
             }
             lumen_core::fsutil::write_atomic(&path, text)
                 .map_err(|e| NotesSaveError::Write(e.to_string()))
-        }));
+        })));
     }
 
     /// Poll the notes write from `tick`. `true` when it finished.

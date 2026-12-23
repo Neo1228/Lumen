@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use glyphon::{Cache, SwashCache, TextAtlas, TextRenderer, Viewport};
+use glyphon::{Cache, SwashCache, TextAtlas, Viewport};
 
 use crate::error::Result;
 use crate::renderer::Renderer;
 use crate::renderer::icon_stage::{INITIAL_ICON_BUFFER, IconStage};
 use crate::renderer::rect_stage::RectStage;
-use wgpu::{BufferDescriptor, BufferUsages, Device, MultisampleState, Queue, TextureFormat};
+use wgpu::{BufferDescriptor, BufferUsages, Device, Queue, TextureFormat};
 
 /// Initial size of the backdrop and main instance buffers; they grow on demand.
 const INITIAL_INSTANCE_BUFFER: u64 = 64 * 1024;
@@ -38,8 +38,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
-        let (swash_cache, atlas, text_renderers, viewport) =
-            create_text_stack(device, queue, format);
+        let (swash_cache, atlas, viewport) = create_text_stack(device, queue, format);
 
         Ok(Self {
             bg_pipeline: rect.bg_pipeline,
@@ -60,7 +59,8 @@ impl Renderer {
             text_generation: 0,
             text_keys: Vec::new(),
             text_misses: Vec::new(),
-            text_areas: [Vec::new(), Vec::new()],
+            text_areas: Vec::new(),
+            frame_layers: Vec::new(),
             bg_instances: Vec::new(),
             main_instances: Vec::new(),
             bg_buffer,
@@ -70,7 +70,7 @@ impl Renderer {
             format,
             swash_cache,
             atlas,
-            text_renderers,
+            text_renderers: Vec::new(),
             viewport,
             icon_pipeline: icons.pipeline,
             icon_globals_bind_group: icons.globals_bind_group,
@@ -100,20 +100,17 @@ pub(crate) fn text_color_mode(format: TextureFormat) -> glyphon::ColorMode {
     }
 }
 
-/// glyphon text stack: swash cache, glyph atlas, one renderer per layer, viewport.
+/// glyphon text stack: swash cache, glyph atlas, viewport. Text renderers are created
+/// per layer as frames need them.
 fn create_text_stack(
     device: &Device,
     queue: &Queue,
     format: TextureFormat,
-) -> (SwashCache, TextAtlas, [TextRenderer; 2], Viewport) {
+) -> (SwashCache, TextAtlas, Viewport) {
     let swash_cache = SwashCache::new();
     let cache = Cache::new(device);
     let viewport = Viewport::new(device, &cache);
-    let mut atlas =
-        TextAtlas::with_color_mode(device, queue, &cache, format, text_color_mode(format));
-    let text_renderer0 = TextRenderer::new(&mut atlas, device, MultisampleState::default(), None);
-    let text_renderer1 = TextRenderer::new(&mut atlas, device, MultisampleState::default(), None);
-    let text_renderers = [text_renderer0, text_renderer1];
+    let atlas = TextAtlas::with_color_mode(device, queue, &cache, format, text_color_mode(format));
 
-    (swash_cache, atlas, text_renderers, viewport)
+    (swash_cache, atlas, viewport)
 }

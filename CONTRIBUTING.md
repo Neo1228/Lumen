@@ -84,7 +84,7 @@ See [Testing](docs/development/testing.md) for the test strategy and [Quality ga
 - **No new dependencies.** Shrinking features of an existing dependency is fine after measurement.
 - **No warnings.** `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `cargo machete`, and `cargo deny` must pass.
 - **Behavior changes need tests.** Prefer a failing test before a bug fix.
-- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`. The pixel gate is local; CI does not run it.
+- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`. The pixel gate is local and its baseline is not committed; record it on a clean `main` before your change.
 - **Jobs register in one place.** Add a `JobSlot` in `crates/lumen-state/src/tick/jobs.rs`; the registration test will tell you if a worker field or poller is missing.
 - **Keep the state boundary.** The view reads through borrowed views, getters, and intent methods; it never mutates fields.
 - **Keep files focused.** Prefer under 550 lines; split large concerns into directory modules with a `mod.rs` facade.

@@ -185,6 +185,18 @@ impl State {
         self.note_navigation(from);
     }
 
+    /// State written by earlier builds carried destinations as tabs; they are routes now, so a
+    /// restored layout drops them.
+    pub(crate) fn drop_destination_tabs(&mut self) {
+        let mut emptied = false;
+        for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
+            emptied |= self.bench.close(&legacy).primary_emptied;
+        }
+        if emptied && let Some(id) = self.active_session().map(|session| session.id.clone()) {
+            self.bench.show_in_primary(TabKind::Session(id));
+        }
+    }
+
     /// Back to the workbench.
     pub(crate) fn close_page(&mut self) {
         let Some(kind) = self.pages.open else {
@@ -197,7 +209,7 @@ impl State {
             _ => {}
         }
         self.normalize_terminal_focus();
-        self.note_navigation(Place::Page(kind));
+        self.note_page_closed(kind);
         self.save();
     }
 

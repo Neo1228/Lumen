@@ -222,18 +222,6 @@ impl State {
             let mut done = load(&self.nav.dir);
             done.extend(self.nav.setup.done.iter().copied());
             self.nav.setup.done = done;
-            // The 9-step flow already offered these choices: do not ask again.
-            if self.onboarding.saw_long_flow() {
-                let before = self.nav.setup.done.len();
-                self.nav.setup.done.extend([
-                    SetupMilestone::Appearance,
-                    SetupMilestone::AgentSurface,
-                    SetupMilestone::CodeHosts,
-                ]);
-                if self.nav.setup.done.len() != before {
-                    save(&self.nav.dir, &self.nav.setup.done);
-                }
-            }
         }
     }
 

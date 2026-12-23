@@ -357,9 +357,10 @@ impl Renderer {
         let icon_generation = self.icon_generation;
         self.icon_vertices.clear();
         self.icon_draws.clear();
-        for layer in [0u8, 1u8] {
+        for index in 0..self.frame_layers.len() {
+            let layer = self.frame_layers[index].layer;
             for icon in &scene.icons {
-                if (layer == 1) != (icon.layer > 0) {
+                if icon.layer != layer {
                     continue;
                 }
                 let (quad, icon_clip_round) = if icon.rotation == 0.0 {
@@ -385,7 +386,7 @@ impl Renderer {
                 self.push_quad(layer, key, quad, icon_clip_round, icon.rotation);
             }
             for image in &scene.images {
-                if (layer == 1) != (image.layer > 0) {
+                if image.layer != layer {
                     continue;
                 }
                 let Some(quad) = clip_icon_quad(image.rect, image.clip) else {

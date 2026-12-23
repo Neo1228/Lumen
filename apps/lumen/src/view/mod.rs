@@ -24,7 +24,7 @@ use self::tasks_page::tasks_page;
 use self::text::fit_text;
 use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
-use self::widgets::{fixed_label, fixed_label_medium, is_hovered};
+use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
 
 mod a11y_i18n_parts;
 pub(crate) mod about_dialog;
@@ -272,96 +272,10 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = shell::pet::pet_overlay(state, width, height) {
         root = root.child(overlay);
     }
-    if let Some(overlay) = browser_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = pages::page_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = automations::automations_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = skills::skills_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = toasts::toast_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = floating_terminal::floating_terminal_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = picker_dialog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = shell::dialogs::nav_dialog_overlay(state, width, height)
-        .or_else(|| shell::popovers::nav_popover_overlay(state, width, height))
-    {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = inspector::source_control_menus::confirm_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = bots_templates::bots_new_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = bots_templates::bots_import_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = bots_templates::bots_share_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = bots_templates::bots_templates_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = agents_catalog::agents_catalog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = settings::select::settings_select_overlay(state) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = settings::mcp::mcp_catalog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = settings::browser::browser_dialog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = settings::remote::remote_dialog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(ask) = state.browser_link_ask() {
-        root = root.child(terminal_browser_parts::link_ask_dialog::overlay(
-            state, ask, width, height,
-        ));
-    }
-    if let Some(overlay) = context_menu_overlay(state) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = shell::tabs::tab_switcher_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = onboarding::onboarding_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = onboarding::crash_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = tour::tour_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = about_dialog::about_dialog_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = overlay_dialogs::overlay_dialogs_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = image_lightbox::image_lightbox_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(overlay) = app_menu::app_menu_overlay(state, width, height) {
-        root = root.child(overlay);
-    }
-    if let Some(tip) = tooltip_overlay(state, width, height) {
-        root = root.child(tip);
+    for (overlay, by) in window_overlays(state, width, height) {
+        if let Some(overlay) = overlay {
+            root = root.child(overlay.raise(by));
+        }
     }
     if let Some((name, branch, (px, py), count)) = state.workspace_drag_preview() {
         let card_w = (widths.sidebar - 16.0).clamp(160.0, (width - 16.0).max(160.0));
@@ -397,7 +311,8 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .shadow(lumen_framework::Shadow::sm())
             .align(Align::Center)
             .child(body)
-            .absolute(x, y);
+            .absolute(x, y)
+            .raise(lift::DRAG);
         if count > 1 {
             preview = preview.child(
                 row()
@@ -417,6 +332,101 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         root = root.child(preview);
     }
     root
+}
+
+/// The window-level overlays in paint order, each with the band it is raised into.
+fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u8)> {
+    vec![
+        (browser_overlay(state, width, height), lift::BROWSER),
+        (pages::page_overlay(state, width, height), lift::PAGE),
+        (
+            automations::automations_overlay(state, width, height),
+            lift::PANEL,
+        ),
+        (skills::skills_overlay(state, width, height), lift::PANEL),
+        (toasts::toast_overlay(state, width, height), lift::TOAST),
+        (
+            floating_terminal::floating_terminal_overlay(state, width, height),
+            lift::FLOATING,
+        ),
+        (picker_dialog_overlay(state, width, height), lift::DIALOG),
+        (
+            shell::dialogs::nav_dialog_overlay(state, width, height)
+                .or_else(|| shell::popovers::nav_popover_overlay(state, width, height)),
+            lift::DIALOG,
+        ),
+        (
+            inspector::source_control_menus::confirm_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            bots_templates::bots_new_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            bots_templates::bots_import_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            bots_templates::bots_share_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            bots_templates::bots_templates_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            agents_catalog::agents_catalog_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            settings::mcp::mcp_catalog_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            settings::browser::browser_dialog_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            settings::remote::remote_dialog_overlay(state, width, height),
+            lift::DIALOG,
+        ),
+        (
+            state.browser_link_ask().map(|ask| {
+                terminal_browser_parts::link_ask_dialog::overlay(state, ask, width, height)
+            }),
+            lift::DIALOG,
+        ),
+        (
+            onboarding::onboarding_overlay(state, width, height),
+            lift::ONBOARDING,
+        ),
+        (onboarding::crash_overlay(state, width, height), lift::CRASH),
+        (tour::tour_overlay(state, width, height), lift::TOUR),
+        (
+            about_dialog::about_dialog_overlay(state, width, height),
+            lift::ABOUT,
+        ),
+        (
+            overlay_dialogs::overlay_dialogs_overlay(state, width, height),
+            lift::PRODUCT_DIALOG,
+        ),
+        (
+            image_lightbox::image_lightbox_overlay(state, width, height),
+            lift::LIGHTBOX,
+        ),
+        (
+            shell::tabs::tab_switcher_overlay(state, width, height),
+            lift::SWITCHER,
+        ),
+        (settings::select::settings_select_overlay(state), lift::MENU),
+        (context_menu_overlay(state), lift::MENU),
+        (
+            app_menu::app_menu_overlay(state, width, height),
+            lift::APP_MENU,
+        ),
+        (tooltip_overlay(state, width, height), lift::TOOLTIP),
+    ]
 }
 
 fn resize_seam(key: &str, x: f32, y: f32, w: f32, h: f32, active: bool) -> El {

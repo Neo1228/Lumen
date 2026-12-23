@@ -343,7 +343,7 @@ impl State {
                     s.push_system(message);
                     s.save();
                 }
-                Err(err) => s.push_system(err),
+                Err(err) => s.push_system(crate::error_text::localize(&err)),
             },
         );
     }
@@ -442,7 +442,7 @@ impl State {
                     }
                     s.save();
                 }
-                Err(err) => s.push_system(err.to_string()),
+                Err(err) => s.push_system(crate::error_text::localize(&err.to_string())),
             },
         );
     }

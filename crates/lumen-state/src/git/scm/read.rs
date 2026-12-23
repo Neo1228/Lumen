@@ -90,14 +90,18 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
     let top = match git_text(&request.cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout) {
         Ok(text) => text.trim().to_owned(),
         Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
-        Err(err) => return Err(ScmReadError::Failed(err.to_string())),
+        Err(err) => {
+            return Err(ScmReadError::Failed(crate::error_text::localize(
+                &err.to_string(),
+            )));
+        }
     };
     if top.is_empty() {
         return Err(ScmReadError::NotRepo);
     }
     let root = PathBuf::from(top);
     let sections = run_batch(&root, request.base_pick.as_deref(), timeout)
-        .map_err(|err| ScmReadError::Failed(err.to_string()))?;
+        .map_err(|err| ScmReadError::Failed(crate::error_text::localize(&err.to_string())))?;
     let part = |index: usize| {
         sections
             .get(index)
@@ -121,7 +125,11 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
         ) {
             Ok(status) => Cow::Owned(status),
             Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
-            Err(err) => return Err(ScmReadError::Failed(err.to_string())),
+            Err(err) => {
+                return Err(ScmReadError::Failed(crate::error_text::localize(
+                    &err.to_string(),
+                )));
+            }
         },
     };
     let mut snapshot = parse_status(&status);

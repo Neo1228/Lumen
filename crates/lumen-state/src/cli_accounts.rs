@@ -225,11 +225,11 @@ impl State {
             return fail(self, "serialize");
         };
         if let Err(err) = lumen_core::fsutil::ensure_private_dir(&self.data_dir) {
-            return fail(self, &err.to_string());
+            return fail(self, &crate::error_text::localize(&err.to_string()));
         }
         match lumen_core::fsutil::write_private(&self.data_dir.join(CLI_ACCOUNTS_FILE), text) {
             Ok(()) => true,
-            Err(err) => fail(self, &err.to_string()),
+            Err(err) => fail(self, &crate::error_text::localize(&err.to_string())),
         }
     }
 

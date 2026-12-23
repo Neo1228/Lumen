@@ -595,7 +595,7 @@ impl State {
             return false;
         };
         if let Some(error) = preview.error {
-            self.status = StatusMessage::info(error);
+            self.status = StatusMessage::info(crate::error_text::localize(&error));
             return false;
         }
         if preview.binary {

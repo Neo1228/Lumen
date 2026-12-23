@@ -439,6 +439,9 @@ pub struct HitTarget {
     pub shape: Rect,
     /// The element's own per-corner radii `[tl, tr, br, bl]`.
     pub radii: [f32; 4],
+    /// Where the focus ring and hover tint paint instead of `shape`, as a pill (see
+    /// [`crate::El::outline_inset`]).
+    pub outline: Option<Rect>,
     pub press: bool,
     pub focusable: bool,
     pub role: Option<Arc<str>>,
@@ -947,6 +950,7 @@ impl Scene {
                 rect: scale_rect(item.rect, factor),
                 shape: scale_rect(item.shape, factor),
                 radii: item.radii.map(|v| v * factor),
+                outline: item.outline.map(|r| scale_rect(r, factor)),
                 press: item.press,
                 focusable: item.focusable,
                 role: item.role.clone(),

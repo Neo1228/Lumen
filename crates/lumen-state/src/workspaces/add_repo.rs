@@ -641,13 +641,17 @@ impl State {
             }
             Err(error) => {
                 let _ = std::fs::remove_dir(&dest);
-                self.nav.add_repo.error = Some(error.to_string());
+                self.nav.add_repo.error = Some(crate::error_text::localize(&error.to_string()));
             }
         }
     }
 
     /// The project is on disk: switch to it and close the dialog.
     fn add_repo_finish(&mut self, path: &Path) {
+        if !super::lineage::is_project_root(path) && !path.join(".git").exists() {
+            self.nav.add_repo.error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
+            return;
+        }
         self.close_nav_overlay();
         self.set_workspace(path);
         self.remember_folder_project(path);
@@ -721,7 +725,7 @@ impl State {
                 true
             }
             JobPoll::Done(Err(message)) => {
-                self.nav.add_repo.error = Some(message);
+                self.nav.add_repo.error = Some(crate::error_text::localize(&message));
                 true
             }
             JobPoll::Lost => {

@@ -40,7 +40,7 @@ pub(crate) fn read_file_job(
         encoding: None,
         eol: None,
         truncated: false,
-        error: Some(error),
+        error: Some(crate::error_text::localize(&error)),
     };
     let Ok(path) = fs::canonicalize(&requested) else {
         return fail(crate::i18n::tr_args(

@@ -292,7 +292,7 @@ impl State {
                 self.term.dirty = true;
                 self.terminal_error = None;
             }
-            Err(err) => self.terminal_error = Some(err),
+            Err(err) => self.terminal_error = Some(crate::error_text::localize(&err)),
         }
     }
 

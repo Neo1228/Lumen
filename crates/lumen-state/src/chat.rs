@@ -22,7 +22,7 @@ use crate::chat_compact::{
 use crate::chat_context::{
     base_system_prompt, build_context_for_model_with_images, compose_system_prompt,
     estimate_messages_for_model, estimate_tokens_for_model, expand_mentions, is_context_marker,
-    marker_text,
+    marker_message,
 };
 use crate::model::{Msg, NEW_SESSION_TITLE, RoleKind};
 use crate::plugins::plugin_mcp_servers;
@@ -627,9 +627,7 @@ impl State {
             };
             if context.omitted > 0 {
                 let at = (context.first_kept + offset).min(session.messages.len());
-                session
-                    .messages
-                    .insert(at, Msg::system(marker_text(context.omitted)));
+                session.messages.insert(at, marker_message(context.omitted));
             }
             let placeholder_index = session.messages.len() + 1;
             let mut user_msg = Msg::user(raw.to_owned()).at(now_secs());

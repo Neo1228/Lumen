@@ -931,3 +931,8 @@ AutomationDash	crates/lumen-state/src/dashboard/agent_rows.rs
 AutomationDash	apps/lumen/src/view/dashboard/agent_rows.rs
 NavAndFlows	crates/lumen-state/src/i18n/parts/nav_flows.rs
 Fixup	crates/lumen-state/src/i18n/parts/korean.rs
+ErrorL10n	crates/lumen-state/src/error_text.rs
+ErrorL10n	crates/lumen-state/src/error_text/*
+ErrorL10n	crates/lumen-state/src/i18n/parts/errors.rs
+StateFix	crates/lumen-state/src/i18n/parts/state_fix.rs
+StateFix	crates/lumen-state/src/tests/state_fix.rs

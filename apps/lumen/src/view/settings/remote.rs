@@ -112,10 +112,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
-    rows.push(settings_group_marker_desc(
-        "settings_a.remote.ssh_hosts",
-        "settings_a.remote.ssh_keys_desc",
-    ));
+    rows.push(settings_group_marker("settings_a.remote.ssh_hosts"));
     rows.push(anchored(
         state,
         kp,
@@ -149,21 +146,16 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         settings_action_row(
             cols,
             "settings_a.remote.add_ssh_host",
-            "Save every named host from your SSH config, with its address and port.",
-            vec![
-                action_button(
-                    state,
-                    kp,
-                    "remote.ssh.add",
-                    "settings_a.remote.add_ssh_host",
-                    |s| {
-                        s.settings_remote_focus_add();
-                    },
-                ),
-                action_button(state, kp, "remote.ssh.import", "Import", |s| {
-                    s.settings_remote_import_ssh_config();
-                }),
-            ],
+            "",
+            vec![action_button(
+                state,
+                kp,
+                "remote.ssh.add",
+                "settings_a.remote.add_ssh_host",
+                |s| {
+                    s.settings_remote_focus_add();
+                },
+            )],
         ),
     ));
     if hosts.is_empty() {

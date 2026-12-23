@@ -4,6 +4,30 @@ use crate::view::prelude::*;
 use crate::view::theme::{RADIUS_LG, floating_border, locate, over};
 use lumen_framework::{Shadow, ShadowLayer};
 
+/// How far the root view raises each window-level overlay (see [`El::raise`]). Every layer is
+/// composited whole, so an overlay covers the text of everything in a lower band. Inside one
+/// overlay, and in the base panes below the first band, layers stay between 0 and 5.
+pub(in crate::view) mod lift {
+    pub(in crate::view) const BROWSER: u8 = 9;
+    pub(in crate::view) const PAGE: u8 = 15;
+    pub(in crate::view) const PANEL: u8 = 21;
+    pub(in crate::view) const TOAST: u8 = 28;
+    pub(in crate::view) const FLOATING: u8 = 35;
+    pub(in crate::view) const DIALOG: u8 = 50;
+    pub(in crate::view) const ONBOARDING: u8 = 60;
+    pub(in crate::view) const CRASH: u8 = 70;
+    pub(in crate::view) const TOUR: u8 = 80;
+    pub(in crate::view) const ABOUT: u8 = 90;
+    pub(in crate::view) const PRODUCT_DIALOG: u8 = 100;
+    pub(in crate::view) const LIGHTBOX: u8 = 110;
+    pub(in crate::view) const SWITCHER: u8 = 120;
+    /// Menus and dropdowns, which also open over dialogs.
+    pub(in crate::view) const MENU: u8 = 130;
+    pub(in crate::view) const APP_MENU: u8 = 140;
+    pub(in crate::view) const TOOLTIP: u8 = 150;
+    pub(in crate::view) const DRAG: u8 = 160;
+}
+
 /// Full-window overlay root painted above the app (absolute at the origin, layer 1).
 pub(in crate::view) fn overlay_root(width: f32, height: f32) -> El {
     row()

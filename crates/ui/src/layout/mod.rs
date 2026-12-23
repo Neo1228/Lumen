@@ -405,6 +405,14 @@ fn push_hit(el: &El, frame: Frame, scene: &mut Scene) -> Option<u32> {
             rect: hit_rect,
             shape: frame.rect,
             radii: el.style.corner_radii(),
+            outline: el.style.outline_inset.map(|[x, y]| {
+                Rect::new(
+                    frame.rect.x + x,
+                    frame.rect.y + y,
+                    (frame.rect.w - 2.0 * x).max(0.0),
+                    (frame.rect.h - 2.0 * y).max(0.0),
+                )
+            }),
             press: el.handlers.iter().any(|h| h.kind == HandlerKind::Press),
             focusable: el.focusable,
             role: el.role.clone(),

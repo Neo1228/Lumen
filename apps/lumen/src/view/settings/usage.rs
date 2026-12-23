@@ -170,10 +170,7 @@ fn session_row(
 pub(super) fn account_rows(state: &State, kp: &str) -> Vec<El> {
     let signed_in = state.pane_prefs().share_signed_in;
     let mut rows: Vec<El> = Vec::new();
-    rows.push(settings_group_marker_desc(
-        "settings_a.usage.account_title",
-        "settings_a.usage.account_desc",
-    ));
+    // No group heading: the card below carries the same title and sentence.
     let account_controls = if signed_in {
         vec![action_button(
             state,

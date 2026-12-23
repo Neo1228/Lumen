@@ -1087,7 +1087,7 @@ impl State {
     }
 
     fn browser_dialog_fail(&mut self, message: String) {
-        self.edit_pane_prefs(|p| p.browser_dialog_error = message);
+        self.edit_pane_prefs(|p| p.browser_dialog_error = crate::error_text::localize(&message));
     }
 
     pub fn browser_profile_create(&mut self) {

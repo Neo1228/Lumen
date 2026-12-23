@@ -12,7 +12,7 @@ use lumen_core::tabs::TabKind;
 use crate::State;
 use crate::files::is_ignored_entry;
 use crate::keymap::ACTIONS;
-use crate::settings::SettingsPane;
+use crate::settings::{SETTINGS_ALIASES, SettingsPane};
 use crate::status::StatusKind;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, FocusArea, PickerKind};
@@ -22,6 +22,26 @@ pub struct PaletteCommand {
     pub id: &'static str,
     pub label: &'static str,
     pub shortcut: &'static str,
+}
+
+/// Command ids of `SETTINGS_ALIASES`, in the same order.
+const ALIAS_COMMANDS: [&str; SETTINGS_ALIASES.len()] = [
+    "settings.alias.usage",
+    "settings.alias.sharing",
+    "settings.alias.skills",
+    "settings.alias.artifacts",
+    "settings.alias.automations",
+    "settings.alias.orchestration",
+    "settings.alias.computer-use",
+    "settings.alias.quick-commands",
+    "settings.alias.experimental",
+];
+
+fn alias_command(
+    id: &str,
+) -> Option<&'static (&'static str, &'static str, SettingsPane, &'static str)> {
+    let at = ALIAS_COMMANDS.iter().position(|command| *command == id)?;
+    SETTINGS_ALIASES.get(at)
 }
 
 pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
@@ -700,7 +720,9 @@ impl State {
             lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
                 crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
             }
-            lumen_workspace::quick::SymbolSearchError::Failed(message) => message.clone(),
+            lumen_workspace::quick::SymbolSearchError::Failed(message) => {
+                crate::error_text::localize(message)
+            }
         })
     }
 
@@ -857,19 +879,20 @@ impl State {
 
     /// Localized title of one palette command (catalog source lookup for static labels).
     pub fn palette_command_label(&self, command: &PaletteCommand) -> String {
-        if let Some(rest) = command.id.strip_prefix("settings.pane.")
-            && let Some(pane) = SettingsPane::ALL
-                .iter()
-                .copied()
-                .find(|pane| pane.slug() == rest)
-        {
+        let pane_title = command
+            .id
+            .strip_prefix("settings.pane.")
+            .and_then(|slug| SettingsPane::ALL.into_iter().find(|p| p.slug() == slug))
+            .map(SettingsPane::title)
+            .or_else(|| alias_command(command.id).map(|&(_, title, _, _)| title));
+        if let Some(title) = pane_title {
             return crate::i18n::text_args(
                 self.lang(),
                 "fixup.palette.settings_pane",
                 &[(
                     "pane",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
-                        pane.title(),
+                        title,
                     ))),
                 )],
             );
@@ -932,6 +955,14 @@ impl State {
             all.push(PaletteCommand {
                 id: pane.command_id(),
                 label: pane.title(),
+                shortcut: "",
+            });
+        }
+        // Panes that merged into another are still found by their old names.
+        for (&id, &(_, title, _, _)) in ALIAS_COMMANDS.iter().zip(SETTINGS_ALIASES) {
+            all.push(PaletteCommand {
+                id,
+                label: title,
                 shortcut: "",
             });
         }
@@ -1124,6 +1155,8 @@ impl State {
                 .find(|pane| pane.slug() == slug)
         {
             self.show_settings_pane(pane);
+        } else if let Some(&(_, _, pane, anchor)) = alias_command(id) {
+            self.show_settings_anchor(pane, anchor);
         } else if ACTIONS
             .iter()
             .any(|def| def.id == id && def.palette.is_empty())

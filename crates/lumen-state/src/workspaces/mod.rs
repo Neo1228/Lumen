@@ -13,6 +13,7 @@ pub(crate) mod cleanup;
 mod create;
 pub(crate) mod dialog;
 mod lineage;
+pub(crate) use lineage::is_project_root;
 mod link;
 mod list;
 mod menu;
@@ -38,8 +39,8 @@ pub use self::add_repo::{
 pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
-    CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
-    EvidenceTag, EvidenceTone,
+    CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult,
+    CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
 };
 pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
 pub use self::dialog::NavOverlay;

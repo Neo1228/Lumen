@@ -188,12 +188,13 @@ impl State {
             updated: now_secs(),
             unread: false,
         };
-        let left = self.active_session().map(|session| session.id.clone());
-        self.note_session_left(left, &fork_id);
+        let from = self.place();
+        self.drop_page();
         self.sessions.insert(0, fork);
         self.active = 0;
         self.bench
             .show_in_primary(TabKind::Session(fork_id.clone()));
+        self.note_navigation(from);
         self.sync_open_tabs();
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);

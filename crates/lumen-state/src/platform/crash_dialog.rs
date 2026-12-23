@@ -167,7 +167,7 @@ impl State {
             }
             Err(err) => {
                 if let Some(dialog) = self.platform.crash_dialog.as_mut() {
-                    dialog.last_error = Some(err.to_string());
+                    dialog.last_error = Some(crate::error_text::localize(&err.to_string()));
                 }
                 self.platform_error(
                     "platform.crash.send_failed",

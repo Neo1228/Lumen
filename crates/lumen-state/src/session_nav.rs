@@ -60,6 +60,19 @@ impl State {
         }
     }
 
+    /// A page was closed (not left for somewhere new). Closing back onto the place it was opened
+    /// from steps back in history, so Back does not reopen what was just closed; Forward does.
+    pub(crate) fn note_page_closed(&mut self, kind: PageKind) {
+        let here = self.place();
+        let nav = &mut self.session_nav;
+        if !nav.replaying && nav.back.last() == Some(&here) {
+            nav.back.pop();
+            nav.forward.push(Place::Page(kind));
+        } else {
+            self.note_navigation(Place::Page(kind));
+        }
+    }
+
     /// Called when a tab switch changes the chat session.
     pub(crate) fn note_session_left(&mut self, left: Option<String>, entered: &str) {
         if let Some(left) = left
@@ -126,7 +139,15 @@ impl State {
             self.session_nav.replaying = true;
             match target {
                 Place::Chat(id) => {
-                    if let Some(index) = self.session_index(&id) {
+                    // Back onto the chat a page covers: close the page, so the Terminal, Editor
+                    // or Diff tab it covered comes back instead of the conversation.
+                    if self.page().is_some()
+                        && self
+                            .active_session()
+                            .is_some_and(|session| session.id == id)
+                    {
+                        self.close_page();
+                    } else if let Some(index) = self.session_index(&id) {
                         self.select_session(index);
                     }
                 }

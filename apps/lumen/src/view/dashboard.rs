@@ -65,6 +65,8 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
 
 /// Height of the search field and the filter pills beside it.
 const TOOLBAR_H: f32 = 34.0;
+/// Air between the page header hairline and the toolbar.
+const TOOLBAR_TOP: f32 = 12.0;
 
 /// Search field, project filter pill and the clear pill, in one row.
 fn dashboard_toolbar(state: &State, width: f32) -> El {
@@ -92,7 +94,13 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
         (width - project_w - 8.0 - if filtered { clear_w + 8.0 } else { 0.0 }).max(120.0);
     let mut bar = row()
         .key("dashboard.toolbar")
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H + TOOLBAR_TOP))
+        .padding(Edges {
+            left: 0.0,
+            top: TOOLBAR_TOP,
+            right: 0.0,
+            bottom: 0.0,
+        })
         .align(Align::Center)
         .gap(8.0)
         .child(
@@ -125,6 +133,7 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 project_w,
                 state.dashboard_project().is_some(),
             )
+            .height(Size::Fixed(TOOLBAR_H))
             .on_press(|s: &mut State| s.dashboard_cycle_project()),
         );
     if filtered {
@@ -183,7 +192,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
 
     if all_cards > 0 {
         blocks.push(dashboard_toolbar(state, width));
-        total += TOOLBAR_H + 12.0;
+        total += TOOLBAR_H + TOOLBAR_TOP + 12.0;
     }
     let summary = summary_line(state, &cards);
     blocks.push(

@@ -229,7 +229,7 @@ impl BotsUi {
 
     fn save_bots(&mut self) {
         if let Err(err) = self.store.save(&self.bots) {
-            self.save_error = Some(err.to_string());
+            self.save_error = Some(crate::error_text::localize(&err.to_string()));
         }
     }
 
@@ -240,7 +240,7 @@ impl BotsUi {
         if let Ok(text) = serde_json::to_string_pretty(&self.prefs)
             && let Err(err) = lumen_core::fsutil::write_private(&self.prefs_path, text)
         {
-            self.save_error = Some(err.to_string());
+            self.save_error = Some(crate::error_text::localize(&err.to_string()));
         }
     }
 

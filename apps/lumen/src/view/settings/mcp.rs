@@ -232,14 +232,15 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             "mcp-servers",
-            settings_info_row(
-                "overlay.trust.mcp",
-                if ui.entries().is_empty() {
-                    tr("settings.no_mcp_servers_configured").to_string()
-                } else {
-                    summary
-                },
-            ),
+            // One empty state: it says there is nothing and how to add something.
+            if ui.entries().is_empty() && ui.file_error().is_none() {
+                settings_info_row(
+                    "settings.no_mcp_servers_on_this_computer",
+                    tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
+                )
+            } else {
+                settings_info_row("overlay.trust.mcp", summary)
+            },
         ),
     ];
     if let Some(error) = ui.file_error() {
@@ -247,12 +248,6 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     for entry in ui.entries() {
         rows.push(entry_row(state, kp, cols, entry));
-    }
-    if ui.entries().is_empty() && ui.file_error().is_none() {
-        rows.push(settings_info_row(
-            "settings.no_mcp_servers_on_this_computer",
-            tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
-        ));
     }
     rows.push(anchored(
         state,

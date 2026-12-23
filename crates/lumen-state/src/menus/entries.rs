@@ -1,5 +1,7 @@
 //! Menu content per element key.
 
+use std::path::Path;
+
 use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::TabKind;
 
@@ -247,9 +249,12 @@ impl State {
         let groups = self.workspace_list_view().groups;
         let (first, last) = (index == 0, index + 1 >= groups.len());
         Some(vec![
-            entry(
-                "New workspace",
-                MenuAction::NewWorkspaceInProject(root.clone()),
+            disabled_unless(
+                entry(
+                    "New workspace",
+                    MenuAction::NewWorkspaceInProject(root.clone()),
+                ),
+                !self.is_folder_project(Path::new(&root)),
             ),
             entry(
                 if group.collapsed {
@@ -388,7 +393,7 @@ impl State {
                 MenuAction::OpenSettings,
             )))
             .collect();
-        let copy_items = workspace_copy_items(&path);
+        let copy_items = workspace_copy_items(&path, !self.is_folder_project(Path::new(&path)));
         let lineage_items = self.lineage_menu_items(&path);
         let nested = self.workspace_descendants(&path);
         let mut rows = vec![disabled_unless(
@@ -496,9 +501,12 @@ impl State {
             })
             .collect();
         let mut rows = vec![
-            entry(
-                "New Child Worktree…",
-                MenuAction::NewChildWorkspace(path.to_owned()),
+            disabled_unless(
+                entry(
+                    "New Child Worktree…",
+                    MenuAction::NewChildWorkspace(path.to_owned()),
+                ),
+                !self.is_folder_project(Path::new(path)),
             ),
             disabled_unless(
                 MenuEntry {
@@ -904,13 +912,19 @@ fn workspace_status_items(path: &str) -> Vec<MenuEntry> {
 }
 
 /// "Copy" submenu rows of the workspace at `path`.
-fn workspace_copy_items(path: &str) -> Vec<MenuEntry> {
-    vec![
+fn workspace_copy_items(path: &str, git: bool) -> Vec<MenuEntry> {
+    let mut rows = vec![
         entry("Path", MenuAction::CopyWorkspacePath(path.to_owned())),
         entry(
             "Worktree Name",
             MenuAction::CopyWorkspaceName(path.to_owned()),
         ),
-        entry("Branch", MenuAction::CopyWorkspaceBranch(path.to_owned())),
-    ]
+    ];
+    if git {
+        rows.push(entry(
+            "Branch",
+            MenuAction::CopyWorkspaceBranch(path.to_owned()),
+        ));
+    }
+    rows
 }

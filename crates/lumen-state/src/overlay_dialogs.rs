@@ -1256,7 +1256,7 @@ impl State {
                 details.link_cursor = 0;
                 details.link_error = None;
             }
-            Err(message) => details.link_error = Some(message),
+            Err(message) => details.link_error = Some(crate::error_text::localize(&message)),
         }
     }
 

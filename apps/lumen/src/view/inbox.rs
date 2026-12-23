@@ -160,7 +160,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 key_prefix,
                 SettingsField::InboxSearch,
                 "settings_a.inbox.search_placeholder",
-                (content_w - 36.0).max(120.0),
+                (content_w - ICON_MD - 8.0).max(120.0),
             )),
     );
     let entries: Vec<(usize, &crate::state::InboxEntry)> = state
@@ -631,7 +631,8 @@ pub(super) fn inbox_row(
     let toggle_hovered = is_hovered(state, &toggle_key);
     let clear_hovered = is_hovered(state, &clear_key);
     let is_bot = kind == "bot";
-    let avatar_w = if is_bot { 28.0 } else { 16.0 };
+    // One leading column for every row, so titles line up whether it holds a bot or an icon.
+    let avatar_w = 28.0;
     let inner_w = (content_w - INBOX_PAD * 2.0).max(60.0);
     let text_w = (inner_w - avatar_w - 6.0).max(40.0);
     let (column, column_h) = inbox_text_column(state, entry, kind, text_w, now, row_hovered);
@@ -675,8 +676,8 @@ pub(super) fn inbox_row(
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
                 row()
-                    .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                    .padding(edges(0.0, 2.0, 0.0, 0.0))
+                    .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                    .padding(edges(6.0, 2.0, 0.0, 0.0))
                     .child(El::icon(
                         icons::svg(avatar_icon),
                         ICON_LG,

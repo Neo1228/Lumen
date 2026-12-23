@@ -245,7 +245,9 @@ impl State {
         let record = ServiceRecord::companion(port, scheme, fingerprint.as_deref());
         match Advertiser::spawn_with(&program, kind, record) {
             Ok(advertiser) => self.settings_ui.mobile.mdns = Some(advertiser),
-            Err(err) => self.settings_ui.mobile.mdns_error = Some(err),
+            Err(err) => {
+                self.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
+            }
         }
     }
 
@@ -283,7 +285,7 @@ impl State {
                 ));
             }
             Err(err) => {
-                self.settings_ui.mobile.error = Some(err.clone());
+                self.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
                 if serving {
                     self.stop_tailscale_serve();
                 }

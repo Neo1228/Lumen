@@ -1709,20 +1709,23 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .children(overlays);
         }
     }
-    // The minimap keeps its own column: rows (and their highlights) stop at the code width.
-    let rows = if minimap_w > 0.0 {
-        vec![
-            col()
-                .size(Size::Fixed(width), Size::Fixed((body_h - 16.0).max(0.0)))
-                .children(children),
-        ]
-    } else {
-        children
-    };
+    // The rows are clipped to the body so a long file cannot paint under the footer (and, with
+    // a minimap, stop at the code width); popups stay outside the clip.
+    let rows = col()
+        .size(
+            if minimap_w > 0.0 {
+                Size::Fixed(width)
+            } else {
+                Size::Grow(1.0)
+            },
+            Size::Fixed((body_h - 16.0).max(0.0)),
+        )
+        .clip()
+        .children(children);
     col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .padding(edges(0.0, 8.0, 0.0, 8.0))
-        .children(rows)
+        .child(rows)
         .children(overlays)
 }
 

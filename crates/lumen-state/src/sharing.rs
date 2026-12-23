@@ -423,7 +423,8 @@ impl State {
             }
             Err(err) => {
                 self.pages.skills.import_preview = None;
-                self.pages.skills.import_error = Some(err.to_string());
+                self.pages.skills.import_error =
+                    Some(crate::error_text::localize(&err.to_string()));
                 self.share_error(&err);
                 false
             }

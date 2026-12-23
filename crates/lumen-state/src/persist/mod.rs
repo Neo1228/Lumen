@@ -556,10 +556,7 @@ impl State {
         // dangling panes, unknown sessions and an impossible focus.
         let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
         self.bench = Workbench::restore(primary, dock, area, &session_ids);
-        // State written by earlier builds carried destinations as tabs; they are routes now.
-        for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
-            self.bench.close(&legacy);
-        }
+        self.drop_destination_tabs();
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
             self.approval_mode = mode;
         }

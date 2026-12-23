@@ -202,6 +202,11 @@ impl State {
 
     fn cycle_focused_tab(&mut self, step: i32) {
         let group = self.focused_dock_group();
+        // A page covers the split panes: leave it rather than cycle a pane nobody can see.
+        if group != PRIMARY_GROUP && self.page().is_some() {
+            self.close_page();
+            return;
+        }
         if group == PRIMARY_GROUP {
             if self.viewer_in_inspector() && self.focus() == FocusArea::Viewer {
                 self.cycle_editor_tab(step);

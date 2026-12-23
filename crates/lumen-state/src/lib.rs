@@ -66,6 +66,7 @@ mod drag;
 pub use drag::WorkspaceDropZone;
 mod editor;
 pub mod editor_files_parts;
+mod error_text;
 mod errors;
 mod extents;
 mod file_jobs;
@@ -412,17 +413,17 @@ pub use self::workspace_search::{
 pub use self::workspaces::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, AgentMark, AgentMarkState,
     BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter,
-    CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTag, EvidenceTone, FieldView,
-    GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab, LinkedItem, MAX_QUICK_COMMANDS,
-    NavOverlay, NewTabAction, NewTabRow, NewTabRowKind, NewTabSubRow, NewWorkspaceView, PortView,
-    QuickAction, QuickCommand, QuickField, QuickManageView, QuickScope, SetupAction,
-    SetupGuideView, SetupMilestone, SetupStepView, SidebarSection, SortBy, SourceTab, TabAction,
-    ViewFilter, WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H,
-    WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H,
-    WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine, WorkspaceLink, WorkspaceListView,
-    WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height, fetch_linked_item,
-    hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference, repo_name_from_url,
-    row_height, row_two_line, set_hidden_kind,
+    CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView, CleanupView, CreateField,
+    EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab,
+    LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
+    NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand, QuickField,
+    QuickManageView, QuickScope, SetupAction, SetupGuideView, SetupMilestone, SetupStepView,
+    SidebarSection, SortBy, SourceTab, TabAction, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
+    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
+    WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height,
+    fetch_linked_item, hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference,
+    repo_name_from_url, row_height, row_two_line, set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{

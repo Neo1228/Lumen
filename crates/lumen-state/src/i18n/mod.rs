@@ -85,9 +85,29 @@ pub fn try_text(
 ) -> Result<String, FormatError> {
     let message =
         lookup(id).ok_or_else(|| FormatError::Malformed(format!("unknown message id {id}")))?;
+    let causes: Vec<(usize, String)> = args
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (name, value))| match value {
+            Arg::Str(raw)
+                if matches!(
+                    *name,
+                    "err" | "error" | "reason" | "detail" | "why" | "io" | "e" | "said" | "message"
+                ) =>
+            {
+                Some((at, crate::error_text::localize_in(language, raw)))
+            }
+            _ => None,
+        })
+        .collect();
     let fill = |template: &str| {
         let paths = settings_paths(language, template);
         let mut all = args.to_vec();
+        for (at, cause) in &causes {
+            if let Some((_, value)) = all.get_mut(*at) {
+                *value = Arg::Str(cause);
+            }
+        }
         all.extend(
             paths
                 .iter()

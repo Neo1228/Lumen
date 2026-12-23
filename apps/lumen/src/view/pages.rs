@@ -82,16 +82,10 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         .child(header)
         .child(hairline(divider(), 1.0))
         .child(viewport);
-    // While a dialog is open over the page, the page drops to the base layer so the dialog's
-    // opaque fill and text paint over it in the overlay pass.
-    let modal_open = state.automation_editor_open()
-        || state.automation_delete_target().is_some()
-        || state.skills_install_is_open()
-        || state.skills_share_path_open().is_some();
     Some(
         surface
             .absolute(widths.rail + widths.sidebar, menu_h)
-            .layer(if modal_open { 0 } else { 1 }),
+            .layer(1),
     )
 }
 

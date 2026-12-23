@@ -15,7 +15,7 @@ use wgpu::{CommandEncoderDescriptor, Device, Queue, TextureView};
 
 impl Renderer {
     /// Draw `scene` into `view` (`width` x `height` device pixels): backdrop passes
-    /// when the backdrop rects changed, then the main pass, the overlay layer and the
+    /// when the backdrop rects changed, then the layers in ascending order and the
     /// window-shape pass. A zero-sized target draws nothing.
     pub fn render_scene(
         &mut self,
@@ -37,6 +37,7 @@ impl Renderer {
         let globals = [width as f32, height as f32, radius, 0.0_f32];
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&globals));
 
+        self.collect_layers(scene);
         self.prepare_icons(device, queue, scene);
         let layout = self.prepare_instances(device, queue, scene, width, height);
         self.prepare_text(device, queue, scene, width, height)?;
@@ -61,8 +62,7 @@ impl Renderer {
         {
             self.encode_backdrop_passes(&mut encoder, targets, layout.bg_count);
         }
-        self.encode_main_pass(&mut encoder, main_bind_group, view, layout.layer0_end)?;
-        self.encode_overlay_pass(&mut encoder, main_bind_group, view, scene, &layout)?;
+        self.encode_layer_pass(&mut encoder, main_bind_group, view)?;
         self.encode_shape_pass(&mut encoder, main_bind_group, view, &layout);
         queue.submit(Some(encoder.finish()));
         if let Some(targets) = targets {
@@ -117,25 +117,25 @@ impl Renderer {
             self.bg_instances.reserve(backdrop_count * INSTANCE_FLOATS);
         }
         for rect in &scene.rects {
-            if rect.backdrop {
-                if backdrop_changed {
-                    push_rect(&mut self.bg_instances, rect, false);
+            if rect.backdrop && backdrop_changed {
+                push_rect(&mut self.bg_instances, rect, false);
+            }
+        }
+        // Instance 0 (the backdrop) belongs to the base layer's range.
+        let mut start = 0;
+        for draw in &mut self.frame_layers {
+            for rect in &scene.rects {
+                if !rect.backdrop && rect.layer == draw.layer {
+                    push_rect(&mut self.main_instances, rect, rect.glass);
                 }
-            } else if rect.layer == 0 {
-                push_rect(&mut self.main_instances, rect, rect.glass);
             }
+            let end = (self.main_instances.len() / INSTANCE_FLOATS) as u32;
+            draw.rects = start..end;
+            start = end;
         }
-        let layer0_end = (self.main_instances.len() / INSTANCE_FLOATS) as u32;
-        for rect in &scene.rects {
-            if !rect.backdrop && rect.layer > 0 {
-                push_rect(&mut self.main_instances, rect, rect.glass);
-            }
-        }
-        let layer1_start = layer0_end;
-        let layer1_end = (self.main_instances.len() / INSTANCE_FLOATS) as u32;
         let outline = self.window_shape.and_then(|shape| {
             let color = shape.outline?;
-            let index = layer1_end;
+            let index = start;
             let radius = shape.radius.min(width.min(height) as f32 * 0.5);
             push_instance(
                 &mut self.main_instances,
@@ -179,15 +179,12 @@ impl Renderer {
             backdrop_changed,
             backdrop_hash,
             bg_count,
-            layer0_end,
-            layer1_start,
-            layer1_end,
             outline,
             uses_targets,
         }
     }
 
-    /// Shape new text (shared font system) and upload glyphs for both layers.
+    /// Shape new text (shared font system) and upload glyphs for every layer.
     fn prepare_text(
         &mut self,
         device: &Device,
@@ -258,10 +255,12 @@ impl Renderer {
         // (atlas full, device error) must not leave its shaped buffers in the cache.
         self.text_cache
             .retain(|_, cached| cached.generation == generation);
+        self.grow_text_renderers(device);
         {
             let Self {
                 text_renderers,
                 text_areas,
+                frame_layers,
                 atlas,
                 viewport,
                 swash_cache,
@@ -269,15 +268,13 @@ impl Renderer {
                 text_cache,
                 ..
             } = self;
-            for layer in 0..2usize {
-                collect_text_areas(
-                    scene,
-                    text_keys,
-                    text_cache,
-                    if layer == 0 { 0 } else { 1 },
-                    &mut text_areas[layer],
-                );
-                let areas = text_areas[layer].iter().filter_map(|spec| {
+            for (draw, renderer) in frame_layers.iter_mut().zip(text_renderers.iter_mut()) {
+                collect_text_areas(scene, text_keys, text_cache, draw.layer, text_areas);
+                draw.has_text = !text_areas.is_empty();
+                if !draw.has_text {
+                    continue;
+                }
+                let areas = text_areas.iter().filter_map(|spec| {
                     let index = spec.text as usize;
                     let text = scene.texts.get(index)?;
                     let key = text_keys.get(index)?;
@@ -299,7 +296,7 @@ impl Renderer {
                     })
                 });
                 let mut fonts = font_system();
-                text_renderers[layer].prepare(
+                renderer.prepare(
                     device,
                     queue,
                     &mut fonts,

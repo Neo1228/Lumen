@@ -112,6 +112,7 @@ impl WorkspaceSession {
             focus_from_name(&self.focus),
             &session_ids,
         );
+        state.drop_destination_tabs();
         state.inspector_open = self.inspector_open;
         if let Some(tab) = InspectorTab::parse(&self.inspector_tab) {
             state.scm.tab = tab;

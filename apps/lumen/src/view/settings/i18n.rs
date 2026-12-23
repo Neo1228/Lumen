@@ -20,7 +20,10 @@ pub(in crate::view) fn tr(text: &str) -> String {
     if lumen_state::i18n::lookup(text).is_some() {
         return crate::view::i18n::tr(text);
     }
-    if lang() == Language::En {
+    // A lowercase single token is user data (branch or remote name), never interface copy:
+    // the source "main" must not rewrite the branch `main`.
+    let token = text.starts_with(char::is_lowercase) && !text.contains(char::is_whitespace);
+    if lang() == Language::En || token {
         return text.to_owned();
     }
     lumen_state::i18n::tr_source(text)

@@ -393,7 +393,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "git.forge.pr.action_failed",
                             &[(
@@ -511,7 +511,7 @@ impl State {
                         Err(err) => {
                             s.forge.pr.detail = None;
                             s.forge.pr.moves.clear();
-                            s.forge.pr.error = Some(err);
+                            s.forge.pr.error = Some(crate::error_text::localize(&err));
                         }
                     }
                 },
@@ -549,7 +549,7 @@ impl State {
                             }
                             Err(err) => {
                                 s.forge.pr.checks.clear();
-                                s.forge.pr.checks_error = Some(err);
+                                s.forge.pr.checks_error = Some(crate::error_text::localize(&err));
                             }
                         }
                         s.load_pr_reactions();
@@ -563,7 +563,7 @@ impl State {
                     Err(err) => {
                         s.forge.pr.detail = None;
                         s.forge.pr.checks.clear();
-                        s.forge.pr.error = Some(err);
+                        s.forge.pr.error = Some(crate::error_text::localize(&err));
                     }
                 }
             },
@@ -616,7 +616,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.merge_failed_err",
                             &[(
@@ -707,7 +707,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.comment_failed_err",
                             &[(
@@ -784,7 +784,7 @@ impl State {
                     }
                     Err(err) => {
                         s.forge.checks.items.clear();
-                        s.forge.checks.error = Some(err.clone());
+                        s.forge.checks.error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.checks_failed_err",
                             &[(
