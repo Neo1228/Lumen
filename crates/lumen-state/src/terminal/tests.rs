@@ -153,7 +153,11 @@ impl Harness {
 
     pub(super) fn wait_text(&mut self, text: &str) {
         let wanted = text.to_owned();
-        self.wait(text, move |h| h.screen().contains(&wanted));
+        // Also match output that wrapped at the right edge: how much precedes it on the row
+        // depends on timing.
+        self.wait(text, move |h| {
+            h.screen().contains(&wanted) || h.lines().concat().contains(&wanted)
+        });
     }
 
     pub(super) fn click(&mut self, row: u16, col: u16, clicks: u8, mods: ChordMods) {
