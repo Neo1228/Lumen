@@ -253,6 +253,22 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
     }
 }
 
+/// Why a request got no reply: the wording to show, and whether the session itself is gone.
+pub(crate) struct RequestError {
+    message: String,
+    session_closed: bool,
+}
+
+impl RequestError {
+    /// A failure that leaves the session usable.
+    fn failed(message: String) -> Self {
+        Self {
+            message,
+            session_closed: false,
+        }
+    }
+}
+
 /// One stdio session with a remote `lumen remote --stdio` process.
 pub(crate) struct StdioTransport {
     child: Option<Child>,
@@ -347,7 +363,7 @@ impl StdioTransport {
         op: &str,
         params: Value,
         timeout: Duration,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, RequestError> {
         self.next_id = self.next_id.saturating_add(1);
         let id = self.next_id;
         let mut body = json!({"id": id, "op": op});
@@ -356,20 +372,25 @@ impl StdioTransport {
                 object.insert(key, value);
             }
         }
-        let line = serde_json::to_string(&body).map_err(|err| format!("json: {err}"))?;
+        let line = serde_json::to_string(&body)
+            .map_err(|err| RequestError::failed(format!("json: {err}")))?;
         writeln!(self.stdin, "{line}")
             .and_then(|()| self.stdin.flush())
-            .map_err(|err| {
-                crate::i18n::tr_with("korean.msg.the_ssh_session_closed", &[("err", &err)])
+            .map_err(|err| RequestError {
+                message: crate::i18n::tr_with(
+                    "korean.msg.the_ssh_session_closed",
+                    &[("err", &err)],
+                ),
+                session_closed: true,
             })?;
         let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(crate::i18n::tr_with(
+                return Err(RequestError::failed(crate::i18n::tr_with(
                     "korean.msg.timed_out_waiting_for_the_remote_host",
                     &[("op", &op)],
-                ));
+                )));
             }
             match self.lines.recv_timeout(remaining) {
                 Ok(line) => {
@@ -386,16 +407,19 @@ impl StdioTransport {
                         || crate::i18n::tr_source("the remote host refused the request"),
                         str::to_owned,
                     );
-                    return Err(error);
+                    return Err(RequestError::failed(error));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(crate::i18n::tr_with(
+                    return Err(RequestError::failed(crate::i18n::tr_with(
                         "korean.msg.timed_out_waiting_for_the_remote_host",
                         &[("op", &op)],
-                    ));
+                    )));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(crate::i18n::tr("korean.msg.the_ssh_session_closed_2"));
+                    return Err(RequestError {
+                        message: crate::i18n::tr("korean.msg.the_ssh_session_closed_2"),
+                        session_closed: true,
+                    });
                 }
             }
         }
@@ -635,16 +659,23 @@ impl RemoteWorker {
         Ok(())
     }
 
-    fn request(&mut self, op: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    fn request(
+        &mut self,
+        op: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, RequestError> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(crate::i18n::tr_with(
+            return Err(RequestError::failed(crate::i18n::tr_with(
                 "korean.msg.timed_out_waiting_for_the_remote_host",
                 &[("op", &op)],
-            ));
+            )));
         }
         let Some(transport) = self.transport.as_mut() else {
-            return Err(crate::i18n::tr("korean.msg.not_connected"));
+            return Err(RequestError::failed(crate::i18n::tr(
+                "korean.msg.not_connected",
+            )));
         };
         transport.request(op, params, timeout.min(left))
     }
@@ -662,11 +693,11 @@ impl RemoteWorker {
             Err(err) => err,
         };
         let Some(transport) = self.transport.as_mut() else {
-            return Err(err);
+            return Err(err.message);
         };
         // A refused request (ok:false) keeps the session; only a dead process reconnects.
-        if transport.is_alive() && !err.contains("SSH session closed") {
-            return Err(err);
+        if transport.is_alive() && !err.session_closed {
+            return Err(err.message);
         }
         let stderr = self.stderr_text();
         if allow_reconnect && self.reconnects_left > 0 {
@@ -926,7 +957,7 @@ impl State {
             session.error = None;
         } else if let Some(err) = failure {
             session.status = RemoteStatus::Failed;
-            session.error = Some(err.clone());
+            session.error = Some(crate::error_text::localize(err));
         }
         true
     }

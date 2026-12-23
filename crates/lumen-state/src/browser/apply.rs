@@ -82,7 +82,7 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
         state.browser_ui.screenshot_path = Some(path);
     }
     if let Some(message) = result.message {
-        state.browser_ui.notice = Some(message.clone());
+        state.browser_ui.notice = Some(crate::error_text::localize(&message));
         state.status = common::subject_status(&crate::i18n::tr("state.msg.browser"), &message);
     } else {
         state.status = common::subject_status(
@@ -319,7 +319,7 @@ pub(super) fn apply_failure(
                     reason: reason.clone(),
                 },
             };
-            state.browser_ui.notice = Some(reason.clone());
+            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
             state.browser_ui.page.loading = false;
             if let Some(url) = fallback_url
                 && open_in_browser(&url)
@@ -361,7 +361,7 @@ pub(super) fn apply_failure(
             }
             state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
             state.browser_ui.page.loading = false;
-            state.browser_ui.notice = Some(reason.clone());
+            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
             state.status = common::short_subject_status(
                 &crate::i18n::tr("state.msg.browser"),
                 &reason,

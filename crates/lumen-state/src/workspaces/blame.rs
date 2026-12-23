@@ -117,7 +117,9 @@ impl State {
                     let root = file.parent().map(PathBuf::from).unwrap_or_default();
                     self.nav.blame.running = Some((
                         key,
-                        Job::spawn(move || worktree_scan::blame_line(&root, &file, line)),
+                        Job::spawn(crate::i18n::inherit(move || {
+                            worktree_scan::blame_line(&root, &file, line)
+                        })),
                     ));
                 }
             }

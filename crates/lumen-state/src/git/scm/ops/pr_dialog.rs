@@ -260,7 +260,7 @@ impl State {
                 dialog.commits = commits;
                 dialog.files = files;
             }
-            Err(e) => dialog.error = Some(e),
+            Err(e) => dialog.error = Some(crate::error_text::localize(&e)),
         }
         if !dialog.generated {
             dialog.generated = true;
@@ -435,7 +435,7 @@ impl State {
                 self.scm_refresh_now();
             }
             Err(e) => {
-                dialog.error = Some(e.clone());
+                dialog.error = Some(crate::error_text::localize(&e));
                 self.status = StatusMessage::error(tr("git.pr.failed"));
             }
         }

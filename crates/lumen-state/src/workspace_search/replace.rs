@@ -303,7 +303,7 @@ impl State {
         let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let files = checkpoint.files.clone();
         self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(move || run_undo(root, files)),
+            job: Job::spawn(crate::i18n::inherit(move || run_undo(root, files))),
             kind: ReplaceKind::Undo,
         });
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.restoring_files"));
@@ -343,7 +343,9 @@ impl State {
             ReplaceTarget::Paths(_) => self.search_panel.match_count(),
         };
         self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(move || run_apply(root, options, target, replacement)),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                run_apply(root, options, target, replacement)
+            })),
             kind: ReplaceKind::Apply,
         });
         self.status = StatusMessage::info(crate::i18n::tr_args(

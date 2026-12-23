@@ -438,7 +438,7 @@ pub(crate) fn fetch_with_program(
                     ],
                 );
             }
-            Err(err) => last_error = err,
+            Err(err) => last_error = crate::error_text::localize(&err),
         }
     }
     if wants_issue {
@@ -462,7 +462,7 @@ pub(crate) fn fetch_with_program(
             }
             Err(err) => {
                 if last_error.is_empty() {
-                    last_error = err;
+                    last_error = crate::error_text::localize(&err);
                 }
             }
         }
@@ -589,13 +589,15 @@ impl State {
         }
         // Reject a malformed selector before spawning a worker.
         if let Err(err) = parse_selector(&raw) {
-            self.nav.create.link_error = Some(err);
+            self.nav.create.link_error = Some(crate::error_text::localize(&err));
             return;
         }
         self.nav.create.link_error = None;
         self.nav.create.linked = None;
         self.nav.create.branch = None;
-        self.nav.create.link_job = Some(Job::spawn(move || fetch_link(&root, &raw)));
+        self.nav.create.link_job = Some(Job::spawn(crate::i18n::inherit(move || {
+            fetch_link(&root, &raw)
+        })));
     }
 
     /// Apply a linked forge item to the open dialog: name, branch, base and prompt.

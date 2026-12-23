@@ -57,6 +57,8 @@ pub struct Keymap {
     hold: Vec<HoldChord>,
     /// Problems found while reading the file or building the map.
     diagnostics: Vec<String>,
+    /// How many leading diagnostics come from the file; `rebuild` replaces the conflicts after them.
+    file_problems: usize,
 }
 
 /// Default hold shortcuts from the table.
@@ -114,6 +116,7 @@ impl Keymap {
             hold_override: None,
             hold: Vec::new(),
             diagnostics: Vec::new(),
+            file_problems: 0,
         }
     }
 
@@ -138,6 +141,7 @@ impl Keymap {
             }
             Err(problem) => map.diagnostics.push(problem),
         }
+        map.file_problems = map.diagnostics.len();
         map.rebuild();
         map
     }
@@ -183,13 +187,12 @@ impl Keymap {
                 }
             })
             .collect();
-        self.diagnostics
-            .retain(|line| !line.starts_with("Conflict:"));
+        self.diagnostics.truncate(self.file_problems);
         let conflicts = self.conflicts();
         self.diagnostics.extend(conflicts);
     }
 
-    /// `Conflict:` lines for chords two actions share in the effective map.
+    /// One line each for chords two actions share in the effective map.
     fn conflicts(&self) -> Vec<String> {
         let mut out = Vec::new();
         let mac = cfg!(target_os = "macos");

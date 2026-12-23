@@ -199,9 +199,16 @@ fn fit_middle(text: &str, size: f32, max_w: f32) -> String {
 
 /// Path segments and the enclosing symbol trail of the caret or viewed line.
 pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Option<El> {
-    state.inspector().viewer.as_ref()?;
+    let segments = state.inspector().viewer.map(|viewer| {
+        viewer
+            .path
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .count()
+    })?;
     let crumbs = state.breadcrumbs();
-    if crumbs.is_empty() {
+    // The header already shows the path: the row earns its height only with a symbol trail.
+    if crumbs.len() <= segments {
         return None;
     }
     let mut bar = row()

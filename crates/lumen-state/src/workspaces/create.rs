@@ -371,13 +371,22 @@ impl State {
     /// Open the dialog on the project rooted at `root` (a project header's New workspace), and
     /// optionally nest the created worktree under `parent`.
     pub(crate) fn open_new_workspace_in(&mut self, root: Option<&Path>, parent: Option<String>) {
+        // A plain folder has no branches to make a worktree from.
+        let folder_asked = root.is_some_and(|root| self.is_folder_project(root));
         let mut repos: Vec<PathBuf> = self
             .nav
             .list
             .repos
             .iter()
+            .filter(|repo| repo.git)
             .map(|repo| repo.root.clone())
             .collect();
+        if folder_asked {
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.open_a_git_repository_to_create_a_workspace",
+            ));
+            return;
+        }
         if repos.is_empty() {
             match worktree_scan::main_checkout(&self.cwd) {
                 Ok(root) => repos.push(root),
@@ -446,14 +455,14 @@ impl State {
         };
         self.nav.create.branches_job = Some((
             root,
-            Job::spawn(move || {
+            Job::spawn(crate::i18n::inherit(move || {
                 let default = if settings_base.is_empty() {
                     worktree_scan::default_base(&work_root)
                 } else {
                     settings_base
                 };
                 (default, worktree_scan::branches(&work_root))
-            }),
+            })),
         ));
         self.create_revalidate();
     }
@@ -898,7 +907,7 @@ impl State {
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
         create.run = Some(CreateRun {
-            job: Job::spawn(move || {
+            job: Job::spawn(crate::i18n::inherit(move || {
                 create_worker(
                     &root,
                     &spec,
@@ -908,7 +917,7 @@ impl State {
                     &log,
                     &cancel,
                 )
-            }),
+            })),
             progress,
             name,
             branch,
@@ -944,7 +953,7 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(err)) => {
-                    self.nav.create.link_error = Some(err);
+                    self.nav.create.link_error = Some(crate::error_text::localize(&err));
                     changed = true;
                 }
                 JobPoll::Lost => {
@@ -967,7 +976,7 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
-                    self.nav.create.error = Some(message);
+                    self.nav.create.error = Some(crate::error_text::localize(&message));
                     changed = true;
                 }
                 JobPoll::Lost => {

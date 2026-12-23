@@ -186,6 +186,7 @@ impl super::Keymap {
         let count = read.overrides.len() + usize::from(read.hold.is_some());
         self.overrides = read.overrides;
         self.hold_override = read.hold;
+        self.file_problems = read.problems.len();
         self.diagnostics = read.problems;
         self.rebuild();
         Ok(count)

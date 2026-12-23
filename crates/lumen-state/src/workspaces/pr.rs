@@ -205,14 +205,14 @@ impl PrCache {
             self.attempted
                 .insert(root.to_string_lossy().into_owned(), now);
         }
-        self.job = Some(Job::spawn(move || {
+        self.job = Some(Job::spawn(crate::i18n::inherit(move || {
             due.into_iter()
                 .map(|root| {
                     let prs = fetch_repo(&root);
                     (root, prs)
                 })
                 .collect()
-        }));
+        })));
         changed
     }
 

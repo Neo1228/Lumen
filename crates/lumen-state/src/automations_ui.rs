@@ -670,7 +670,7 @@ impl State {
             }
             Err(err) => {
                 if let Some(draft) = self.pages.automations.editor.as_mut() {
-                    draft.error = Some(err.to_string());
+                    draft.error = Some(crate::error_text::localize(&err.to_string()));
                 }
             }
         }

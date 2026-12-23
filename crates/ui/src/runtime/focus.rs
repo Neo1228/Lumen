@@ -112,6 +112,15 @@ impl<S: 'static> Runtime<S> {
         })
     }
 
+    /// Centre of the focused target: where a menu opened by a keyboard activation anchors.
+    pub fn focused_center(&self) -> Option<(f32, f32)> {
+        let key = self.focus_key.as_deref()?;
+        let hit = self.scene.hits.iter().rev().find(|hit| {
+            hit.layer == self.active_layer && hit.press && hit.key.as_deref() == Some(key)
+        })?;
+        Some((hit.rect.x + hit.rect.w / 2.0, hit.rect.y + hit.rect.h / 2.0))
+    }
+
     /// Activate the focused hit's press handler, if any.
     pub fn activate_focused(&mut self) -> bool {
         let Some(key) = self.focus_key.clone() else {

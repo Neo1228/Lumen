@@ -201,6 +201,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     );
     let shown = state.rail_shown(height);
     let current = current_rail_key(state, shown);
+    let handle_y = auto_hide_handle_y(state, shown, height);
     rail = rail
         .child(rail_button(
             state,
@@ -363,10 +364,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 row()
                     .size(Size::Fixed(24.0), Size::Fixed(40.0))
                     .center()
-                    .absolute(
-                        crate::theme_tokens::RAIL_W - 20.0,
-                        (height / 2.0 - 20.0).max(8.0),
-                    )
+                    .absolute(crate::theme_tokens::RAIL_W - 20.0, handle_y)
                     .child(
                         row()
                             .size(Size::Fixed(18.0), Size::Fixed(24.0))
@@ -391,6 +389,31 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             ),
         );
     rail
+}
+
+/// Top of the auto-hide handle in the rail's content box: centred, but moved into the gap
+/// between the top and bottom button stacks (28px buttons, 14px apart) when centre is taken.
+fn auto_hide_handle_y(state: &State, shown: [bool; 7], height: f32) -> f32 {
+    let prefs = state.pane_prefs();
+    let top = 3 + [
+        shown[0],
+        shown[1],
+        shown[2] && prefs.show_artifacts_button,
+        shown[3] && prefs.show_skills_button,
+        shown[4] && prefs.show_plugins_button,
+        shown[5] && prefs.show_mobile_button,
+    ]
+    .into_iter()
+    .filter(|visible| *visible)
+    .count();
+    let bottom = 1 + usize::from(shown[6]);
+    let below_top = top as f32 * 42.0 - 10.0;
+    // 12px of rail padding, the bottom stack, 4px of air and the 40px handle.
+    let above_bottom = height - 12.0 - (bottom as f32 * 42.0 - 14.0) - 44.0;
+    (height / 2.0 - 20.0)
+        .max(below_top)
+        .min(above_bottom)
+        .max(8.0)
 }
 
 /// The rail button that stands for the route, so exactly one is active. A destination without a

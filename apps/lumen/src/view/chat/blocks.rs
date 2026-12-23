@@ -1,5 +1,6 @@
 //! Markdown block builders (heading, paragraph, list, quote) and the block index that lets a long document be built one window at a time.
 
+use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::view::chat::code_block::code_block_items;
 use crate::view::chat::inline::{
@@ -398,6 +399,46 @@ fn paragraph_items(ctx: &MarkdownCtx<'_>, paragraph: &str) -> Vec<(f32, El)> {
     items
 }
 
+/// A GFM task item `[ ] text` / `[x] text`: whether it is done, and the text.
+fn task_item(item: &str) -> Option<(bool, &str)> {
+    let (done, rest) = if let Some(rest) = item.strip_prefix("[ ]") {
+        (false, rest)
+    } else {
+        let rest = item
+            .strip_prefix("[x]") // i18n-ignore
+            .or_else(|| item.strip_prefix("[X]"))?; // i18n-ignore
+        (true, rest)
+    };
+    let text = rest.strip_prefix(' ')?.trim_start();
+    (!text.is_empty()).then_some((done, text))
+}
+
+/// The read-only checkbox standing in for a task item's list marker.
+fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
+    const BOX: f32 = 13.0;
+    let mut square = row()
+        .size(Size::Fixed(BOX), Size::Fixed(BOX))
+        .radius(RADIUS_XXS)
+        .border(if done { t().primary } else { muted() }, 1.0)
+        .center();
+    if done {
+        square = square.fill(t().primary).child(El::icon(
+            icons::svg(AppIcon::Check),
+            10.0,
+            t().primary_foreground,
+        ));
+    }
+    row()
+        .size(Size::Fixed(inset), Size::Fixed(line_h))
+        .padding(edges(
+            (inset - BOX - 6.0).max(0.0),
+            ((line_h - BOX) / 2.0).round(),
+            0.0,
+            0.0,
+        ))
+        .child(square)
+}
+
 /// Bulleted and numbered lists: a `marker_w` marker cell, `gap-2`, then the wrapped item text.
 fn list_items<M: AsRef<str>>(
     ctx: &MarkdownCtx<'_>,
@@ -417,8 +458,9 @@ fn list_items<M: AsRef<str>>(
         false,
     );
     for (item_index, item) in bullets.iter().enumerate() {
+        let task = task_item(item);
         let lines = wrap_inline_to_width(
-            item,
+            task.map_or(item.as_str(), |(_, text)| text),
             body_size,
             ctx.lane_w - inset,
             (ctx.chat_w - 4.0 - inset).max(ctx.lane_w - inset),
@@ -437,7 +479,9 @@ fn list_items<M: AsRef<str>>(
             );
             // `list-disc` / `list-decimal` outside the `ms-5` item box: the disc is 4px, centred 13px
             // left of the text; a number ends 3px before it.
-            let marker = if bullet == "•" {
+            let marker = if let Some((done, _)) = task.filter(|_| i == 0) {
+                task_marker(done, inset, line_h)
+            } else if bullet == "•" && task.is_none() {
                 row()
                     .size(Size::Fixed(inset), Size::Fixed(line_h))
                     .padding(edges(

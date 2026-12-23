@@ -17,8 +17,6 @@ use crate::{SettingsPane, State};
 /// Marker file in the data directory.
 pub(crate) const FILE: &str = "onboarding.json";
 const MAX_BYTES: u64 = 4096;
-/// Version of the flow written to the marker; markers without it come from the 9-step flow.
-const FLOW: u8 = 2;
 const FIELD_LIMIT: usize = 400;
 
 /// Steps of the first-run flow, in order.
@@ -90,8 +88,6 @@ fn env_key() -> Option<&'static str> {
 struct Saved {
     #[serde(default)]
     seen: bool,
-    #[serde(default)]
-    flow: u8,
 }
 
 #[derive(Debug)]
@@ -103,8 +99,6 @@ pub struct OnboardingState {
     folder_error: Option<String>,
     /// The "Skip onboarding?" confirmation is showing in the footer.
     skip_confirm: bool,
-    /// The person saw the 9-step flow, which already offered what the checklist now lists.
-    long_flow: bool,
     /// Data directory the `seen` marker was loaded from.
     dir: PathBuf,
 }
@@ -126,18 +120,13 @@ impl OnboardingState {
             folder: folder_field(""),
             folder_error: None,
             skip_confirm: false,
-            long_flow: saved.seen && saved.flow < FLOW,
             dir: data_dir.to_path_buf(),
         }
     }
 
     fn save(&self) {
         let _ = fs::create_dir_all(&self.dir);
-        let saved = Saved {
-            seen: self.seen,
-            // Stays below `FLOW` for good once the long flow was seen.
-            flow: if self.long_flow { FLOW - 1 } else { FLOW },
-        };
+        let saved = Saved { seen: self.seen };
         let text = serde_json::to_string(&saved).unwrap_or_else(|_| "{\"seen\":true}".to_owned());
         let _ = lumen_core::fsutil::write_atomic(&self.dir.join(FILE), text);
     }
@@ -145,11 +134,6 @@ impl OnboardingState {
     #[must_use]
     pub const fn seen(&self) -> bool {
         self.seen
-    }
-
-    /// Progress saved by the 9-step flow: its optional steps count as visited.
-    pub(crate) const fn saw_long_flow(&self) -> bool {
-        self.long_flow
     }
 
     #[must_use]
@@ -183,6 +167,16 @@ fn folder_field(text: &str) -> TextField {
     let mut field = TextField::with_text(Lines::Single, text).with_limit(FIELD_LIMIT);
     field.move_doc_end(false);
     field
+}
+
+/// What the folder step starts with: the launch folder, unless it could not be a project (a
+/// Finder launch starts at the file-system root).
+fn project_prefill(cwd: &Path) -> String {
+    if crate::workspaces::is_project_root(cwd) {
+        cwd.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
 }
 
 fn expand_path(raw: &str, cwd: &Path) -> PathBuf {
@@ -234,13 +228,14 @@ impl State {
     /// Open the onboarding card (first run or from the command palette).
     pub fn open_onboarding(&mut self) {
         self.onboarding.step = OnboardingStep::Provider;
-        self.onboarding.folder = folder_field(&self.cwd.to_string_lossy());
+        self.onboarding.folder = folder_field(&project_prefill(&self.cwd));
         self.onboarding.folder_error = None;
         self.onboarding.active = true;
         self.onboarding.skip_confirm = false;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();
-        self.pending_focus_key = Some("onboarding.step.0".to_owned());
+        // Enter presses the focused control, so the step's own button has the focus.
+        self.pending_focus_key = Some("onboarding.next".to_owned());
     }
 
     /// Close the card and remember that it ran.
@@ -291,11 +286,10 @@ impl State {
         self.pending_focus_key = Some(if step == OnboardingStep::Folder {
             "onboarding.folder".to_owned()
         } else {
-            format!("onboarding.step.{}", step.index())
+            "onboarding.next".to_owned()
         });
         if step == OnboardingStep::Folder {
-            let current = self.cwd.to_string_lossy().into_owned();
-            self.onboarding.folder = folder_field(&current);
+            self.onboarding.folder = folder_field(&project_prefill(&self.cwd));
         }
     }
 
@@ -357,6 +351,10 @@ impl State {
                 "korean.msg.not_a_folder",
                 &[("target", &target.display())],
             ));
+            return;
+        }
+        if !crate::workspaces::is_project_root(&target) {
+            self.onboarding.folder_error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
             return;
         }
         let before = self.cwd.clone();
@@ -497,7 +495,6 @@ mod tests {
         let mut again = State::new_with_data_dir(data.clone());
         again.arm_first_run_onboarding();
         assert!(!again.onboarding_visible());
-        assert!(!again.onboarding().saw_long_flow());
         again.open_onboarding();
         assert!(again.onboarding_visible());
         again.onboarding_skip();
@@ -506,19 +503,14 @@ mod tests {
     }
 
     #[test]
-    fn progress_saved_by_the_long_flow_stays_seen_and_is_remembered() {
+    fn progress_saved_by_the_long_flow_stays_seen() {
         let dir = temp_dir("long-flow");
         let data = dir.join("data");
         fs::create_dir_all(&data).expect("data dir");
         fs::write(data.join(FILE), "{\"seen\":true}").expect("marker");
-        let mut state = State::new_with_data_dir(data.clone());
+        let mut state = State::new_with_data_dir(data);
         state.arm_first_run_onboarding();
-        assert!(!state.onboarding_visible());
-        assert!(state.onboarding().saw_long_flow());
-        state.open_onboarding();
-        state.onboarding_skip();
-        let again = State::new_with_data_dir(data);
-        assert!(again.onboarding().seen() && again.onboarding().saw_long_flow());
+        assert!(!state.onboarding_visible() && state.onboarding().seen());
         let _ = fs::remove_dir_all(&dir);
     }
 

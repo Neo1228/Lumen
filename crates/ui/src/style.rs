@@ -89,6 +89,9 @@ pub struct Style {
     pub content_width: Option<f32>,
     pub scrollbar: Option<ScrollbarStyle>,
     pub layer: u8,
+    /// `[x, y]` inset of the focus ring and hover tint from the element box, for a target
+    /// larger than what it draws. The pointer target keeps the whole box.
+    pub outline_inset: Option<[f32; 2]>,
     /// Lower/upper bounds of the laid-out width and height in px. A minimum
     /// wins over a maximum (CSS). Grow children are re-distributed around a
     /// clamped sibling like CSS flex "freeze" resolution.
@@ -126,6 +129,8 @@ macro_rules! style_setters {
 }
 
 style_setters! {
+    /// Focus ring and hover tint inset.
+    outline_inset: Option<[f32; 2]> => with_outline_inset,
     /// Main axis of the children.
     direction: Direction => with_direction,
     /// Width rule.
@@ -247,6 +252,7 @@ impl Default for Style {
             content_width: None,
             scrollbar: None,
             layer: 0,
+            outline_inset: None,
             min_width: None,
             max_width: None,
             min_height: None,

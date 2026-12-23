@@ -279,17 +279,15 @@ impl State {
         let url = match normalize_address(url) {
             Ok(url) => url,
             Err(err) => {
-                self.browser_ui.notice = Some(err.clone());
-                self.status = StatusMessage::info(err);
+                self.browser_ui.notice = Some(crate::error_text::localize(&err));
+                self.status = StatusMessage::info(crate::error_text::localize(&err));
                 return;
             }
         };
         let follow = !background && !new_window;
         if follow {
             self.note_feature("browser");
-            self.browser_ui.open = true;
-            self.bench
-                .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+            self.browser_reveal_tab();
             self.browser_ui.new_tab = false;
             self.browser_ui.overlay = super::model::BrowserOverlay::None;
             self.browser_ensure_live();

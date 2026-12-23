@@ -302,7 +302,7 @@ impl State {
         let timeout = self.shell_timeout;
         self.scm.depth.jobs.push(DepthJob {
             cwd: self.cwd.clone(),
-            job: Job::spawn(move || work(&root, timeout)),
+            job: Job::spawn(crate::i18n::inherit(move || work(&root, timeout))),
         });
     }
 
@@ -416,7 +416,9 @@ impl State {
                 depth.commits = rows;
                 depth.history_load = HistoryLoad::Ready;
             }
-            DepthRead::History(Err(e)) => depth.history_load = HistoryLoad::Failed(e),
+            DepthRead::History(Err(e)) => {
+                depth.history_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+            }
             DepthRead::Detail(id, result) => {
                 if depth.selected_commit.as_deref() == Some(id.as_str()) {
                     depth.detail = Some(match result {
@@ -428,7 +430,7 @@ impl State {
                             time: 0,
                             message: String::new(),
                             files: Vec::new(),
-                            load: HistoryLoad::Failed(e),
+                            load: HistoryLoad::Failed(crate::error_text::localize(&e)),
                         },
                     });
                 }
@@ -437,12 +439,16 @@ impl State {
                 depth.stashes = list;
                 depth.stashes_load = HistoryLoad::Ready;
             }
-            DepthRead::Stashes(Err(e)) => depth.stashes_load = HistoryLoad::Failed(e),
+            DepthRead::Stashes(Err(e)) => {
+                depth.stashes_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+            }
             DepthRead::Branches(Ok(list)) => {
                 depth.branches = list;
                 depth.branches_load = HistoryLoad::Ready;
             }
-            DepthRead::Branches(Err(e)) => depth.branches_load = HistoryLoad::Failed(e),
+            DepthRead::Branches(Err(e)) => {
+                depth.branches_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+            }
             DepthRead::PrFacts(result) => self.apply_pr_facts(result),
             DepthRead::Scope(scope, result) => self.apply_scope_read(scope, result),
         }

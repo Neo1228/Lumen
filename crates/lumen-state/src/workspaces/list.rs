@@ -143,6 +143,8 @@ pub(crate) struct ScanRepo {
     pub(crate) items: Vec<ScanItem>,
     /// Worktrees the Settings sources hide (the hidden inbox).
     pub(crate) hidden: Vec<WorktreeEntry>,
+    /// False for a plain folder opened as a project: no branches, no worktrees.
+    pub(crate) git: bool,
 }
 
 /// Work that finished in a workspace the user is not looking at: which agent finished (its glyph)
@@ -396,8 +398,6 @@ struct ScanRules {
     current: PathBuf,
     /// Plain folders opened as projects (`ListPrefs::folders`).
     folders: std::collections::BTreeSet<String>,
-    /// Branch text of a plain folder.
-    no_git: String,
 }
 
 /// A folder without git, listed as a project of one workspace.
@@ -408,7 +408,7 @@ fn folder_project(root: PathBuf, rules: &ScanRules) -> Option<ScanRepo> {
     let entry = WorktreeEntry {
         path: root.clone(),
         head: String::new(),
-        branch: Some(rules.no_git.clone()),
+        branch: None,
         detached: false,
         bare: false,
         locked: false,
@@ -422,6 +422,7 @@ fn folder_project(root: PathBuf, rules: &ScanRules) -> Option<ScanRepo> {
             evidence: Evidence::default(),
         }],
         hidden: Vec::new(),
+        git: false,
     })
 }
 
@@ -485,6 +486,7 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
             root,
             base,
             items,
+            git: true,
             hidden: hidden.into_iter().take(MAX_ITEMS_PER_REPO).collect(),
         });
     }
@@ -623,9 +625,10 @@ impl State {
                 managed_base: self.managed_base(),
                 current: std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
                 folders: self.nav.list.prefs.folders.clone(),
-                no_git: crate::i18n::tr("sidebar_home.workspace.no_git"),
             };
-            self.nav.list.job = Some(Job::spawn(move || scan(&paths, &rules)));
+            self.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
+                scan(&paths, &rules)
+            })));
         }
         changed
     }
@@ -757,7 +760,12 @@ impl State {
                 .nav
                 .pr
                 .badge_for(&repo.root, item.entry.branch.as_deref().unwrap_or("")),
-            branch: item.entry.branch.clone().unwrap_or_default(),
+            branch: if repo.git {
+                item.entry.branch.clone().unwrap_or_default()
+            } else {
+                // Shown where the branch goes; it is a note, not a branch name.
+                crate::i18n::tr("sidebar_home.workspace.no_git")
+            },
             name,
             needs_you,
             marks,
@@ -1167,6 +1175,7 @@ impl State {
                 root: root.clone(),
                 base: "main".to_owned(),
                 hidden: Vec::new(),
+                git: true,
                 items: vec![
                     item(root.clone(), "main", 0, Some(0), Some(0), true, 3_600),
                     item(
@@ -1220,6 +1229,7 @@ impl State {
                 root: atlas.clone(),
                 base: "main".to_owned(),
                 hidden: Vec::new(),
+                git: true,
                 items: vec![
                     item(atlas.clone(), "main", 0, Some(0), Some(0), true, 90_000),
                     item(

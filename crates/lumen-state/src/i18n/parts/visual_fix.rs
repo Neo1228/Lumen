@@ -7,6 +7,10 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("visual_fix.appearance.indicator_resources_desc",
+        en: "Show CPU and memory use in the status bar", ko: "상태 표시줄에 CPU와 메모리 사용량을 표시합니다", zh: "在状态栏中显示 CPU 和内存占用", zh_hant: "在狀態列中顯示 CPU 與記憶體用量", ja: "ステータスバーに CPU とメモリの使用量を表示します", es: "Muestra el uso de CPU y memoria en la barra de estado", fr: "Affiche l’utilisation du processeur et de la mémoire dans la barre d’état", pt: "Mostra o uso de CPU e memória na barra de status", ru: "Показывать загрузку ЦП и памяти в строке состояния", tr: "Durum çubuğunda CPU ve bellek kullanımını gösterir", de: "CPU- und Speichernutzung in der Statusleiste anzeigen"),
+    msg!("visual_fix.appearance.indicator_usage_desc",
+        en: "Show provider usage limits in the status bar", ko: "상태 표시줄에 제공자 사용 한도를 표시합니다", zh: "在状态栏中显示提供方用量限额", zh_hant: "在狀態列中顯示供應商用量上限", ja: "ステータスバーにプロバイダーの使用上限を表示します", es: "Muestra los límites de uso del proveedor en la barra de estado", fr: "Affiche les limites d’utilisation du fournisseur dans la barre d’état", pt: "Mostra os limites de uso do provedor na barra de status", ru: "Показывать лимиты провайдера в строке состояния", tr: "Durum çubuğunda sağlayıcı kullanım sınırlarını gösterir", de: "Nutzungslimits des Anbieters in der Statusleiste anzeigen"),
     msg!("visual_fix.appmenu.check_updates",
         en: "Check for Updates", ko: "업데이트 확인", zh: "检查更新", zh_hant: "檢查更新", ja: "アップデートを確認", es: "Buscar actualizaciones", fr: "Rechercher des mises à jour", pt: "Procurar atualizações", ru: "Проверить обновления", tr: "Güncellemeleri denetle", de: "Nach Updates suchen"),
     msg!("visual_fix.appmenu.close_tab",
@@ -95,6 +99,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "Input budget", ko: "입력 한도", zh: "输入预算", zh_hant: "輸入預算", ja: "入力上限", es: "Presupuesto de entrada", fr: "Budget d’entrée", pt: "Orçamento de entrada", ru: "Лимит ввода", tr: "Girdi bütçesi", de: "Eingabebudget"),
     msg!("visual_fix.context.used",
         en: "Context used", ko: "사용한 컨텍스트", zh: "已用上下文", zh_hant: "已用脈絡", ja: "使用済みコンテキスト", es: "Contexto usado", fr: "Contexte utilisé", pt: "Contexto usado", ru: "Использовано контекста", tr: "Kullanılan bağlam", de: "Verwendeter Kontext"),
+    msg!("visual_fix.crash.abnormal_exit",
+        en: "The previous session ended abnormally (crash signal, forced quit or power loss)", ko: "이전 세션이 비정상적으로 종료되었습니다(충돌 신호, 강제 종료 또는 전원 차단)", zh: "上一个会话异常结束（崩溃信号、强制退出或断电）", zh_hant: "上一個工作階段異常結束（當機訊號、強制結束或斷電）", ja: "前回のセッションは異常終了しました（クラッシュシグナル、強制終了、または電源断）", es: "La sesión anterior terminó de forma anómala (señal de fallo, cierre forzado o corte de energía)", fr: "La session précédente s’est terminée anormalement (signal de plantage, arrêt forcé ou coupure de courant)", pt: "A sessão anterior terminou de forma anormal (sinal de falha, encerramento forçado ou queda de energia)", ru: "Предыдущий сеанс завершился аварийно (сигнал сбоя, принудительное завершение или отключение питания)", tr: "Önceki oturum beklenmedik şekilde sona erdi (çökme sinyali, zorla kapatma veya güç kesintisi)", de: "Die vorige Sitzung wurde unerwartet beendet (Absturzsignal, erzwungenes Beenden oder Stromausfall)"),
     msg!("visual_fix.inbox.agent_finished",
         en: "Agent finished", ko: "에이전트 완료", zh: "智能体已完成", zh_hant: "代理已完成", ja: "エージェント完了", es: "Agente finalizado", fr: "Agent terminé", pt: "Agente concluído", ru: "Агент завершил работу", tr: "Ajan tamamlandı", de: "Agent fertig"),
     msg!("visual_fix.inbox.background_job",
@@ -129,6 +135,14 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "Staged", ko: "스테이지됨", zh: "已暂存", zh_hant: "已暫存", ja: "ステージ済み", es: "Preparado", fr: "Indexé", pt: "Preparado", ru: "В индексе", tr: "Hazırlanmış", de: "Vorgemerkt"),
     msg!("visual_fix.scm.untracked",
         en: "Untracked", ko: "추적 안 됨", zh: "未跟踪", zh_hant: "未追蹤", ja: "未追跡", es: "Sin seguimiento", fr: "Non suivi", pt: "Não rastreado", ru: "Неотслеживаемые", tr: "İzlenmeyen", de: "Nicht verfolgt"),
+    msg!("visual_fix.unit.days",
+        en: "{n}d", ko: "{n}일", zh: "{n}天", zh_hant: "{n}天", ja: "{n}日", es: "{n} d", fr: "{n} j", pt: "{n} d", ru: "{n} д", tr: "{n} g", de: "{n} T"),
+    msg!("visual_fix.unit.hours",
+        en: "{n}h", ko: "{n}시간", zh: "{n}小时", zh_hant: "{n}小時", ja: "{n}時間", es: "{n} h", fr: "{n} h", pt: "{n} h", ru: "{n} ч", tr: "{n} sa", de: "{n} Std."),
+    msg!("visual_fix.unit.minutes",
+        en: "{n}m", ko: "{n}분", zh: "{n}分钟", zh_hant: "{n}分鐘", ja: "{n}分", es: "{n} min", fr: "{n} min", pt: "{n} min", ru: "{n} мин", tr: "{n} dk", de: "{n} Min."),
+    msg!("visual_fix.unit.seconds",
+        en: "{n}s", ko: "{n}초", zh: "{n}秒", zh_hant: "{n}秒", ja: "{n}秒", es: "{n} s", fr: "{n} s", pt: "{n} s", ru: "{n} с", tr: "{n} sn", de: "{n} s"),
     msg!("visual_fix.window.current",
         en: "(Current Window)", ko: "(현재 창)", zh: "（当前窗口）", zh_hant: "（目前視窗）", ja: "（現在のウインドウ）", es: "(ventana actual)", fr: "(fenêtre actuelle)", pt: "(janela atual)", ru: "(текущее окно)", tr: "(geçerli pencere)", de: "(aktuelles Fenster)"),
 ];

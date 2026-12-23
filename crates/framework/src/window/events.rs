@@ -306,6 +306,15 @@ impl<S: 'static> WindowState<S> {
             }
             KeyCommand::Paste => self.paste_clipboard(),
             KeyCommand::Activate { fallback } => {
+                // Press handlers anchor menus at the app's pointer: for a keyboard press
+                // that is the focused target, not wherever the mouse was left.
+                if let Some((x, y)) = self.runtime.focused_center() {
+                    if let Some(on_move) = self.on_pointer_move_changed {
+                        on_move(self.runtime.state_mut_clean(), x, y);
+                    } else if let Some(on_move) = self.on_pointer_move {
+                        on_move(self.runtime.state_mut_clean(), x, y);
+                    }
+                }
                 if self.runtime.activate_focused() {
                     self.window.request_redraw();
                     self.apply_window_commands();

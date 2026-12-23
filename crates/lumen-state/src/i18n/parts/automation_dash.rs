@@ -16,7 +16,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "No saved session found for this agent yet", ko: "이 에이전트의 저장된 세션이 아직 없습니다", zh: "尚未找到此智能体的已保存会话", zh_hant: "尚未找到此代理的已儲存工作階段",
         ja: "このエージェントの保存済みセッションはまだありません", es: "Aún no hay ninguna sesión guardada de este agente", fr: "Aucune session enregistrée pour cet agent pour l'instant", pt: "Ainda não há sessão salva para este agente", ru: "Сохранённый сеанс этого агента пока не найден", tr: "Bu ajan için henüz kayıtlı oturum yok", de: "Für diesen Agenten gibt es noch keine gespeicherte Sitzung"),
     msg!("automation_dash.fork.unsupported",
-        en: "{name} cannot fork a session", ko: "{name}은(는) 세션을 분기할 수 없습니다", zh: "{name} 无法分叉会话", zh_hant: "{name} 無法分岔工作階段",
+        en: "{name} cannot fork a session", ko: "{name, josa, 은, 는} 세션을 분기할 수 없습니다", zh: "{name} 无法分叉会话", zh_hant: "{name} 無法分岔工作階段",
         ja: "{name} はセッションをフォークできません", es: "{name} no puede bifurcar una sesión", fr: "{name} ne peut pas dupliquer une session", pt: "{name} não consegue bifurcar uma sessão", ru: "{name} не умеет ветвить сеансы", tr: "{name} oturumu çatallayamıyor", de: "{name} kann keine Sitzung verzweigen"),
     msg!("automation_dash.menu.blue",
         en: "Blue", ko: "파랑", zh: "蓝色", zh_hant: "藍色",

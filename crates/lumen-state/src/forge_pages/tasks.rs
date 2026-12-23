@@ -234,7 +234,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
             }
             match linear_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(err),
+                Err(err) => result.error = Some(crate::error_text::localize(&err)),
             }
             result
         }
@@ -249,7 +249,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
             }
             match jira_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(err),
+                Err(err) => result.error = Some(crate::error_text::localize(&err)),
             }
             result
         }

@@ -53,7 +53,14 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
     let inner_w = left_w - 2.0 * PAD;
     let title = tr("tour.title");
     let step_title = tr(step.title_id());
-    let body = tr(step.body_id());
+    // The catalog writes the primary modifier as `Mod+`; show the platform's key caps.
+    let body = if cfg!(target_os = "macos") {
+        tr(step.body_id())
+            .replace("Mod+Shift+", "\u{2318}\u{21e7}")
+            .replace("Mod+", "\u{2318}")
+    } else {
+        tr(step.body_id()).replace("Mod+", "Ctrl+")
+    };
     let lines = wrap_to_width(&body, FS_BODY, inner_w, false);
     let body_h = (lines.len() as f32 * BODY_LINE_H).max(BODY_LINE_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);

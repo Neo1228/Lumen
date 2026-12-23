@@ -13387,8 +13387,32 @@ pub(super) static BASE: &[Message] = &[
         source: "Zoom out",
     },
     Message {
+        id: "setup.browser.action",
+        source: "Open the browser",
+    },
+    Message {
+        id: "setup.browser.desc",
+        source: "Open the built-in browser to preview your app and let agents drive pages.",
+    },
+    Message {
+        id: "setup.browser.title",
+        source: "Use Lumen's browser",
+    },
+    Message {
+        id: "setup.default_agent.action",
+        source: "Choose a model",
+    },
+    Message {
+        id: "setup.default_agent.desc",
+        source: "Start new work faster with your preferred model already selected.",
+    },
+    Message {
         id: "setup.default_agent.fact",
         source: "Current model: {value}",
+    },
+    Message {
+        id: "setup.default_agent.title",
+        source: "Choose your default agent",
     },
     Message {
         id: "setup.done",
@@ -13407,12 +13431,48 @@ pub(super) static BASE: &[Message] = &[
         source: "Hide checklist",
     },
     Message {
+        id: "setup.integrations.action",
+        source: "Open MCP settings",
+    },
+    Message {
+        id: "setup.integrations.desc",
+        source: "Connect MCP servers and issue trackers so agents can read tickets and use your tools.",
+    },
+    Message {
         id: "setup.integrations.fact",
         source: "Connected: {value}",
     },
     Message {
+        id: "setup.integrations.title",
+        source: "Connect integrations",
+    },
+    Message {
+        id: "setup.multiple_repos.action",
+        source: "Add a project",
+    },
+    Message {
+        id: "setup.multiple_repos.desc",
+        source: "Add a second project and switch between repositories without losing context.",
+    },
+    Message {
         id: "setup.multiple_repos.fact",
         source: "Projects added: {value}",
+    },
+    Message {
+        id: "setup.multiple_repos.title",
+        source: "Start work in multiple repos",
+    },
+    Message {
+        id: "setup.notifications.action",
+        source: "Open notification settings",
+    },
+    Message {
+        id: "setup.notifications.desc",
+        source: "Hear back when an agent finishes, needs approval or fails, even while you work elsewhere.",
+    },
+    Message {
+        id: "setup.notifications.title",
+        source: "Turn on notifications",
     },
     Message {
         id: "setup.progress_hint",
@@ -13423,8 +13483,20 @@ pub(super) static BASE: &[Message] = &[
         source: "Show checklist in the sidebar",
     },
     Message {
+        id: "setup.skills.action",
+        source: "Open Skills",
+    },
+    Message {
+        id: "setup.skills.desc",
+        source: "Skills are reusable instructions an agent loads on demand: code review, release notes, your own playbooks.",
+    },
+    Message {
         id: "setup.skills.fact",
         source: "Enabled skills: {value}",
+    },
+    Message {
+        id: "setup.skills.title",
+        source: "Give agents Lumen skills",
     },
     Message {
         id: "setup.subtitle",
@@ -13443,8 +13515,28 @@ pub(super) static BASE: &[Message] = &[
         source: "New workspace",
     },
     Message {
+        id: "setup.two_tasks.desc",
+        source: "Start a second workspace while the first agent is still working.",
+    },
+    Message {
         id: "setup.two_tasks.fact",
         source: "Agents working now: {value}",
+    },
+    Message {
+        id: "setup.two_tasks.title",
+        source: "Work on two tasks at once",
+    },
+    Message {
+        id: "setup.workspace_setup.action",
+        source: "Open repository settings",
+    },
+    Message {
+        id: "setup.workspace_setup.desc",
+        source: "Run a setup script and copy local files into every new worktree, so a fresh workspace is ready to work in.",
+    },
+    Message {
+        id: "setup.workspace_setup.title",
+        source: "Automate workspace setup",
     },
     Message {
         id: "sheet.category.all",

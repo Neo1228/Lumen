@@ -79,6 +79,7 @@ mod settings_workflow;
 mod sidebar_drop;
 mod sidebar_home_parts;
 mod slash_paths;
+mod state_fix;
 mod state_ops_off_thread;
 mod support;
 mod tab_invariants;

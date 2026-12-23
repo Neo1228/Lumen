@@ -142,11 +142,11 @@ impl State {
         let path = root.join(&view.path);
         view.load = ConflictLoad::Loading;
         view.job = Some(crate::git::conflict::ConflictJob {
-            job: Job::spawn(move || {
+            job: Job::spawn(crate::i18n::inherit(move || {
                 std::fs::read_to_string(&path)
                     .map_err(|e| ConflictError::Read(path.clone(), e.to_string()))
                     .map(|content| super::super::conflict::parse_conflict_markers(&content))
-            }),
+            })),
         });
     }
 
@@ -340,9 +340,9 @@ impl State {
             diff.full_file,
         );
         diff.job = Some(DiffJob {
-            job: Job::spawn(move || {
+            job: Job::spawn(crate::i18n::inherit(move || {
                 read_diff(&root, &source, &path, old.as_deref(), full_file, timeout).map(parse_diff)
-            }),
+            })),
         });
     }
 
@@ -464,7 +464,10 @@ impl State {
                         view.install(parsed);
                         view.load = ConflictLoad::Ready;
                     }
-                    Err(err) => view.load = ConflictLoad::Failed(err.to_string()),
+                    Err(err) => {
+                        view.load =
+                            ConflictLoad::Failed(crate::error_text::localize(&err.to_string()))
+                    }
                 }
                 true
             }
@@ -486,7 +489,7 @@ impl State {
             return;
         };
         match result {
-            Err(err) => diff.load = DiffLoad::Failed(err.to_string()),
+            Err(err) => diff.load = DiffLoad::Failed(crate::error_text::localize(&err.to_string())),
             Ok(parsed) => {
                 diff.summary = parsed.summary;
                 diff.header = parsed.header;
@@ -531,7 +534,7 @@ impl State {
                 mode: lumen_editor::image_compare::CompareMode::SideBySide,
                 before: None,
                 after: None,
-                error: Some(err.to_string()),
+                error: Some(crate::error_text::localize(&err.to_string())),
             },
         }
     }

@@ -992,7 +992,7 @@ impl State {
         let listener = match Loopback::bind() {
             Ok(listener) => listener,
             Err(err) => {
-                ui.note = err.to_string();
+                ui.note = crate::error_text::localize(&err.to_string());
                 return;
             }
         };

@@ -55,7 +55,7 @@ impl State {
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
             cwd,
-            job: Job::spawn(move || read_repository(&request)),
+            job: Job::spawn(crate::i18n::inherit(move || read_repository(&request))),
         });
         self.scm.last_read = Some(Instant::now());
     }
@@ -214,7 +214,7 @@ impl State {
         let timeout = self.shell_timeout;
         self.scm.refs_job = Some(RefsJob {
             cwd,
-            job: Job::spawn(move || list_refs(&root, timeout)),
+            job: Job::spawn(crate::i18n::inherit(move || list_refs(&root, timeout))),
         });
     }
 

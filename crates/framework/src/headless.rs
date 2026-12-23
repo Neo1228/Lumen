@@ -185,6 +185,16 @@ fn deliver_key<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>, key: Key
     if runtime.input_key(&key) {
         return;
     }
+    if key == KeyInput::Enter
+        && let Some((x, y)) = runtime.focused_center()
+    {
+        if let Some(on_move) = spec.on_pointer_move_changed {
+            on_move(runtime.state_mut_clean(), x, y);
+        }
+        if runtime.activate_focused() {
+            return;
+        }
+    }
     if let Some(on_key) = spec.on_key {
         on_key(runtime.state_mut_clean(), key);
         runtime.mark_dirty();
@@ -214,6 +224,14 @@ fn key_named(name: &str) -> Option<KeyInput> {
         "Paste" => KeyInput::Paste,
         "Undo" => KeyInput::Undo,
         "Redo" => KeyInput::Redo,
+        "CommandPalette" => KeyInput::CommandPalette,
+        "QuickOpen" => KeyInput::QuickOpen,
+        "JumpPalette" => KeyInput::JumpPalette,
+        "OpenSettings" => KeyInput::OpenSettings,
+        "NewSession" => KeyInput::NewSession,
+        "CloseTab" => KeyInput::CloseTab,
+        "ToggleSidebar" => KeyInput::ToggleSidebar,
+        "ToggleInspector" => KeyInput::ToggleInspector,
         _ => return None,
     })
 }
@@ -424,6 +442,36 @@ pub(crate) fn scroll_event<S: 'static>(
     Ok(())
 }
 
+/// `context`: the app's context handler at the centre of the keyed target.
+fn context_event<S: 'static>(
+    spec: &AppSpec<S>,
+    runtime: &mut Runtime<S>,
+    event: &serde_json::Value,
+) -> Result<(), ScriptError> {
+    let key =
+        event
+            .get("key")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(ScriptError::MissingField {
+                event: "context",
+                needs: "a key",
+            })?;
+    let (x, y) = runtime
+        .find(key)
+        .ok_or_else(|| ScriptError::KeyNotFound(key.to_owned()))?;
+    runtime.pointer_move(x, y);
+    let hit = runtime.hit_at(x, y).and_then(|info| info.key);
+    if let Some(on_context) = spec.on_context {
+        on_context(runtime.state_mut_clean(), x, y, hit);
+        runtime.mark_dirty();
+    }
+    apply_focus_request(spec, runtime);
+    sync_theme(spec, runtime);
+    runtime.frame(0.0);
+    pump_ticks(spec, runtime);
+    Ok(())
+}
+
 pub(crate) fn run_script<S: 'static>(
     runtime: &mut Runtime<S>,
     spec: &AppSpec<S>,
@@ -488,6 +536,8 @@ pub(crate) fn run_script<S: 'static>(
                 runtime.frame(0.0);
                 pump_ticks(spec, runtime);
             }
+            // A secondary click: the app's context handler at the centre of the target.
+            "context" => context_event(spec, runtime, event)?,
             "scroll" => {
                 scroll_event(runtime, event)?;
                 drain_announcements(spec, runtime);

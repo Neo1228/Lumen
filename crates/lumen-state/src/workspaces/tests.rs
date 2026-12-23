@@ -559,7 +559,7 @@ fn cleanup_lists_evidence_and_removes_only_what_was_confirmed() {
     assert!(
         state
             .cleanup_view()
-            .is_some_and(|v| v.results == ["Removed repo-merged"])
+            .is_some_and(|v| v.results.len() == 1 && v.results[0].text == "Removed repo-merged")
     );
     state.handle_key(KeyInput::Enter);
     assert_eq!(state.nav_overlay(), NavOverlay::None);
@@ -681,6 +681,8 @@ fn cleanup_skips_a_worktree_that_gained_work_after_the_review() {
     let root = repo(&scratch);
     let late = worktree(&root, "late");
     let mut state = live_state(&scratch, &root);
+    // The outcome is typed, so a translated line cannot be mistaken for a removal.
+    state.set_language(crate::Lang::Ko);
     wait_for(&mut state, |s| s.workspace_list_view().total == 2);
     state.open_cleanup();
     text(&mut state, "a");
@@ -693,9 +695,43 @@ fn cleanup_skips_a_worktree_that_gained_work_after_the_review() {
             .is_some_and(|v| v.phase == CleanupPhase::Done)
     });
     assert!(late.exists(), "the re-check keeps the worktree");
-    assert!(state.cleanup_view().is_some_and(|v| {
-        v.results
-            .iter()
-            .any(|line| line.starts_with("Skipped repo-late"))
+    let results = state.cleanup_view().map(|v| v.results).unwrap_or_default();
+    assert!(results.iter().any(|result| {
+        result.outcome == CleanupOutcome::Skipped
+            && result.name == "repo-late"
+            && !result.text.starts_with("Skipped")
     }));
+    assert!(state.status.text().contains('1'), "{}", state.status.text());
+    assert_eq!(state.status.kind(), crate::status::StatusKind::Error);
+}
+
+#[test]
+fn a_folder_project_is_no_repository_and_can_be_removed_from_above_the_open_one() {
+    let scratch = Scratch::new("folder-project");
+    let outer = scratch.path().join("code");
+    let inner = outer.join("inner");
+    assert!(std::fs::create_dir_all(&inner).is_ok());
+    // A broken gitfile keeps git from answering for a checkout above the temp directory.
+    for folder in [&outer, &inner] {
+        assert!(std::fs::write(folder.join(".git"), "not a gitfile").is_ok());
+    }
+    let mut state = live_state(&scratch, &inner);
+    state.remember_folder_project(&outer);
+    state.remember_folder_project(&inner);
+    wait_for(&mut state, |s| {
+        s.is_folder_project(&outer) && s.is_folder_project(&inner)
+    });
+    let root = outer.to_string_lossy().into_owned();
+    state.new_workspace_in_project(&root);
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    let rows = state.workspace_list_view();
+    assert!(
+        rows.groups.iter().any(|group| group.root == root),
+        "the folder is listed"
+    );
+    // The open workspace is its own project, so the folder above it can go.
+    state.remove_project(&root);
+    assert!(!state.is_folder_project(&outer));
+    state.remember_folder_project(Path::new("/"));
+    assert!(!state.nav.list.prefs.folders.contains("/"));
 }

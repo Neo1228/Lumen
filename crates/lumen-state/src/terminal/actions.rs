@@ -778,7 +778,7 @@ impl State {
         let mut session = match self.spawn_program_session(&launch, !new_tab, config) {
             Ok(session) => session,
             Err(err) => {
-                self.terminal_error = Some(err.clone());
+                self.terminal_error = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.terminal_failed_err",
                     &[(

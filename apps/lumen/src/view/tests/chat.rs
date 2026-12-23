@@ -103,6 +103,7 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
             cached_tokens: 0,
             cost_usd: 0.0,
             timestamp: 0,
+            omitted: 0,
         });
     }
     let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
@@ -174,6 +175,7 @@ fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
                 cached_tokens: 0,
                 cost_usd: 0.0,
                 timestamp: 0,
+                omitted: 0,
             });
         }
     }

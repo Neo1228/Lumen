@@ -348,8 +348,14 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
         inner_w,
         LINE_H_BODY,
     );
+    // The report keeps the platform's English record; the dialog says it in the UI language.
     let message = if report.message.is_empty() {
         tr("crash.no_message")
+    } else if report
+        .message
+        .starts_with("previous session ended abnormally")
+    {
+        tr("visual_fix.crash.abnormal_exit")
     } else {
         report.message.clone()
     };
@@ -404,69 +410,72 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
             .child(block);
     }
     content = content.child(spacer());
+    // Utilities sit above; the decision row below holds the one primary action.
     let mut button_rows = 1.0;
+    let button = |key: &str, id: &str, tone, press: fn(&mut State)| {
+        dialog_button(state, key, &tr(id), tone, false, press)
+    };
+    let mut decide = vec![
+        spacer(),
+        button(
+            "crash.dismiss",
+            "crash.dismiss",
+            ButtonTone::Outline,
+            State::dismiss_crash_dialog,
+        ),
+    ];
+    let open_folder = |tone| {
+        button(
+            "crash.open_folder",
+            "crash.open_folder",
+            tone,
+            State::open_crash_folder,
+        )
+    };
     if dialog.is_some() {
         button_rows = 2.0;
-        let mut first = vec![
-            dialog_button(
-                state,
-                "crash.delete",
-                &tr("platform.crash.delete"),
-                ButtonTone::Danger,
-                false,
-                |s: &mut State| s.delete_crash_report(),
-            ),
-            dialog_button(
-                state,
-                "crash.copy",
-                &tr("platform.crash.copy"),
-                ButtonTone::Outline,
-                false,
-                |s: &mut State| s.copy_crash_report(),
-            ),
-            dialog_button(
-                state,
-                "crash.issue",
-                &tr("platform.crash.issue"),
-                ButtonTone::Outline,
-                false,
-                |s: &mut State| s.open_crash_issue(),
-            ),
-        ];
-        if state.crash_endpoint_configured() {
-            first.push(dialog_button(
-                state,
+        content = content.child(footer_row(
+            inner_w,
+            vec![
+                button(
+                    "crash.delete",
+                    "platform.crash.delete",
+                    ButtonTone::DangerOutline,
+                    State::delete_crash_report,
+                ),
+                spacer(),
+                button(
+                    "crash.copy",
+                    "platform.crash.copy",
+                    ButtonTone::Ghost,
+                    State::copy_crash_report,
+                ),
+                open_folder(ButtonTone::Ghost),
+            ],
+        ));
+        let send = state.crash_endpoint_configured();
+        decide.push(button(
+            "crash.issue",
+            "platform.crash.issue",
+            if send {
+                ButtonTone::Outline
+            } else {
+                ButtonTone::Primary
+            },
+            State::open_crash_issue,
+        ));
+        if send {
+            decide.push(button(
                 "crash.send",
-                &tr("platform.crash.send"),
-                ButtonTone::Outline,
-                false,
-                |s: &mut State| s.send_crash_report(),
+                "platform.crash.send",
+                ButtonTone::Primary,
+                State::send_crash_report,
             ));
         }
-        content = content.child(footer_row(inner_w, first));
+    } else {
+        decide.push(open_folder(ButtonTone::Primary));
     }
-    content = content.child(footer_row(
-        inner_w,
-        vec![
-            spacer(),
-            dialog_button(
-                state,
-                "crash.dismiss",
-                &tr("crash.dismiss"),
-                ButtonTone::Outline,
-                false,
-                |s: &mut State| s.dismiss_crash_dialog(),
-            ),
-            dialog_button(
-                state,
-                "crash.open_folder",
-                &tr("crash.open_folder"),
-                ButtonTone::Primary,
-                false,
-                |s: &mut State| s.open_crash_folder(),
-            ),
-        ],
-    ));
+    content = content.child(footer_row(inner_w, decide));
     let panel_h = (2.0 * PANEL_PAD
         + 2.0
         + 24.0

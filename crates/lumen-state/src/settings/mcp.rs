@@ -503,7 +503,7 @@ impl State {
                 }
                 ui.entries.sort_by(|a, b| a.name.cmp(&b.name));
             }
-            Err(err) => ui.file_error = Some(err),
+            Err(err) => ui.file_error = Some(crate::error_text::localize(&err)),
         }
         let paths = [
             self.cwd
@@ -662,7 +662,7 @@ impl State {
                     )],
                 ));
             }
-            Err(err) => self.settings_ui.mcp.form_error = Some(err),
+            Err(err) => self.settings_ui.mcp.form_error = Some(crate::error_text::localize(&err)),
         }
     }
 

@@ -5,8 +5,8 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
-    CLEANUP_IDLE_DAYS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView, EvidenceTone,
-    FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
+    CLEANUP_IDLE_DAYS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView,
+    CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
@@ -906,13 +906,13 @@ fn cleanup_done(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
         &tr("cleanup.done_desc"),
         inner,
     ));
-    let shown: Vec<&String> = view.results.iter().take(8).collect();
+    let shown: Vec<&CleanupResult> = view.results.iter().take(8).collect();
     let height = 20.0 * shown.len().max(1) as f32;
     let mut list = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
     for line in shown {
-        let failed = line.starts_with("Failed");
+        let failed = line.outcome == CleanupOutcome::Failed;
         list = list.child(fixed_label(
-            &fit_text(line, FS_BODY, inner, false),
+            &fit_text(&line.text, FS_BODY, inner, false),
             FS_BODY,
             if failed { red() } else { fg_body() },
             20.0,
