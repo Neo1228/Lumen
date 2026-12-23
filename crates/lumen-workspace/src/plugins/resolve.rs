@@ -216,7 +216,7 @@ mod tests {
             py.args[3], "../escape.py",
             "nothing outside the plugin directory"
         );
-        assert_eq!(py.args[4], dir.join("bin/tool").to_string_lossy());
+        assert_eq!(py.args[4], dir.join("bin").join("tool").to_string_lossy());
         assert_eq!(rel.command, dir.join("run.sh").to_string_lossy());
         assert!(
             py.env

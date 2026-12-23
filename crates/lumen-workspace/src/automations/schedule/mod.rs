@@ -1,5 +1,5 @@
 //! Schedule grammar: presets and 5-field cron expressions evaluated in a time zone, with a missed-run
-//! policy. No extra dependency: zones come from the system tz database (`zone`).
+//! policy. Zones come from the system tz database, or the embedded one on Windows (`zone`).
 //!
 //! ```text
 //! [TZ=<zone>] [CATCHUP=skip|once|all] <preset | min hour dom mon dow>

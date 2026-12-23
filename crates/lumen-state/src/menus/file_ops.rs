@@ -391,12 +391,14 @@ impl State {
                 if closes_viewer(self) {
                     self.close_viewer();
                 }
+                // Name the place the file really went: only that one decides how it comes back.
+                let recycled = done.in_trash == crate::os_ui::recycle_bin();
                 self.last_trashed = Some(done);
                 self.delete_armed = None;
                 self.finish_file_op(
                     Ok(()),
                     crate::i18n::tr_args(
-                        if cfg!(windows) {
+                        if recycled {
                             "platform.files.moved_to_recycle_bin"
                         } else {
                             "state.msg.moved_target_to_the_trash_undelete_brings_it_back"

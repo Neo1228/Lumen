@@ -212,6 +212,11 @@ impl FileLock {
                     }
                     return None;
                 }
+                // Windows: a lock being deleted while another handle is open answers "access
+                // denied" until that handle closes. Poll until the deadline, so a real
+                // permission error still returns `None`.
+                Err(err) if cfg!(windows) && err.kind() == std::io::ErrorKind::PermissionDenied => {
+                }
                 Err(_) => return None,
             }
             if Instant::now() >= deadline {
