@@ -845,6 +845,7 @@ impl State {
         if self.nav.overlay != NavOverlay::NewWorkspace || self.nav.create.run.is_some() {
             return;
         }
+        let update_base = self.settings_ui().workflow().update_local_base_branch;
         self.create_revalidate();
         let (root, spec, run_setup, mut queued, prompt) = {
             let create = &mut self.nav.create;
@@ -892,6 +893,10 @@ impl State {
         let cancel = Arc::clone(&create.cancel);
         create.run = Some(CreateRun {
             job: Job::spawn(crate::i18n::inherit(move || {
+                // Best effort: the workspace is still created when the base cannot be refreshed.
+                let stale = update_base
+                    .then(|| worktree_scan::update_local_base(&root, &spec.base).err())
+                    .flatten();
                 create_worker(
                     &root,
                     &spec,
@@ -901,6 +906,10 @@ impl State {
                     &log,
                     &cancel,
                 )
+                .map(|mut created| {
+                    created.warnings.extend(stale.map(|err| err.to_string()));
+                    created
+                })
             })),
             progress,
             name,

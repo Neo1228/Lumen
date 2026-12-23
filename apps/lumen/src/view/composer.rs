@@ -150,9 +150,11 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         controls = controls
             .child(left)
             .child(spacer())
-            .child(composer_chrome::model_pill(
-                state, &model_raw, &effort, pill_room,
-            ))
+            .child(if state.has_connection() {
+                composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
+            } else {
+                composer_chrome::connect_pill(state, pill_room)
+            })
             .child(composer_chrome::context_ring(state))
             .child(mic_button(state));
         if let Some(mark) = composer_chrome::draft_mark(state) {

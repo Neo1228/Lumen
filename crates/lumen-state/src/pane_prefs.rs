@@ -152,16 +152,13 @@ pub struct PanePrefs {
     pub appearance_reduce_effects: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
-    pub terminal_gpu: u8,
     pub terminal_contrast: u8,
     pub terminal_bold_bright: bool,
     pub terminal_inline_images: bool,
     pub terminal_image_previews: bool,
     pub terminal_scroll_normal_x100: u16,
-    pub terminal_scroll_fast_x100: u16,
     pub terminal_scroll_tui_x100: u16,
     pub terminal_scrollback_custom: bool,
-    pub http1_compat: bool,
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
     pub mcp_share_process: bool,
@@ -172,7 +169,6 @@ pub struct PanePrefs {
     pub terminal_allow_osc52: bool,
     pub terminal_predict_remote: u8,
     pub terminal_predicted_style: u8,
-    pub terminal_max_running: u32,
     pub terminal_save_history: bool,
     pub terminal_option_as_alt: u8,
     pub terminal_jis_yen: bool,
@@ -199,14 +195,9 @@ pub struct PanePrefs {
     pub browser_custom_user_agent: String,
     /// Browser settings modal: "", "profile", "cookies" or "permissions".
     pub browser_dialog: String,
-    /// Inline validation or import error shown in the open browser dialog.
     pub browser_dialog_error: String,
     /// Whether the Add remote host dialog is open.
     pub remote_dialog_open: bool,
-    /// Named browser session profiles beyond the built-in Default profile.
-    pub browser_profiles: Vec<String>,
-    /// Remembered site permission decisions: origin -> Allow/Block/Ask.
-    pub browser_site_permissions: BTreeMap<String, String>,
     pub browser_remote_workspaces: u8,
     pub browser_ssh_workspaces: u8,
     pub mobile_machine_name: String,
@@ -228,7 +219,6 @@ pub struct PanePrefs {
     pub theme_light_slot: String,
     pub theme_dark_slot: String,
     pub app_font_family: String,
-    pub app_icon: u8,
     /// Usage pane: show the Usage Analytics summary.
     pub usage_analytics: bool,
     pub plugin_filter: String,
@@ -279,16 +269,13 @@ impl Default for PanePrefs {
             floating_terminal_status_button: true,
             appearance_reduce_effects: false,
             terminal_shell_mode: "system".to_owned(),
-            terminal_gpu: 0,
             terminal_contrast: 0,
             terminal_bold_bright: true,
             terminal_inline_images: true,
             terminal_image_previews: true,
             terminal_scroll_normal_x100: 115,
-            terminal_scroll_fast_x100: 500,
             terminal_scroll_tui_x100: 100,
             terminal_scrollback_custom: false,
-            http1_compat: false,
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
             mcp_share_process: true,
@@ -299,7 +286,6 @@ impl Default for PanePrefs {
             terminal_allow_osc52: true,
             terminal_predict_remote: 0,
             terminal_predicted_style: 0,
-            terminal_max_running: 12,
             terminal_save_history: true,
             terminal_option_as_alt: 0,
             terminal_jis_yen: false,
@@ -323,8 +309,6 @@ impl Default for PanePrefs {
             browser_dialog: String::new(),
             browser_dialog_error: String::new(),
             remote_dialog_open: false,
-            browser_profiles: Vec::new(),
-            browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,
             browser_ssh_workspaces: 0,
             mobile_machine_name: String::new(),
@@ -338,7 +322,6 @@ impl Default for PanePrefs {
             theme_light_slot: "built-in".to_owned(),
             theme_dark_slot: "built-in".to_owned(),
             app_font_family: "geist".to_owned(),
-            app_icon: 0,
             usage_analytics: true,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
@@ -795,12 +778,10 @@ impl State {
         self.set_pref(|p| {
             let field = match which {
                 0 => &mut p.terminal_scroll_normal_x100,
-                1 => &mut p.terminal_scroll_fast_x100,
                 _ => &mut p.terminal_scroll_tui_x100,
             };
             let (min, max, step) = match which {
                 0 => (50, 300, 5),
-                1 => (100, 1000, 50),
                 _ => (100, 1000, 100),
             };
             *field = if up {
@@ -815,7 +796,6 @@ impl State {
             let (min, max) = if which == 0 { (50, 300) } else { (100, 1000) };
             let field = match which {
                 0 => &mut p.terminal_scroll_normal_x100,
-                1 => &mut p.terminal_scroll_fast_x100,
                 _ => &mut p.terminal_scroll_tui_x100,
             };
             *field = x100.clamp(min, max);
@@ -824,7 +804,6 @@ impl State {
     pub fn reset_terminal_scroll_speed(&mut self) {
         self.set_pref(|p| {
             p.terminal_scroll_normal_x100 = 115;
-            p.terminal_scroll_fast_x100 = 500;
             p.terminal_scroll_tui_x100 = 100;
         });
     }
@@ -871,15 +850,6 @@ impl State {
     pub fn set_terminal_predicted_style(&mut self, index: u8) {
         self.set_pref(|p| p.terminal_predicted_style = index.min(2));
         self.apply_terminal_preferences();
-    }
-    pub fn step_terminal_max_running(&mut self, up: bool) {
-        self.set_pref(|p| {
-            p.terminal_max_running = if up {
-                (p.terminal_max_running + 1).min(64)
-            } else {
-                (p.terminal_max_running.saturating_sub(1)).max(1)
-            }
-        });
     }
     pub fn set_terminal_save_history(&mut self, on: bool) {
         self.set_pref(|p| p.terminal_save_history = on);
@@ -1034,8 +1004,6 @@ impl State {
             p.browser_dialog_error.clear();
         });
         let field = match kind {
-            "profile" => Some(crate::SettingsField::BrowserProfileName),
-            "permissions" => Some(crate::SettingsField::BrowserSiteOrigin),
             "cookies" => Some(crate::SettingsField::BrowserCookieFile),
             _ => None,
         };
@@ -1052,119 +1020,6 @@ impl State {
         self.settings_blur();
     }
 
-    fn browser_dialog_fail(&mut self, message: String) {
-        self.edit_pane_prefs(|p| p.browser_dialog_error = crate::error_text::localize(&message));
-    }
-
-    pub fn browser_profile_create(&mut self) {
-        let name = self
-            .settings_ui
-            .text(crate::SettingsField::BrowserProfileName)
-            .trim()
-            .to_owned();
-        if name.is_empty() {
-            let msg = crate::i18n::tr("settings_a.browser.profile_name_required").to_owned();
-            self.browser_dialog_fail(msg);
-            return;
-        }
-        if name.chars().count() > 40 {
-            let msg = crate::i18n::tr("settings_a.browser.profile_name_too_long").to_owned();
-            self.browser_dialog_fail(msg);
-            return;
-        }
-        let duplicate = name.eq_ignore_ascii_case("Default")
-            || self
-                .pane_prefs()
-                .browser_profiles
-                .iter()
-                .any(|p| p.eq_ignore_ascii_case(&name));
-        if duplicate {
-            let msg = crate::i18n::tr_args(
-                "settings_a.browser.profile_name_duplicate",
-                &[("name", crate::i18n::Arg::Str(&name))],
-            );
-            self.browser_dialog_fail(msg);
-            return;
-        }
-        self.edit_pane_prefs(|p| {
-            p.browser_profiles.push(name.clone());
-            p.browser_dialog_error.clear();
-        });
-        self.settings_set_text(crate::SettingsField::BrowserProfileName, "");
-        self.browser_dialog_close();
-        self.settings_note(crate::i18n::tr_args(
-            "settings_a.browser.profile_created",
-            &[("name", crate::i18n::Arg::Str(&name))],
-        ));
-    }
-
-    pub fn browser_profile_remove(&mut self, name: &str) {
-        self.edit_pane_prefs(|p| {
-            p.browser_profiles.retain(|item| item != name);
-            p.browser_dialog_error.clear();
-        });
-        self.settings_note(crate::i18n::tr_args(
-            "settings_a.browser.profile_removed",
-            &[("name", crate::i18n::Arg::Str(name))],
-        ));
-    }
-
-    pub fn browser_permission_add(&mut self) {
-        let raw = self
-            .settings_ui
-            .text(crate::SettingsField::BrowserSiteOrigin)
-            .trim()
-            .to_owned();
-        let host = raw
-            .trim_start_matches("https://")
-            .trim_start_matches("http://")
-            .split('/')
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
-        let valid = !host.is_empty()
-            && host.chars().count() <= 253
-            && !host.starts_with('.')
-            && !host.ends_with('.')
-            && !host.contains("..")
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
-        if !valid || (!host.contains('.') && host != "localhost" && !host.contains(':')) {
-            let msg = crate::i18n::tr("settings_a.browser.site_invalid").to_owned();
-            self.browser_dialog_fail(msg);
-            return;
-        }
-        let origin = host.trim_end_matches('/').to_owned();
-        self.edit_pane_prefs(|p| {
-            p.browser_site_permissions
-                .entry(origin)
-                .or_insert_with(|| "Allow".to_owned());
-            p.browser_dialog_error.clear();
-        });
-        self.settings_set_text(crate::SettingsField::BrowserSiteOrigin, "");
-    }
-
-    pub fn browser_permission_cycle(&mut self, origin: &str) {
-        self.edit_pane_prefs(|p| {
-            if let Some(decision) = p.browser_site_permissions.get_mut(origin) {
-                let next = match decision.as_str() {
-                    "Allow" => "Block",
-                    "Block" => "Ask",
-                    _ => "Allow",
-                };
-                *decision = next.to_owned();
-            }
-            p.browser_dialog_error.clear();
-        });
-    }
-
-    pub fn browser_permission_remove(&mut self, origin: &str) {
-        self.edit_pane_prefs(|p| {
-            p.browser_site_permissions.remove(origin);
-            p.browser_dialog_error.clear();
-        });
-    }
     pub fn set_browser_remote_workspaces(&mut self, index: u8) {
         self.set_pref(|p| p.browser_remote_workspaces = index.min(1));
     }
@@ -1205,9 +1060,6 @@ impl State {
     pub fn set_theme_dark_slot_index(&mut self, index: u8) {
         let id = self.theme_slot_id(true, index);
         self.set_pref(|p| p.theme_dark_slot = id);
-    }
-    pub fn set_app_icon(&mut self, index: u8) {
-        self.set_pref(|p| p.app_icon = index.min(2));
     }
     pub fn set_app_font_family_index(&mut self, index: u8) {
         self.set_app_font_family(if index == 0 { "geist" } else { "system" });
@@ -1265,10 +1117,8 @@ mod tests {
 
     #[test]
     fn one_bad_field_keeps_the_other_fields() {
-        let text =
-            r#"{"terminal_max_running": 3, "permission": "bogus", "pr_draft": true, "gone": 1}"#;
+        let text = r#"{"permission": "bogus", "pr_draft": true, "gone": 1}"#;
         let prefs = PanePrefs::from_json_keeping_valid_fields(text);
-        assert_eq!(prefs.terminal_max_running, 3);
         assert!(prefs.pr_draft);
         assert_eq!(prefs.permission, PanePrefs::default().permission);
         assert_eq!(

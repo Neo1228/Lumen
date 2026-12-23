@@ -166,6 +166,12 @@ pub(crate) struct ListState {
     last_hidden: std::cell::Cell<usize>,
     /// Lines the last drawn section showed.
     last_visible: std::cell::Cell<usize>,
+    /// Worktree paths picked with Cmd/Ctrl- or Shift-click for a batch action.
+    pub(super) selected: std::collections::BTreeSet<String>,
+    /// The row the next Shift-click extends the selection from.
+    pub(super) select_anchor: Option<String>,
+    /// Shift and Cmd/Ctrl state of the press on a row, read by its click.
+    pub(super) press_mods: Option<(bool, bool)>,
 }
 
 impl ListState {
@@ -531,6 +537,15 @@ fn dir_name(path: &Path) -> String {
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// Whether Settings hides `repo` from the sidebar. The saved key is the checkout the switch was
+/// flipped in, which may be a linked worktree of the repository.
+fn repo_hidden(hidden: &[String], repo: &ScanRepo) -> bool {
+    hidden.iter().any(|key| {
+        let key = Path::new(key);
+        repo.root == key || repo.items.iter().any(|item| item.entry.path == key)
+    })
 }
 
 impl State {
@@ -901,6 +916,11 @@ impl State {
         );
     }
 
+    /// Workspaces with activity the user has not opened yet.
+    pub(crate) fn unread_workspace_count(&self) -> usize {
+        self.nav.list.unread.len()
+    }
+
     /// Opening a workspace reads what finished there.
     pub(crate) fn clear_workspace_unread(&mut self, path: &str) {
         self.nav.list.unread.remove(path);
@@ -915,7 +935,11 @@ impl State {
         let mut archived = 0usize;
         let mut groups: Vec<WorkspaceGroupView> = Vec::new();
         let mut all_rows: Vec<WorkspaceRowView> = Vec::new();
+        let hidden = &self.settings_ui().workflow().hidden_repositories;
         for repo in &self.nav.list.repos {
+            if repo_hidden(hidden, repo) {
+                continue;
+            }
             let mut rows: Vec<WorkspaceRowView> = Vec::new();
             for item in &repo.items {
                 let row = self.row_view(repo, item, active);
@@ -1315,7 +1339,14 @@ impl State {
     /// Every awake worktree path from the last sidebar scan (archived and sleeping skipped).
     pub(crate) fn awake_workspace_paths(&self) -> Vec<String> {
         let mut out = Vec::new();
-        for repo in &self.nav.list.repos {
+        let hidden = &self.settings_ui().workflow().hidden_repositories;
+        for repo in self
+            .nav
+            .list
+            .repos
+            .iter()
+            .filter(|r| !repo_hidden(hidden, r))
+        {
             for item in &repo.items {
                 let path = item.entry.path.to_string_lossy().into_owned();
                 if self.nav.list.prefs.archived.contains(&path)

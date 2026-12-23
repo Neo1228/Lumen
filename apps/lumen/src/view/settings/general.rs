@@ -307,34 +307,6 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         anchored(
             state,
             kp,
-            "confirm-delete-chat",
-            settings_switch_row(
-                state,
-                cols,
-                "settings_a.general.confirm_delete_chat",
-                "settings_a.general.confirm_delete_chat_desc",
-                state.settings_ui().prefs().confirm_delete_chat,
-                &format!("{kp}settings.confirm.delete_chat"),
-                State::set_confirm_delete_chat,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "confirm-delete-artifact",
-            settings_switch_row(
-                state,
-                cols,
-                "settings_a.general.confirm_delete_artifact",
-                "settings_a.general.confirm_delete_artifact_desc",
-                state.settings_ui().prefs().confirm_delete_artifact,
-                &format!("{kp}settings.confirm.delete_artifact"),
-                State::set_confirm_delete_artifact,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "confirm-force-push",
             settings_switch_row(
                 state,
@@ -693,35 +665,6 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "interface-font",
                 kp,
                 State::set_app_font_family_index,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "app-icon",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.appearance.app_icon",
-                "settings_a.appearance.app_icon_desc",
-                &choice_options(
-                    pane_prefs.app_icon,
-                    &[
-                        (
-                            "settings_a.appearance.icon_default",
-                            "settings.app_icon.0",
-                            0u8,
-                        ),
-                        (
-                            "settings_a.appearance.icon_midnight",
-                            "settings.app_icon.1",
-                            1u8,
-                        ),
-                    ],
-                ),
-                "app-icon",
-                kp,
-                State::set_app_icon,
             ),
         ),
         anchored(
@@ -1271,6 +1214,8 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-hidden-workspaces",
             State::set_notify_hidden_workspaces,
         ),
+        // Windows has no badge this app can set.
+        #[cfg(not(windows))]
         event_row(
             Some(AppIcon::CircleDot),
             "settings_a.notify.dock_unread",

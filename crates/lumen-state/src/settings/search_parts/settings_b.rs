@@ -19,18 +19,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "branch naming git username custom prefix",
     ),
     entry(
-        P::Git,
-        "git-jira-case",
-        "Jira issue key case",
-        "jira issue key uppercase lowercase branch naming",
-    ),
-    entry(
-        P::Git,
-        "git-auto-rename",
-        "Automatically rename branches and worktrees",
-        "rename branch worktree auto llm",
-    ),
-    entry(
         P::Repository,
         "git-branch-template",
         "Branch name pattern",
@@ -80,12 +68,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Git,
-        "git-action-recipes",
-        "Action recipes",
-        "source control ai agent cli arguments command template",
-    ),
-    entry(
-        P::Git,
         "git-pr-refresh",
         "PR Updates",
         "pull request refresh cadence automatic manual",
@@ -128,45 +110,15 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Browser,
-        "browser-site-permissions",
-        "Site permissions",
-        "site permissions camera microphone location",
-    ),
-    entry(
-        P::Browser,
         "browser-session-cookies",
         "Session & cookies",
         "browser profiles cookies import session",
     ),
     entry(
         P::Browser,
-        "browser-passwords",
-        "Saved logins",
-        "passwords logins autofill browser vault",
-    ),
-    entry(
-        P::Browser,
-        "browser-extensions",
-        "Enable extensions",
-        "chrome extensions unpacked browser",
-    ),
-    entry(
-        P::Browser,
         "computer-use",
         "Computer use",
         "computer use desktop screenshot control",
-    ),
-    entry(
-        P::Mobile,
-        "mobile-connection-mode",
-        "Connection mode",
-        "mobile anywhere local relay",
-    ),
-    entry(
-        P::Mobile,
-        "mobile-network-interface",
-        "Network interface",
-        "mobile network interface address wifi lan tailscale",
     ),
     entry(
         P::Mobile,
@@ -224,12 +176,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Advanced,
-        "flag-agent-dashboard",
-        "Agent dashboard",
-        "experimental agent dashboard board separate window",
-    ),
-    entry(
-        P::Advanced,
         "flag-pet",
         "Pet",
         "experimental pet mascot sidekick",
@@ -239,24 +185,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "flag-hibernate",
         "Put idle agents to sleep",
         "experimental hibernate idle agents sleep",
-    ),
-    entry(
-        P::Advanced,
-        "flag-shared-codex-servers",
-        "Shared Codex servers",
-        "experimental shared codex server process",
-    ),
-    entry(
-        P::Advanced,
-        "flag-bun-aot-runtime",
-        "Bun AOT runtime",
-        "experimental bun aot native runtime startup memory",
-    ),
-    entry(
-        P::Advanced,
-        "flag-ephemeral-vms",
-        "Ephemeral VMs",
-        "experimental ephemeral virtual machines vm",
     ),
     entry(
         P::Advanced,

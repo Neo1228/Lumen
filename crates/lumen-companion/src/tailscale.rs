@@ -27,6 +27,8 @@ pub const CERT_FILE_NAME: &str = "cert.pem";
 pub const KEY_FILE_NAME: &str = "key.pem";
 /// Longest accepted MagicDNS name.
 const MAX_NAME_LEN: usize = 253;
+/// The error text of [`TailscaleStatus::missing`], for logs and the CLI.
+const CLI_MISSING: &str = "tailscale CLI not found";
 
 /// What `tailscale status --json` says about this machine, reduced to what the companion uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,9 +61,18 @@ impl TailscaleStatus {
     pub fn missing() -> Self {
         Self {
             installed: false,
-            error: Some("tailscale CLI not found".to_owned()),
+            error: Some(CLI_MISSING.to_owned()),
             ..Self::default()
         }
+    }
+
+    /// What the CLI itself reported, if it ran and failed. `None` when there is nothing to quote,
+    /// including a machine without the CLI, which the caller words in the user's language.
+    #[must_use]
+    pub fn reported_error(&self) -> Option<&str> {
+        self.error
+            .as_deref()
+            .filter(|error| !error.trim().is_empty() && *error != CLI_MISSING)
     }
 
     /// The MagicDNS name to reach this machine on: `Self.DNSName`, else the first cert domain.

@@ -445,8 +445,27 @@ impl Orchestrator {
         })
     }
 
+    /// Unread mail for `task_id` that someone else sent, marked read. This is how mail reaches
+    /// a worker: it is headless, so the text goes into its prompt or into the answer to `done`.
+    fn take_mail(&mut self, run_id: &str, task_id: &str) -> Result<String, String> {
+        Ok(self
+            .inbox(run_id, task_id, false)?
+            .iter()
+            .filter(|message| message.from != task_id)
+            .map(|message| {
+                format!(
+                    "- from {}: {}\n  {}\n",
+                    message.from, message.subject, message.body
+                )
+            })
+            .collect())
+    }
+
     /// Record a worker result by task id (`lumen orchestrate done`). Applies the result and
     /// advances gates, running tests commands or launching a reviewer when required.
+    ///
+    /// A successful report of a running task with unread mail is refused once, with the mail in
+    /// the error, so the worker reads it before the task closes.
     pub fn mark_done(
         &mut self,
         run_id: &str,
@@ -454,6 +473,19 @@ impl Orchestrator {
         ok: bool,
         summary: Option<&str>,
     ) -> Result<Run, String> {
+        let running = self
+            .store
+            .load_run(run_id)?
+            .task(task_id)
+            .is_some_and(|task| task.state == TaskState::Running);
+        if ok && running {
+            let mail = self.take_mail(run_id, task_id)?;
+            if !mail.is_empty() {
+                return Err(format!(
+                    "not done yet: unread messages for task '{task_id}'. Act on them, then report again.\n{mail}"
+                ));
+            }
+        }
         self.apply_worker_result(run_id, task_id, ok, summary.map(str::to_owned))
     }
 
@@ -626,6 +658,40 @@ impl Orchestrator {
                 task.worktree.as_str()
             },
         )
+    }
+
+    fn worker_agent(&self, task: &Task) -> crate::model::AgentConfig {
+        let mut agent = self.config.worker_agent.clone();
+        if !task.agent.is_empty() {
+            agent.program = task.agent.clone();
+        }
+        agent
+    }
+
+    /// The worker launch for `task`, with `mail` appended to its prompt.
+    fn worker_request(
+        &self,
+        run: &Run,
+        task: &Task,
+        dispatch_id: String,
+        mail: &str,
+    ) -> SpawnRequest {
+        let mut prompt = self.worker_prompt(run, task);
+        if !mail.is_empty() {
+            prompt.push_str("\nUnread messages for you:\n");
+            prompt.push_str(mail);
+        }
+        SpawnRequest {
+            run_id: run.meta.id.clone(),
+            dispatch_id,
+            task_id: task.id.clone(),
+            prompt,
+            config: self.worker_agent(task),
+            worktree: self.task_cwd(run, task),
+            timeout_secs: task.timeout_secs,
+            role: "worker",
+            depth: run.meta.depth.saturating_add(1),
+        }
     }
 
     fn task_cwd(&self, run: &Run, task: &Task) -> PathBuf {
@@ -831,6 +897,15 @@ impl Orchestrator {
             return Ok(());
         }
         let (ok, summary) = parse_worker_result(&finished.output);
+        if ok && task.state == TaskState::Running {
+            let task = task.clone();
+            let mail = self.take_mail(run_id, &task.id)?;
+            if !mail.is_empty() {
+                // Same dispatch, new process: the task stays running until the mail is handled.
+                let request = self.worker_request(&run, &task, finished.dispatch_id, &mail);
+                return self.spawn_request(request);
+            }
+        }
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             graph::finish_dispatch(
@@ -941,11 +1016,7 @@ impl Orchestrator {
                 return Ok(false);
             }
         };
-        let mut agent = self.config.worker_agent.clone();
-        if !task.agent.is_empty() {
-            agent.program = task.agent.clone();
-        }
-        let prompt = self.worker_prompt(&run, &task);
+        let agent = self.worker_agent(&task);
         let dispatch_id = fresh_id("d");
         let dispatch = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
@@ -967,17 +1038,13 @@ impl Orchestrator {
         if dispatch.is_none() {
             return Ok(false);
         }
-        let request = SpawnRequest {
-            run_id: run_id.to_owned(),
-            dispatch_id,
-            task_id: task_id.to_owned(),
-            prompt,
-            config: agent,
-            worktree,
-            timeout_secs: task.timeout_secs,
-            role: "worker",
-            depth: run.meta.depth.saturating_add(1),
+        let mail = self.take_mail(run_id, task_id)?;
+        // Reload: the dispatch above recorded the worktree the prompt names.
+        let run = self.store.load_run(run_id)?;
+        let Some(task) = run.task(task_id) else {
+            return Ok(false);
         };
+        let request = self.worker_request(&run, task, dispatch_id, &mail);
         self.spawn_request(request)?;
         Ok(true)
     }

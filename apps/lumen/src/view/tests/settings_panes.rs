@@ -92,6 +92,17 @@ fn every_pane_and_searchable_title_has_a_korean_entry() {
 }
 
 #[test]
+fn a_message_naming_a_pane_offers_a_button_that_opens_it() {
+    let (_dir, mut state) = fresh("pane-reference");
+    state.show_settings_pane(SettingsPane::General);
+    state.settings_show_note("Turn it on in Settings > Terminal");
+    state.handle_resize(1512.0, 900.0);
+    let mut runtime = runtime_at(state, 1512.0, 900.0);
+    click(&mut runtime, "settings.status.open_pane");
+    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
+}
+
+#[test]
 fn mcp_form_adds_a_server_through_the_page() {
     let (_dir, mut state) = fresh("mcp-form");
     state.show_settings_pane(SettingsPane::Mcp);

@@ -66,15 +66,48 @@ fn settings_paths(language: Language, template: &str) -> Vec<(String, String)> {
         .into_iter()
         .map(|pane| (format!("settings_{}", pane.slug()), pane))
         .filter(|(name, _)| template.contains(&format!("{{{name}}}")))
-        .map(|(name, pane)| {
-            let title = id_for_source(pane.title())
-                .and_then(lookup)
-                .map_or(pane.title(), |message| message.template(language));
-            let root =
-                lookup("agents.settings").map_or("Settings", |message| message.template(language));
-            (name, format!("{root} > {title}"))
-        })
+        .map(|(name, pane)| (name, settings_path(language, pane)))
         .collect()
+}
+
+/// `Settings > Pane` as `language` writes it.
+fn settings_path(language: Language, pane: crate::settings::SettingsPane) -> String {
+    let title = id_for_source(pane.title())
+        .and_then(lookup)
+        .map_or(pane.title(), |message| message.template(language));
+    let root = lookup("agents.settings").map_or("Settings", |message| message.template(language));
+    format!("{root} > {title}")
+}
+
+/// The pane `text` sends the reader to as `Settings > Pane`, in the interface language or in
+/// English (lower layers write English). The longest path wins; the operating system's own
+/// settings app is not ours.
+pub fn referenced_pane(text: &str) -> Option<crate::settings::SettingsPane> {
+    const SYSTEM: [&str; 5] = ["System ", "system ", "시스템 ", "系统", "系統"];
+    if !text.contains(" > ") {
+        return None;
+    }
+    [current(), Language::En]
+        .into_iter()
+        .flat_map(|language| {
+            crate::settings::SettingsPane::ALL
+                .into_iter()
+                .map(move |pane| (settings_path(language, pane), pane))
+        })
+        .filter(|(path, _)| {
+            text.match_indices(path.as_str()).any(|(at, _)| {
+                let before = &text[..at];
+                !SYSTEM.iter().any(|word| before.ends_with(word)) && !before.ends_with("システム")
+            })
+        })
+        .max_by_key(|(path, _)| path.len())
+        .map(|(_, pane)| pane)
+}
+
+/// The label of the button that opens `pane`.
+pub fn open_pane_label(pane: crate::settings::SettingsPane) -> String {
+    let name = tr_source(pane.title());
+    tr_args("nav_flows.open_pane", &[("name", Arg::Str(&name))])
 }
 
 /// Render one catalog message in `language`.

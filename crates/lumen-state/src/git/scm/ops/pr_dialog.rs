@@ -20,6 +20,33 @@ const BODY_FILES: usize = 20;
 /// Commits named in a generated description.
 const BODY_COMMITS: usize = 30;
 
+/// Where GitHub, Gitea and GitLab look for the request template, relative to the repository.
+const TEMPLATE_PATHS: [&str; 7] = [
+    ".github/pull_request_template.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    "pull_request_template.md",
+    "PULL_REQUEST_TEMPLATE.md",
+    "docs/pull_request_template.md",
+    ".gitea/pull_request_template.md",
+    ".gitlab/merge_request_templates/Default.md",
+];
+/// Larger files are not offered as a description.
+const TEMPLATE_MAX_BYTES: u64 = 64 * 1024;
+
+/// The repository's request template, when it has a readable one.
+fn review_template(root: &Path) -> Option<String> {
+    TEMPLATE_PATHS.iter().find_map(|name| {
+        let path = root.join(name);
+        // A link could point outside the repository; only plain files count.
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() || meta.len() > TEMPLATE_MAX_BYTES {
+            return None;
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        (!text.trim().is_empty()).then_some(text)
+    })
+}
+
 /// A title from a branch name: `fix/login-bug` reads `Fix login bug`.
 pub(crate) fn title_from_branch(branch: &str) -> String {
     let words: Vec<&str> = branch
@@ -252,6 +279,12 @@ impl State {
             .and_then(|s| s.branch.clone())
             .unwrap_or_default();
         let generate_on_open = self.settings_ui().workflow().pr_generate_on_open;
+        let template = self
+            .settings_ui()
+            .workflow()
+            .pr_use_template
+            .then(|| review_template(&self.scm_root()))
+            .flatten();
         let Some(dialog) = self.scm.depth.pr.as_mut() else {
             return;
         };
@@ -264,6 +297,12 @@ impl State {
         }
         if !dialog.generated {
             dialog.generated = true;
+            if let Some(template) = template
+                && self.scm.note.text().is_empty()
+            {
+                self.scm.note.set_text(&template);
+                return;
+            }
             if !generate_on_open {
                 return;
             }
@@ -430,8 +469,11 @@ impl State {
                     .rev()
                     .find(|l| l.trim_start().starts_with("http"))
                     .map_or_else(|| out.trim().to_owned(), |l| l.trim().to_owned());
-                dialog.created = Some(url);
+                dialog.created = Some(url.clone());
                 self.status = StatusMessage::success(tr("git.pr.created"));
+                if self.settings_ui().workflow().pr_open_after_create && url.starts_with("http") {
+                    (self.term.link_opener)(&url);
+                }
                 self.scm_refresh_now();
             }
             Err(e) => {

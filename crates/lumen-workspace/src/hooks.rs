@@ -40,6 +40,8 @@ const SETUP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TIMEOUT_SECS: u64 = 3_600;
 /// The event whose hooks run when a new worktree is created.
 pub const SETUP_EVENT: &str = "on_worktree_created";
+/// Event name handed to a repository archive script.
+pub const ARCHIVE_EVENT: &str = "on_worktree_archive";
 /// Longest output line handed to a streaming sink.
 const MAX_STREAM_LINE_BYTES: usize = 400;
 const OUTPUT_GRACE: Duration = Duration::from_millis(100);

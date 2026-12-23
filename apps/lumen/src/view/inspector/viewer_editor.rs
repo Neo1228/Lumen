@@ -8,7 +8,7 @@ use crate::state::{
     HoverPopup, PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
 };
 use crate::theme_tokens::fg_u8;
-use crate::view::chat::code::highlight_code_line;
+use crate::view::chat::code::highlight_with_carry;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
@@ -54,7 +54,7 @@ pub(super) fn editor_line_code(
     editing: bool,
     line_index: usize,
     chunk_info: (&str, (usize, usize), bool),
-    lang: &str,
+    (lang, carry): (&str, crate::state::Carry),
     size: f32,
     height: f32,
 ) -> El {
@@ -92,7 +92,7 @@ pub(super) fn editor_line_code(
         .iter()
         .any(|span| span.from < chunk_range.1 && span.to > chunk_range.0);
     if !has_tokens {
-        for (text, color) in highlight_code_line(chunk, lang) {
+        for (text, color) in highlight_with_carry(chunk, lang, carry) {
             if text.is_empty() {
                 continue;
             }

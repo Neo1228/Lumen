@@ -188,11 +188,16 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             true
         }
         ChatEvent::Error(error) => {
+            let error = crate::error_text::localize(&error);
+            let shown = crate::i18n::tr_args(
+                "state.msg.error_arg0",
+                &[("arg0", crate::i18n::Arg::Str(&error))],
+            );
             if run.output.trim().is_empty() {
-                run.output = format!("Error: {error}");
+                run.output = shown;
             } else {
-                run.output.push_str("\n\nError: ");
-                run.output.push_str(&error);
+                run.output.push_str("\n\n");
+                run.output.push_str(&shown);
             }
             run.status = RunState::Failed;
             run.detail = shorten(&error, 60);
@@ -267,7 +272,7 @@ impl State {
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(spec.note))),
+                        crate::i18n::Arg::Str(&crate::error_text::localize(&spec.note)),
                     ),
                 ],
             ));

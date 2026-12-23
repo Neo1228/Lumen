@@ -715,6 +715,9 @@ impl State {
             )
             .is_some()
         {
+            // A saved key has to reach the model list without a second click.
+            self.providers = Arc::new(ProviderRegistry::discover());
+            self.ensure_valid_model();
             self.pages.accounts.editing = None;
             self.settings_blur();
         }

@@ -322,6 +322,9 @@ impl State {
 
     /// Whether the rail is auto-hidden and not currently hovered, focused or holding a context menu.
     pub fn rail_hidden(&self) -> bool {
+        if !self.feature_enabled(crate::FeatureFlag::AppRail) {
+            return true;
+        }
         if !self.pane_prefs().rail_auto_hide {
             return false;
         }

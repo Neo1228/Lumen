@@ -19,13 +19,14 @@ use super::source_control_field::scm_text_field;
 use super::source_control_icons as glyphs;
 use super::source_control_list::row_hovered;
 use crate::icons::{self, AppIcon};
+use crate::state::Syntax;
 use crate::state::i18n::Arg;
 use crate::state::{
-    DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H, LineKind,
-    NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
+    Carry, DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H,
+    LineKind, NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
-use crate::view::chat::code::{code_line_el_sized, code_line_width};
+use crate::view::chat::code::{code_line_el_carried, code_line_width};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
@@ -41,6 +42,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
+use lumen_framework::ScrollbarStyle;
 
 const HEADER_H: f32 = 64.0;
 const CODE_SIZE: f32 = 12.0;
@@ -119,10 +121,18 @@ pub(super) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
 }
 
 fn header(state: &State, diff: &DiffView, width: f32) -> El {
-    let (dir, name) = diff
-        .path
-        .rsplit_once('/')
-        .map_or(("", diff.path.as_str()), |(d, n)| (d, n));
+    let all = matches!(diff.source, DiffSource::All(_));
+    let all_name = tr_args(
+        "editor_files.diff.file_count",
+        &[("n", Arg::Usize(diff.files.len()))],
+    );
+    let (dir, name) = if all {
+        ("", all_name.as_str())
+    } else {
+        diff.path
+            .rsplit_once('/')
+            .map_or(("", diff.path.as_str()), |(d, n)| (d, n))
+    };
     let source = crate::state::i18n::tr_source(&diff.source.label());
     let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
@@ -186,7 +196,8 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         DiffSource::Branch(_)
         | DiffSource::Commit(_)
         | DiffSource::Range { .. }
-        | DiffSource::Compare(_) => None,
+        | DiffSource::Compare(_)
+        | DiffSource::All(_) => None,
     };
     let mut row2 = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_ROW2_H_PX))
@@ -253,7 +264,38 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
             )
             .on_press(|s: &mut State| s.diff_toggle_wrap())
         })
-        .child({
+        .children(
+            (!matches!(diff.source, DiffSource::Untracked | DiffSource::Compare(_))).then(|| {
+                let label = if diff.ignore_ws {
+                    tr("editor_files.diff.show_whitespace")
+                } else {
+                    tr("editor_files.diff.ignore_whitespace")
+                };
+                icon_button(
+                    state,
+                    AppIcon::EyeOff,
+                    "scm.diff.whitespace",
+                    &label,
+                    HEADER_ICON_PX,
+                    if diff.ignore_ws { fg_text() } else { muted() },
+                )
+                .on_press(|s: &mut State| s.diff_toggle_ignore_whitespace())
+            }),
+        )
+        .children(
+            (!all && !matches!(diff.source, DiffSource::Compare(_))).then(|| {
+                icon_button(
+                    state,
+                    AppIcon::Files,
+                    "scm.diff.all",
+                    &tr("editor_files.diff.show_all_files"),
+                    HEADER_ICON_PX,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.diff_show_all())
+            }),
+        )
+        .children((!all).then(|| {
             let full_label = if diff.full_file {
                 tr("inspector.diff.full_file_on")
             } else {
@@ -268,7 +310,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 if diff.full_file { fg_text() } else { muted() },
             )
             .on_press(|s: &mut State| s.diff_toggle_full_file())
-        })
+        }))
         .child(spacer());
     if notes > 0 {
         let text = notes.to_string();
@@ -403,16 +445,29 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
         state,
         diff,
         width,
-        lang: file_lang(&diff.path),
         char_w,
         gutter,
         cols,
         wrap,
         notes: state.diff_notes(),
         key_prefix: "scm.diff.row.",
-        readonly: false,
+        readonly: matches!(diff.source, DiffSource::All(_)),
     };
-    for index in diff.window(scroll, height) {
+    let window = diff.window(scroll, height);
+    // Code rows first, then the sideways scrollers over their code, then the full-width rows,
+    // which the scrollers must not cover.
+    let (code_rows, other_rows): (Vec<usize>, Vec<usize>) = window
+        .clone()
+        .partition(|&index| matches!(diff.rows[index], DiffRow::Line(_) | DiffRow::Pair(..)));
+    let lanes = ctx.lanes(window, scroll, height);
+    let mut lanes = Some(lanes);
+    let first_other = code_rows.len();
+    for (at, index) in code_rows.into_iter().chain(other_rows).enumerate() {
+        if at == first_other {
+            for lane in lanes.take().into_iter().flatten() {
+                canvas = canvas.child(lane);
+            }
+        }
         let y = diff.row_top(index) - scroll;
         let el = match diff.rows[index] {
             DiffRow::Hunk(h) => ctx.hunk_row(h),
@@ -421,6 +476,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             DiffRow::Note(n) => ctx.note_card(n),
             DiffRow::Draft => ctx.draft_card(),
             DiffRow::Fold(start, end) => ctx.fold_row(start, end),
+            DiffRow::File(f) => ctx.file_row(f),
         };
         if matches!(diff.rows[index], DiffRow::Draft) {
             let summary_h = if diff.summary.is_empty() && !diff.truncated {
@@ -437,6 +493,9 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             );
         }
         canvas = canvas.child(el.absolute(0.0, y));
+    }
+    for lane in lanes.into_iter().flatten() {
+        canvas = canvas.child(lane);
     }
     let total = diff.content_h();
     if total > height {
@@ -458,7 +517,6 @@ struct Ctx<'a> {
     state: &'a State,
     diff: &'a DiffView,
     width: f32,
-    lang: &'a str,
     char_w: f32,
     gutter: f32,
     cols: usize,
@@ -499,65 +557,181 @@ impl Ctx<'_> {
         Some(DiffView::chunks(&self.diff.lines[line?].text, self.cols))
     }
 
-    /// The text of a line cut to `budget` px, or wrapped to the current column count.
-    fn code(&self, text: &str, wrapped: Option<Vec<String>>, budget: f32, kind: LineKind) -> El {
-        if self.wrap {
-            let chunks = wrapped.unwrap_or_else(|| DiffView::chunks(text, self.cols));
-            let height = chunks.len().max(1) as f32 * LINE_H;
-            let mut stack = col()
-                .size(Size::Fixed(budget), Size::Fixed(height))
-                .gap(0.0);
-            for chunk in chunks {
-                let el = if kind == LineKind::Meta {
-                    El::mono(chunk, 11.0, dim())
-                        .italic()
-                        .size(Size::Fixed(budget), Size::Fixed(LINE_H))
-                } else {
-                    code_line_el_sized(&chunk, self.lang, CODE_SIZE, LINE_H)
-                        .size(Size::Fixed(budget), Size::Fixed(LINE_H))
-                };
-                stack = stack.child(el);
-            }
-            return stack;
+    /// The wrapped text of a line. Unwrapped code is drawn by [`Ctx::lanes`] instead, so the
+    /// row only keeps its place.
+    fn code(&self, line: usize, wrapped: Option<Vec<String>>, budget: f32) -> El {
+        if !self.wrap {
+            return col().size(Size::Fixed(budget), Size::Fixed(LINE_H));
         }
-        let expanded_storage;
-        let expanded = if text.contains('\t') {
-            expanded_storage = text.replace('\t', "    ");
-            expanded_storage.as_str()
-        } else {
-            text
-        };
-        let max = (budget / self.char_w).floor().max(1.0) as usize;
-        let mut shown: String = if expanded.chars().count() > max {
-            let mut cut: String = expanded.chars().take(max.saturating_sub(1)).collect();
-            cut.push('…');
-            cut
-        } else {
-            expanded.to_owned()
-        };
-        // The shaped mono glyphs can be a hair wider than `char_w`; shrink until the row fits.
-        while shown.chars().count() > 1
-            && code_line_width(&shown, self.lang, CODE_SIZE) > budget - 1.0
-        {
-            let mut chars: Vec<char> = shown.chars().collect();
-            if chars.last() == Some(&'…') {
-                chars.pop();
-            }
-            if chars.len() > 1 {
-                chars.pop();
-            } else {
-                chars.clear();
-            }
-            chars.push('…');
-            shown = chars.into_iter().collect();
+        let text = &self.diff.lines[line].text;
+        let chunks = wrapped.unwrap_or_else(|| DiffView::chunks(text, self.cols));
+        let height = chunks.len().max(1) as f32 * LINE_H;
+        let mut stack = col()
+            .size(Size::Fixed(budget), Size::Fixed(height))
+            .gap(0.0);
+        let syntax = Syntax::of(self.diff.line_path(line));
+        let mut carry = self.carry(line);
+        let mut start = 0;
+        for chunk in chunks {
+            stack = stack.child(self.chunk(line, &chunk, start, carry, budget));
+            start += chunk.chars().count();
+            carry = syntax.advance(carry, &chunk);
         }
+        stack
+    }
+
+    fn carry(&self, line: usize) -> Carry {
+        self.diff.carry.get(line).copied().unwrap_or_default()
+    }
+
+    /// One drawn piece of a line starting at column `start`, with its changed words marked.
+    fn chunk(&self, line: usize, chunk: &str, start: usize, carry: Carry, width: f32) -> El {
+        let kind = self.diff.lines[line].kind;
         if kind == LineKind::Meta {
-            return El::mono(shown, 11.0, dim())
+            return El::mono(chunk, 11.0, dim())
                 .italic()
-                .size(Size::Fixed(budget), Size::Fixed(LINE_H));
+                .size(Size::Fixed(width), Size::Fixed(LINE_H));
         }
-        code_line_el_sized(&shown, self.lang, CODE_SIZE, LINE_H)
-            .size(Size::Fixed(budget), Size::Fixed(LINE_H))
+        let lang = file_lang(self.diff.line_path(line));
+        let mut el = code_line_el_carried(chunk, lang, carry, CODE_SIZE, LINE_H)
+            .size(Size::Fixed(width), Size::Fixed(LINE_H));
+        let color = if kind == LineKind::Added {
+            self.added()
+        } else {
+            self.removed()
+        };
+        let len = chunk.chars().count();
+        for range in self.diff.intra.get(&line).into_iter().flatten() {
+            let (a, b) = (range.start.max(start), range.end.min(start + len));
+            if a >= b {
+                continue;
+            }
+            let x = |col: usize| {
+                let upto: String = chunk.chars().take(col - start).collect();
+                if upto.is_empty() {
+                    0.0
+                } else {
+                    code_line_width(&upto, lang, CODE_SIZE)
+                }
+            };
+            let left = x(a);
+            el = el.child(
+                row()
+                    .size(
+                        Size::Fixed((x(b) - left).max(2.0)),
+                        Size::Fixed(LINE_H - 2.0),
+                    )
+                    .radius(RADIUS_SM)
+                    .fill(mix_alpha(color, 30.0, 255))
+                    .absolute(left, 1.0),
+            );
+        }
+        el
+    }
+
+    /// The unwrapped code of the rows of `window`: one sideways scroller per column, so every
+    /// line of a side moves together while the gutters stay put.
+    fn lanes(&self, window: std::ops::Range<usize>, top: f32, height: f32) -> Vec<El> {
+        if self.wrap {
+            return Vec::new();
+        }
+        let split = self.diff.shown_layout() == DiffLayout::Split;
+        let half_w = ((self.width - 1.0) / 2.0).floor();
+        // (name, x, width) of each column of code.
+        let columns: Vec<(&str, f32, f32)> = if split {
+            vec![
+                ("old", self.gutter + 8.0, half_w - self.gutter - 8.0),
+                (
+                    "new",
+                    half_w + 1.0 + self.gutter + 8.0,
+                    self.width - half_w - 1.0 - self.gutter - 8.0,
+                ),
+            ]
+        } else {
+            let x = self.gutter * 2.0 + 16.0;
+            vec![("all", x, self.width - x - 8.0)]
+        };
+        // Lines longer than this are cut: shaping a minified file's single line costs a frame.
+        const MAX_SHOWN: usize = 2000;
+        // Highlighted segments lay out a little wider than plain mono text.
+        let longest = self.diff.max_cols.min(MAX_SHOWN) as f32 * self.char_w * 1.1 + 32.0;
+        columns
+            .into_iter()
+            .enumerate()
+            .map(|(side, (name, x, width))| {
+                let width = width.max(20.0);
+                let content_w = longest.max(width);
+                let mut content = col().size(Size::Fixed(content_w), Size::Fixed(height));
+                for index in window.clone() {
+                    let line = match self.diff.rows[index] {
+                        DiffRow::Line(i) => Some(i),
+                        DiffRow::Pair(a, b) => [a, b][side.min(1)],
+                        _ => None,
+                    };
+                    let Some(line) = line else {
+                        continue;
+                    };
+                    let mut text = self.diff.lines[line].text.replace('\t', "    ");
+                    if let Some((at, _)) = text.char_indices().nth(MAX_SHOWN) {
+                        text.truncate(at);
+                        text.push('…');
+                    }
+                    let code = self.chunk(line, &text, 0, self.carry(line), content_w);
+                    let y = self.diff.row_top(index) - top;
+                    // Not pressable: a press falls through to the row underneath, which is the
+                    // one control (and the one accessible name) for the line.
+                    let cell = row()
+                        .size(Size::Fixed(content_w), Size::Fixed(LINE_H))
+                        .key(format!("{}{index}|{name}", self.key_prefix))
+                        .child(code);
+                    content = content.child(cell.absolute(0.0, y));
+                }
+                col()
+                    .key(format!("{}hx.{name}.{}", self.key_prefix, self.diff.path))
+                    .scroll_x()
+                    .scroll_content_width(content_w)
+                    .scrollbar(ScrollbarStyle {
+                        overlay: true,
+                        ..ScrollbarStyle::default()
+                    })
+                    .size(Size::Fixed(width), Size::Fixed(height))
+                    .clip()
+                    .child(content)
+                    .absolute(x, 0.0)
+            })
+            .collect()
+    }
+
+    fn file_row(&self, index: usize) -> El {
+        let Some(file) = self.diff.files.get(index) else {
+            return row().size(Size::Fixed(self.width), Size::Fixed(HUNK_H));
+        };
+        let mut label = file.path.clone();
+        if file.binary {
+            label.push_str(" · ");
+            label.push_str(&tr("inspector.diff.binary"));
+        }
+        let shown = fit_path_tail(&label, FS_TINY, (self.width - 24.0).max(40.0));
+        let key = format!("scm.diff.file.{index}");
+        let hovered = is_hovered(self.state, &key);
+        crate::view::widgets::press::Pressable::new(key, label)
+            .rest(mix_alpha(
+                t().accent,
+                if hovered { 100.0 } else { 60.0 },
+                255,
+            ))
+            .build(
+                row()
+                    .size(Size::Fixed(self.width), Size::Fixed(HUNK_H))
+                    .align(Align::Center)
+                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .child(
+                        El::text(shown, FS_TINY, fg_text())
+                            .medium()
+                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| s.diff_open_file_of_all(index),
+            )
     }
 
     fn number(&self, n: Option<u32>, bg: Color, height: f32) -> El {
@@ -769,12 +943,7 @@ impl Ctx<'_> {
                     .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
                     .padding(edges(4.0, 0.0, 0.0, 0.0)),
             )
-            .child(self.code(
-                &line.text,
-                chunks,
-                (self.width - text_x - 8.0).max(20.0),
-                line.kind,
-            ));
+            .child(self.code(line_index, chunks, (self.width - text_x - 8.0).max(20.0)));
         if line.kind != LineKind::Meta
             && let Some(add) = self.add_button(index, line_index, 1.0)
         {
@@ -825,12 +994,7 @@ impl Ctx<'_> {
                     )
                     .clip()
                     .padding(edges(8.0, 0.0, 0.0, 0.0))
-                    .child(self.code(
-                        &line.text,
-                        chunks,
-                        (w - self.gutter - 12.0).max(20.0),
-                        line.kind,
-                    )),
+                    .child(self.code(i, chunks, (w - self.gutter - 12.0).max(20.0))),
             )
     }
 
@@ -1190,7 +1354,6 @@ pub(in crate::view) fn embedded_rows(
         state,
         diff,
         width,
-        lang: file_lang(&diff.path),
         char_w,
         gutter,
         cols,
@@ -1202,16 +1365,29 @@ pub(in crate::view) fn embedded_rows(
     let mut canvas = col()
         .size(Size::Fixed(width), Size::Fixed(diff.content_h()))
         .clip();
-    for index in diff.window(top, height) {
-        let y = diff.row_top(index);
+    let window = diff.window(top, height);
+    let (code_rows, other_rows): (Vec<usize>, Vec<usize>) = window
+        .clone()
+        .partition(|&index| matches!(diff.rows[index], DiffRow::Line(_) | DiffRow::Pair(..)));
+    for index in code_rows {
         let el = match diff.rows[index] {
-            DiffRow::Hunk(h) => ctx.hunk_row(h),
             DiffRow::Line(i) => ctx.inline_row(index, i),
             DiffRow::Pair(a, b) => ctx.split_row(index, a, b),
-            DiffRow::Fold(start, end) => ctx.fold_row(start, end),
-            DiffRow::Note(_) | DiffRow::Draft => continue,
+            _ => continue,
         };
-        canvas = canvas.child(el.absolute(0.0, y));
+        canvas = canvas.child(el.absolute(0.0, diff.row_top(index)));
+    }
+    for lane in ctx.lanes(window, 0.0, diff.content_h()) {
+        canvas = canvas.child(lane);
+    }
+    for index in other_rows {
+        let el = match diff.rows[index] {
+            DiffRow::Hunk(h) => ctx.hunk_row(h),
+            DiffRow::Fold(start, end) => ctx.fold_row(start, end),
+            DiffRow::File(f) => ctx.file_row(f),
+            _ => continue,
+        };
+        canvas = canvas.child(el.absolute(0.0, diff.row_top(index)));
     }
     canvas
 }

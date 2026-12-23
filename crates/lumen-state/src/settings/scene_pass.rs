@@ -12,12 +12,14 @@ impl State {
             RemoteHost {
                 label: "Build machine".to_owned(),
                 host: "build.internal".to_owned(),
-                port: 2222,
+                port: Some(2222),
+                ..RemoteHost::default()
             },
             RemoteHost {
                 label: "Staging server in the Seoul data centre with a very long label".to_owned(),
                 host: "10.20.30.40".to_owned(),
-                port: 2200,
+                port: Some(2200),
+                ..RemoteHost::default()
             },
         ];
         self.show_settings_pane(SettingsPane::Remote);

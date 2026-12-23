@@ -28,7 +28,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     let mut rows = vec![
         settings_group_marker_desc(
             "settings_a.remote.account_title",
-            "settings_a.remote.account_desc",
+            "visual_fix.remote.account_desc",
         ),
         anchored(
             state,
@@ -37,7 +37,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             settings_action_row(
                 cols,
                 "settings_a.bot_new.host_this",
-                &tr("settings_a.remote.on_this_pc"),
+                "",
                 vec![action_button(
                     state,
                     kp,
@@ -47,10 +47,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 )],
             ),
         ),
-        settings_group_marker_desc(
-            "Saved hosts",
-            "Hosts running lumen remote that you can connect to.",
-        ),
+        settings_group_marker_desc("Saved hosts", "terminal_browser.ssh.hosts_desc"),
     ];
     if hosts.is_empty() {
         rows.push(anchored(
@@ -70,6 +67,14 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             &host.label,
             &host.ssh_command(),
             vec![
+                named_button(
+                    state,
+                    kp,
+                    &format!("remote.edit.{index}"),
+                    "terminal_browser.ssh.edit",
+                    format!("{} {}", tr("terminal_browser.ssh.edit"), host.label),
+                    move |s| s.settings_remote_edit(index),
+                ),
                 named_button(
                     state,
                     kp,
@@ -106,7 +111,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         settings_action_row(
             cols,
             "Import from SSH config",
-            "Save every named host from your SSH config, with its address and port.",
+            "terminal_browser.ssh.import_desc",
             vec![action_button(state, kp, "remote.ssh_sync", "Import", |s| {
                 s.settings_remote_import_ssh_config()
             })],
@@ -227,7 +232,7 @@ fn session_rows(
         settings_action_row(cols, "Session", &status, status_controls)
     };
     rows.push(status_row.key(format!("{kp}settings.remote.status.{index}")));
-    if session.status == RemoteStatus::Connected {
+    if session.status == RemoteStatus::Connected && session.shell {
         rows.push(forward_row(state, cols, kp, index, session));
         if !session.workspaces.is_empty() {
             rows.push(settings_group_marker(&crate::view::i18n::tr_args(
@@ -456,23 +461,30 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         return None;
     }
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 384.0_f32.min(height - 32.0).max(220.0);
+    let panel_h = 480.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
+    let editing = state.remote_hosts_ui().editing().is_some();
+    let title = tr(if editing {
+        "terminal_browser.ssh.edit_title"
+    } else {
+        "Add host"
+    });
+    let submit = tr(if editing { "Save" } else { "Add" });
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(tr("Add host"), FS_LG, fg_text())
+            El::text(title.clone(), FS_LG, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(22.0)),
         );
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
         let mut col_el = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(84.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(72.0))
             .gap(4.0)
             .child(
                 El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
@@ -496,7 +508,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(20.0, 0.0))
-        .gap(6.0)
+        .gap(4.0)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,
@@ -507,13 +519,31 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             &tr("Address"),
             SettingsField::RemoteHost,
             "build.internal",
-            &tr("Host name or IP address of the machine running lumen remote."),
+            &tr("terminal_browser.ssh.address_desc"),
         ))
         .child(field_col(
             &tr("Port"),
             SettingsField::RemotePort,
-            &DEFAULT_REMOTE_PORT.to_string(),
-            &format!("{} {DEFAULT_REMOTE_PORT}.", tr("Empty uses")),
+            "22",
+            &crate::view::i18n::tr_args(
+                "terminal_browser.ssh.port_desc",
+                &[(
+                    "port",
+                    crate::state::i18n::Arg::Str(&DEFAULT_REMOTE_PORT.to_string()),
+                )],
+            ),
+        ))
+        .child(field_col(
+            &tr("terminal_browser.ssh.identity"),
+            SettingsField::RemoteIdentity,
+            "~/.ssh/id_ed25519",
+            &tr("terminal_browser.ssh.identity_desc"),
+        ))
+        .child(field_col(
+            &tr("terminal_browser.ssh.jump"),
+            SettingsField::RemoteJump,
+            "user@bastion",
+            &tr("terminal_browser.ssh.jump_desc"),
         ));
     let footer = row()
         .size(Size::Fixed(panel_w), Size::Fixed(48.0))
@@ -534,7 +564,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .child(text_button(
             state,
             "settings.remote.dialog.add",
-            &tr("Add"),
+            &submit,
             TextButtonTone::Primary,
             13.0,
             32.0,

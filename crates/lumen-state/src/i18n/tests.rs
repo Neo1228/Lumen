@@ -2,6 +2,20 @@ use super::*;
 use crate::Lang;
 
 #[test]
+fn settings_references_name_their_pane_and_skip_system_settings() {
+    use crate::settings::SettingsPane;
+    assert_eq!(
+        referenced_pane("connect it under Settings > Integrations, or set a key"),
+        Some(SettingsPane::Integrations)
+    );
+    assert_eq!(
+        referenced_pane("System Settings > Privacy & security"),
+        None
+    );
+    assert_eq!(referenced_pane("Settings are saved"), None);
+}
+
+#[test]
 fn catalog_is_sorted_unique_and_complete() {
     let mut previous = "";
     for message in catalog() {

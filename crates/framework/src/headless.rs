@@ -298,7 +298,7 @@ const HEADLESS_TICK_MAX_ITERS: u32 = 192;
 /// finishes by itself lands long before this, even on a saturated machine; it only bounds a
 /// hung worker so deterministic tooling cannot hang with it (the budget bounds a stuck
 /// background worker, not normal work).
-const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(2);
+const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(20);
 
 /// Pump `on_tick`/`busy` in headless mode until async state work settles.
 ///

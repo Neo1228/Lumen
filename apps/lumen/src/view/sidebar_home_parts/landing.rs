@@ -143,20 +143,11 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
         ))
 }
 
-/// The product mark on its rounded tile (the `assets/lumen-mark.svg` shapes at 80 px).
+/// The product mark (`assets/lumen-logo.svg`) on its light tile, as on the app icon.
 fn logo_tile() -> El {
-    let tile = Color::rgb(0x16, 0x10, 0x30); // token-ignore: logo art
-    let beam_v = Color::rgb(0xf4, 0xfc, 0xff); // token-ignore: logo art
-    let beam_h = Color::rgb(0x8a, 0xe4, 0xff); // token-ignore: logo art
-    let spark = Color::rgb(0x46, 0xcf, 0xff); // token-ignore: logo art
-    // The 64-unit mark scaled by 1.25 and snapped to whole pixels.
-    let bar = |x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Color| {
-        row()
-            .size(Size::Fixed(w), Size::Fixed(h))
-            .radius(radius)
-            .fill(fill)
-            .absolute(x, y)
-    };
+    const MARK: &str = include_str!("../../../../../assets/lumen-logo.svg");
+    let tile = Color::rgb(0xfa, 0xfa, 0xfa); // token-ignore: logo art
+    let ink = Color::rgb(0x30, 0x30, 0x30); // token-ignore: logo art
     row()
         .key("home.landing.logo")
         .role("img")
@@ -165,9 +156,8 @@ fn logo_tile() -> El {
         .radius(RADIUS_2XL)
         .fill(tile)
         .border(divider(), 1.0)
-        .child(bar(16.0, 21.0, 12.0, 38.0, 6.0, beam_v))
-        .child(bar(16.0, 48.0, 33.0, 12.0, 6.0, beam_h))
-        .child(bar(55.0, 50.0, 8.0, 8.0, 2.0, spark))
+        .center()
+        .child(El::icon(MARK, (LOGO * 0.72).round(), ink))
 }
 
 fn git_banner(width: f32) -> (f32, El) {

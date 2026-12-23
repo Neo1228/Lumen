@@ -11,7 +11,7 @@ use lumen_core::testutil::TestDir;
 use super::*;
 #[cfg(unix)]
 use crate::settings::SettingsField;
-use crate::settings::valid_host;
+use crate::settings::{valid_host, valid_identity_file, valid_jump_host};
 
 #[cfg(unix)]
 const FAKE_SSH: &str = r#"#!/bin/sh
@@ -125,27 +125,109 @@ impl Fake {
     }
 }
 
+fn host(name: &str, port: u16) -> RemoteHost {
+    RemoteHost {
+        label: name.to_owned(),
+        host: name.to_owned(),
+        port: Some(port),
+        ..RemoteHost::default()
+    }
+}
+
+#[test]
+fn unset_fields_are_left_to_ssh_and_set_ones_are_passed() {
+    let control = Path::new("/data/ssh");
+    let bare = RemoteHost {
+        label: "build".to_owned(),
+        host: "build".to_owned(),
+        ..RemoteHost::default()
+    };
+    let joined = stdio_args(&bare, control).join(" ");
+    assert!(
+        joined.ends_with("-T -- build lumen remote --stdio"),
+        "{joined}"
+    );
+    assert!(!joined.contains(" -p "), "{joined}");
+    assert_eq!(bare.ssh_command(), "ssh build");
+
+    let full = RemoteHost {
+        identity_file: "~/.ssh/work key".to_owned(),
+        jump_host: "me@bastion:22".to_owned(),
+        ..bare
+    };
+    for args in [
+        stdio_args(&full, control),
+        terminal_args(&full, control, None),
+        forward_args(&full, control, 41000, 7341),
+    ] {
+        let joined = args.join(" ");
+        assert!(
+            joined.contains("-i ~/.ssh/work key -J me@bastion:22 -- build"),
+            "{joined}"
+        );
+    }
+    assert_eq!(
+        full.ssh_command(),
+        "ssh -i ~/'.ssh/work key' -J me@bastion:22 build"
+    );
+    assert!(!valid_jump_host("-oProxyCommand=x"));
+    assert!(!valid_jump_host("a,b c"));
+    assert!(!valid_identity_file("-oProxyCommand=x"));
+}
+
+#[cfg(unix)]
+#[test]
+fn editing_a_saved_host_replaces_it_and_closes_its_session() {
+    let fake = Fake::new("edit");
+    let ws = fake.dir.join("ws");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    assert!(
+        state
+            .remote_session(0)
+            .is_some_and(RemoteSession::connected)
+    );
+
+    state.settings_remote_edit(0);
+    state.settings_set_text(SettingsField::RemotePort, "");
+    state.settings_set_text(SettingsField::RemoteJump, "bastion");
+    state.settings_remote_add();
+    assert_eq!(state.remote_hosts().len(), 1);
+    assert_eq!(
+        state.remote_hosts()[0].ssh_command(),
+        "ssh -J bastion build.internal"
+    );
+    assert!(state.remote_session(0).is_none());
+    assert_eq!(state.remote_hosts_ui().editing(), None);
+}
+
 #[test]
 fn a_saved_host_can_carry_its_own_login() {
     let control = Path::new("/data/ssh");
-    // `user@host` replaces the default `lumen` account; a bare host keeps it.
+    // `user@host` picks the account; a bare host leaves it to ssh.
     assert!(valid_host("deploy@build.internal"));
     assert!(!valid_host("-oProxyCommand=x@host"));
     assert!(!valid_host("bad user@host"));
     assert!(!valid_host("@host"));
     assert!(!valid_host("a@b@c"));
-    let stdio = stdio_args("deploy@build.internal", 2222, control).join(" ");
+    let stdio = stdio_args(&host("deploy@build.internal", 2222), control).join(" ");
     assert!(
         stdio.contains("-T -p 2222 -- deploy@build.internal lumen remote --stdio"),
         "{stdio}"
     );
-    let terminal = terminal_args("deploy@build.internal", 22, control, None).join(" ");
+    let terminal = terminal_args(&host("deploy@build.internal", 22), control, None).join(" ");
     assert!(
-        terminal.contains("-tt -p 22 deploy@build.internal"),
+        terminal.contains("-tt -p 22 -- deploy@build.internal"),
         "{terminal}"
     );
-    let forward = forward_args("deploy@build.internal", 22, control, 41000, 7341).join(" ");
-    assert!(forward.contains("-p 22 deploy@build.internal"), "{forward}");
+    let forward = forward_args(&host("deploy@build.internal", 22), control, 41000, 7341).join(" ");
+    assert!(
+        forward.contains("-p 22 -- deploy@build.internal"),
+        "{forward}"
+    );
     assert!(!forward.contains("lumen@"), "{forward}");
     // Errors name the address and the account that was refused.
     let denied = classify_ssh_error("Permission denied (publickey)", "deploy@build.internal");
@@ -165,7 +247,8 @@ fn a_saved_host_can_carry_its_own_login() {
     let saved = RemoteHost {
         label: "Build".to_owned(),
         host: "deploy@build.internal".to_owned(),
-        port: 2200,
+        port: Some(2200),
+        ..RemoteHost::default()
     };
     assert_eq!(saved.ssh_command(), "ssh -p 2200 deploy@build.internal");
 }
@@ -173,7 +256,7 @@ fn a_saved_host_can_carry_its_own_login() {
 #[test]
 fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     let control = Path::new("/data/ssh");
-    let stdio = stdio_args("build.internal", 2222, control);
+    let stdio = stdio_args(&host("build.internal", 2222), control);
     let joined = stdio.join(" ");
     assert!(joined.contains("ControlMaster=auto"), "{joined}");
     assert!(
@@ -182,7 +265,7 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     );
     assert!(joined.contains("ControlPersist=600"), "{joined}");
     assert!(
-        joined.contains("-T -p 2222 -- lumen@build.internal lumen remote --stdio"),
+        joined.contains("-T -p 2222 -- build.internal lumen remote --stdio"),
         "{joined}"
     );
     assert!(!joined.contains("StrictHostKeyChecking"), "{joined}");
@@ -193,9 +276,10 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
         "host key / password prompts stay with ssh"
     );
 
-    let terminal = terminal_args("build.internal", 2222, control, Some("/srv/app")).join(" ");
+    let terminal =
+        terminal_args(&host("build.internal", 2222), control, Some("/srv/app")).join(" ");
     assert!(
-        terminal.contains("-tt -p 2222 lumen@build.internal"),
+        terminal.contains("-tt -p 2222 -- build.internal"),
         "{terminal}"
     );
     assert!(terminal.contains("cd '/srv/app' && exec"), "{terminal}");
@@ -203,8 +287,7 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     assert!(!terminal.contains("StrictHostKeyChecking"), "{terminal}");
 
     let forward = forward_args(
-        "build.internal",
-        2222,
+        &host("build.internal", 2222),
         control,
         41000,
         REMOTE_COMPANION_PORT,
@@ -216,10 +299,7 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
         forward.contains("-L 127.0.0.1:41000:127.0.0.1:7341"),
         "{forward}"
     );
-    assert!(
-        forward.contains("-p 2222 lumen@build.internal"),
-        "{forward}"
-    );
+    assert!(forward.contains("-p 2222 -- build.internal"), "{forward}");
     assert!(!forward.contains("StrictHostKeyChecking"), "{forward}");
 
     assert_eq!(shell_quote("it's here"), "'it'\\''s here'");
@@ -247,7 +327,7 @@ fn host_key_and_remote_errors_map_to_actionable_messages() {
         "{failed}"
     );
     let denied = classify_ssh_error(
-        "lumen@build.internal: Permission denied (publickey).",
+        "build.internal: Permission denied (publickey).",
         "build.internal",
     );
     assert!(denied.contains("authentication failed"), "{denied}");
@@ -347,7 +427,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     let calls = fake.calls();
     assert!(calls.contains("ControlMaster=auto"), "{calls}");
     assert!(
-        calls.contains("lumen@build.internal lumen remote --stdio"),
+        calls.contains("build.internal lumen remote --stdio"),
         "{calls}"
     );
     assert!(!calls.contains("StrictHostKeyChecking"), "{calls}");
@@ -423,12 +503,14 @@ fn removing_a_saved_host_drops_and_shifts_runtime_sessions() {
     let first = RemoteHost {
         label: "first".into(),
         host: "a.internal".into(),
-        port: 22,
+        port: Some(22),
+        ..RemoteHost::default()
     };
     let second = RemoteHost {
         label: "second".into(),
         host: "b.internal".into(),
-        port: 22,
+        port: Some(22),
+        ..RemoteHost::default()
     };
     let mut ui = RemoteHostsUi::default();
     let _ = ui.slot(0, &first, "ssh");

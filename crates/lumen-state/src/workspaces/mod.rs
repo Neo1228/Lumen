@@ -97,6 +97,7 @@ pub(crate) struct NavState {
     pub(crate) new_tab: new_tab::NewTabState,
     /// The last sampled resource snapshot of the status bar's resource popover.
     pub(crate) resources: crate::status_bar::ResourceSnapshot,
+    pub(crate) resource_usage: crate::status_bar::ResourceUsage,
 }
 
 impl NavState {
@@ -120,6 +121,7 @@ impl NavState {
             board: board::BoardState::default(),
             new_tab: new_tab::NewTabState::default(),
             resources: crate::status_bar::ResourceSnapshot::default(),
+            resource_usage: crate::status_bar::ResourceUsage::default(),
         }
     }
 }

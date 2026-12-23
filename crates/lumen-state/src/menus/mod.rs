@@ -157,6 +157,10 @@ pub enum MenuAction {
     RemoveWorkspace(String),
     /// Delete the worktree and every worktree nested below it, children first.
     RemoveWorkspaceNested(String),
+    /// Batch actions on the multi-selected workspaces.
+    SetSelectionStatus(String),
+    RemoveSelection,
+    ClearSelection,
     /// Nest the worktree at `path` under `parent`, or clear its parent with `None`.
     SetWorkspaceParent {
         path: String,
@@ -241,6 +245,7 @@ pub enum EditorMenuAction {
     Format,
     Find,
     GoToDefinition,
+    CopyRemoteUrl,
     CommandPalette,
 }
 
@@ -307,6 +312,7 @@ impl State {
             EditorMenuAction::Format => self.format_editor_buffer(),
             EditorMenuAction::Find => self.open_editor_bar(crate::editor::BarKind::Find),
             EditorMenuAction::GoToDefinition => self.lsp_definition(),
+            EditorMenuAction::CopyRemoteUrl => self.copy_remote_line_url(),
             EditorMenuAction::CommandPalette => self.set_picker(crate::types::PickerKind::Commands),
         }
     }
@@ -567,6 +573,9 @@ impl State {
             MenuAction::RemoveWorkspaceNested(path) => {
                 self.open_confirm_delete_workspace_nested(&path);
             }
+            MenuAction::SetSelectionStatus(status) => self.set_selection_status(&status),
+            MenuAction::RemoveSelection => self.remove_selected_workspaces(),
+            MenuAction::ClearSelection => self.clear_workspace_selection(),
             MenuAction::SetWorkspaceParent { path, parent } => {
                 self.set_workspace_parent(&path, parent.as_deref());
             }

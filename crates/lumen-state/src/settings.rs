@@ -23,9 +23,11 @@ mod window_chrome;
 mod workflow;
 
 pub use experimental::{
-    DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
+    DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, RemoteHost, valid_host,
 };
-pub(crate) use experimental::{host_address, host_login, ssh_target};
+pub(crate) use experimental::{host_address, host_login};
+#[cfg(test)]
+pub(crate) use experimental::{valid_identity_file, valid_jump_host};
 pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
@@ -102,7 +104,15 @@ impl State {
 
     pub(super) fn ensure_valid_model(&mut self) {
         let found = self.providers.find(&self.provider, &self.model).is_some();
-        if !found {
+        // A saved provider that is not answering right now (a local server that is off, a CLI
+        // that was removed) stays the choice; only an empty one or a retired model id moves.
+        let movable = self.provider.is_empty()
+            || self
+                .providers
+                .models()
+                .iter()
+                .any(|spec| spec.provider == self.provider);
+        if !found && movable {
             let fallback = self
                 .providers
                 .default_model()
@@ -127,6 +137,9 @@ impl State {
     }
 
     pub fn filtered_models(&self) -> Vec<lumen_provider::ModelSpec> {
+        if !self.has_connection() {
+            return Vec::new();
+        }
         let query = self.picker_query.trim().to_lowercase();
         self.providers
             .models()

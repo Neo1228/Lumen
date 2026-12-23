@@ -734,7 +734,7 @@ pub(in crate::view) fn settings_header(
     let sep_w = 22.0;
     let current = sub_title.clone().unwrap_or_else(|| title.clone());
     let parent_w = if sub_title.is_some() {
-        text_width_px(&title, FS_BODY, false) + 12.0 + sep_w
+        text_width_px(&title, FS_BODY, false) + 1.0 + sep_w
     } else {
         0.0
     };
@@ -757,11 +757,7 @@ pub(in crate::view) fn settings_header(
         bar = bar
             .child(
                 crate::view::widgets::press::Pressable::new(key, title.clone())
-                    .rest(if hovered {
-                        crate::view::widgets::ghost_hover_fill()
-                    } else {
-                        Color::TRANSPARENT
-                    })
+                    .rest(Color::TRANSPARENT)
                     .build(
                         row()
                             .size(
@@ -770,7 +766,7 @@ pub(in crate::view) fn settings_header(
                                         &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
                                         FS_BODY,
                                         false,
-                                    ) + 13.0,
+                                    ) + 1.0,
                                 ),
                                 Size::Fixed(24.0),
                             )

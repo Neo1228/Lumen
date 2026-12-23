@@ -253,6 +253,8 @@ pub struct ScmDepth {
     pub(crate) branches: Vec<BranchInfo>,
     pub(crate) branches_load: HistoryLoad,
     pub(crate) branch_edit: Option<BranchEdit>,
+    /// The commit a branch being created starts at; `HEAD` when `None`.
+    pub(crate) branch_start: Option<String>,
     pub(crate) confirm: Option<DepthConfirm>,
     pub(crate) pr: Option<PrDialog>,
     pub(crate) recovery: Option<Recovery>,

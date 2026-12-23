@@ -45,7 +45,7 @@ pub(in crate::view) fn overlay(state: &State, form: &SshForm, width: f32, height
             "ssh.add.port",
             &tr("terminal_browser.ssh.port"),
             &form.port,
-            &crate::state::DEFAULT_REMOTE_PORT.to_string(),
+            "22",
             INNER,
             |s, text| s.ssh_add_set(SshField::Port, text),
             |s| s.ssh_add_submit(),

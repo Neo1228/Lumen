@@ -468,11 +468,21 @@ pub(super) fn audit_runtime(
         if let Some(clip) = text.clip {
             let visible = intersection(text.rect, clip);
             let visible_w = visible.map_or(0.0, |r| r.w);
+            // A line inside a sideways scroller is read by scrolling, not cut off, as long as
+            // the scroll range reaches its end.
+            let scrollable = scene.scrolls.iter().any(|region| {
+                region.overflows()
+                    && region.layer == text.layer
+                    && inside(clip, region.visible(), 0.5)
+                    && text.rect.x + shaped_w
+                        <= region.port.x - region.offset_x + region.content_width + 1.0
+            });
             if !text.wrap
                 && clip.w + 1.0 < text.rect.w
                 && visible_w > 0.5
                 && shaped_w > visible_w + 1.0
                 && !text.ellipsis
+                && !scrollable
             {
                 push(
                     "text-clipped",

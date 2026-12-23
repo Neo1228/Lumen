@@ -49,6 +49,7 @@ impl State {
         let request = ScmReadRequest {
             cwd: self.cwd.clone(),
             base_pick: self.scm.base_pick.clone(),
+            compare_upstream: self.settings_ui().workflow().compare_against_upstream,
             load_notes: (!self.scm.notes.is_loaded()).then(|| self.data_dir.clone()),
             timeout: self.shell_timeout,
         };

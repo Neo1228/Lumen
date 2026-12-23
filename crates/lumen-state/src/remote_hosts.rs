@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::State;
-use crate::settings::{RemoteHost, host_address, host_login, ssh_target};
+use crate::settings::{RemoteHost, host_address, host_login};
 use crate::status::StatusMessage;
 
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
@@ -121,7 +121,7 @@ pub(crate) fn control_options(control_dir: &Path) -> Vec<String> {
 
 /// `ssh` arguments for the stdio session (`lumen remote --stdio` on the remote host).
 #[must_use]
-pub(crate) fn stdio_args(host: &str, port: u16, control_dir: &Path) -> Vec<String> {
+pub(crate) fn stdio_args(host: &RemoteHost, control_dir: &Path) -> Vec<String> {
     let mut args = control_options(control_dir);
     // A dead network is noticed within seconds instead of at the request timeout. Prompts stay
     // with ssh (agent, askpass, host key): no `BatchMode`.
@@ -129,12 +129,11 @@ pub(crate) fn stdio_args(host: &str, port: u16, control_dir: &Path) -> Vec<Strin
         args.push("-o".to_owned());
         args.push(option.to_owned());
     }
+    args.push("-T".to_owned());
+    args.extend(host.ssh_options());
     args.extend([
-        "-T".to_owned(),
-        "-p".to_owned(),
-        port.to_string(),
         "--".to_owned(),
-        ssh_target(host),
+        host.host.clone(),
         "lumen".to_owned(),
         "remote".to_owned(),
         "--stdio".to_owned(),
@@ -142,22 +141,18 @@ pub(crate) fn stdio_args(host: &str, port: u16, control_dir: &Path) -> Vec<Strin
     args
 }
 
-/// `ssh` arguments for an interactive shell in a pty (the remote terminal tab), optionally
-/// starting inside `workspace`.
+/// `ssh` arguments for an interactive session in a pty (the remote terminal tab), optionally
+/// starting a shell inside `workspace`. Without one the server picks what runs.
 #[must_use]
 pub(crate) fn terminal_args(
-    host: &str,
-    port: u16,
+    host: &RemoteHost,
     control_dir: &Path,
     workspace: Option<&str>,
 ) -> Vec<String> {
     let mut args = control_options(control_dir);
-    args.extend([
-        "-tt".to_owned(),
-        "-p".to_owned(),
-        port.to_string(),
-        ssh_target(host),
-    ]);
+    args.push("-tt".to_owned());
+    args.extend(host.ssh_options());
+    args.extend(["--".to_owned(), host.host.clone()]);
     if let Some(workspace) = workspace.filter(|path| !path.trim().is_empty()) {
         args.push(format!(
             "cd {} && exec \"${{SHELL:-sh}}\" -l",
@@ -171,8 +166,7 @@ pub(crate) fn terminal_args(
 /// remote loopback (such as the companion web app) through a local port.
 #[must_use]
 pub(crate) fn forward_args(
-    host: &str,
-    port: u16,
+    host: &RemoteHost,
     control_dir: &Path,
     local_port: u16,
     remote_port: u16,
@@ -184,10 +178,9 @@ pub(crate) fn forward_args(
         "ExitOnForwardFailure=yes".to_owned(),
         "-L".to_owned(),
         format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}"),
-        "-p".to_owned(),
-        port.to_string(),
-        ssh_target(host),
     ]);
+    args.extend(host.ssh_options());
+    args.extend(["--".to_owned(), host.host.clone()]);
     args
 }
 
@@ -201,7 +194,7 @@ pub(crate) fn shell_quote(value: &str) -> String {
 #[must_use]
 pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
     let text = stderr.trim();
-    let target = ssh_target(host);
+    let target = host;
     let login = host_login(host);
     let host = host_address(host);
     if text.contains("Host key verification failed") {
@@ -215,10 +208,13 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
             &[("host", &host)],
         )
     } else if text.contains("Permission denied") {
-        crate::i18n::tr_with(
-            "korean.msg.ssh_authentication_failed_for_allow_your",
-            &[("host", &host), ("login", &login)],
-        )
+        match login {
+            Some(login) => crate::i18n::tr_with(
+                "korean.msg.ssh_authentication_failed_for_allow_your",
+                &[("host", &host), ("login", &login)],
+            ),
+            None => crate::i18n::tr_with("terminal_browser.ssh.err_auth", &[("host", &host)]),
+        }
     } else if text.contains("Connection refused") {
         crate::i18n::tr_with(
             "korean.msg.ssh_connection_refused_by_check_the_host",
@@ -444,9 +440,12 @@ impl Drop for StdioTransport {
 /// Runtime state of one saved host.
 #[derive(Debug)]
 pub struct RemoteSession {
+    /// The saved entry this session was made from.
+    config: RemoteHost,
+    /// False for the server built into `lumen remote`, which has no shell or port forwarding.
+    pub shell: bool,
     pub host: String,
     pub label: String,
-    pub port: u16,
     pub status: RemoteStatus,
     pub error: Option<String>,
     pub version: String,
@@ -478,9 +477,10 @@ pub struct RemoteSession {
 impl RemoteSession {
     fn new(host: &RemoteHost, program: &str, generation: u64) -> Self {
         Self {
+            config: host.clone(),
+            shell: true,
             host: host.host.clone(),
             label: host.label.clone(),
-            port: host.port,
             status: RemoteStatus::Disconnected,
             error: None,
             version: String::new(),
@@ -534,6 +534,7 @@ pub struct RemoteHostsUi {
     ssh_bin: Option<PathBuf>,
     /// Source of session generations.
     next_generation: u64,
+    editing: Option<usize>,
 }
 
 impl RemoteHostsUi {
@@ -574,6 +575,23 @@ impl RemoteHostsUi {
         }
     }
 
+    /// The saved host the open host dialog edits; `None` when it adds one.
+    #[must_use]
+    pub fn editing(&self) -> Option<usize> {
+        self.editing
+    }
+
+    pub(crate) fn set_editing(&mut self, index: Option<usize>) {
+        self.editing = index;
+    }
+
+    /// Close and drop the session at `index` without moving the later ones.
+    pub(crate) fn reset(&mut self, index: usize) {
+        if let Some(mut session) = self.sessions.get_mut(index).and_then(Option::take) {
+            session.disconnect();
+        }
+    }
+
     /// Forget the runtime session at `index` and close its connection/forward; later hosts
     /// shift down with their saved list entries so no session is shown under another host.
     pub(crate) fn remove(&mut self, index: usize) {
@@ -589,9 +607,13 @@ impl RemoteHostsUi {
         if self.sessions.len() <= index {
             self.sessions.resize_with(index + 1, || None);
         }
-        let same = self.sessions[index]
-            .as_ref()
-            .is_some_and(|session| session.host == host.host && session.port == host.port);
+        let same = self.sessions[index].as_ref().is_some_and(|session| {
+            session.config
+                == RemoteHost {
+                    label: session.config.label.clone(),
+                    ..host.clone()
+                }
+        });
         if !same {
             self.next_generation += 1;
             let generation = self.next_generation;
@@ -607,6 +629,7 @@ impl RemoteHostsUi {
 
 /// Facts from a successful `hello` / `list_workspaces` exchange, applied to the session.
 struct RemoteOpened {
+    shell: bool,
     version: String,
     hostname: String,
     workspace: Option<String>,
@@ -646,6 +669,7 @@ impl RemoteWorker {
             .ok();
         let text = |key: &str| hello.get(key).and_then(Value::as_str);
         self.opened = Some(RemoteOpened {
+            shell: hello.get("shell").and_then(Value::as_bool) != Some(false),
             version: text("version").unwrap_or("").to_owned(),
             hostname: text("hostname").unwrap_or("").to_owned(),
             workspace: text("workspace").map(str::to_owned),
@@ -874,7 +898,7 @@ impl State {
         }
         let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
-        let args = stdio_args(&host.host, host.port, &control_dir);
+        let args = stdio_args(&host, &control_dir);
         let session = self.settings_ui.remote.slot(index, &host, &program);
         if session.busy {
             return;
@@ -944,6 +968,7 @@ impl State {
         session.busy = false;
         session.transport = worker.transport;
         if let Some(opened) = worker.opened {
+            session.shell = opened.shell;
             session.version = opened.version;
             session.hostname = opened.hostname;
             session.workspace = opened.workspace;
@@ -1039,10 +1064,12 @@ impl State {
         };
         let program = self.settings_ui.remote.program();
         let control_dir = self.ssh_control_dir();
+        // The built-in server runs its own prompt and refuses shell commands.
         let workspace = self
             .remote_session(index)
+            .filter(|session| session.shell)
             .and_then(|session| session.workspace.clone());
-        let args = terminal_args(&host.host, host.port, &control_dir, workspace.as_deref());
+        let args = terminal_args(&host, &control_dir, workspace.as_deref());
         let title = format!("{} — {}", host.label, host.host);
         if let Err(err) = self.open_terminal_program(&program, &args, &[], &title) {
             self.status = StatusMessage::error(err);
@@ -1200,13 +1227,7 @@ impl State {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
             return;
         };
-        let args = forward_args(
-            &host.host,
-            host.port,
-            &control_dir,
-            local_port,
-            REMOTE_COMPANION_PORT,
-        );
+        let args = forward_args(&host, &control_dir, local_port, REMOTE_COMPANION_PORT);
         let child = match Command::new(&program)
             .args(&args)
             .stdin(Stdio::null())
@@ -1258,14 +1279,18 @@ impl State {
     /// Copy the forwarded address or the remote workspace path for host `index`.
     /// Focus the Add host fields from the Remote account section.
     pub fn settings_remote_focus_add(&mut self) {
+        self.settings_ui.remote.set_editing(None);
         self.edit_pane_prefs(|p| p.remote_dialog_open = true);
         self.settings_set_text(crate::SettingsField::RemoteHost, "");
         self.settings_set_text(crate::SettingsField::RemoteLabel, "");
         self.settings_set_text(crate::SettingsField::RemotePort, "");
+        self.settings_set_text(crate::SettingsField::RemoteIdentity, "");
+        self.settings_set_text(crate::SettingsField::RemoteJump, "");
         self.settings_focus_field(crate::SettingsField::RemoteHost);
     }
 
     pub fn settings_remote_dialog_close(&mut self) {
+        self.settings_ui.remote.set_editing(None);
         self.edit_pane_prefs(|p| p.remote_dialog_open = false);
         self.settings_blur();
     }

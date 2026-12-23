@@ -104,4 +104,10 @@ fn chrome_elements_open_no_menu_and_project_headers_open_their_own() {
     }
     state.handle_context(50.0, 50.0, Some("rail.more".to_owned()));
     assert!(state.input().context_menu.is_some());
+    let settings = state
+        .context_menu_entries("rail.more")
+        .into_iter()
+        .filter(|row| row.action == crate::menus::MenuAction::OpenSettings)
+        .count();
+    assert_eq!(settings, 1);
 }

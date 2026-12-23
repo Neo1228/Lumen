@@ -330,6 +330,9 @@ impl State {
         cached_tokens: u64,
         cost_usd: f64,
     ) {
+        if !self.pane_prefs().usage_analytics {
+            return;
+        }
         if input_tokens == 0
             && output_tokens == 0
             && cached_tokens == 0

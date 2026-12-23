@@ -8,7 +8,7 @@ use crate::state::i18n::Arg;
 use crate::state::{
     OrchestrationDecider as Decider, OrchestrationPermission as Permission,
     OrchestrationPermissionStatus as PermissionStatus, OrchestrationRunState as RunState,
-    OrchestrationTask as Task, OrchestrationTaskState as TaskState,
+    OrchestrationTask as Task, OrchestrationTaskState as TaskState, localized_error,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -93,7 +93,8 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
     );
     let detail = task
         .error
-        .clone()
+        .as_deref()
+        .map(localized_error)
         .or_else(|| task.summary.clone())
         .or_else(|| task.gate_output.clone())
         .unwrap_or_default();

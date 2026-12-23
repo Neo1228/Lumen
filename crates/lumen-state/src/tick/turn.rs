@@ -274,7 +274,8 @@ impl State {
             "state.msg.error_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(error, 60)))),
+                // Localized before shortening: a cut message matches no template.
+                crate::i18n::Arg::Str(&shorten(&crate::error_text::localize(error), 60)),
             )],
         ));
     }

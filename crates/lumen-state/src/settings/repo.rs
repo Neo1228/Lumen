@@ -130,6 +130,7 @@ impl State {
             setup_timeout_seconds: timeout,
             include_globs: globs,
             sparse_presets: existing.sparse_presets,
+            archive_script: existing.archive_script,
         };
         match repo_config::save(&root, &settings) {
             Ok(()) => {

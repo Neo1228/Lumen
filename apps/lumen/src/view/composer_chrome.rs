@@ -340,6 +340,35 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     ))
 }
 
+/// The model pill's place with nothing connected: one button that opens the connect step.
+pub(super) fn connect_pill(state: &State, max_w: f32) -> El {
+    let label = fit_text(
+        &tr("onboarding.provider.title"),
+        FS_SMALL,
+        (max_w - 2.0 * PILL_INSET_PX).max(24.0),
+        true,
+    );
+    let width = (text_width_px(&label, FS_SMALL, true).ceil() + 1.0 + 2.0 * PILL_INSET_PX)
+        .min(max_w.max(40.0));
+    row()
+        .key("ctrl.model")
+        .role("button")
+        .label(tr("onboarding.provider.title"))
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(PILL_H_PX))
+        .fill(if is_hovered(state, "ctrl.model") {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .border(composer_border(), 1.0)
+        .radius(RADIUS_MD)
+        .center()
+        .on_press(|s: &mut State| s.open_onboarding())
+        .child(fixed_label_medium(&label, FS_SMALL, fg_body(), 16.0))
+}
+
 /// `NativeChatContextUsageRing`: a 28 px button holding a 16 px progress ring of the context
 /// window; critical (90 % and up) turns destructive. Opens the Context panel.
 pub(super) fn context_ring(state: &State) -> El {

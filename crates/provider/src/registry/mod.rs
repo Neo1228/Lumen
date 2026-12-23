@@ -262,12 +262,22 @@ impl ProviderRegistry {
     }
 
     pub fn default_model(&self) -> Option<&ModelSpec> {
-        if let Some(spec) = self.find("opengateway", "deepseek/deepseek-v4.1-flash-eco")
-            && spec.available
-        {
-            return Some(spec);
-        }
-        self.models.iter().find(|spec| spec.available)
+        let usable = |spec: &&ModelSpec| spec.available;
+        ["claude-cli", "codex-cli"]
+            .iter()
+            .find_map(|cli| {
+                self.models
+                    .iter()
+                    .filter(usable)
+                    .find(|spec| spec.provider == *cli)
+            })
+            .or_else(|| self.models.iter().find(usable))
+    }
+
+    /// Drop models a test does not want the machine it runs on to offer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn retain_models(&mut self, keep: impl FnMut(&ModelSpec) -> bool) {
+        self.models.retain(keep);
     }
 
     /// Every network endpoint Lumen can contact with the current configuration, with whether

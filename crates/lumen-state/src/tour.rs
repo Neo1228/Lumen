@@ -92,7 +92,6 @@ impl State {
 
     /// Reopen the tour from the command palette or Settings → General → Show tour again.
     pub fn show_tour_again(&mut self) {
-        self.settings_ui.prefs.tour_seen = false;
         self.open_tour();
         self.save();
     }
@@ -128,7 +127,6 @@ impl State {
     fn tour_finish(&mut self) {
         self.tour.open = false;
         self.tour.step = TourStep::default();
-        self.settings_ui.prefs.tour_seen = true;
         self.save();
     }
 

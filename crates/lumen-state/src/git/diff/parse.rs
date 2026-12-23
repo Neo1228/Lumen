@@ -13,6 +13,8 @@ pub(crate) struct ParsedDiff {
     pub(crate) hunks: Vec<DiffHunk>,
     pub(crate) binary: bool,
     pub(crate) truncated: bool,
+    /// Sections of a combined diff; empty for a single file.
+    pub(crate) files: Vec<super::DiffFile>,
 }
 
 /// `@@ -a[,b] +c[,d] @@` start numbers of both sides.

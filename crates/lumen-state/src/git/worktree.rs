@@ -286,6 +286,7 @@ impl State {
             return;
         }
         let cwd = self.cwd.clone();
+        let data_dir = self.data_dir.clone();
         self.spawn_task(
             format!("git worktree remove {}", target.display()),
             move || -> Result<String, String> {
@@ -311,6 +312,9 @@ impl State {
                             "korean.msg.path_is_not_a_registered_worktree_of_thi",
                         ));
                     }
+                }
+                if !force {
+                    lumen_workspace::repo_config::run_archive(&data_dir, &root, &target)?;
                 }
                 worktree_scan::remove_with_branch(
                     &root,
@@ -394,12 +398,17 @@ impl State {
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
         let data_dir = self.data_dir.clone();
+        let update_base = self.settings_ui().workflow().update_local_base_branch;
         let name = name.to_owned();
         let work_name = name.clone();
         let work_branch = branch.clone();
         self.spawn_task(
             format!("git worktree add {name}"),
             move || {
+                // Best effort: the worktree is still created when the base cannot be refreshed.
+                let stale = update_base
+                    .then(|| worktree_scan::update_local_base(&cwd, &base).err())
+                    .flatten();
                 create_worktree(
                     &cwd,
                     &work_name,
@@ -409,6 +418,10 @@ impl State {
                     &base,
                     &data_dir,
                 )
+                .map(|(dest, mut log)| {
+                    log.extend(stale.map(|err| err.to_string()));
+                    (dest, log)
+                })
             },
             move |s, result| match result {
                 Ok((dest, log)) => {

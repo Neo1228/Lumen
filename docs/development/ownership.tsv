@@ -68,6 +68,7 @@ SidebarHome	crates/lumen-state/src/app_menu.rs
 SidebarHome	crates/lumen-state/src/app_menu_native.rs
 SidebarHome	crates/lumen-state/src/overlay_dialogs.rs
 SidebarHome	crates/lumen-state/src/onboarding.rs
+SidebarHome	crates/lumen-state/src/connections.rs
 SidebarHome	crates/lumen-state/src/tour.rs
 SidebarHome	crates/lumen-state/src/dashboard.rs
 SidebarHome	crates/lumen-state/src/inbox.rs
@@ -91,6 +92,7 @@ SidebarHome	crates/lumen-state/src/palette.rs
 SidebarHome	crates/lumen-state/src/palette_sources.rs
 SidebarHome	crates/lumen-state/src/status_bar.rs
 SidebarHome	crates/lumen-state/src/tests/app_menu.rs
+SidebarHome	crates/lumen-state/src/tests/pref_readers.rs
 SidebarHome	crates/lumen-state/src/tests/app_menu_native.rs
 SidebarHome	crates/lumen-state/src/tests/menu_keys.rs
 SidebarHome	crates/lumen-state/src/tests/sidebar_drop.rs
