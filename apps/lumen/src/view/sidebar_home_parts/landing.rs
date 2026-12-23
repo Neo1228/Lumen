@@ -10,7 +10,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY, RADIUS_2XL};
+use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
 };
@@ -143,21 +143,16 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
         ))
 }
 
-/// The product mark (`assets/lumen-logo.svg`) on its light tile, as on the app icon.
+/// The product mark (`assets/lumen-logo.svg`), tinted for the theme.
 fn logo_tile() -> El {
     const MARK: &str = include_str!("../../../../../assets/lumen-logo.svg");
-    let tile = Color::rgb(0xfa, 0xfa, 0xfa); // token-ignore: logo art
-    let ink = Color::rgb(0x30, 0x30, 0x30); // token-ignore: logo art
     row()
         .key("home.landing.logo")
         .role("img")
         .label(tr("sidebar_home.landing.logo_label"))
         .size(Size::Fixed(LOGO), Size::Fixed(LOGO))
-        .radius(RADIUS_2XL)
-        .fill(tile)
-        .border(divider(), 1.0)
         .center()
-        .child(El::icon(MARK, (LOGO * 0.72).round(), ink))
+        .child(El::icon(MARK, LOGO, fg_text()))
 }
 
 fn git_banner(width: f32) -> (f32, El) {

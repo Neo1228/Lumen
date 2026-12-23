@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="assets/lumen-mark-64.png" width="48" height="48" alt="Lumen mark">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/lumen-mark-dark.svg"><img src="assets/lumen-mark.svg" width="48" height="48" alt="Lumen mark"></picture>
 </p>
 
 # Lumen
