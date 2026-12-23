@@ -38,7 +38,7 @@ Task-oriented guides for each area of the app.
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
 | [Bots](guide/bots.md) | Persistent agent teammates: home folder, memory, templates, schedules and Telegram, Slack and Discord connectors |
 | [Multi-agent orchestration](guide/orchestration.md) | Coordinator task graphs, per-task worktrees and agent CLIs, tests and review gates, retries, mailbox and HTTP/MCP APIs |
-| [Settings](guide/settings.md) | The full-window Settings view, its 30 panes, account profiles, and where changes persist |
+| [Settings](guide/settings.md) | The full-window Settings view, its six groups of panes, account profiles, and where changes persist |
 | [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Keyboard shortcuts pane, the shortcut sheet, and keybindings.json |
@@ -67,62 +67,29 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Settings keys and panes](reference/settings.md) | Settings panes plus sessions.json and preferences.json keys |
 | [Plugin host API methods](schemas/plugins/host-api-methods.md) | Host API 1.0 to 1.10 methods, capabilities and minimum plugin versions |
 
-## Architecture, development, and diagrams
+## Contributing and internals
+
+Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview](architecture/README.md).
 
 ### Architecture
 
-| Page | Path |
+| Page | Contents |
 | --- | --- |
-| [Architecture](architecture/README.md) | `docs/architecture/README.md` |
-| [Accessibility and input](architecture/accessibility-ime.md) | `docs/architecture/accessibility-ime.md` |
-| [Agent platform](architecture/agent-platform.md) | `docs/architecture/agent-platform.md` |
-| [Companion web app behind TLS](architecture/companion-tls.md) | `docs/architecture/companion-tls.md` |
-| [Platform services](architecture/platform-services.md) | `docs/architecture/platform-services.md` |
-| [Configuration and reference](architecture/configuration.md) | `docs/architecture/configuration.md` |
-| [Crate layout](architecture/crates.md) | `docs/architecture/crates.md` |
-| [Data flow](architecture/data-flow.md) | `docs/architecture/data-flow.md` |
-| [UI framework architecture](architecture/framework.md) | `docs/architecture/framework.md` |
-| [Architecture overview](architecture/overview.md) | `docs/architecture/overview.md` |
-| [Performance](architecture/performance.md) | `docs/architecture/performance.md` |
-| [Persistence](architecture/persistence.md) | `docs/architecture/persistence.md` |
-| [Security model](architecture/security.md) | `docs/architecture/security.md` |
-| [Threading and job model](architecture/threading.md) | `docs/architecture/threading.md` |
+| [Overview](architecture/README.md) | Layers, rules and reading order |
+| [Crate layout](architecture/crates.md) | Every crate, dependency graph, features |
+| [Data flow](architecture/data-flow.md) | Input to pixels, chat turns, approvals |
+| [UI framework](architecture/framework.md) | Elements, layout, renderer, text input |
+| [Threading and jobs](architecture/threading.md) | Workers, job registry, processes |
+| [Persistence](architecture/persistence.md) | Session store, settings files, recovery |
+| [Security model](architecture/security.md) | Trust gates, approvals, open risks |
+| [Companion TLS](architecture/companion-tls.md) | Phone web app over HTTPS |
 
 ### Development
 
-| Page | Path |
+| Page | Contents |
 | --- | --- |
-| [Development](development/README.md) | `docs/development/README.md` |
-| [Third-party dependencies](development/dependencies.md) | `docs/development/dependencies.md` |
-| [Design tokens](development/design-tokens.md) | `docs/development/design-tokens.md` |
-| [i18n glossary](development/i18n-glossary.md) | `docs/development/i18n-glossary.md` |
-| [Packaging](development/packaging.md) | `docs/development/packaging.md` |
-| [Platform support](development/platforms.md) | `docs/development/platforms.md` |
-| [Quality gates](development/quality-gates.md) | `docs/development/quality-gates.md` |
-| [Retrospective: recurring failures](development/retrospective.md) | `docs/development/retrospective.md` |
-| [Roadmap and open items](development/roadmap.md) | `docs/development/roadmap.md` |
-| [Parallel work and file ownership](development/parallel-work.md) | `docs/development/parallel-work.md` |
-| [Repository workflow](development/repository-workflow.md) | `docs/development/repository-workflow.md` |
-| [Code and documentation style](development/style.md) | `docs/development/style.md` |
-| [Test strategy](development/testing.md) | `docs/development/testing.md` |
-
-### Diagrams
-
-| Page | Path |
-| --- | --- |
-| [Diagrams](diagrams/README.md) | `docs/diagrams/README.md` |
-| [Concurrency diagrams](diagrams/concurrency.md) | `docs/diagrams/concurrency.md` |
-| [Crate dependency diagrams](diagrams/crates.md) | `docs/diagrams/crates.md` |
-| [Data flow diagrams](diagrams/data-flow.md) | `docs/diagrams/data-flow.md` |
-| [Persistence and security diagrams](diagrams/persistence-security.md) | `docs/diagrams/persistence-security.md` |
-| [System diagrams](diagrams/system.md) | `docs/diagrams/system.md` |
-| [Testing and gate diagrams](diagrams/testing.md) | `docs/diagrams/testing.md` |
-
-## Project links
-
-- [Project README](../README.md)
-- [Install and build](getting-started/install.md)
-- [CLI reference](reference/cli.md)
-- [Architecture index](architecture/README.md)
-- [Development index](development/README.md)
-- [Diagrams index](diagrams/README.md)
+| [Testing](development/testing.md) | Test layers and how to run them |
+| [Platform support](development/platforms.md) | Support matrix |
+| [Packaging](development/packaging.md) | Release archives |
+| [Design tokens](development/design-tokens.md) | Colour, type, spacing and motion |
+| [Retrospective](development/retrospective.md) | Recurring failures and their guards |

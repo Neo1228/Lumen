@@ -21,6 +21,6 @@ cargo test -p lumen
 
 ## Status
 
-Main application; see docs/architecture/overview.md for the UI design.
+Main application; see docs/architecture/README.md for the UI design.
 
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.

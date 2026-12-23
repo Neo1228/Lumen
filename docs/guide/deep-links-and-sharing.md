@@ -6,7 +6,7 @@ Lumen routes `lumen://` deep links through the running window (`open.link`) or l
 
 | Link | Effect |
 | --- | --- |
-| `lumen://settings` or `lumen://settings/<pane>` | Open Settings on the requested pane slug (General, Appearance, Agent, Accounts, Bots, Voice, MCP, Plugins, Editor, Terminal, Git, Repository, Notifications, Shortcuts, Mobile, Privacy, Advanced, About, Tasks, Browser, Integrations, Remote, Sharing, Experimental, ...) |
+| `lumen://settings` or `lumen://settings/<pane>` | Open Settings on the requested pane slug (`general`, `appearance`, `notifications`, `shortcuts`, `privacy`, `account`, `agent`, `accounts`, `bots`, `voice`, `projects`, `repository`, `git`, `tasks`, `editor`, `terminal`, `integrations`, `mcp`, `plugins`, `browser`, `remote`, `mobile`, `advanced`, `about`; older slugs such as `usage`, `sharing`, `skills`, `automations` and `experimental` still resolve) |
 | `lumen://plugins/<publisher.name>[?catalog=official\|community\|<https URL>]` | Open Plugins, fill the plugin search and source fields |
 | `lumen://bot/<id>[?botItem=<n>]` | Open a bot/bot item in the Bots pane |
 | `lumen://bot/access-request?t=<token>` | Open a bot access request for review |

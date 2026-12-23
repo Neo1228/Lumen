@@ -832,7 +832,7 @@ fn pill_width() -> f32 {
 /// The "Needs you" pill: orange at 15% with the orange-300 / orange-700 text.
 fn needs_you_pill() -> El {
     let pill = tr("shell.workspaces.needs_you");
-    let text_w = pill_width() - 12.0;
+    let text_w = pill_width() - 17.0;
     row()
         .size(Size::Fixed(pill_width()), Size::Fixed(16.0))
         .radius(RADIUS_SM)

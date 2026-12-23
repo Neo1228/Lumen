@@ -1759,18 +1759,23 @@ pub struct SettingsUi {
 }
 
 impl SettingsUi {
+    /// Start following the OS appearance settings. Only a windowed app does: headless snapshots
+    /// and tests must not change with the host's settings or with the probe's speed.
+    pub(crate) fn watch_os(&self) {
+        crate::os::watch_os_settings(
+            &self.os_reduce_motion,
+            &self.os_high_contrast,
+            &self.os_dark,
+            &self.os_follow_theme,
+        );
+    }
+
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let os_reduce_motion = Arc::new(AtomicBool::new(false));
         let os_high_contrast = Arc::new(AtomicBool::new(false));
         let prefs = Prefs::load(data_dir);
         let os_dark = Arc::new(AtomicBool::new(false));
         let os_follow_theme = Arc::new(AtomicBool::new(prefs.follow_system_theme));
-        crate::os::watch_os_settings(
-            &os_reduce_motion,
-            &os_high_contrast,
-            &os_dark,
-            &os_follow_theme,
-        );
         let fields: HashMap<SettingsField, TextField> = SettingsField::ALL
             .iter()
             .map(|field| {

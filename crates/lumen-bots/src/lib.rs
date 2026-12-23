@@ -9,6 +9,7 @@
 #![warn(clippy::print_stdout)]
 
 mod chatlog;
+pub use chatlog::{ConversationSummary, one_line, summary as conversation_summary};
 pub mod claims;
 pub mod cleanup;
 pub mod connector;

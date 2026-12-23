@@ -168,7 +168,6 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "dictation_model": "",
   "dictation_whisper_model": "",
   "dictation_silence_stop": false,
-  "tour_seen": false,
   "tab_order": "most_recent",
   "preview_tabs": true,
   "open_files_in_side_panel": false,
@@ -187,7 +186,6 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "confirm_close_running": true,
   "confirm_close_pinned": true,
   "confirm_delete_automation": true,
-  "telemetry_opted_in": false,
   "agent_status_hooks": false,
   "agent_status_hooks_consented": false
 }
@@ -236,7 +234,6 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `dictation_model` | string | empty |
 | `dictation_whisper_model` | string | empty |
 | `dictation_silence_stop` | bool | false |
-| `tour_seen` | bool | false |
 | `tab_order` | string | `most_recent` |
 | `preview_tabs` | bool | true |
 | `open_files_in_side_panel` | bool | false |
@@ -255,7 +252,16 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `confirm_close_running` | bool | true |
 | `confirm_close_pinned` | bool | true |
 | `confirm_delete_automation` | bool | true |
-| `telemetry_opted_in` | bool | false |
+| `notify_hidden_workspaces` | bool | true |
+| `dock_unread` | bool | false |
+| `notification_volume` | number | 70 |
+| `notification_custom_file` | string | empty |
+| `voice_model_location` | number | 0 |
+| `voice_vocabulary` | string | empty |
+| `perf_disk_notice` | bool | true |
+| `perf_tabs_notice` | bool | true |
+| `perf_history_notice` | bool | true |
+| `confirm_force_push` | bool | true |
 | `agent_status_hooks` | bool | false |
 | `agent_status_hooks_consented` | bool | false |
 

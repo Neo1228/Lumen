@@ -22,6 +22,12 @@ Toasts appear in the bottom-right corner, above the status bar and below any ope
 - Dragging a card sideways past 72 px dismisses it, the same as the close button.
 - Toasts update even when desktop banners are off, muted, or blocked by do-not-disturb or quiet hours.
 
+## Phones and clicks
+
+Paired phones that turned notifications on receive the same notices through [Web Push](remote-companion.md#companion-pwa-lumen-companion). The desktop switches apply, except that an approval also reaches the phone while Lumen is in front.
+
+On macOS, clicking a banner brings Lumen forward and opens what the notice is about. **Settings → Notifications** can also show the number of unread workspaces on the Dock icon.
+
 ## Notification setup card
 
 Pick **Notification setup** in the command palette for a single card over the workspace that shows the current notification state: on with the platform backend and permission note, off, unsupported, or paused by a block such as do-not-disturb. **Turn on** / **Turn off** flips the master switch, **Send test** runs the same path as a real completion (inbox entry, toast and, when allowed, a desktop banner), and **Open settings** closes the card on the Notifications pane. `Esc` closes it.

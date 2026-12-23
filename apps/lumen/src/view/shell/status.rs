@@ -295,6 +295,81 @@ fn attention_pill(state: &State) -> Option<El> {
     )
 }
 
+/// Provider name and the share of its tightest window, used or remaining as the preference says.
+fn provider_usage(state: &State) -> Vec<(String, String)> {
+    let remaining = state.pane_prefs().status_usage_remaining;
+    state
+        .agent_history_limits()
+        .iter()
+        .filter(|limits| limits.status == "ok")
+        .filter_map(|limits| {
+            let used = limits.chip().used_percent?.clamp(0.0, 100.0);
+            let pct = if remaining { 100.0 - used } else { used };
+            let text = tr_args(
+                "shell.percent",
+                &[("pct", Arg::Str(&format!("{}", pct.round() as i64)))],
+            );
+            Some((limits.provider.clone(), text))
+        })
+        .collect()
+}
+
+fn provider_icon(provider: &str) -> &'static str {
+    match provider {
+        "claude" => include_str!("../../../../../assets/brand-icons/claude.svg"),
+        "codex" => include_str!("../../../../../assets/brand-icons/openai.svg"),
+        "gemini" => include_str!("../../../../../assets/brand-icons/gemini.svg"),
+        _ => nav_icons::GAUGE,
+    }
+}
+
+/// "Used", one chip per provider and a refresh button. A narrow window drops the word.
+fn usage_strip(state: &State, providers: &[(String, String)], width: f32) -> El {
+    let mut strip = row()
+        .key("status.usage.providers")
+        .size(Size::Auto, Size::Fixed(CHIP_H))
+        // 4px inside each chip and 4px between them: 12px between providers.
+        .gap(SEG_GAP)
+        .align(Align::Center);
+    if width >= 520.0 {
+        let word = tr(if state.pane_prefs().status_usage_remaining {
+            "shell.status.usage_left"
+        } else {
+            "shell.status.usage_used"
+        });
+        let w = (text_width_px(&word, FS_TINY, false) + 1.0).ceil();
+        strip = strip
+            .child(El::text(word, FS_TINY, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+    }
+    for (provider, text) in providers {
+        let label = tr_args(
+            "shell.status.usage",
+            &[(
+                "text",
+                Arg::Str(&[provider.as_str(), text.as_str()].join(" ")),
+            )],
+        );
+        strip = strip.child(chip_button(
+            state,
+            &format!("status.usage.{provider}"),
+            Some(provider_icon(provider)),
+            text,
+            label,
+            false,
+            false,
+            |s: &mut State| s.toggle_usage_panel(),
+        ));
+    }
+    strip.child(icon_button(
+        state,
+        "status.usage.refresh",
+        icons::svg(AppIcon::Refresh),
+        tr("shell.status.usage_refresh"),
+        state.agent_limits_refreshing(),
+        State::refresh_agent_limits,
+    ))
+}
+
 /// Status bar items contributed by plugins: icon by tone, the item's text, the plugin's tooltip as the
 /// accessible name; pressing one runs its command.
 fn plugin_chips(state: &State, mut bar: El, right: bool) -> El {
@@ -373,7 +448,10 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                     )),
             ),
     );
-    if state.pane_prefs().status_show_usage
+    let providers = provider_usage(state);
+    if state.pane_prefs().status_show_usage && !providers.is_empty() {
+        bar = bar.child(usage_strip(state, &providers, width));
+    } else if state.pane_prefs().status_show_usage
         && let Some(text) = usage_status_text(state)
     {
         let on = state.nav_overlay() == NavOverlay::Usage;

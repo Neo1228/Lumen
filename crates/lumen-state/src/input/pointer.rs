@@ -729,6 +729,12 @@ impl State {
                 .is_some_and(|key| key.starts_with("ws.") || key.starts_with("workspaces."))
             {
                 self.scroll_workspaces(delta);
+            } else if self
+                .hovered
+                .as_deref()
+                .is_some_and(|key| key.starts_with("sidebar.bot"))
+            {
+                self.bots_scroll_sidebar(delta);
             } else {
                 self.scroll_sidebar(delta);
             }

@@ -233,3 +233,27 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
             .any(|e| e.kind == lumen_bots::EventKind::Webhook && e.text.contains("push"))
     );
 }
+
+#[test]
+fn a_bot_row_quotes_the_latest_log_line_and_is_unread_until_opened() {
+    let (mut state, _dir) = fresh_state("bots-activity");
+    let id = state.bots_create("").expect("bot");
+    let bot = state.bots_list()[0].clone();
+    let chats = state.bots_home_dir(&bot).join("chats");
+    std::fs::create_dir_all(&chats).expect("chats");
+    // The first look baselines what already exists as seen.
+    state.tick();
+    std::fs::write(
+        chats.join("slack-C1.jsonl"),
+        "{\"role\":\"user\",\"text\":\"Flaky login test\",\"at\":5}\n\
+         {\"role\":\"assistant\",\"text\":\"Fix is ready\",\"at\":9}\n",
+    )
+    .expect("log");
+    assert!(pump(&mut state, |s| s.bots_sidebar_rows()[0].unread));
+    let row = state.bots_sidebar_rows().remove(0);
+    assert_eq!((row.preview.as_str(), row.last_at), ("Fix is ready", 9));
+    let titles: Vec<_> = row.chats.iter().map(|chat| chat.title.as_str()).collect();
+    assert_eq!(titles, ["", "Flaky login test"]);
+    state.bots_open(Some(&id));
+    assert!(!state.bots_sidebar_rows()[0].unread);
+}

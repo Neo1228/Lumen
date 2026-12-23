@@ -63,7 +63,7 @@
 - URL checks parse the host the way a WHATWG client connects, blocking parser-disagreement bypasses such as `http://evil.test\@allowed.host/`.
 - Path comparison is lexical. Symlink resolution belongs to the runtime or OS sandbox; the scripted harness simulates I/O.
 - `redact_secret` replaces credential-shaped values with `[REDACTED]`.
-- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 20 s timeout, and output caps. `.git` writes are blocked outside `Full`.
+- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output caps. `.git` writes are blocked outside `Full`.
 
 ## Path confinement
 
@@ -156,4 +156,4 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 ## Platform services
 
-The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint. Details and the threat notes are in [platform services](platform-services.md) and the [MCP guide](../guide/mcp-server.md).
+The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint../guide/mcp-server.md).

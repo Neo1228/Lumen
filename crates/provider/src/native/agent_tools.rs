@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use lumen_computer::{
-    Button, Computer, ComputerAction, KeyChord, Modifiers, Region, TargetOs, ToolSettings,
+    Button, Computer, ComputerAction, KeyChord, Mapping, Modifiers, Region, TargetOs, ToolSettings,
     kill_switch_engaged, kill_switch_path,
 };
 use lumen_integrations::browser::{
@@ -22,11 +22,12 @@ use super::defs::arg_str;
 use super::fs_tools::ToolOutcome;
 
 /// Tool names that mutate a page or the desktop and therefore need approval.
-pub(super) const APPROVAL_TOOLS: [&str; 9] = [
+pub(super) const APPROVAL_TOOLS: [&str; 10] = [
     "browser_navigate",
     "browser_click",
     "browser_type",
     "browser_evaluate",
+    "computer_activate",
     "computer_mouse_move",
     "computer_click",
     "computer_drag",
@@ -35,7 +36,7 @@ pub(super) const APPROVAL_TOOLS: [&str; 9] = [
 ];
 
 /// Tool names (all browser and computer tools) handled by this module.
-pub(super) const ALL_TOOLS: [&str; 17] = [
+pub(super) const ALL_TOOLS: [&str; 18] = [
     "browser_navigate",
     "browser_click",
     "browser_type",
@@ -45,6 +46,7 @@ pub(super) const ALL_TOOLS: [&str; 17] = [
     "browser_tabs",
     "browser_wait",
     "browser_network",
+    "computer_activate",
     "computer_screenshot",
     "computer_mouse_move",
     "computer_click",
@@ -55,8 +57,8 @@ pub(super) const ALL_TOOLS: [&str; 17] = [
     "browser_allow_origin",
 ];
 
-/// Marker appended to a tool result carrying a base64 PNG for the model.
-pub(super) const IMAGE_MARKER: &str = "\n[LUMEN_IMAGE:image/png:";
+/// Marker appended to a tool result carrying a base64 image for the model.
+pub(super) const IMAGE_MARKER: &str = "\n[LUMEN_IMAGE:";
 
 /// True when `name` is one of the browser/computer tools.
 pub(super) fn is_agent_tool(name: &str) -> bool {
@@ -78,21 +80,33 @@ pub(super) fn plan_denied_tool(name: &str) -> bool {
         && name != "computer_screenshot"
 }
 
-/// Split a tool result into its text and optional base64 PNG payload.
-pub(super) fn split_image_result(result: &str) -> (&str, Option<&str>) {
+/// Split a tool result into its text and optional `(mime, base64)` image.
+pub(crate) fn split_image_result(result: &str) -> (&str, Option<(&str, &str)>) {
     if let Some(start) = result.rfind(IMAGE_MARKER) {
         let rest = &result[start + IMAGE_MARKER.len()..];
-        if let Some((encoded, _)) = rest.split_once(']') {
-            let text = result[..start].trim_end();
-            return (text, Some(encoded));
+        if let Some((payload, _)) = rest.split_once(']')
+            && let Some((mime, data)) = payload.split_once(';')
+        {
+            return (result[..start].trim_end(), Some((mime, data)));
         }
     }
     (result, None)
 }
 
-fn image_result(text: String, encoded: &str) -> ToolOutcome {
-    ToolOutcome::Done(format!("{text}{IMAGE_MARKER}{encoded}]"))
+fn image_result(text: String, mime: &str, encoded: &str) -> ToolOutcome {
+    ToolOutcome::Done(format!("{text}{IMAGE_MARKER}{mime};{encoded}]"))
 }
+
+/// What computer use remembers between the calls of one workspace.
+#[derive(Clone, Default)]
+struct DesktopSession {
+    /// Application chosen with `computer_activate`.
+    target: Option<String>,
+    /// Pixels of the latest screenshot to screen coordinates.
+    mapping: Mapping,
+}
+
+static DESKTOP: Mutex<BTreeMap<String, DesktopSession>> = Mutex::new(BTreeMap::new());
 
 static SNAPSHOTS: Mutex<BTreeMap<String, SnapshotCache>> = Mutex::new(BTreeMap::new());
 
@@ -229,14 +243,19 @@ pub(super) fn definitions() -> Vec<Value> {
             }),
         ),
         function(
+            "computer_activate",
+            "Bring a macOS application to the front and make it the target of mouse and keyboard input. Required before any computer input; call it again to switch apps.",
+            json!({"type": "object", "properties": {"app": {"type": "string", "description": "Application name or bundle id."}}, "required": ["app"]}),
+        ),
+        function(
             "computer_screenshot",
-            "Take a desktop screenshot with the platform helper and return the PNG to you. Coordinates for the other computer tools are logical screen points. Screenshots can contain secrets; review before sharing.",
+            "Take a desktop screenshot with the platform helper and return the PNG to you. Coordinates for the other computer tools are pixels of the latest screenshot. Screenshots can contain secrets; review before sharing.",
             json!({
                 "type": "object",
                 "properties": {
                     "region": {
                         "type": "object",
-                        "description": "Optional capture region in logical points.",
+                        "description": "Optional region to zoom into, in pixels of the latest screenshot.",
                         "properties": {
                             "x": {"type": "number"},
                             "y": {"type": "number"},
@@ -244,13 +263,14 @@ pub(super) fn definitions() -> Vec<Value> {
                             "height": {"type": "number"}
                         },
                         "required": ["x", "y", "width", "height"]
-                    }
+                    },
+                    "display": {"type": "integer", "description": "1-based display number; 1 is the main display. Ignored with region."}
                 }
             }),
         ),
         function(
             "computer_mouse_move",
-            "Move the desktop pointer to logical screen coordinates.",
+            "Move the desktop pointer to a pixel of the latest screenshot.",
             json!({
                 "type": "object",
                 "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
@@ -259,7 +279,7 @@ pub(super) fn definitions() -> Vec<Value> {
         ),
         function(
             "computer_click",
-            "Click the desktop pointer at logical screen coordinates.",
+            "Click the desktop pointer at a pixel of the latest screenshot.",
             json!({
                 "type": "object",
                 "properties": {
@@ -274,7 +294,7 @@ pub(super) fn definitions() -> Vec<Value> {
         ),
         function(
             "computer_drag",
-            "Drag from one logical screen point to another with the mouse button held.",
+            "Drag from one screenshot pixel to another with the mouse button held.",
             json!({
                 "type": "object",
                 "properties": {
@@ -290,7 +310,7 @@ pub(super) fn definitions() -> Vec<Value> {
         ),
         function(
             "computer_type",
-            "Type text into the focused application using the platform helper.",
+            "Type text into the application chosen with computer_activate.",
             json!({
                 "type": "object",
                 "properties": {"text": {"type": "string"}},
@@ -308,7 +328,7 @@ pub(super) fn definitions() -> Vec<Value> {
         ),
         function(
             "computer_scroll",
-            "Scroll at logical screen coordinates. Positive delta_y scrolls down; positive delta_x scrolls right.",
+            "Scroll at a pixel of the latest screenshot. Positive delta_y scrolls down; positive delta_x scrolls right.",
             json!({
                 "type": "object",
                 "properties": {
@@ -351,7 +371,7 @@ pub(crate) fn execute_at(root: &Path, data_dir: &Path, name: &str, args: &Value)
                     .to_owned(),
             );
         }
-        computer_tool(data_dir, name, args)
+        computer_tool(root, data_dir, &settings, name, args)
     } else {
         ToolOutcome::Error(format!("unknown agent tool: {name}"))
     }
@@ -514,6 +534,7 @@ fn browser_tool(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolO
         "browser_screenshot" => match browser.screenshot_base64() {
             Ok((bytes, encoded)) => image_result(
                 format!("browser screenshot: PNG {} bytes", bytes.len()),
+                "image/png",
                 &encoded,
             ),
             Err(err) => ToolOutcome::Error(err),
@@ -563,23 +584,61 @@ fn browser_tool(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolO
     }
 }
 
-fn computer_tool(data_dir: &Path, name: &str, args: &Value) -> ToolOutcome {
+fn computer_tool(
+    root: &Path,
+    data_dir: &Path,
+    settings: &ToolSettings,
+    name: &str,
+    args: &Value,
+) -> ToolOutcome {
     let action = match computer_action(name, args) {
         Ok(action) => action,
         Err(err) => return ToolOutcome::Error(err),
     };
-    let computer = Computer::new(TargetOs::current()).with_kill_file(kill_switch_path(data_dir));
-    match computer.execute(&action) {
-        Ok(output) => {
-            if let Some(png) = output.png {
-                let encoded = lumen_integrations::browser::base64_png(&png);
-                let warning = lumen_computer::SCREENSHOT_SECRET_WARNING;
-                return image_result(format!("{} — {warning}", output.text), &encoded);
-            }
-            ToolOutcome::Done(output.text)
-        }
-        Err(err) => ToolOutcome::Error(err),
+    let key = root.to_string_lossy().into_owned();
+    let session = DESKTOP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    let kill_file = kill_switch_path(data_dir);
+    // The stop chord must work while another application has the keyboard.
+    let hotkey = lumen_computer::watch_kill_chord(&settings.computer_kill_chord, &kill_file);
+    let mut computer = Computer::new(TargetOs::current())
+        .with_kill_file(kill_file)
+        .with_target(session.target.clone());
+    if let Some(cancel) = super::cancel::current() {
+        computer = computer.with_cancel(cancel);
     }
+    let action = action.mapped(&session.mapping);
+    let output = match computer.execute(&action) {
+        Ok(output) => output,
+        Err(err) => return ToolOutcome::Error(err),
+    };
+    {
+        let mut sessions = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = sessions.entry(key).or_default();
+        match &action {
+            ComputerAction::Activate { app } => session.target = Some(app.clone()),
+            ComputerAction::Screenshot { .. } => session.mapping = output.mapping,
+            _ => {}
+        }
+    }
+    let Some(image) = output.image else {
+        return ToolOutcome::Done(output.text);
+    };
+    let encoded = lumen_integrations::browser::base64_png(&image);
+    let warning = lumen_computer::SCREENSHOT_SECRET_WARNING;
+    let stop = hotkey.map_or_else(
+        |err| format!(" (global stop hotkey unavailable: {err})"),
+        |()| String::new(),
+    );
+    image_result(
+        format!("{}{stop} — {warning}", output.text),
+        output.mime,
+        &encoded,
+    )
 }
 
 fn computer_action(name: &str, args: &Value) -> Result<ComputerAction, String> {
@@ -596,8 +655,16 @@ fn computer_action(name: &str, args: &Value) -> Result<ComputerAction, String> {
                     height: number(region, "height").ok_or("region requires height")?,
                 }),
             };
-            Ok(ComputerAction::Screenshot { region })
+            Ok(ComputerAction::Screenshot {
+                region,
+                display: integer(args, "display").and_then(|value| u32::try_from(value).ok()),
+            })
         }
+        "computer_activate" => Ok(ComputerAction::Activate {
+            app: arg_str(args, "app")
+                .ok_or("computer_activate requires app")?
+                .to_owned(),
+        }),
         "computer_mouse_move" => Ok(ComputerAction::MouseMove { x: x()?, y: y()? }),
         "computer_click" => Ok(ComputerAction::Click {
             x: x()?,
@@ -711,13 +778,13 @@ mod tests {
 
     #[test]
     fn image_marker_round_trips() {
-        let outcome = image_result("shot ok".to_owned(), "AAAA");
+        let outcome = image_result("shot ok".to_owned(), "image/jpeg", "AAAA");
         let ToolOutcome::Done(result) = outcome else {
             panic!("expected done");
         };
         let (text, image) = split_image_result(&result);
         assert_eq!(text, "shot ok");
-        assert_eq!(image, Some("AAAA"));
+        assert_eq!(image, Some(("image/jpeg", "AAAA")));
         let (plain, none) = split_image_result("just text");
         assert_eq!(plain, "just text");
         assert_eq!(none, None);
@@ -763,15 +830,17 @@ mod tests {
             browser_off.contains("Agent browser use is off"),
             "{browser_off}"
         );
-        let ToolOutcome::Error(kill) = execute_at(
+        // The kill switch refuses before anything touches the desktop.
+        lumen_computer::engage_kill_switch(&data).unwrap();
+        let ToolOutcome::Denied(stopped) = execute_at(
             &root,
             &data,
             "computer_mouse_move",
             &json!({"x": 1, "y": 2}),
         ) else {
-            panic!("expected computer action error");
+            panic!("expected kill switch denial");
         };
-        assert!(!kill.contains("off"), "{kill}");
+        assert!(stopped.contains("kill switch"), "{stopped}");
         // Unknown tool error path.
         assert!(matches!(
             execute_at(&root, &data, "other_tool", &json!({})),

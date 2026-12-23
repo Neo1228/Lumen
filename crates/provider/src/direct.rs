@@ -10,9 +10,9 @@ use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
 use crate::native::{
-    ToolOutcome, approval_detail, execute_tool_traced, parse_tool_arguments, plan_denial_detail,
-    plan_denied, preview_for_call, request_approval, requires_approval, start_mcp,
-    tool_definitions_for, tool_summary,
+    ToolOutcome, approval_detail, cancel_scope, execute_tool_traced, parse_tool_arguments,
+    plan_denial_detail, plan_denied, preview_for_call, request_approval, requires_approval,
+    split_image_result, start_mcp, tool_definitions_for, tool_summary,
 };
 use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
@@ -152,8 +152,9 @@ impl ToolRuntime {
                 Err(err) => (err.to_string(), ToolStatus::Error),
             }
         } else {
-            let (outcome, changes) =
-                execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref());
+            let (outcome, changes) = cancel_scope(&request.cancel, || {
+                execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref())
+            });
             for change in changes {
                 emit(ChatEvent::FileChange(change));
             }
@@ -168,7 +169,7 @@ impl ToolRuntime {
             name: name.to_string(),
             detail: summary,
             status,
-            result: truncate_chars(&result, 2_000),
+            result: truncate_chars(split_image_result(&result).0, 2_000),
         }));
         result
     }
