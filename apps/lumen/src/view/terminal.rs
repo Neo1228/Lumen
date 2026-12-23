@@ -22,6 +22,11 @@ use crate::view::widgets::{
 };
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
+/// Text advances are fractional; drawn carets sit on the half-pixel grid.
+fn half_px(x: f32) -> f32 {
+    (x * 2.0).round() / 2.0
+}
+
 fn terminal_font(state: &State) -> f32 {
     state.terminal_font_px()
 }
@@ -532,7 +537,7 @@ fn terminal_toolbar(
                 );
             }
             if let Some(caret_x) = caret_x {
-                field = field.child(rule(6.0 + caret_x, 4.0, 1.0, 16.0, t().foreground));
+                field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 16.0, t().foreground));
             }
             toolbar = toolbar.child(field);
         }
@@ -1164,7 +1169,7 @@ fn history_picker_el(
         Some(text_width_px(&before, FS_SMALL, false))
     };
     if let Some(caret_x) = caret_x {
-        field = field.child(rule(6.0 + caret_x, 5.0, 1.0, 16.0, t().foreground));
+        field = field.child(rule(6.0 + half_px(caret_x), 5.0, 1.0, 16.0, t().foreground));
     }
     let mut panel = col()
         .key(format!("{key_prefix}terminal.history"))
@@ -1452,7 +1457,7 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
     if bar.focused
         && let Some(caret_x) = caret_x
     {
-        field = field.child(rule(6.0 + caret_x, 4.0, 1.0, 18.0, t().foreground));
+        field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 18.0, t().foreground));
     }
     let summary = fit_text(&bar.summary, FS_TINY, 56.0, false);
     row()

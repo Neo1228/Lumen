@@ -109,11 +109,11 @@ lumen ask --workspace /path/to/repo --new --json "request"
 
 ## External agent sessions and usage
 
-Settings → **Usage & sessions** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
+Settings → **Account & sharing** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
 
 | Task | Method |
 | --- | --- |
-| Enable a source | Settings → Usage & sessions → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
+| Enable a source | Settings → Account & sharing → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
 | List sessions | Each row shows title, agent, model, tokens, message count and working directory |
 | Resume | **Resume** opens a terminal tab with the CLI's own resume arguments (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`, `gemini --resume <id>`, `copilot --resume=<id>`, `cursor-agent --resume <id>`) |
 | Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows |

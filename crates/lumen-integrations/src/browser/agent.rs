@@ -485,6 +485,29 @@ fn role_is_password(node: &Value, role: &str) -> bool {
         })
 }
 
+/// The document and subresources the current page has loaded, oldest first.
+const RESOURCE_TIMING_JS: &str = "[...performance.getEntriesByType('navigation'), \
+...performance.getEntriesByType('resource')].slice(-200).map(e => ({url: e.name, \
+type: e.initiatorType, status: e.responseStatus || 0, ms: Math.round(e.duration), \
+bytes: e.transferSize || 0}))";
+
+/// One [`RESOURCE_TIMING_JS`] entry in the layout of the event lines.
+fn timing_line(entry: &Value) -> String {
+    let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+    let number = |key: &str| entry.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let status = match number("status") {
+        0 => "-".to_owned(),
+        code => code.to_string(),
+    };
+    format!(
+        "- {status} {} [{}] {}ms {}B",
+        truncate_text(text("url"), 300),
+        text("type"),
+        number("ms"),
+        number("bytes")
+    )
+}
+
 /// Active browser automation session.
 #[derive(Debug)]
 pub struct AgentBrowser {
@@ -1036,23 +1059,22 @@ impl AgentBrowser {
         }
     }
 
-    /// Recent network requests captured by CDP events.
+    /// Recent network requests of the current page.
+    ///
+    /// CDP does not replay requests made before this connection, so past ones come from the
+    /// page's own Resource Timing buffer (no method; status `-` when the browser hides it).
+    /// Events seen on this connection follow.
     pub fn network_log(&mut self, limit: usize) -> String {
         let _ = self.client.poll_events(Duration::from_millis(30));
         let limit = limit.clamp(1, 200);
-        let entries: Vec<_> = self
+        let past = self
             .client
-            .network_log()
-            .iter()
-            .rev()
-            .take(limit)
-            .cloned()
-            .collect();
-        if entries.is_empty() {
-            return "(no network requests recorded)".to_owned();
-        }
-        let mut out = String::new();
-        for entry in entries.into_iter().rev() {
+            .evaluate(RESOURCE_TIMING_JS)
+            .ok()
+            .and_then(|value| value.as_array().cloned())
+            .unwrap_or_default();
+        let mut lines: Vec<String> = past.iter().map(timing_line).collect();
+        for entry in self.client.network_log() {
             let status = entry
                 .status
                 .map(|s| s.to_string())
@@ -1062,12 +1084,17 @@ impl AgentBrowser {
                 .as_deref()
                 .map(|failed| format!(" failed={failed}"))
                 .unwrap_or_default();
-            out.push_str(&format!(
-                "{} {} {} [{}]{} {}\n",
+            lines.push(format!(
+                "{} {} {} [{}]{} {}",
                 entry.method, status, entry.url, entry.resource_type, failure, entry.mime
             ));
         }
-        out
+        if lines.is_empty() {
+            return "(no network requests recorded)".to_owned();
+        }
+        let skip = lines.len().saturating_sub(limit);
+        lines.drain(..skip);
+        lines.join("\n") + "\n"
     }
 
     /// Page title and URL for summaries.
@@ -1359,6 +1386,25 @@ mod tests {
             agent
                 .click(Some(9), None, None, None, "left", 1, &[])
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn network_log_lists_requests_made_before_this_connection() {
+        let server = fake_cdp(|method, _| match method {
+            "Runtime.evaluate" => Ok(json!({"result": {"type": "object", "value": [
+                {"url": "http://localhost:3000/api", "type": "fetch", "status": 500, "ms": 12, "bytes": 34}
+            ]}})),
+            _ => Ok(json!({})),
+        });
+        let port = server.port;
+        let client =
+            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T1"), port)
+                .expect("connect");
+        let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
+        assert_eq!(
+            agent.network_log(10),
+            "- 500 http://localhost:3000/api [fetch] 12ms 34B\n"
         );
     }
 

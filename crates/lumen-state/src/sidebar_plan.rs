@@ -3,10 +3,25 @@
 use lumen_core::layout::{self, session_slots_sized};
 
 use crate::State;
-use crate::workspaces::{SidebarSection, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H};
+use crate::workspaces::{SidebarSection, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H};
 
-/// Height of the agents block: 8px, the 32px header, 8px and the 1px rule.
-const AGENTS_BLOCK_H: f32 = 49.0;
+/// The tallest workspace card with its gap: the one the Bots list always leaves room for.
+const WORKSPACE_CARD_MAX_H: f32 = 64.0;
+/// The column's 4px gaps between its blocks.
+const COLUMN_GAPS_H: f32 = 32.0;
+
+/// Height of the Bots header row.
+pub const BOTS_HEAD_H: f32 = 32.0;
+/// Height of one bot row and of one conversation nested under it, 4px apart.
+pub const BOT_ROW_H: f32 = 48.0;
+pub const BOT_CHAT_H: f32 = 24.0;
+pub const BOT_GAP: f32 = 4.0;
+/// Height of the search field the Bots header opens.
+const BOTS_SEARCH_H: f32 = 32.0;
+/// The rule under the Bots section, with its margins.
+pub const BOTS_RULE_H: f32 = 9.0;
+/// Height of the "no match" row of a filtered list.
+const BOTS_NOTE_H: f32 = 48.0;
 /// Height of the Sessions header band: 4px and the 32px header.
 const SESSIONS_HEAD_H: f32 = 36.0;
 /// Height of the search field and of the checklist row, and the gap between them.
@@ -42,7 +57,7 @@ impl State {
     pub fn rail_shown(&self, height: f32) -> [bool; 7] {
         // Rail padding 8 + 4, 28px buttons 14px apart (the spacer adds one gap).
         let slots = (((height - 12.0) / 42.0).floor().max(0.0)) as usize;
-        let mut extras = slots.saturating_sub(4);
+        let mut extras = slots.saturating_sub(5);
         let prefs = self.pane_prefs();
         let wanted = [
             prefs.show_tasks_button,
@@ -72,6 +87,84 @@ impl State {
         }
     }
 
+    fn has_sidebar_bots(&self) -> bool {
+        self.bots_enabled() && !self.bots_list().is_empty()
+    }
+
+    fn sidebar_top_h(&self) -> f32 {
+        let search_h = if self.settings_ui.prefs.is_compact() {
+            28.0
+        } else {
+            NAV_ROW_H
+        };
+        let checklist_h = if self.checklist_hidden() {
+            0.0
+        } else {
+            NAV_ROW_GAP + NAV_ROW_H
+        };
+        search_h + checklist_h
+    }
+
+    fn bots_chrome_h(&self) -> f32 {
+        let searching = self.bots_sidebar_search_open() && !self.bots_collapsed();
+        BOTS_HEAD_H + BOTS_RULE_H + if searching { BOTS_SEARCH_H } else { 0.0 }
+    }
+
+    /// `(content, viewport)` heights of the bot list in a sidebar `height` tall. The list takes
+    /// what the rows need, but leaves room for a project row and a session row under it.
+    #[must_use]
+    pub fn bots_list_geometry(&self, height: f32) -> (f32, f32) {
+        if !self.has_sidebar_bots() || self.bots_collapsed() {
+            return (0.0, 0.0);
+        }
+        let rows = self.bots_sidebar_visible_rows();
+        let content = if rows.is_empty() {
+            BOTS_NOTE_H
+        } else {
+            let mut content = 0.0;
+            for bot in &rows {
+                content += BOT_ROW_H + BOT_GAP;
+                if self.bots_chats_open(&bot.id) {
+                    content += bot.chats.len() as f32 * (BOT_CHAT_H + BOT_GAP) + BOT_GAP;
+                }
+            }
+            content - BOT_GAP
+        };
+        let below = WORKSPACE_HEADER_H
+            + WORKSPACE_GROUP_H
+            + WORKSPACE_CARD_MAX_H
+            + WORKSPACE_NOTE_H
+            + SESSIONS_HEAD_H
+            + layout::SIDEBAR_SESSION_ROW_H;
+        let room = height - self.sidebar_top_h() - self.bots_chrome_h() - below - COLUMN_GAPS_H;
+        (content, content.min(room.max(2.0 * BOT_ROW_H)))
+    }
+
+    /// Height the Bots section takes above Projects.
+    fn bots_section_h(&self, height: f32) -> f32 {
+        if !self.has_sidebar_bots() {
+            0.0
+        } else {
+            self.bots_chrome_h() + self.bots_list_geometry(height).1
+        }
+    }
+
+    /// Room the workspace rows may fill once the Bots section has taken its share.
+    pub(crate) fn workspace_room(&self, height: f32) -> f32 {
+        let bots = self.bots_section_h(height);
+        if bots == 0.0 {
+            return f32::MAX;
+        }
+        let other = self.sidebar_top_h()
+            + bots
+            + WORKSPACE_HEADER_H
+            + WORKSPACE_NOTE_H
+            + SESSIONS_HEAD_H
+            + layout::SIDEBAR_SESSION_ROW_H
+            + COLUMN_GAPS_H;
+        (height - other).max(WORKSPACE_CARD_MAX_H + WORKSPACE_GROUP_H)
+    }
+
     /// The sidebar layout for a column `height` tall.
     pub fn sidebar_plan(&self, height: f32) -> SidebarPlan {
         let dense = height < 720.0;
@@ -87,23 +180,10 @@ impl State {
         let agents_collapsed =
             show_agents && self.sidebar_section_collapsed(SidebarSection::Agents);
         let sessions_collapsed = self.sidebar_section_collapsed(SidebarSection::Sessions);
-        let agent_rows = if agents_collapsed {
-            0
-        } else {
-            self.agents.len().min(max_agents)
-        };
         let show_detail =
             !compact && show_agents && !agents_collapsed && self.selected_run().is_some();
         let compact_density = self.settings_ui.prefs.is_compact();
-        let agent_row_h = if compact_density { 38.0 } else { 46.0 };
-        let search_h = if compact_density { 28.0 } else { NAV_ROW_H };
-        let checklist_h = if self.checklist_hidden() {
-            0.0
-        } else {
-            NAV_ROW_GAP + NAV_ROW_H
-        };
-        // New structure: search, checklist, Agents header and rows, divider, workspace list,
-        // remote rows, Sessions header, spacer. The activity block is no longer drawn.
+        // Search, checklist, Bots, divider, workspace list, remote rows, Sessions header, spacer.
         let workspaces = self.workspace_section(height);
         // With no list to show the section still draws its header and a note (scanning or empty).
         let workspace_scanning = workspaces.is_none();
@@ -119,26 +199,11 @@ impl State {
         } else {
             2
         };
-        let _ = (
-            agent_rows,
-            agent_row_h,
-            show_agents,
-            agents_collapsed,
-            show_detail,
-            compact,
-        );
-        // The Bots section: a header and one 24px row per bot plus the New bot row, 4px apart.
-        let bot_rows = self.bots_sidebar_rows().len();
-        let (bots_h, bots_children) = if bot_rows == 0 {
-            (0.0, 0)
-        } else {
-            (SESSIONS_HEAD_H + (bot_rows + 1) as f32 * 28.0, 2)
-        };
-        let fixed_h =
-            search_h + checklist_h + AGENTS_BLOCK_H + workspace_h + SESSIONS_HEAD_H + bots_h;
-        // Search block, agents block, Sessions header and the trailing spacer.
-        let mut base_children = 4 + remote_children + bots_children;
-        base_children += workspace_children;
+        let bots_h = self.bots_section_h(height);
+        let bots_children = if bots_h > 0.0 { 3 } else { 0 };
+        let fixed_h = self.sidebar_top_h() + workspace_h + SESSIONS_HEAD_H + bots_h;
+        // Search block, Sessions header and the trailing spacer.
+        let base_children = 3 + remote_children + bots_children + workspace_children;
         let (row_h, overflow_h) = if compact_density {
             (
                 layout::SIDEBAR_SESSION_ROW_H_COMPACT,

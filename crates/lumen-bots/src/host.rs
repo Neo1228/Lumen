@@ -154,6 +154,16 @@ impl BotHost {
             .unwrap_or_default()
     }
 
+    /// Keys of the conversations with a run in progress.
+    #[must_use]
+    pub fn active_keys(&self) -> Vec<String> {
+        self.shared
+            .runs
+            .lock()
+            .map(|runs| runs.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// A function that posts `text` to the first allowed chat of every connector; it holds the
     /// host's connections only through the shared posters, so it may outlive a restart.
     pub fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {

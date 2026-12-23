@@ -48,6 +48,21 @@ pub(super) fn state_with_data_dir(data_dir: Option<&Path>) -> State {
     }
 }
 
+/// `lumen mcp tools [--root DIR]`: Lumen's browser and computer tools over MCP stdio.
+fn serve_tools(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let root = match args {
+        [] => std::env::current_dir().map_err(|err| CliError::from(format!("cwd: {err}")))?,
+        [flag, dir] if flag == "--root" => std::path::PathBuf::from(dir),
+        _ => return Err("usage: lumen mcp tools [--root DIR]".into()),
+    };
+    let data_dir = data_dir.map_or_else(lumen_provider::lumen_data_dir, Path::to_path_buf);
+    let stdin = std::io::stdin().lock();
+    let mut stdout = std::io::stdout().lock();
+    lumen_provider::serve_agent_tools(&root, &data_dir, stdin, &mut stdout)
+        .map_err(|err| CliError::from(format!("mcp tools: {err}")))?;
+    Ok(0)
+}
+
 fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     // A lone http(s) URL (tools invoking Lumen as $BROWSER) opens in the in-app browser.
     if args.len() == 1 {
@@ -186,6 +201,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "open-url" => live::run_open_url(&args[1..], data_dir),
         "open" => control::run_open(&args[1..], data_dir),
         "mcp" => match args.get(1).map(String::as_str) {
+            Some("tools") => serve_tools(&args[2..], data_dir),
             Some("list" | "env" | "exec" | "connect") => groups::run_group(args, data_dir),
             _ => control::run_mcp(&args[1..], data_dir),
         },

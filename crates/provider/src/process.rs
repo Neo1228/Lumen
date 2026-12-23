@@ -19,33 +19,46 @@ const PUMP_INTERVAL: Duration = Duration::from_millis(20);
 const THREAD_JOIN: Duration = Duration::from_millis(500);
 
 #[cfg(test)]
-static ACTIVE_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Live helpers spawned from this thread, so tests running in parallel do not see each other's.
+    static ACTIVE_THREADS: std::sync::Arc<std::sync::atomic::AtomicUsize> =
+        std::sync::Arc::default();
+}
 
 /// Spawn a helper thread; tests count live helpers so a leak is observable.
 fn spawn_counted<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
     #[cfg(test)]
-    ACTIVE_THREADS.fetch_add(1, Ordering::SeqCst);
+    let guard = ActiveThreadGuard::new();
     thread::spawn(move || {
         #[cfg(test)]
-        let _guard = ActiveThreadGuard;
+        let _guard = guard;
         work()
     })
 }
 
 #[cfg(test)]
-struct ActiveThreadGuard;
+struct ActiveThreadGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+#[cfg(test)]
+impl ActiveThreadGuard {
+    fn new() -> Self {
+        let count = ACTIVE_THREADS.with(std::sync::Arc::clone);
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
 
 #[cfg(test)]
 impl Drop for ActiveThreadGuard {
     fn drop(&mut self) {
-        ACTIVE_THREADS.fetch_sub(1, Ordering::SeqCst);
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 #[cfg(test)]
 #[cfg(unix)]
 pub(crate) fn active_threads() -> usize {
-    ACTIVE_THREADS.load(Ordering::SeqCst)
+    ACTIVE_THREADS.with(|count| count.load(Ordering::SeqCst))
 }
 
 pub(crate) struct FinishedProcess {

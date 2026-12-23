@@ -5,6 +5,7 @@
 //! is uploaded.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use lumen_agent_history::{
     ProviderLimits, SearchHit, SearchIndex, SessionMeta, Source, SourcePrefs, UsageReport,
@@ -14,6 +15,9 @@ use lumen_agent_history::{
 
 use crate::State;
 use crate::util::home_dir;
+
+/// How old a rate-limit reading gets before it is asked for again.
+const LIMITS_POLL_SECS: u64 = 15 * 60;
 
 /// UI state for the Usage & session history pane and Stats page.
 #[derive(Default)]
@@ -26,6 +30,11 @@ pub(crate) struct AgentHistoryState {
     pub(crate) index: SearchIndex,
     pub(crate) usage: UsageReport,
     pub(crate) limits: Vec<ProviderLimits>,
+    /// The rate-limit cache has been read into `limits`.
+    limits_loaded: bool,
+    /// A rate-limit request in flight on its own thread.
+    limits_job: Option<Receiver<Vec<ProviderLimits>>>,
+    limits_fetched: u64,
     pub(crate) query: String,
     pub(crate) hits: Vec<SearchHit>,
     pub(crate) selected_source: Option<Source>,
@@ -145,25 +154,102 @@ impl State {
         &self.agent_history.notice
     }
 
-    /// Read provider rate limits now (blocking HTTP; only when polling is enabled).
+    /// Ask the providers for their rate limits on a worker thread (only while polling is
+    /// enabled); the tick picks the answer up.
     pub fn refresh_agent_limits(&mut self) {
-        if !self.agent_history.prefs.rate_limit_polling {
+        if !self.agent_history.prefs.rate_limit_polling || self.agent_history.limits_job.is_some() {
             return;
         }
         let Some(home) = self.agent_history_root() else {
             return;
         };
         let now = lumen_core::timeutil::now_secs();
-        let http = lumen_agent_history::ProductionHttp::new();
-        let mut limits = Vec::new();
-        if let Ok(creds) = read_claude_credentials(&home) {
-            limits.push(fetch_claude_limits(&http, &creds, now));
+        let data_dir = self.data_dir.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.agent_history.limits_fetched = now;
+        self.agent_history.limits_job = Some(receiver);
+        std::thread::spawn(move || {
+            let http = lumen_agent_history::ProductionHttp::new();
+            let mut limits = Vec::new();
+            if let Ok(creds) = read_claude_credentials(&home) {
+                limits.push(fetch_claude_limits(&http, &creds, now));
+            }
+            if let Ok(creds) = read_codex_credentials(&home) {
+                limits.push(fetch_codex_limits(&http, &creds, now));
+            }
+            let _ = write_limits_cache(&data_dir, &limits);
+            let _ = sender.send(limits);
+        });
+    }
+
+    /// Whether a rate-limit request is in flight.
+    #[must_use]
+    pub const fn agent_limits_refreshing(&self) -> bool {
+        self.agent_history.limits_job.is_some()
+    }
+
+    /// Load the cached reading, collect a finished request and start one when the reading is
+    /// old. True when the screen needs a redraw.
+    pub(crate) fn agent_limits_tick(&mut self) -> bool {
+        if self.scene_fixed {
+            return false;
         }
-        if let Ok(creds) = read_codex_credentials(&home) {
-            limits.push(fetch_codex_limits(&http, &creds, now));
+        if !self.agent_history.limits_loaded {
+            self.agent_history.limits_loaded = true;
+            if !self.agent_history.loaded {
+                self.agent_history.prefs = load_prefs(&self.data_dir);
+                self.agent_history.limits = read_limits_cache(&self.data_dir);
+            }
+            self.agent_history.limits_fetched = self
+                .agent_history
+                .limits
+                .iter()
+                .map(|limits| limits.updated_at)
+                .max()
+                .unwrap_or(0);
+            return !self.agent_history.limits.is_empty();
         }
-        let _ = write_limits_cache(&self.data_dir, &limits);
-        self.agent_history.limits = limits;
+        if let Some(job) = &self.agent_history.limits_job {
+            return match job.try_recv() {
+                Ok(limits) => {
+                    self.agent_history.limits = limits;
+                    self.agent_history.limits_job = None;
+                    true
+                }
+                Err(TryRecvError::Empty) => false,
+                Err(TryRecvError::Disconnected) => {
+                    self.agent_history.limits_job = None;
+                    true
+                }
+            };
+        }
+        let due = self.agent_history.limits_fetched + LIMITS_POLL_SECS;
+        if self.agent_history.prefs.rate_limit_polling && lumen_core::timeutil::now_secs() >= due {
+            self.refresh_agent_limits();
+            return true;
+        }
+        false
+    }
+
+    /// Fixed readings for the sidebar scene.
+    pub(crate) fn seed_scene_usage(&mut self, now: u64) {
+        self.agent_history.loaded = true;
+        self.agent_history.limits = [("claude", 59.0), ("codex", 33.0), ("gemini", 21.0)]
+            .into_iter()
+            .map(|(provider, used_percent)| ProviderLimits {
+                provider: provider.to_owned(),
+                windows: vec![lumen_agent_history::RateWindow {
+                    id: "five_hour".to_owned(),
+                    name: "5h".to_owned(),
+                    used_percent,
+                    window_minutes: Some(300),
+                    resets_at: None,
+                }],
+                updated_at: now,
+                status: "ok".to_owned(),
+                ..ProviderLimits::default()
+            })
+            .collect();
     }
 
     /// Status-bar chip data for the first provider with a reading.

@@ -49,6 +49,12 @@ const MAX_LIVE_TITLE_CHARS: usize = 300;
 const MAX_DOWNLOAD_NOTICES: usize = 8;
 /// Longest websocket read slice before draining commands.
 const READ_SLICE: Duration = Duration::from_millis(8);
+/// Read slice once the page and the pane have been quiet for [`ACTIVE_WINDOW`].
+const IDLE_READ_SLICE: Duration = Duration::from_millis(25);
+const ACTIVE_WINDOW: Duration = Duration::from_millis(500);
+/// The browser sends the next screencast frame only after an acknowledgement, so this caps the
+/// frame rate near 30 per second and halves the decode work of an animating page.
+const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 /// Backoff between reconnect attempts.
 const RECONNECT_MIN: Duration = Duration::from_millis(120);
 const RECONNECT_MAX: Duration = Duration::from_secs(2);
@@ -749,6 +755,49 @@ impl Drop for BrowserLive {
     }
 }
 
+/// Paces screencast acknowledgements and remembers when something last happened.
+#[derive(Default)]
+struct FramePacer {
+    /// Frame session id still to acknowledge.
+    pending: Option<i64>,
+    acked: Option<Instant>,
+    active: Option<Instant>,
+}
+
+impl FramePacer {
+    /// The acknowledgement to send now, if one is due.
+    fn due(&mut self, now: Instant) -> Option<i64> {
+        if self
+            .acked
+            .is_some_and(|at| now.duration_since(at) < FRAME_INTERVAL)
+        {
+            return None;
+        }
+        let id = self.pending.take()?;
+        self.acked = Some(now);
+        Some(id)
+    }
+
+    /// How long one socket read may block.
+    fn read_slice(&self, now: Instant) -> Duration {
+        if self.pending.is_some() {
+            let waited = self
+                .acked
+                .map_or(FRAME_INTERVAL, |at| now.duration_since(at));
+            FRAME_INTERVAL
+                .saturating_sub(waited)
+                .clamp(Duration::from_millis(1), READ_SLICE)
+        } else if self
+            .active
+            .is_some_and(|at| now.duration_since(at) < ACTIVE_WINDOW)
+        {
+            READ_SLICE
+        } else {
+            IDLE_READ_SLICE
+        }
+    }
+}
+
 struct Connection {
     stream: ws::WsStream,
     port: u16,
@@ -910,6 +959,7 @@ fn worker_loop(
                     probe_seq: 0,
                     main_frame: None,
                     agent_cursor_seq: 0,
+                    frames: FramePacer::default(),
                     prompts: PromptQueue::default(),
                     document_error: None,
                 };
@@ -1041,6 +1091,7 @@ struct Session {
     tab_seq: u64,
     probe_seq: u64,
     main_frame: Option<String>,
+    frames: FramePacer,
     agent_cursor_seq: u64,
     prompts: PromptQueue,
     /// Last failed document request, used to explain the next error page.
@@ -1216,6 +1267,7 @@ impl Session {
                     }
                     Ok(command) => {
                         self.command(command)?;
+                        self.frames.active = Some(Instant::now());
                         drained += 1;
                         if drained >= 64 {
                             break;
@@ -1225,15 +1277,27 @@ impl Session {
                     Err(TryRecvError::Disconnected) => return Ok(()),
                 }
             }
-            match ws::read_message_timeout(&mut self.stream, READ_SLICE) {
-                Ok(Some(data)) => self.handle_message(&data)?,
+            let slice = self.frames.read_slice(Instant::now());
+            match ws::read_message_timeout(&mut self.stream, slice) {
+                Ok(Some(data)) => {
+                    self.frames.active = Some(Instant::now());
+                    self.handle_message(&data)?;
+                }
                 Ok(None) => {}
                 Err(err) => return Err(err),
             }
             let now = Instant::now();
+            self.ack_frame(now)?;
             self.pending
                 .retain(|_, (_, at)| now.duration_since(*at) < PENDING_TTL);
         }
+    }
+
+    fn ack_frame(&mut self, now: Instant) -> Result<(), IntegrationsError> {
+        if let Some(session_id) = self.frames.due(now) {
+            self.fire("Page.screencastFrameAck", json!({"sessionId": session_id}))?;
+        }
+        Ok(())
     }
 
     /// Copy a changed agent cursor position into the shared snapshot for the pane overlay.
@@ -2008,8 +2072,9 @@ impl Session {
             }
             "Page.screencastFrame" => {
                 let session_id = params.get("sessionId").and_then(Value::as_i64);
-                if let Some(session_id) = session_id {
-                    self.fire("Page.screencastFrameAck", json!({"sessionId": session_id}))?;
+                if session_id.is_some() {
+                    self.frames.pending = session_id;
+                    self.ack_frame(Instant::now())?;
                 }
                 let Some(data) = params.get("data").and_then(Value::as_str) else {
                     self.shared.note_dropped_frame();

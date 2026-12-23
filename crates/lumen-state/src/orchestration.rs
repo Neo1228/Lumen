@@ -3,9 +3,16 @@
 //! The engine and its JSONL store live in `lumen-orchestration`; this module reads the store into
 //! [`OrchestrationUi`] for the view and writes the settings edits back to `config.json`.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
 use lumen_orchestration::model::{
     AgentConfig, AgentRole, Decider, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
-    TaskState,
+    RunState, TaskState,
 };
 use lumen_orchestration::store::{RunSummary, Store};
 
@@ -90,6 +97,50 @@ pub(crate) struct OrchestrationUi {
     /// The engine the IPC methods drive, opened on first use so live worker results survive
     /// across calls. Local CLI runs without the app use their own engine.
     pub(crate) engine: Option<lumen_orchestration::Orchestrator>,
+    /// Background schedulers of the runs this app started or recovered, by run id.
+    drivers: BTreeMap<String, Driver>,
+    /// When the drivers were last looked at.
+    driven_at: Option<Instant>,
+}
+
+/// How often a driver steps its run and the app reloads the dashboard.
+const DRIVE_INTERVAL: Duration = Duration::from_millis(500);
+
+/// A thread that owns one run's scheduler, so agents, worktrees and tests gates never block the
+/// UI. Dropping it stops the scheduler; agents already running are left to finish.
+#[derive(Debug)]
+struct Driver {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<Result<(), String>>>,
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+}
+
+/// Step `run_id` until it leaves the running state and no agent of it is still alive.
+fn drive(dir: &Path, run_id: &str, stop: &AtomicBool) -> Result<(), String> {
+    let mut engine = lumen_orchestration::Orchestrator::open(dir);
+    let mut running = true;
+    while !stop.load(Ordering::Relaxed) {
+        let run = if running {
+            engine.tick(run_id)?.run
+        } else {
+            engine.poll(run_id)?
+        };
+        running = run.state == RunState::Running;
+        if !running && engine.live_runs().is_empty() {
+            break;
+        }
+        // Parked, not asleep: dropping the driver wakes it to stop at once.
+        std::thread::park_timeout(DRIVE_INTERVAL);
+    }
+    Ok(())
 }
 
 /// The agent configuration for `program`, using the preset arguments when known.
@@ -269,6 +320,89 @@ impl State {
         }
     }
 
+    /// Advance `run_id` in the background until it finishes. A no-op while it is being driven.
+    pub(crate) fn orchestration_drive(&mut self, run_id: &str) {
+        if self.orchestration_driving(run_id) {
+            return;
+        }
+        let dir = self.data_dir().to_path_buf();
+        let id = run_id.to_owned();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || drive(&dir, &id, &stopped));
+        self.orchestration.drivers.insert(
+            run_id.to_owned(),
+            Driver {
+                stop,
+                thread: Some(thread),
+            },
+        );
+    }
+
+    /// True while a background scheduler owns `run_id`.
+    pub(crate) fn orchestration_driving(&self, run_id: &str) -> bool {
+        self.orchestration
+            .drivers
+            .get(run_id)
+            .is_some_and(|driver| {
+                driver
+                    .thread
+                    .as_ref()
+                    .is_some_and(|thread| !thread.is_finished())
+            })
+    }
+
+    /// True while any orchestration work started by this app is in flight.
+    pub(crate) fn orchestration_pending(&self) -> bool {
+        !self.orchestration.drivers.is_empty()
+    }
+
+    /// Reload the dashboard while runs advance, report scheduler errors and collect agents the
+    /// IPC engine started (a reviewer launched by an `orchestration.done` call).
+    pub(crate) fn poll_orchestration(&mut self) -> bool {
+        let live = self
+            .orchestration
+            .engine
+            .as_ref()
+            .map(lumen_orchestration::Orchestrator::live_runs)
+            .unwrap_or_default();
+        if (self.orchestration.drivers.is_empty() && live.is_empty())
+            || self
+                .orchestration
+                .driven_at
+                .is_some_and(|at| at.elapsed() < DRIVE_INTERVAL)
+        {
+            return false;
+        }
+        self.orchestration.driven_at = Some(Instant::now());
+        let mut errors = Vec::new();
+        self.orchestration.drivers.retain(|_, driver| {
+            if driver
+                .thread
+                .as_ref()
+                .is_some_and(|thread| !thread.is_finished())
+            {
+                return true;
+            }
+            if let Some(Ok(Err(err))) = driver.thread.take().map(JoinHandle::join) {
+                errors.push(err);
+            }
+            false
+        });
+        if let Some(engine) = self.orchestration.engine.as_mut() {
+            for run_id in live {
+                if let Err(err) = engine.poll(&run_id) {
+                    errors.push(err);
+                }
+            }
+        }
+        if let Some(err) = errors.pop() {
+            self.status = crate::status::StatusMessage::error(err);
+        }
+        self.orchestration_refresh();
+        true
+    }
+
     /// Reload the dashboard snapshot from the JSONL store.
     pub fn orchestration_refresh(&mut self) {
         let store = Store::new(self.data_dir());
@@ -301,6 +435,9 @@ impl State {
         };
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
         self.orchestration.recovered = orchestrator.recover(&id).unwrap_or_default();
+        if !self.orchestration.recovered.is_empty() {
+            self.orchestration_drive(&id);
+        }
         self.orchestration_refresh();
     }
 
@@ -366,8 +503,7 @@ impl State {
     )]
     pub fn scene_orchestration_fixture(&mut self) {
         use lumen_orchestration::model::{
-            Dispatch, DispatchKind, DispatchStatus, GateSpec, Message, MessageKind, RunMeta,
-            RunState, Task,
+            Dispatch, DispatchKind, DispatchStatus, GateSpec, Message, MessageKind, RunMeta, Task,
         };
         let config = OrchestrationConfig::default();
         let meta = RunMeta {

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::fs;
 
 /// Model round trips (each may run tools) per user message unless `LUMEN_NATIVE_MAX_TURNS` says otherwise.
-pub(crate) const DEFAULT_MAX_TURNS: usize = 6;
+pub(crate) const DEFAULT_MAX_TURNS: usize = 50;
 const MAX_TURNS_LIMIT: usize = 200;
 /// Longest prompt a `task` tool call may pass to a subagent.
 const TASK_PROMPT_MAX_BYTES: usize = 32 * 1024;
@@ -297,6 +297,76 @@ fn run_task(
     Ok(truncate_chars(&sub_text, TASK_RESULT_CHARS))
 }
 
+/// Tools that only read, need no approval and do not depend on each other.
+const PARALLEL_TOOLS: [&str; 6] = [
+    "read_file",
+    "list_dir",
+    "glob",
+    "search_files",
+    "file_hash",
+    "web_fetch",
+];
+/// Threads used for one batch of read-only calls.
+const PARALLEL_LIMIT: usize = 8;
+
+type Traced = (ToolOutcome, Vec<crate::types::FileChange>);
+
+/// When every call of a model message only reads, run them side by side. The results come back
+/// in call order; an empty vector means the calls run one after another as usual.
+fn run_reads_together(
+    pending: &[PendingCall],
+    ctx: &StepContext<'_>,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Vec<Option<Traced>> {
+    if pending.len() < 2
+        || !pending
+            .iter()
+            .all(|call| PARALLEL_TOOLS.contains(&call.name.as_str()))
+    {
+        return Vec::new();
+    }
+    let parsed: Vec<Option<Value>> = pending.iter().map(|call| parse_args(call).ok()).collect();
+    if let (Some(first), Some(Some(args))) = (pending.first(), parsed.first()) {
+        emit(ChatEvent::Tool(ToolActivity {
+            name: first.name.clone(),
+            detail: tool_summary(&first.name, args),
+            status: ToolStatus::Running,
+            result: String::new(),
+        }));
+    } else {
+        return Vec::new();
+    }
+    let (root, request) = (ctx.root, ctx.request);
+    let mut results = Vec::with_capacity(pending.len());
+    for (calls, args) in pending
+        .chunks(PARALLEL_LIMIT)
+        .zip(parsed.chunks(PARALLEL_LIMIT))
+    {
+        std::thread::scope(|threads| {
+            let handles: Vec<_> = calls
+                .iter()
+                .zip(args)
+                .map(|(call, args)| {
+                    args.as_ref().map(|args| {
+                        threads.spawn(move || {
+                            super::cancel::scope(&request.cancel, || {
+                                execute_tool_traced(root, request.mode, &call.name, args, None)
+                            })
+                        })
+                    })
+                })
+                .collect();
+            // A call whose arguments did not parse, or whose thread died, runs in order instead.
+            results.extend(
+                handles
+                    .into_iter()
+                    .map(|handle| handle.and_then(|handle| handle.join().ok())),
+            );
+        });
+    }
+    results
+}
+
 /// Run one call (or refuse it) and append the tool message the model reads next.
 fn run_call(
     call: PendingCall,
@@ -304,6 +374,8 @@ fn run_call(
     mcp: &mut crate::mcp::McpManager,
     messages: &mut Vec<Value>,
     emit: &mut dyn FnMut(ChatEvent),
+    prefetched: Option<Traced>,
+    announced: bool,
 ) {
     let PendingCall { id, name, .. } = &call;
     let request = ctx.request;
@@ -373,12 +445,14 @@ fn run_call(
             return;
         }
     };
-    emit(ChatEvent::Tool(ToolActivity {
-        name: name.clone(),
-        detail: summary.clone(),
-        status: ToolStatus::Running,
-        result: String::new(),
-    }));
+    if !announced {
+        emit(ChatEvent::Tool(ToolActivity {
+            name: name.clone(),
+            detail: summary.clone(),
+            status: ToolStatus::Running,
+            result: String::new(),
+        }));
+    }
     let (result, status) = if name == "task" && ctx.depth == 0 {
         match run_task(&args, ctx, emit) {
             Ok(text) => (text, ToolStatus::Done),
@@ -390,8 +464,11 @@ fn run_call(
             Err(err) => (err.to_string(), ToolStatus::Error),
         }
     } else {
-        let (outcome, changes) =
-            execute_tool_traced(ctx.root, request.mode, name, &args, selection.as_deref());
+        let (outcome, changes) = prefetched.unwrap_or_else(|| {
+            super::cancel::scope(&request.cancel, || {
+                execute_tool_traced(ctx.root, request.mode, name, &args, selection.as_deref())
+            })
+        });
         for change in changes {
             emit(ChatEvent::FileChange(change));
         }
@@ -409,13 +486,69 @@ fn run_call(
         result: bounded_tool_result(shown_result),
     }));
     let tool_content = match image {
-        Some(encoded) => json!([
+        Some((mime, data)) => json!([
             {"type": "text", "text": shown_result},
-            {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{encoded}")}}
+            {"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}}
         ]),
         None => json!(result),
     };
     messages.push(json!({"role": "tool", "tool_call_id": id, "content": tool_content}));
+}
+
+/// Screenshots the model keeps after a cut; older ones only cost upload and context.
+pub(crate) const KEEP_TOOL_IMAGES: usize = 2;
+/// Screenshots that accumulate before the next cut. Dropping one on every turn would change the
+/// request prefix every time and miss the provider's prompt cache; cutting in batches keeps the
+/// prefix stable for several turns.
+const PRUNE_AT_IMAGES: usize = 5;
+
+/// How many of the oldest of `total` screenshots to drop now.
+pub(crate) fn images_to_drop(total: usize) -> usize {
+    if total >= PRUNE_AT_IMAGES {
+        total - KEEP_TOOL_IMAGES
+    } else {
+        0
+    }
+}
+
+/// Start of the user message that carries the screenshots of one round of tool calls.
+const SCREENSHOT_NOTE: &str = "Screenshots returned by the tool calls above, in order.";
+
+/// Chat completions only allows text in `tool` messages, so move the images of the messages
+/// from `start` into one `user` message after them, then drop old images in batches.
+fn lift_tool_images(messages: &mut Vec<Value>, start: usize) {
+    let mut images: Vec<Value> = Vec::new();
+    for message in messages.iter_mut().skip(start) {
+        let Some(parts) = message["content"].as_array() else {
+            continue;
+        };
+        let (mut found, text): (Vec<Value>, Vec<Value>) = parts
+            .iter()
+            .cloned()
+            .partition(|part| part["type"] == "image_url");
+        images.append(&mut found);
+        message["content"] = text
+            .first()
+            .map_or_else(|| json!(""), |part| part["text"].clone());
+    }
+    if images.is_empty() {
+        return;
+    }
+    images.insert(0, json!({"type": "text", "text": SCREENSHOT_NOTE}));
+    messages.push(json!({"role": "user", "content": images}));
+    let mut shots: Vec<&mut Value> = messages
+        .iter_mut()
+        .filter(|message| {
+            message["role"] == "user" && message["content"][0]["text"] == SCREENSHOT_NOTE
+        })
+        .filter_map(|message| message["content"].as_array_mut())
+        .flat_map(|parts| parts.iter_mut())
+        .filter(|part| part["type"] == "image_url")
+        .collect();
+    let drop = images_to_drop(shots.len());
+    for part in shots.iter_mut().take(drop) {
+        **part = json!({"type": "text", "text": "[older screenshot removed]"});
+    }
 }
 
 pub(crate) fn send_native(
@@ -496,6 +629,8 @@ fn send_native_depth(
         let mut turn_text = String::new();
         let (response, streamed) = {
             let streamed_before = streamed_text;
+            // Both stream callbacks emit, so the sink is shared between them.
+            let sink = std::cell::RefCell::new(&mut *emit);
             let mut on_text = |piece: &str| {
                 let shown = if first_piece && streamed_before {
                     format!("\n\n{piece}")
@@ -504,9 +639,8 @@ fn send_native_depth(
                 };
                 first_piece = false;
                 turn_text.push_str(piece);
-                emit(ChatEvent::Delta(shown));
+                (sink.borrow_mut())(ChatEvent::Delta(shown));
             };
-            let mut thoughts = Vec::new();
             let mut headers = None;
             let result = stream::post_chat_stream(
                 agent,
@@ -516,13 +650,10 @@ fn send_native_depth(
                 &request.cancel,
                 &mut headers,
                 &mut on_text,
-                &mut |thought| thoughts.push(thought.to_string()),
+                &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
             );
             if let Some(headers) = headers {
                 emit(ChatEvent::ResponseHeaders(headers));
-            }
-            for thought in thoughts {
-                emit(ChatEvent::Thought(thought));
             }
             match result {
                 Ok(pair) => pair,
@@ -583,9 +714,23 @@ fn send_native_depth(
             "content": assistant_content,
             "tool_calls": sanitized_calls,
         }));
-        for call in pending {
-            run_call(call, &ctx, &mut mcp, &mut messages, emit);
+        let before = messages.len();
+        let mut ready = run_reads_together(&pending, &ctx, emit);
+        for (index, call) in pending.into_iter().enumerate() {
+            let prefetched = ready.get_mut(index).and_then(Option::take);
+            // The first of a parallel batch was already announced.
+            let announced = index == 0 && prefetched.is_some();
+            run_call(
+                call,
+                &ctx,
+                &mut mcp,
+                &mut messages,
+                emit,
+                prefetched,
+                announced,
+            );
         }
+        lift_tool_images(&mut messages, before);
     }
 
     totals.emit(emit);
@@ -602,5 +747,39 @@ fn send_native_depth(
         )));
         emit(ChatEvent::Done { text: last_content });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_screenshots_move_to_a_user_message_and_old_ones_are_dropped() {
+        let shot = || {
+            json!({"role": "tool", "content": [
+                {"type": "text", "text": "shot"},
+                {"type": "image_url", "image_url": {"url": "data:"}}
+            ]})
+        };
+        let mut messages = Vec::new();
+        for _ in 0..5 {
+            let start = messages.len();
+            messages.push(shot());
+            lift_tool_images(&mut messages, start);
+        }
+        let kinds: Vec<&str> = messages
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .filter_map(|message| message["content"][1]["type"].as_str())
+            .collect();
+        // Nothing is cut until the fifth image, then only the newest two stay.
+        assert_eq!(kinds, ["text", "text", "text", "image_url", "image_url"]);
+        assert!(
+            messages
+                .iter()
+                .filter(|message| message["role"] == "tool")
+                .all(|message| message["content"] == "shot")
+        );
     }
 }

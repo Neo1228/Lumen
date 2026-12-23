@@ -148,7 +148,7 @@ Open the **Usage & cost** page with `/stats` or the command palette (`Open usage
 
 Profiles keep named API key sets, base URLs, default models and optional `models` entries for OpenGateway. They live in the private provider config JSON (`LUMEN_PROVIDER_CONFIG`, or `<data dir>/provider.json` when that variable is unset), mode 0600; API keys are never written to `sessions.json` and the UI shows only a key count.
 
-- **Settings → Chat & agent → Accounts** lists every profile with **Use**, **Edit** and **Remove**, plus a form for name, base URL, API keys (comma or newline separated), default model and optional `id=Name` model entries.
+- **Settings → AI Accounts** lists every profile with **Use**, **Edit** and **Remove**, plus a form for name, base URL, API keys (comma or newline separated), default model and optional `id=Name` model entries.
 - The model picker header shows an **Account: <name>** chip that cycles to the next profile.
 - `/account` lists profiles and opens the Settings section; `/account <name>` switches to that profile.
 - Switching mirrors the profile into the `opengateway` block of the provider config file and rediscovers the providers; the profile's default model is selected when the registry exposes it. Because discovery reads `LUMEN_PROVIDER_CONFIG` at startup and on switch, set that variable to the same path for profile keys and base URLs to apply. Environment variables keep their documented precedence.

@@ -59,13 +59,13 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 
 - `unsafe_code = "forbid"` workspace-wide.
 - HTTP, file, and child-process reads are bounded.
-- Built-in tool shell commands use a scrubbed environment, workspace cwd, 20 s timeout, and `.git` write protection outside `Full`.
+- Built-in tool shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and `.git` write protection outside `Full`.
 - `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
 
 ## Known limitations
 
-These are tracked in [docs/development/roadmap.md](docs/development/roadmap.md), not treated as hidden:
+These are known limitations, not hidden:
 
 - Policy path checks are lexical; symlink resolution belongs to the OS sandbox.
 - Remote `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.

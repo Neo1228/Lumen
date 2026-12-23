@@ -919,8 +919,10 @@ impl State {
         let os = lumen_computer::TargetOs::current();
         let computer = lumen_computer::Computer::new(os);
         let names: &[&'static str] = match os {
-            lumen_computer::TargetOs::MacOs => &["screencapture", "osascript", "cliclick"],
-            lumen_computer::TargetOs::Linux => &["grim", "import", "xdotool", "ydotool"],
+            lumen_computer::TargetOs::MacOs => {
+                &["screencapture", "osascript", "sips", "lsappinfo", "open"]
+            }
+            lumen_computer::TargetOs::Linux => &[],
             lumen_computer::TargetOs::Windows => &["powershell", "pwsh"],
         };
         names

@@ -30,7 +30,7 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `LUMEN_GEMINI_BASE_URL` | Gemini generateContent API base URL override |
 | `LUMEN_MODELS_FILE` | Explicit `models.yml` path |
 | `LUMEN_PROVIDER_RETRY_BASE_MS` | Retry backoff base in milliseconds (default 150) |
-| `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 6) |
+| `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 50) |
 | `OPENAI_API_KEY` | Checked by onboarding readiness detection when OpenGateway variables are absent |
 | `XDG_CONFIG_HOME` | Base for `$XDG_CONFIG_HOME/lumen/models.yml` |
 

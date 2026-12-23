@@ -2,6 +2,192 @@
 
 All notable changes to Lumen are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and dates use ISO 8601.
 
+## [Unreleased]
+
+### Added
+
+- **Diff viewer** — long lines scroll sideways instead of being cut, changed words are marked,
+  whitespace changes can be ignored, and all changed files can be reviewed in one diff.
+- **Editor** — indent guides, comments and strings that stay coloured across lines, and "Copy
+  Remote URL to Line" in the context menu.
+- **Editable split pane** — clicking either pane of the editor split puts the caret there; two panes on one file share a buffer with their own scroll, and with two files the clicked one becomes the editable pane. Arrow, Page and Home/End keys scroll the focused pane.
+- **Large-file saves** — buffers of 256 KiB and more are written on a worker thread, one save per file at a time, with the disk-changed check run first; text typed during a save stays unsaved.
+- **BMP and ICO images** open in the viewer.
+- **Markdown front matter** — the YAML block at the top of a document shows as a fold-out card above the preview, and the reading column follows the 60 em measure with 32 px page padding.
+- **CSV separators** — `.csv` files that use `;` or `|` open as tables with the separator they use, and keep it on save.
+- **Remembered views** — an image keeps its zoom, rotation and pan, and a PDF its page and zoom, when you switch away and back.
+- **Explorer drag** — dragging rows over a folder opens it after half a second, and holding the pointer near the top or bottom edge scrolls the list.
+- **Jupyter notebooks** — an `.ipynb` file opens as a rendered document: Markdown cells as written, code cells with their language, and text outputs below each cell. The Source, Preview and Split toggles work as for Markdown.
+- **Edit pull requests, merge requests and issues** — the pencils on a GitHub or GitLab page now open real editors for the title and description, labels, assignees and requested reviewers; Lumen sends only the difference through `gh` or `glab` and reloads the page. The pencils used to do nothing.
+- **Draft a title and description with the agent** — the description editor of a pull or merge request has a Draft with AI button that reads the diff and asks the active agent, the same path as the commit message, then fills the editor for review.
+- **Reactions** — the description, every comment and review-thread comment show their reactions on GitHub and GitLab, and a `+` picker or a chip press adds or removes your own reaction.
+
+section: Fixed
+- **GitLab page details** — merge request and issue pages now list their labels, assignees and requested reviewers (they were always empty), and comments carry a link.
+- **GitHub issue pages** — issues now show their labels and assignees.
+- **Pull request and issue lifecycle** — GitHub and GitLab pages can close and reopen a request or issue, mark a draft ready for review, update a behind branch from its base, and re-run only the failed checks (the Rerun button used to just reload).
+- **Linear and Jira issue pages** — a Linear or Jira row in Tasks opens its own page with description and comments, posts comments, and moves the issue to another workflow status; before, it was sent to the code host and failed.
+- **Delete/modify conflicts** — a file one side deleted shows Keep file and Keep deletion in the conflict view and the row menu, and plain conflict rows get Mark Resolved.
+- **History commit menu** — right-click a commit to open it on its remote, copy its hash or message, or ask the agent to explain it.
+- **Add to .gitignore** — untracked file and folder rows can add themselves to the repository's `.gitignore`.
+
+section: Fixed
+- **Rebase with local changes** — Rebase onto base now stashes tracked changes around the rebase instead of failing on a dirty tree.
+- **GitLab subgroups** — remotes such as `group/sub/repo` keep the whole namespace as the owner.
+- Bitbucket, Gitea and Azure DevOps pull requests can be created as drafts from the dialog, closed, edited and reviewed in threads where the host's API allows.
+- The Checks panel shows the tail of a check's CI log.
+- **Box shadow primitive** — `El::shadow(Shadow)` paints layered, blurred and inset box shadows
+  through the reference elevation tokens (`shadow-xs`, floating, menu, dialog, notice); overlays
+  keep their soft shadow with the shared primitive.
+- The command table now carries the reference-compatible groups (bot, linear, jira, slack, google, playwright verbs, orchestration, terminal, tab, repo, automations, computer, skills, artifacts, MCP, and the rest) with native handlers backed by Lumen stores and the control endpoint.
+- `--help`/`-h` works on every command and group (`lumen ask --help`, `lumen mcp --help`, `lumen help bogus` exits 1); global flags like `--json` may precede the command; unknown flags list valid flags and a suggestion; unknown commands are not treated as missing paths.
+- `--json` success and failure use the reference envelope (`{id, ok, result, _meta}` / `{id, ok:false, error, _meta}`), errors stay off stderr with `--json`, and all failures exit 1 except the `lumen plugin` contract codes 2 and 3 and duplicate `lumen serve` exit 3.
+- `status --json` reports app/runtime/graph readiness fields and `status` text prints readiness lines; fresh `status`/`sessions` queries no longer create data files. `file open` opens a tab without printing contents, accepts `--line`/`--column`/`--focus`, and only falls back to the queue when no app answers.
+- macOS packaging limits document types to Markdown and tabular files, requires macOS 13.4, signs with hardened runtime and entitlements, adds an Applications link and ULFO DMG, and ships a Resource `bin/lumen` launcher.
+- Linux packaging removes generic document MIME claims, adds GenericName/Keywords, aligns StartupWMClass, and adds a `postrm` cache refresh.
+- Windows packaging ships a `lumen.cmd` shim plus additive per-user association register/unregister scripts.
+- IPC push events: `events.subscribe`/`events.unsubscribe` deliver topic-filtered events on a control connection (latest snapshot replayed on subscribe); new handlers `settings.set`, `fs.watch`, `terminal.rename`, `window.close/minimize/maximize`, `app.relaunch`, `plugins.list`, and `lumen ipc watch [--topics] [--once]`.
+- MCP stdio server now handles `notifications/cancelled`: a cancelled tool call replies `-32600 Request cancelled` before or after the backend call instead of returning its result.
+- Native crash detection without in-process signal handlers: a session marker plus OS crash report (.ips/WER/core) capture stores a `source: "signal"` report with a bounded dump copy under `crashes/dumps/` when the previous run ended abnormally.
+- Bounded structured file logging (`logs/lumen.log`, 2 MiB, 3 rotations) with `LUMEN_STARTUP_DIAGNOSTICS=1` `[startup]` milestone lines; update/daemon/panic lifecycle events are logged.
+- Linux Unity `LauncherEntry` D-Bus badge updates wired to `app.set_badge`; new startup/idle CPU/memory/large-repo perf budget harness (`scripts/ci/perf_budget.py`) and `perf-macos` CI job; `url_scheme::unregister` for Windows cleanup; `parse_os_open_targets` document filter.
+- **HTTP proxy** — the proxy URL and bypass list in Settings > Advanced now reach every outbound HTTP client (providers, forges, bots, updater, share, rate limits, release check) through one helper, `lumen_common::net_proxy`; http, https and socks proxies work, localhost never goes through it, a bad URL is refused with a message and clears the proxy instead of leaving a stale one, and with no proxy set `ALL_PROXY`/`HTTPS_PROXY`/`NO_PROXY` keep applying. Agents that pin pre-validated addresses (web fetch) stay direct.
+- **Predictive local echo** — "Predict typing in remote terminals" now draws typed keys at once in `ssh`/`mosh` terminals (Auto only while the measured echo is slow, Always, Off) and marks them underlined or dimmed until the host confirms them; the first key after any boundary is shown only once an echo confirms it, so a hidden password never appears, and the alternate screen is never predicted.
+- **Mobile emulator** — `lumen emulator` now works: `devices`, `attach`, `list`, `kill`, `shutdown`, `install`, `launch`, `permissions` on iOS Simulators (`xcrun simctl`) and Android devices and AVDs (`adb`, SDK `emulator`), plus `tap`, `type`, `gesture`, `button`, `rotate`, `ax`, `logcat` and `exec` on Android. Settings > Mobile shows real availability (Xcode, simctl, Android SDK, device count) with a Refresh button, "When opening" chooses last used, ask every time or a specific device, and turning the emulator off stops every `adb` and `simctl` call.
+- IPC gains filesystem, git, terminal, browser-tab, settings, telemetry, updater, notification, diagnostics, window, automation, bot and badge methods; workspace paths are confined, prompts and notes are capped, token lists omit hashes and expired tokens, the master digest is cached, and endpoint metadata carries channel/commit.
+- MCP speaks protocol revision 2025-11-25, accepts 64 MiB lines, advertises empty resources/prompts lists, ignores cancellations, and stays alive as a no-tools server when the app is down while reusing one headless state.
+- Updater classifies macOS `.app.zip` as an installable macOS payload, checks other windows before installing, wakes delayed releases on time, hides the Windows helper and forwards relaunch arguments, and the release workflow packs `.app.tar.gz` and signs through `release_checksums.sh`.
+- Telemetry flushes queued events on a background thread at most once a minute and adds platform/arch to the upload; crashes store five reports, redact URL credentials and Windows/WSL user paths, persist breadcrumbs, carry notes and diagnostics, and show upload failures.
+- Notifications pass the chosen system sound to the banner, probe the Linux notification service with a timeout, hide the Windows PowerShell helper, dedupe repeated banners and cap bursts with a `cooldown` reason.
+- Deep links accept share pages and bare ids, keep per-kind pending share/connector/access tokens, and dedupe repeated links with a burst guard.
+- Experimental pane now lists the reference flags, with Pet and idle-agent sleep wired to real preferences and defaults matching the reference for new profiles.
+- Settings search now indexes SettingsB pane rows (Git, Browser, Mobile, Remote, Privacy, Experimental, Artifacts, Skills, Orchestration, About) where they are not already in the base catalogue.
+- Workflow settings now persist terminal shortcut priority, Git Jira key case/local-base refresh/group order/comparison base/auto-rename, Mobile connection mode/network interface/auto-restore, Privacy details toggle, and the Kagi search engine option.
+- First run now also asks for the language, the appearance (system, dark or light plus the colour theme), notifications (with a test notification), the integrations Lumen can use (Git, GitHub CLI, Linear) and whether agents open in chat or a terminal. The step bars are clickable and have tooltips.
+- A landing with the logo, "Add project" and "Create workspace" buttons and the shortcut sheet shows in an empty chat while no project exists; it never blocks the composer.
+- **Terminals survive quit** — on macOS and Linux the first terminal of each pane, with its shell or agent CLI, runs in a background terminal daemon; after a quit or crash the next run joins it again with screen and scrollback. `lumen terminal-daemon status|restart|run` manages it. Closing a terminal tab still ends its shell.
+- **Page context menu** — right-clicking a page in the embedded browser opens a menu for what is under the pointer: open a link in Lumen or the default browser, copy the link or image address, open an image, cut, copy, paste, select all, back, forward, reload and copy the page URL.
+- **Add to Chat** — the terminal menu quotes the selected text into the chat composer.
+- **Zoom follows focus** — Cmd/Ctrl +, - and 0 zoom the focused terminal, file editor or browser page; elsewhere they zoom the whole UI as before.
+- **Search from a selection** — Cmd/Ctrl+Shift+F seeds the search query with the text selected in the editor or terminal.
+
+section: Fixed
+- **Link routing** — the Browser setting that chooses where terminal and chat web links open now takes effect: Open in Lumen loads them in the embedded browser.
+- **Page editing shortcuts** — Cmd/Ctrl+A, C, X, V and Z reach the page as editing commands instead of being ignored.
+
+### Changed
+
+- Accessibility: opaque focus ring with 3:1 contrast, selected/current/pop-up/invalid/required state in the accessible tree, list items report selected instead of toggled, dialog scrims hidden from assistive technology.
+- Internationalisation: the system language is read from the macOS/Windows preferred-language list, 614 Settings strings that were Korean-only are translated into all ten languages, weeks in relative times, CJK chat timestamps, josa-aware Korean variants.
+- Fonts: a bundled Han subset (Noto Sans SC, OFL) covers Chinese and Japanese text when no system CJK font exists.
+- **Find stepping** — the find bar reuses its compiled matcher across next/previous and replace actions instead of recompiling the query on every step.
+- **Terminal snapshots** — the debounced terminal snapshot is serialized and written on a worker thread, and inactive terminal tabs are polled once a second.
+- **File tree scans** — directory pages are served by one persistent worker that caches each folder's sorted listing per epoch instead of re-reading and sorting the folder for every page or spawning a thread per page; the polling watcher checks 128 directories and 800 files per tick.
+- **Workspace search** — the built-in fallback search splits the tracked file list across up to four worker threads and merges matches in tracked-file order.
+- **Search results** — result-list heights are cached per layout revision instead of re-walking every row and replacement preview each frame.
+- **Outline cache** — editing a file rescans only the changed line range when the edit stays outside container symbols, splicing symbols into the cached outline instead of parsing the whole file.
+- **Screenshot scripts** — `scripts/screenshots.sh` and `scripts/capture.sh` render from a fixed tracked-files workspace at a stable path, so output no longer depends on the live working tree.
+- **Editor tabs** — switching tabs keeps each document open on its language server instead of closing and reopening it, and the stashed editing buffer no longer keeps a second copy of its lines; viewer line buffers are shared (`Arc`) with the split pane.
+- **Motion parity** — shared enter/exit and flash helpers now cover the reference timings:
+  settings shell enter (180 ms ease-out, 8 px rise), media stage crossfade (120 ms from 0.28),
+  compact agent content reveal (180 ms SwiftOut, -2 px), contextual tour target ring (1.8 s loop),
+  feature wall marquee (36 s), click ring (460 ms), message tint (1100 ms), child card (260 ms)
+  and meta pulse (1100 ms); onboarding launch demo (7 s stepped loop); browser agent glow breathe
+  (2.4 s); sidebar fold clip (180 ms SwiftOut); board card enter/exit (240/180 ms, scale 0.96);
+  quiet turn leave (300 ms fade then 280 ms collapse); context menu zoom 0.98/0.95; and the
+  tab-entry caret (850 ms step-end). Flashes can repeat, shift in both axes, shift by their own
+  size and tint their paint; reduced motion holds the reference static states.
+- **Phone notifications** — the phone page can turn on Web Push, so approvals and finished turns arrive while it is closed.
+- **macOS notifications** — clicking a banner returns to Lumen, and the unread count can be shown on the Dock icon.
+- **Orchestration mail** — unread messages are put in a worker's prompt, and `orchestrate done` hands them over before a task closes.
+- **Mobile page** — the store app offer is gone; the page pairs the phone browser.
+- The Scrollback "Custom" segment is also selected when the stored row count is not a preset, and the custom field is filled with the saved value when the Terminal pane opens.
+- The proxy fields show the saved values when Settings > Advanced opens, and Save no longer claims success for an invalid proxy URL.
+- These settings now take effect: review template, open after creation, pull request refresh
+  cadence, source control group order (Changes first by default), comparison against upstream,
+  local base branch update, hide from sidebar, terminal scroll speed, terminal shortcut policy,
+  custom shell mode, usage analytics, interface font, App rail, Activity Center and the force
+  push confirmation.
+- SettingsB panes match the reference more closely: Browser link-click options and placeholder, Git source-control/Jira/base-branch/auto-rename rows, Mobile connection mode/network interface/auto-restore copy, Privacy diagnostics and macOS permission rows with details collapsed behind Show details, Shortcuts terminal-policy control and file-actions menu, Artifacts sharing switches moved from Sharing, deduplicated Skills rows, provider descriptions and orchestration nesting steppers.
+- **Bot blob pictures** — bundled blob characters are the bot mascot picture: the bot avatar, sidebar bot row, settings bot navigation, bot templates and the chat preview use a stored `blob:NN` picture (or a deterministic one from the bot id), and the bot settings page offers an 8-column picker for all 50 characters while uploaded images still take priority.
+- **Window titlebar app name** — the app name appears once, in the sidebar titlebar while the sidebar is open and the setting is on, with fullscreen padding for the no-traffic-light layout; the primary header no longer repeats it before the tab strip, and right-clicking the titlebar keeps Hide App Name.
+- **Light bot settings** — added the `light-settings-bot-page` scene so the bot settings page and blob picture picker are verified in the light theme.
+- **Transient settings status** — informational/success status messages expire after three seconds (errors after eight) and reset to Ready on tick; rendered scenes clear setup transients, and the full-window Settings pill is a bottom-right toast with popover enter motion instead of overlapping page content indefinitely.
+- **Status pill test** — added a time-stepped frame test that shows the Settings status pill after a theme change and confirms it disappears once the three-second TTL passes.
+- **Bot templates and sidebar polish** — template rows are 52 px with 32 px blobs and 24 px Use buttons, the detail header uses a 56 px blob with an 18 px title, official check and Needs-setup badge, the primary “Use template…” button follows the light/dark foreground token, the chat card uses the muted surface, and all seven category chips fit; sidebar bot rows are 46 px with 32 px blobs, a status line and dot, and a 32 px New bot row.
+- **Settings frame** — Settings now renders as a 16px-inset rounded modal over a dimmed scrim (dark and light), with the sidebar and scrolling pane inside the panel; the scrim closes Settings and field boxes follow the inset.
+- **Settings navigation and Accounts pane** — “Chat & agent” is titled “Agents” with the reference subtitle, and provider profiles/API keys move to their own “AI Provider Accounts” sidebar pane (slug `accounts`) with matching search entries and nav icon.
+- **Settings navigation groups** — regrouped the sidebar into reference order: General/Plugins; Agents (Agents, AI Provider Accounts, Bots); Chat & voice; Orchestration; Automations; Browser & computer use; Share Skills (with Beta pill); Connections; Workspace; App, with new group and title strings in all 11 locales.
+- **Appearance terminal import** — added an “Import terminal theme” row in the Appearance Terminal group with “Import from Ghostty” and “Import from Kitty” buttons backed by `import_ghostty_config` / `import_kitty_config`.
+- **Appearance & Agents polish** - terminal font size now defaults to 13px; Appearance gained an Advanced disclosure for window name and status bar options; Agent permissions shows a green shield for Full access; the Accounts pane is titled "AI Accounts" with its automatic-switching control raised to the top.
+- **AI Accounts search and provider rows** - Accounts now has a "Search all providers and accounts" field that filters saved profiles with a clear action, plus Codex and More providers rows with account/profile actions.
+- **Bot creation, import, share and sidebar extras** - New bot and Import bot dialogs create and import real bots from the New bot / Import buttons; the bot page gained Share with review toggles, copy link and stop sharing; sidebar Bots got an empty-state card, fold toggle, collapsed faces preview and row age.
+- **Sidebar bot search/chats/hover and Activity three-pane** - sidebar Bots gained a search field with no-match state, nested home-chat disclosure per bot, fold header and rich hover details; Activity is now a three-pane list + detail view with filter search, Waiting/Working/Done buckets, placeholder and bot item detail with quick replies/reply box.
+- **Sharing, Privacy, Usage and Remote settings polish** - sign-in gating and shared-links states on Sharing/Artifacts; Privacy gained View Data Diagnostics, Refresh and Automation/Accessibility/Bluetooth permissions; Usage gained a Lumen Account card, included features, Usage Analytics and provider pills; Remote hosts gained Remote account and SSH hosts sections.
+- **Git, Integrations, Tasks and Skills parity polish** - Git pane title/description and Jira issue-key copy updated; integrations show colored brand icons, corrected Not installed/Optional extra statuses and a Task sources section; Tasks checks pills read "All N checks passed"; Skills page gained a Skills header with Share skills/Refresh actions and All/Home/Workspace/Bundled/Plugins/Shared links tabs.
+- **Mobile page, light scenes and Korean coverage** - added the app-level Mobile page (intro, download QR, pairing QR and paired devices) reachable from the palette and Settings > Mobile; added light scenes for Settings Git/Usage/Remote/Artifacts/Skills, Skills page and Mobile; rendered Korean panes at 4x and verified no raw keys or fit/clipping failures.
+- **Fine audit fixes** - signed-out Artifacts empty state, Share Skills sign-in prompt and flattened skill list, Mobile Account pane titles, Accounts scene anchoring, Artifacts/Language/Skills header icon actions, task PR badge prefix/size, Automations time padding and Sharing heading cleanup.
+- **Notifications fine-audit rows** - added "Notify about hidden workspaces" and "Unread count on Dock icon" switches backed by persisted preferences.
+- **Onboarding appearance step** — System, Dark and Light are two-column preview cards with a miniature window for each mode and a selected check, replacing the text segmented control and colour-theme arrows.
+- Sidebar and chrome: context-menu rows are localised and the submenu triggers draw their own icons; a project header has its own menu and chrome elements no longer open the generic app menu; the rail folds low-priority buttons into the More menu on short windows; skipping onboarding asks first; new tooltips for history, reveal, usage, board, project "new" and sort/group; toasts follow the status-bar height; empty project lists offer "Clear filters".
+- **Shorter first run** — three steps (provider, project folder, approval mode). Language and theme
+  follow the system; they, chat or terminal, and GitHub and Linear moved to the Getting started
+  checklist. Saved first-run progress is kept.
+- **Fresh home** — one primary button opens the launch folder as a project, with or without git.
+  Workspace shortcuts and the Bots card wait for a first project.
+- **Dashboard cards** — the card opens its workspace, an agent row opens its agent, and "Move to…"
+  replaces the lane arrows.
+- SSH remote hosts follow `~/.ssh/config`: no default user or port is forced, import stores only the alias, saved hosts can be edited and can set an identity file and a jump host, and the built-in `lumen remote` server now accepts desktop connections.
+- **Terminal pane layout** — the grid sits 4px from the pane edge, the bottom hint row is gone (an exited
+  shell still shows its status and Restart), and the find card is 340px with a "Search..." field, `i/N`
+  counter and chevron step buttons.
+- **Browser toolbar** — 24px muted icon controls with 8px padding and an outline on the focused address field.
+- **Floating terminal and Ports** — the floating panel has a 10px radius, layered shadow and only
+  minimize/maximize; the Ports popover groups rows by active and other workspaces with three-line rows.
+
+### Fixed
+
+- **Alignment audit** — Auto-size containers now measure their flowing children so dialog/step bodies and skeleton rows reserve their real height; What's New rows no longer sit under the footer; branch copy/counts stay inside the row; skills action cluster sizes from its labels; automation tabs centre labels over a bottom underline, run status columns align, and last-run chips centre; artifacts headers share row columns; chat find text sits on the caret line; queue buttons fit the row; narrow shared buttons centre labels; SCM filter fields pad evenly; workspace-board "no PR" centres; wrapped diff line numbers align with the first line; browser history glyph sizes to its text and browser tabs centre vertically.
+- **Stats columns** — session and model token/cost columns use fixed right-aligned widths so numbers line up across rows.
+- **Diff code clipping** — long single-line diff code shrinks against the highlighted segment widths so the trailing ellipsis stays inside the code column.
+- **Chat transcript controls** — user message meta now shows Copy, Reply, timestamp and Rewind (no edit-and-resend), copy feedback reads "Copied" with a success check, assistant hover Retry is removed, the failed-turn Retry button sizes to its label, and hidden row actions stay keyboard-focusable.
+- **Reply quotes and long prompts** — sent reply headers render as a compact quote chip above the message body and are excluded from bubble text and copy; long user prompts fold at `max-h-44` with Show full message / Show less.
+- **Chat find bar** — added divider rules, disabled prev/next with no matches, an incomplete-search status, localized no-results text, a floating shadow, and click-to-focus on the bar background.
+- **Tool rows** — MCP names split into `server / tool`, shell exit codes render inline, failed non-command output uses the destructive colour, and extension-specific file icons appear in the turn-diff rollup.
+- **Slash and mention popovers** — slash rows group under Commands and Skills with skill scope labels, accent selection styling and localized listbox labels; mention popups keep visible empty-status rows and highlight fuzzy-matched characters.
+- **Composer and queue** — effort slider exposes focus, numeric value and extended keys; disabled Send exposes its disabled state and blocked reason; queued send-now labels and icons reflect Send versus Interrupt & send.
+- **Agent cards and todo tray** — question headers use primary tint, "n of m" step text and an answered check; multi-select preview heights sum every selected option; todo statuses add skipped/failed and the tray header collapses/expands the full list.
+- **Code blocks and lightbox** — code blocks no longer truncate long unwrapped lines and normalize copied line endings; the image lightbox error state offers Retry.
+- **CSV/TSV row loss** — a table with more than 5000 rows can no longer be edited as a table, so saving never drops the rows past the cap.
+- **Background tabs** — dirty tabs that are not in front are now auto-saved after the delay, follow external disk changes (clean tabs reload, dirty tabs are marked as conflicting and never overwritten).
+- **External-change banner** — choosing Keep My Edits no longer brings the banner back every second, and Reload keeps the discarded edits one Undo away.
+- **Explorer** — symbolic links are listed as leaves with a link icon (never followed), and a folder that cannot be read shows a Retry row.
+section: Added
+- **Audio playback** — the audio card plays, pauses and stops inside the app on macOS.
+- **Korean interface coverage** — slash-command output, SSH and git errors, menus, settings and notices now come from the message catalog, so they appear in the chosen language instead of English. Korean wording now uses one term for workspace, provider and pause.
+- **Light terminal colours** — the terminal palette follows the app theme by default, so light
+  themes paint terminals, terminal tabs and the floating workspace in the light Paper palette
+  instead of dark Midnight.
+- CLI help and JSON errors now match the reference contract: per-command help lists `--help` and `--json` in `Options:`, unknown commands print `Unknown command: <word>` with `Next step: Did you mean: lumen ...` and structured `suggestions`/`nextSteps` in `--json`, unknown flags print `Unknown flag --name for command: <cmd>` with `validFlags`/`suggestions`/`nextSteps`, and `help <unknown>` prints the unknown block plus root help and exits 1.
+- `status` text and `--json` use the reference `CliStatusResult` shape (`target`, `app`, `runtime`, `graph`), print `runtimeConnectionState`, report `pid: none`/`runtimeId: none`, and the text form exits 1 while the runtime is down. `status --json` uses the `local-status` envelope with `_meta.runtimeId: "none"` offline.
+- **Settings** — a damaged field in the pane preferences file no longer resets the other settings; the terminal groups follow the reference order; the Agents pane follows the reference order (Open agents as, New agents, installed agents, then the chat defaults) with a Choose per agent link; new profiles hide other tools' worktrees by default; the UI zoom row uses icon buttons and disables at its limits; the notification permission, account and editor rows use user-facing copy and US spelling; search finds the General, Editor, Voice, Terminal and Agent rows that had no entry; new profiles start with the reference defaults for link routing, Memory Saver, titlebar app name, filler-word removal and the mobile emulator.
+- **Window chrome alignment** — macOS traffic lights are centred on the in-window menu bar row instead of sitting a few pixels below it, and the primary header paints the canvas surface so the header row merges with the pane below instead of looking like a separate dark box.
+- **Browser pages no longer hang on dialogs** — `alert`/`confirm`/`prompt`/`beforeunload` dialogs, HTTP
+  sign-in challenges and file inputs now show a prompt over the page and answer the page when you decide;
+  before, the page stayed blocked with no way to respond.
+- **Failed page loads explain themselves** — a refused connection, unknown host, timeout, offline state or
+  certificate problem shows a clear page with Retry and Open Externally instead of Chrome's raw error page.
+
+### Removed
+
+- **Copy from Android to this computer** — Android only releases clipboard text to the focused app (Android 10 and later), so `adb` cannot read it; the reference app uses a scrcpy video stream for this, which Lumen does not embed. The switch did nothing, so it is gone.
+- iOS `tap`, `type`, `gesture`, `button`, `rotate` and `ax` fail with `emulator_unsupported`: `xcrun simctl` has no touch or keyboard injection.
+- Settings that had no effect: Jira key case, automatic branch rename, Source Control AI
+  recipes, browser extensions, sign-in import suggestion, saved logins, site permissions, named
+  browser profiles, mobile connection mode and network interface, maximum running terminals, the
+  fast scroll multiplier, app icon, chat and artifact delete confirmations, and the Agent
+  dashboard, Shared Codex servers, Bun AOT and Ephemeral VM switches.
+
 ## [0.1.0] - 2026-12-19
 
 First public release of the Lumen coding-agent workspace and its native UI framework.

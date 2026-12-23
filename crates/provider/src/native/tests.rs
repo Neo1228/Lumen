@@ -492,6 +492,30 @@ mod send_native_loop {
     }
 
     #[test]
+    fn read_only_calls_in_one_turn_all_answer_in_order() {
+        let calls = vec![
+            tool_call("a", "list_dir", "{}"),
+            tool_call("b", "read_file", "{\"path\":\"missing.txt\"}"),
+        ];
+        let Some((result, lines)) = run(
+            "parallel-reads",
+            HarnessMode::Build,
+            vec![reply("", calls, None), reply("ok", Vec::new(), None)],
+        ) else {
+            return;
+        };
+        assert!(result.is_ok(), "{result:?}");
+        let tools: Vec<&str> = lines
+            .iter()
+            .map(String::as_str)
+            .filter(|line| line.starts_with("tool:"))
+            .collect();
+        assert_eq!(tools.len(), 4, "{tools:?}");
+        assert!(tools[0].starts_with("tool:list_dir:"), "{tools:?}");
+        assert!(tools[3].starts_with("tool:read_file:"), "{tools:?}");
+    }
+
+    #[test]
     fn tool_turn_limit_without_an_answer_is_an_api_error() {
         let calls = |n: usize| {
             reply(
@@ -501,7 +525,7 @@ mod send_native_loop {
             )
         };
         let Some((result, lines)) =
-            run("sn-limit", HarnessMode::Build, (0..6).map(calls).collect())
+            run("sn-limit", HarnessMode::Build, (0..50).map(calls).collect())
         else {
             return;
         };
@@ -510,7 +534,7 @@ mod send_native_loop {
         };
         assert_eq!(
             message,
-            "agent reached the 6-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
+            "agent reached the 50-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
         );
         assert_eq!(
             lines.last().map(String::as_str),

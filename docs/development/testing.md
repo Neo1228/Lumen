@@ -181,3 +181,9 @@ On macOS the helper needs Accessibility permission for the terminal that runs it
 | `font_start_bench` | `lumen-render` | Font scan and match startup |
 
 Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
+
+## Continuous integration
+
+Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (tests and doctests). `check-windows` compiles the workspace and is not required. Documentation-only changes skip the Rust jobs.
+
+macOS tests and release budgets run on pushes to `main` (`.github/workflows/extended.yml`). Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).

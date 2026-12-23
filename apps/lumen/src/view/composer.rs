@@ -695,7 +695,7 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
                 row()
                     .size(Size::Fixed(1.5), Size::Fixed(16.0))
                     .fill(fg_text())
-                    .absolute(x0 + caret_x, y)
+                    .absolute(((x0 + caret_x) * 2.0).round() / 2.0, y)
                     .blink(),
             );
         }

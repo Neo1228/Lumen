@@ -77,7 +77,8 @@ Commit, stage, and diff tasks run off the UI thread. A diff that finishes after 
 Open a diff from the panel or `/diff [staged] [path]`.
 
 - Syntax-colored unified diff in the right pane, up to 3,000 lines or 300 KB; larger diffs are truncated with a notice.
-- Split and inline layouts, wrap toggle, and fold expansion.
+- Split and inline layouts, wrap toggle, and fold expansion. Long lines scroll sideways and changed words are marked.
+- **Ignore whitespace changes** hides whitespace-only edits, and **Show all changed files** reviews every changed file in one diff.
 - Hunk actions stage, unstage, or discard individual hunks where allowed.
 - Line selection supports review notes. Shift-click the `+` of a second line (or Shift-click after clicking a line) to make one note cover a range: the lines get a rule in the gutter and the card quotes up to four lines of the code. Notes sent to the agent carry `Lines: a-b` and a `Quote:` block.
 - `/note <text>` sends the selected viewer line to the chat as a review note.

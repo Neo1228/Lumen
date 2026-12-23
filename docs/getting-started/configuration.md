@@ -77,7 +77,7 @@ Model list lookup order:
 4. `~/.config/lumen/models.yml`
 5. `~/.omp/agent/models.yml`
 
-Retry backoff base is `LUMEN_PROVIDER_RETRY_BASE_MS` (default 150 ms). Lumen Native round trips per user message are bounded by `LUMEN_NATIVE_MAX_TURNS` (1–200, default 6).
+Retry backoff base is `LUMEN_PROVIDER_RETRY_BASE_MS` (default 150 ms). Lumen Native round trips per user message are bounded by `LUMEN_NATIVE_MAX_TURNS` (1–200, default 50).
 
 Direct API providers read keys and endpoints in the same way:
 
@@ -90,7 +90,7 @@ Keys merge in the order environment, provider config section, then `~/.omp/agent
 
 ## Where settings persist
 
-- Change UI settings in the **Settings** view (30 panes, opened with `Cmd/Ctrl+,`); it takes over the whole window and returns to the previous tab when closed. Changes save immediately.
+- Change UI settings in the **Settings** view (24 panes in six groups, opened with `Cmd/Ctrl+,`); it takes over the whole window and returns to the previous tab when closed. Changes save immediately.
 - Session state, layout, approval policy, Vim mode, and format-on-save live in `sessions.json` and its `sessions.log.jsonl` journal.
 - Language, notification detail, font sizes, terminal shell, scrollback, and wrapping live in `preferences.json`.
 - Key overrides live in `keybindings.json` or are recorded from the Keyboard shortcuts pane.
