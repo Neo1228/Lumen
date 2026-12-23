@@ -659,8 +659,7 @@ impl State {
     }
     /// Import the Ghostty config at `~/.config/ghostty/config` as a custom theme.
     pub fn import_ghostty_config(&mut self) -> bool {
-        let path = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let path = crate::util::home_dir()
             .unwrap_or_default()
             .join(".config")
             .join("ghostty")
@@ -670,8 +669,7 @@ impl State {
 
     /// Import the Kitty config at `~/.config/kitty/kitty.conf` as a custom theme.
     pub fn import_kitty_config(&mut self) -> bool {
-        let path = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let path = crate::util::home_dir()
             .unwrap_or_default()
             .join(".config")
             .join("kitty")

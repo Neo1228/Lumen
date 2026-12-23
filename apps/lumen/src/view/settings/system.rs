@@ -113,11 +113,12 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ),
     ];
-    // macOS permissions follow the telemetry card, as on the reference pane.
-    rows.push(settings_group_marker_desc(
-        "settings_a.privacy.permissions_title",
-        "settings_a.privacy.permissions_subtitle",
-    ));
+    // System permissions follow the telemetry card. Buttons exist only where the system has a
+    // settings page to open.
+    let os = crate::state::DesktopOs::current();
+    let has_page = |pane: &str| crate::state::settings_page(os, pane).is_some();
+    let (title_id, subtitle_id, refresh_id) = crate::state::privacy_card_ids(os);
+    rows.push(settings_group_marker_desc(title_id, subtitle_id));
     let notify = state.notification_status();
     rows.push(anchored(
         state,
@@ -126,7 +127,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         settings_action_row(
             cols,
             "settings_a.privacy.refresh",
-            &tr("settings_a.privacy.refresh_desc"),
+            &tr(refresh_id),
             vec![action_button(
                 state,
                 kp,
@@ -136,53 +137,59 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )],
         ),
     ));
-    rows.push(anchored(
-        state,
-        kp,
-        "permissions",
-        settings_action_row(
-            cols,
-            "settings.notification_permission",
-            &tr("settings_b.privacy.notifications_desc"),
-            vec![action_button(
-                state,
-                kp,
-                "permission.notifications.open",
-                "settings.open_system_settings",
-                |s: &mut State| s.open_os_privacy(false),
-            )],
-        ),
-    ));
+    if has_page("notifications") {
+        rows.push(anchored(
+            state,
+            kp,
+            "permissions",
+            settings_action_row(
+                cols,
+                "settings.notification_permission",
+                &tr("settings_b.privacy.notifications_desc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "permission.notifications.open",
+                    "settings.open_system_settings",
+                    |s: &mut State| s.open_os_privacy(false),
+                )],
+            ),
+        ));
+    }
     if !notify.permission_note.is_empty() {
         rows.push(settings_info_row(
             "settings.notification_backend",
             crate::state::i18n::tr_source(notify.permission_note),
         ));
     }
-    rows.push(settings_action_row(
-        cols,
-        "settings_a.privacy.microphone",
-        &tr("settings_a.privacy.microphone_desc"),
-        vec![action_button(
-            state,
-            kp,
-            "permission.mic.open",
-            "settings.open_system_settings",
-            |s: &mut State| s.open_os_privacy(true),
-        )],
-    ));
-    rows.push(settings_action_row(
-        cols,
-        "settings_a.privacy.camera",
-        &tr("settings_a.privacy.camera_desc"),
-        vec![action_button(
-            state,
-            kp,
-            "permission.camera.open",
-            "settings.open_system_settings",
-            |s: &mut State| s.open_os_privacy_pane("camera"),
-        )],
-    ));
+    if has_page("microphone") {
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.privacy.microphone",
+            &tr("settings_a.privacy.microphone_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "permission.mic.open",
+                "settings.open_system_settings",
+                |s: &mut State| s.open_os_privacy(true),
+            )],
+        ));
+    }
+    if has_page("camera") {
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.privacy.camera",
+            &tr("settings_a.privacy.camera_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "permission.camera.open",
+                "settings.open_system_settings",
+                |s: &mut State| s.open_os_privacy_pane("camera"),
+            )],
+        ));
+    }
     for (anchor, title, desc, pane) in [
         (
             "permission-screen",
@@ -203,6 +210,9 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "localnetwork",
         ),
     ] {
+        if !has_page(pane) {
+            continue;
+        }
         rows.push(anchored(
             state,
             kp,
@@ -244,6 +254,9 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "permission.bluetooth.open",
         ),
     ] {
+        if !has_page(pane) {
+            continue;
+        }
         rows.push(anchored(
             state,
             kp,

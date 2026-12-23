@@ -396,7 +396,11 @@ impl State {
                 self.finish_file_op(
                     Ok(()),
                     crate::i18n::tr_args(
-                        "state.msg.moved_target_to_the_trash_undelete_brings_it_back",
+                        if cfg!(windows) {
+                            "platform.files.moved_to_recycle_bin"
+                        } else {
+                            "state.msg.moved_target_to_the_trash_undelete_brings_it_back"
+                        },
                         &[(
                             "target",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),

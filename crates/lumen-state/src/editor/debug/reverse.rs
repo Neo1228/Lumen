@@ -68,6 +68,7 @@ impl State {
         if !self.terminal_visible_live() {
             self.toggle_split_terminal();
         }
+        self.terminal_leave_remote();
         self.terminal_send(format!("{line}\r").as_bytes());
         self.tools
             .debug

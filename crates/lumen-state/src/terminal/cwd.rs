@@ -83,6 +83,10 @@ impl State {
 
     /// The directory the terminal's shell is in: what it reported, else what the lookup found.
     pub fn terminal_cwd(&self) -> Option<PathBuf> {
+        // A remote tab's directory is on the other machine (the lookup would find `ssh`'s).
+        if self.terminal_remote().is_some() {
+            return None;
+        }
         let reported = self
             .term
             .session

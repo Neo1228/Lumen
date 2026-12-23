@@ -184,6 +184,6 @@ Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
 
 ## Continuous integration
 
-Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (tests and doctests). `check-windows` compiles the workspace and is not required. Documentation-only changes skip the Rust jobs.
+Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (tests and doctests). `windows` runs clippy, a gating subset of tests and a launch smoke, then the whole suite as report-only (artifact `junit-windows`); it is not required. Documentation-only changes skip the Rust jobs.
 
 macOS tests and release budgets run on pushes to `main` (`.github/workflows/extended.yml`). Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).

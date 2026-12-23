@@ -5,7 +5,10 @@
 //! screen first), so rendering, search and selection work as for a local shell.
 
 // Only the Unix daemon client builds these sessions; the shared types still name them.
-#![cfg_attr(not(unix), allow(dead_code))]
+#![cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "only the Unix client and server use these")
+)]
 
 use std::io::{self, Read, Write};
 #[cfg(unix)]

@@ -1373,7 +1373,7 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     for (index, host) in hosts.iter().enumerate() {
         let status = state
             .remote_session(index)
-            .map(|session| session.status.label().to_owned())
+            .map(|session| tr(session.status.label()).to_string())
             .unwrap_or_else(|| tr("shell.popovers.disconnected"));
         let budget = (inner - 16.0 - 14.0 - 8.0).max(40.0);
         let detail = fit_text(

@@ -428,7 +428,9 @@ impl State {
             }
             return;
         }
-        if saved.new_tab {
+        self.sync_terminal_pane();
+        // Saved commands belong to this computer's workspace, never to a remote tab.
+        if saved.new_tab || self.terminal_remote().is_some() {
             self.terminal_new_tab();
             self.term.title = Some(saved.label.clone());
         } else if self

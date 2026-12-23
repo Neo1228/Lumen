@@ -72,7 +72,7 @@ pub fn run_agent_until(
     if config.program.trim().is_empty() {
         return Err("no agent program configured".to_owned());
     }
-    let mut command = Command::new(&config.program);
+    let mut command = Command::new(lumen_common::proc::resolve_program(&config.program));
     command.args(&config.args);
     if !prompt.is_empty() {
         command.arg(prompt);

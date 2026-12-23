@@ -27,6 +27,9 @@ pub(crate) struct Trashed {
 
 /// The trash folder files are moved into on this system.
 pub(crate) fn default_trash_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return Some(crate::os_ui::recycle_bin());
+    }
     if cfg!(target_os = "macos") {
         return home_dir().map(|home| home.join(".Trash"));
     }
@@ -62,6 +65,9 @@ pub(crate) fn move_to_trash(path: &Path, trash: &Path) -> Result<Trashed, TrashE
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| TrashError::Failed("the path has no name".into()))?;
+    if trash == crate::os_ui::recycle_bin() {
+        return recycle(path);
+    }
     fs::create_dir_all(trash).map_err(|err| TrashError::Failed(err.to_string()))?;
     let target = unique_name(trash, name);
     match fs::rename(path, &target) {
@@ -81,6 +87,27 @@ pub(crate) fn move_to_trash(path: &Path, trash: &Path) -> Result<Trashed, TrashE
         }
         Err(err) => Err(TrashError::Failed(err.to_string())),
     }
+}
+
+/// Network paths and links are refused: the shell would delete them for good or follow them.
+fn recycle(path: &Path) -> Result<Trashed, TrashError> {
+    let meta = fs::symlink_metadata(path).map_err(|err| TrashError::Failed(err.to_string()))?;
+    if meta.file_type().is_symlink() || path.to_string_lossy().starts_with(r"\\") {
+        return Err(TrashError::Unavailable);
+    }
+    let output = crate::os_ui::recycle_command(path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| TrashError::Failed(err.to_string()))?;
+    if !output.status.success() || path.exists() {
+        return Err(TrashError::Failed(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ));
+    }
+    Ok(Trashed {
+        original: path.to_path_buf(),
+        in_trash: crate::os_ui::recycle_bin(),
+    })
 }
 
 /// The XDG spec's restore record, beside `files/` in `info/`.
@@ -105,6 +132,12 @@ fn write_trashinfo(trash_files: &Path, target: &Path, original: &Path) {
 
 /// Put a trashed path back where it came from. Refuses to overwrite.
 pub(crate) fn restore(trashed: &Trashed) -> Result<(), String> {
+    if trashed.in_trash == crate::os_ui::recycle_bin() {
+        return Err(crate::i18n::tr_with(
+            "platform.files.restore_from_recycle_bin",
+            &[("path", &trashed.original.display())],
+        ));
+    }
     if fs::symlink_metadata(&trashed.original).is_ok() {
         return Err(crate::i18n::tr_with(
             "korean.msg.exists_again",

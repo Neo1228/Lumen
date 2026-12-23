@@ -258,12 +258,15 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     let control = Path::new("/data/ssh");
     let stdio = stdio_args(&host("build.internal", 2222), control);
     let joined = stdio.join(" ");
-    assert!(joined.contains("ControlMaster=auto"), "{joined}");
-    assert!(
+    // Windows OpenSSH cannot share connections, so nothing about it is asked there.
+    let multiplex = !cfg!(windows);
+    assert_eq!(joined.contains("ControlMaster=auto"), multiplex, "{joined}");
+    assert_eq!(
         joined.contains("ControlPath=/data/ssh/cm-%C.sock"),
+        multiplex,
         "{joined}"
     );
-    assert!(joined.contains("ControlPersist=600"), "{joined}");
+    assert_eq!(joined.contains("ControlPersist=600"), multiplex, "{joined}");
     assert!(
         joined.contains("-T -p 2222 -- build.internal lumen remote --stdio"),
         "{joined}"
@@ -283,7 +286,11 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
         "{terminal}"
     );
     assert!(terminal.contains("cd '/srv/app' && exec"), "{terminal}");
-    assert!(terminal.contains("ControlMaster=auto"), "{terminal}");
+    assert_eq!(
+        terminal.contains("ControlMaster=auto"),
+        multiplex,
+        "{terminal}"
+    );
     assert!(!terminal.contains("StrictHostKeyChecking"), "{terminal}");
 
     let forward = forward_args(
@@ -425,7 +432,12 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     assert_eq!(state.settings_ui().text(SettingsField::RemotePrompt), "");
 
     let calls = fake.calls();
-    assert!(calls.contains("ControlMaster=auto"), "{calls}");
+    // A temp dir too long for a socket path connects without sharing.
+    assert_eq!(
+        calls.contains("ControlMaster=auto"),
+        can_multiplex(&state.ssh_control_dir()),
+        "{calls}"
+    );
     assert!(
         calls.contains("build.internal lumen remote --stdio"),
         "{calls}"
@@ -518,4 +530,100 @@ fn removing_a_saved_host_drops_and_shifts_runtime_sessions() {
     ui.remove(0);
     assert_eq!(ui.session(0).map(|s| s.host.as_str()), Some("b.internal"));
     assert!(ui.session(1).is_none());
+}
+
+#[test]
+fn a_changed_host_key_is_reported_as_changed() {
+    let stderr =
+        "@@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.";
+    let changed = classify_ssh_error(stderr, "build.internal");
+    assert_ne!(
+        changed,
+        classify_ssh_error("Host key verification failed.", "build.internal")
+    );
+}
+
+#[test]
+fn a_long_data_dir_disables_multiplexing_instead_of_failing() {
+    let long = Path::new("/srv/a-very-long-directory-name/that-does-not-fit/in-sun-path/ssh");
+    let joined = stdio_args(&host("build.internal", 22), long).join(" ");
+    assert!(!joined.contains("ControlMaster"), "{joined}");
+    assert!(joined.contains("ConnectTimeout=10"), "{joined}");
+}
+
+#[cfg(unix)]
+#[test]
+fn removing_an_earlier_host_does_not_strand_a_running_connect() {
+    let fake = Fake::new("shift");
+    let ws = fake.dir.join("ws");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_set_text(SettingsField::RemoteHost, "second.internal");
+    state.settings_remote_add();
+    state.settings_remote_connect(1);
+    state.settings_remote_remove(0);
+    settle(&mut state);
+    assert!(
+        state
+            .remote_session(0)
+            .is_some_and(|session| session.status == RemoteStatus::Connected && !session.busy)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dead_session_stops_reading_as_connected() {
+    let fake = Fake::new("dead");
+    let ws = fake.dir.join("ws");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    let session = state.settings_ui.remote.session_mut(0).expect("session");
+    let child = session
+        .transport
+        .as_mut()
+        .and_then(|transport| transport.child.as_mut())
+        .expect("ssh process");
+    child.kill().expect("kill fake ssh");
+    child.wait().expect("reap fake ssh");
+    assert!(state.remote_poll());
+    assert_eq!(
+        state.remote_session(0).map(|session| session.status),
+        Some(RemoteStatus::Failed)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn restarting_a_remote_terminal_never_starts_a_local_shell() {
+    let fake = Fake::new("restart");
+    let ws = fake.dir.join("ws");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_terminal(0);
+    assert!(state.terminal_remote().is_some());
+    assert_eq!(state.terminal_cwd(), None);
+    // The fake runs in a pty of its own: wait until it has logged each launch.
+    let launched = |count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fake.calls().matches("-tt").count() < count && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        fake.calls().matches("-tt").count()
+    };
+    assert_eq!(launched(1), 1, "{}", fake.calls());
+    state.terminal_restart();
+    assert!(state.terminal_remote().is_some());
+    assert_eq!(launched(2), 2, "{}", fake.calls());
+
+    // The host is gone: Restart says so and opens nothing in its place.
+    state.settings_remote_remove(0);
+    let tabs = state.terminal_tab_count();
+    state.terminal_restart();
+    assert_eq!(state.terminal_tab_count(), tabs);
+    assert!(state.terminal_remote().is_some());
 }

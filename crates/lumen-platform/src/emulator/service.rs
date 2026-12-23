@@ -55,16 +55,11 @@ pub struct Emulators {
 }
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
+    lumen_core::proc::find_on_path(name, &std::env::var_os("PATH")?)
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+    lumen_core::proc::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn discover_system_sdk(os: &str) -> Option<Sdk> {

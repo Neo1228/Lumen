@@ -1,6 +1,5 @@
 //! Desktop/OS helpers (notifications, opening URLs, program lookup).
 
-use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -50,30 +49,20 @@ pub(super) fn notification_sound_path(
     sound: crate::settings::NotifySound,
     custom: &str,
 ) -> Option<String> {
-    let custom = custom.trim();
-    if !custom.is_empty() && std::path::Path::new(custom).is_file() {
-        return Some(custom.to_owned());
-    }
-    let stem = sound.file_stem()?;
-    cfg!(target_os = "macos").then(|| format!("/System/Library/Sounds/{stem}.aiff"))
+    crate::os_ui::sound_file(crate::os_ui::DesktopOs::current(), sound, custom)
 }
 
-/// Play `path` at `volume` percent and wait for it to finish. Only macOS has a player
-/// (`afplay`); other systems have no built-in sound.
+/// Play `path` at `volume` percent and wait for it to finish.
 pub(super) fn play_sound_blocking(path: &str, volume: u8) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = Command::new("afplay")
-            .arg("-v")
-            .arg(format!("{:.2}", f32::from(volume.min(100)) / 100.0))
-            .arg(path)
+    let os = crate::os_ui::DesktopOs::current();
+    let has = |name: &str| find_program(name).is_some();
+    if let Some(mut command) = crate::os_ui::sound_command(os, path, volume, has) {
+        let _ = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (path, volume);
 }
 
 /// Play a notification sound on a background thread.
@@ -382,30 +371,7 @@ pub(super) fn open_in_browser(url: &str) -> bool {
 }
 
 pub(super) fn find_program(name: &str) -> Option<PathBuf> {
-    let path_var = std::env::var_os(lumen_core::env::PATH)?;
-    for dir in std::env::split_paths(&path_var) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(name);
-        if let Ok(meta) = fs::metadata(&candidate)
-            && meta.is_file()
-        {
-            return Some(candidate);
-        }
-        #[cfg(windows)]
-        {
-            for ext in ["exe", "cmd", "bat"] {
-                let candidate = dir.join(format!("{name}.{ext}"));
-                if let Ok(meta) = fs::metadata(&candidate)
-                    && meta.is_file()
-                {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
+    lumen_core::proc::find_on_path(name, &std::env::var_os(lumen_core::env::PATH)?)
 }
 
 #[cfg(test)]

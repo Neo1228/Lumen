@@ -1679,6 +1679,7 @@ impl State {
         if !self.terminal_visible_live() {
             self.toggle_split_terminal();
         }
+        self.terminal_leave_remote();
         let dbg = &mut self.tools.debug;
         dbg.open = true;
         dbg.next_task += 1;

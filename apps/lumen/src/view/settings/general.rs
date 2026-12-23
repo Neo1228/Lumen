@@ -1218,13 +1218,17 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         #[cfg(not(windows))]
         event_row(
             Some(AppIcon::CircleDot),
-            "settings_a.notify.dock_unread",
+            crate::state::unread_badge_id(crate::state::DesktopOs::current()),
             "settings_a.notify.dock_unread_desc",
             prefs.dock_unread,
             "notify-dock-unread",
             State::set_dock_unread,
         ),
-        anchored(
+    ];
+    // Rows that would do nothing without a sound player are left out.
+    let sound_ok = state.notification_status().sound_supported;
+    if sound_ok {
+        rows.push(anchored(
             state,
             kp,
             "notify-sound",
@@ -1238,41 +1242,43 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 kp,
                 |s, sound| s.set_default_notify_sound(sound),
             ),
-        ),
-    ];
+        ));
+    }
     let custom_path = prefs.notification_custom_file.clone();
     let custom_w = if cols.stacked {
         (cols.content_w - 8.0 - 66.0).max(100.0)
     } else {
         232.0
     };
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-custom-file",
-        settings_action_row(
-            cols,
-            "settings_a.notify.custom_file_path_title",
-            "settings_a.notify.custom_file_path_desc",
-            vec![
-                crate::view::settings::fields::text_field(
-                    state,
-                    kp,
-                    crate::state::SettingsField::NotifyCustomFile,
-                    "settings_a.notify.custom_file_path_placeholder",
-                    custom_w,
-                ),
-                action_button(state, kp, "notify.custom.file", "settings.save", |s| {
-                    let path = s
-                        .settings_ui()
-                        .text(crate::state::SettingsField::NotifyCustomFile)
-                        .to_owned();
-                    s.set_notification_custom_file(&path);
-                }),
-            ],
-        ),
-    ));
-    if !custom_path.is_empty() {
+    if sound_ok {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-custom-file",
+            settings_action_row(
+                cols,
+                "settings_a.notify.custom_file_path_title",
+                "settings_a.notify.custom_file_path_desc",
+                vec![
+                    crate::view::settings::fields::text_field(
+                        state,
+                        kp,
+                        crate::state::SettingsField::NotifyCustomFile,
+                        "settings_a.notify.custom_file_path_placeholder",
+                        custom_w,
+                    ),
+                    action_button(state, kp, "notify.custom.file", "settings.save", |s| {
+                        let path = s
+                            .settings_ui()
+                            .text(crate::state::SettingsField::NotifyCustomFile)
+                            .to_owned();
+                        s.set_notification_custom_file(&path);
+                    }),
+                ],
+            ),
+        ));
+    }
+    if sound_ok && !custom_path.is_empty() {
         rows.push(settings_info_row(
             "settings_a.notify.custom_file_current",
             crate::view::inspector::fit_path::fit_middle(
@@ -1283,7 +1289,10 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
         ));
     }
-    if !custom_path.is_empty() {
+    if sound_ok
+        && !custom_path.is_empty()
+        && crate::state::sound_volume_supported(crate::state::DesktopOs::current())
+    {
         rows.push(anchored(
             state,
             kp,

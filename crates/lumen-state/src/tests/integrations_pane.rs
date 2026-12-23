@@ -331,6 +331,9 @@ fn privacy_moves_plaintext_provider_keys_only_after_a_second_press() {
         r#"{"opengateway":{"api_keys":["sk-one","sk-two"]}}"#,
     )
     .unwrap();
+    // Startup jobs must not finish between the two presses: a slow drain there would outlast the
+    // wall-clock confirm window and the second press would only arm the button again.
+    settle(&mut state);
     state.settings_ui.privacy.plaintext_keys = 2;
     state.privacy_migrate_keys();
     settle(&mut state);
