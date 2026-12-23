@@ -281,9 +281,6 @@ SettingsA	apps/lumen/src/view/settings/bots_items.rs
 SettingsA	apps/lumen/src/view/settings/mcp.rs
 SettingsA	apps/lumen/src/view/settings/extensions.rs
 SettingsA	apps/lumen/src/view/settings/plugin_detail.rs
-SettingsA	apps/lumen/src/view/settings/ko_set_a.rs
-SettingsA	apps/lumen/src/view/settings/i18n_general.rs
-SettingsA	apps/lumen/src/view/settings/group_desc_ko.rs
 SettingsA	apps/lumen/src/view/tests/settings_fit.rs
 SettingsA	apps/lumen/src/view/tests/settings_panes.rs
 SettingsA	apps/lumen/src/view/tests/settings_window.rs
@@ -327,11 +324,8 @@ SettingsB	apps/lumen/src/view/settings/experimental.rs
 SettingsB	apps/lumen/src/view/settings/git_extra.rs
 SettingsB	apps/lumen/src/view/settings/how_to.rs
 SettingsB	apps/lumen/src/view/settings/integrations.rs
-SettingsB	apps/lumen/src/view/settings/ko_integrations.rs
-SettingsB	apps/lumen/src/view/settings/ko_gaps.rs
 SettingsB	apps/lumen/src/view/settings/mobile.rs
 SettingsB	apps/lumen/src/view/settings/orchestration.rs
-SettingsB	apps/lumen/src/view/settings/panes_b_ko.rs
 SettingsB	apps/lumen/src/view/settings/platform_rows.rs
 SettingsB	apps/lumen/src/view/settings/qr.rs
 SettingsB	apps/lumen/src/view/settings/quick.rs
@@ -340,15 +334,12 @@ SettingsB	apps/lumen/src/view/settings/repo.rs
 SettingsB	apps/lumen/src/view/settings/sharing.rs
 SettingsB	apps/lumen/src/view/settings/shortcuts.rs
 SettingsB	apps/lumen/src/view/settings/shortcuts_pane.rs
-SettingsB	apps/lumen/src/view/settings/ko_shortcuts.rs
 SettingsB	apps/lumen/src/view/settings/skills.rs
 SettingsB	apps/lumen/src/view/settings/status_pill.rs
 SettingsB	apps/lumen/src/view/settings/system.rs
 SettingsB	apps/lumen/src/view/settings/tasks.rs
 SettingsB	apps/lumen/src/view/settings/terminal_themes.rs
 SettingsB	apps/lumen/src/view/settings/usage.rs
-SettingsB	apps/lumen/src/view/settings/i18n_panes.rs
-SettingsB	apps/lumen/src/view/settings/i18n_workflow.rs
 SettingsB	apps/lumen/src/view/tests/settings_inbox.rs
 SettingsB	apps/lumen/src/view/tests/shortcuts.rs
 SettingsB	crates/lumen-state/src/settings/experimental.rs
@@ -688,6 +679,9 @@ Pixel	apps/lumen/src/view/tests/golden.rs
 Pixel	apps/lumen/src/view/tests/controls.rs
 Pixel	apps/lumen/src/view/tests/visual_geometry.rs
 Pixel	apps/lumen/src/view/tests/a11y_tree.rs
+Fixup	apps/lumen/src/view/tests/ko_allow.txt
+Fixup	apps/lumen/src/view/tests/ko_coverage.rs
+Fixup	apps/lumen/src/view/tests/ko_names.txt
 Pixel	apps/lumen/src/view/tests/layout_allow.txt
 Pixel	apps/lumen/src/view/tests/layout_geometry.rs
 Pixel	apps/lumen/src/view/tests/pressables.rs

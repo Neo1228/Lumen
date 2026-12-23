@@ -178,7 +178,7 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
                 run.output = text;
             }
             if run.output.trim().is_empty() {
-                run.output = "(empty response)".into();
+                run.output = crate::i18n::tr("korean.msg.empty_response");
             }
             run.status = RunState::Done;
             run.detail = "Completed".into();
@@ -451,7 +451,7 @@ impl State {
 
     fn agent_summary(&self) -> String {
         if self.agents.is_empty() {
-            return "No agents running · use /spawn <scout|reviewer|worker|tester> <prompt>".into();
+            return crate::i18n::tr("korean.msg.no_agents_running_use_spawn_scout_review");
         }
         self.agents
             .iter()
@@ -526,15 +526,15 @@ impl State {
                         if self.agents[index].status.is_active() {
                             let run = &mut self.agents[index];
                             run.status = RunState::Failed;
-                            run.detail = "Provider disconnected".into();
+                            run.detail = crate::i18n::tr("korean.msg.provider_disconnected");
                             if run.output.trim().is_empty() {
-                                run.output = "Provider disconnected".into();
+                                run.output = crate::i18n::tr("korean.msg.provider_disconnected");
                             }
                             let elapsed = run.started.elapsed().as_secs() as u32;
                             run.elapsed_secs = elapsed;
                             run.finished_secs = Some(elapsed);
                             let title = format!("{} #{} Failed", run.role.label(), run.id);
-                            let body = "Provider disconnected".to_owned();
+                            let body = crate::i18n::tr("korean.msg.provider_disconnected");
                             completed.push((run.id, title, body, RunState::Failed));
                             finished = true;
                             changed = true;
@@ -600,18 +600,24 @@ impl State {
         match action {
             "stop" => {
                 let Some(id) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
-                    self.push_system("Usage: /agents stop <id>");
+                    self.push_system(crate::i18n::tr("korean.msg.usage_agents_stop_id"));
                     return;
                 };
                 if self.cancel_agent(id) {
-                    self.push_system(format!("Stopped agent #{id}"));
+                    self.push_system(crate::i18n::tr_with(
+                        "korean.msg.stopped_agent",
+                        &[("id", &id)],
+                    ));
                 } else {
-                    self.push_system(format!("Agent #{id} is not running"));
+                    self.push_system(crate::i18n::tr_with(
+                        "korean.msg.agent_is_not_running",
+                        &[("id", &id)],
+                    ));
                 }
             }
             "show" => {
                 let Some(id) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
-                    self.push_system("Usage: /agents show <id>");
+                    self.push_system(crate::i18n::tr("korean.msg.usage_agents_show_id"));
                     return;
                 };
                 if let Some(run) = self.agents.iter().find(|run| run.id == id) {
@@ -627,7 +633,7 @@ impl State {
                         truncate_output(&run.output, 4000)
                     ));
                 } else {
-                    self.push_system(format!("No agent #{id}"));
+                    self.push_system(crate::i18n::tr_with("korean.msg.no_agent", &[("id", &id)]));
                 }
             }
             other => {

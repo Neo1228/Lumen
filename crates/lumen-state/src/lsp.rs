@@ -476,7 +476,7 @@ impl State {
 
     fn lsp_show_diagnostics(&mut self) {
         if self.lsp_diagnostics.is_empty() {
-            self.push_system("No LSP diagnostics");
+            self.push_system(crate::i18n::tr("korean.msg.no_lsp_diagnostics"));
         } else {
             let lines: Vec<String> = self
                 .lsp_diagnostics
@@ -554,10 +554,10 @@ impl State {
         self.diag.requested = print_when_done;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.cwd.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let diagnostics = cargo_diagnostics(&cwd, DIAGNOSTICS_TIMEOUT);
             let _ = tx.send(diagnostics);
-        });
+        }));
     }
 
     /// True once a diagnostics run has completed for this state, even when the

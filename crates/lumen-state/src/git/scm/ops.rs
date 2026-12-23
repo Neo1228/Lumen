@@ -260,8 +260,12 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
         StepKind::Apply { args, patch } => {
             let file = scratch_path("patch");
-            std::fs::write(&file, patch)
-                .map_err(|e| GitError::Local(format!("cannot write the patch: {e}")))?;
+            std::fs::write(&file, patch).map_err(|e| {
+                GitError::Local(crate::i18n::tr_with(
+                    "korean.msg.cannot_write_the_patch",
+                    &[("e", &e)],
+                ))
+            })?;
             let file_arg = file.to_string_lossy().into_owned();
             let mut full = vec!["apply".to_owned()];
             full.extend(args.iter().cloned());
@@ -292,8 +296,12 @@ fn run_with_paths(
             bytes.extend_from_slice(path.as_bytes());
             bytes.push(0);
         }
-        std::fs::write(&list, bytes)
-            .map_err(|e| GitError::Local(format!("cannot write the path list: {e}")))?;
+        std::fs::write(&list, bytes).map_err(|e| {
+            GitError::Local(crate::i18n::tr_with(
+                "korean.msg.cannot_write_the_path_list",
+                &[("e", &e)],
+            ))
+        })?;
         full.push(format!("--pathspec-from-file={}", list.display()));
         full.push("--pathspec-file-nul".to_owned());
         file = Some(list);

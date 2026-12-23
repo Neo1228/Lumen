@@ -218,29 +218,64 @@ impl State {
         }
         let mut parts = Vec::new();
         if planned.edits > 0 {
-            parts.push(format!(
-                "{} edit{} in {} file{}",
-                planned.edits,
-                if planned.edits == 1 { "" } else { "s" },
-                planned.files.max(1),
-                if planned.files <= 1 { "" } else { "s" }
+            let files = planned.files.max(1);
+            parts.push(crate::i18n::tr_with(
+                "korean.msg.in_2",
+                &[
+                    ("edits", &planned.edits),
+                    (
+                        "edit_word",
+                        &crate::i18n::tr_source(if planned.edits == 1 { "edit" } else { "edits" }),
+                    ),
+                    ("files", &files),
+                    (
+                        "file_word",
+                        &crate::i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
+                    ),
+                ],
             ));
         }
         if planned.operations > 0 {
-            parts.push(format!(
-                "{} file operation{}",
-                planned.operations,
-                if planned.operations == 1 { "" } else { "s" }
+            parts.push(crate::i18n::tr_with(
+                "korean.msg.file",
+                &[
+                    ("count", &planned.operations),
+                    (
+                        "operation_word",
+                        &crate::i18n::tr_source(if planned.operations == 1 {
+                            "operation"
+                        } else {
+                            "operations"
+                        }),
+                    ),
+                ],
             ));
         }
-        let mut text = format!("{}: {}", job.label, parts.join(" · "));
+        let mut text = format!(
+            "{}: {}",
+            crate::i18n::tr_source(&job.label),
+            parts.join(" · ")
+        );
         if job.label == "Rename" && planned.operations == 0 {
-            text = format!(
-                "Renamed {} occurrence{} in {} file{}",
-                planned.edits,
-                if planned.edits == 1 { "" } else { "s" },
-                planned.files.max(1),
-                if planned.files <= 1 { "" } else { "s" }
+            let files = planned.files.max(1);
+            text = crate::i18n::tr_with(
+                "korean.msg.renamed_in",
+                &[
+                    ("edits", &planned.edits),
+                    (
+                        "occurrence_word",
+                        &crate::i18n::tr_source(if planned.edits == 1 {
+                            "occurrence"
+                        } else {
+                            "occurrences"
+                        }),
+                    ),
+                    ("files", &files),
+                    (
+                        "file_word",
+                        &crate::i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
+                    ),
+                ],
             );
         }
         if parts.is_empty() {
@@ -347,7 +382,7 @@ impl State {
 
     /// The server's own `workspace/applyEdit`.
     pub(crate) fn lsp_server_apply_edit(&mut self, id: Value, label: Option<String>, edit: &Value) {
-        let label = label.unwrap_or_else(|| "Language server edit".to_owned());
+        let label = label.unwrap_or_else(|| crate::i18n::tr("korean.msg.language_server_edit"));
         self.lsp_apply_edit(edit, &label, Some(id), None);
     }
 }

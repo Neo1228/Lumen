@@ -199,7 +199,10 @@ impl State {
         self.chat_scroll_extra.set(0.0);
         self.chat_find_session_changed();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(format!("Forked session: {new_title}"));
+        self.status = StatusMessage::success(crate::i18n::tr_with(
+            "korean.msg.forked_session",
+            &[("new_title", &new_title)],
+        ));
         self.save();
         Some(new_title)
     }
@@ -293,7 +296,7 @@ impl State {
             &mut out,
         );
         if out.is_empty() {
-            "Session tree is empty.".into()
+            crate::i18n::tr("korean.msg.session_tree_is_empty")
         } else {
             out.join("\n")
         }
@@ -355,7 +358,7 @@ impl State {
         // in the session that asked for it.
         let shown = path.display().to_string();
         self.spawn_task(
-            format!("Exporting to {shown}"),
+            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -408,12 +411,13 @@ impl State {
             .map(|m| m.text.clone());
         if let Some(text) = text {
             if self.clipboard_set(&text) {
-                self.status = StatusMessage::success("Copied last answer");
+                self.status =
+                    StatusMessage::success(crate::i18n::tr("korean.msg.copied_last_answer"));
             } else {
                 self.status = StatusMessage::error(crate::status::copy_failed());
             }
         } else {
-            self.status = StatusMessage::info("Nothing to copy");
+            self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_copy"));
         }
     }
 
@@ -510,7 +514,7 @@ impl State {
         self.cursor = text.len() - self.draft.len();
         self.draft = text;
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info("Replying to message");
+        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.replying_to_message"));
         true
     }
 
@@ -576,12 +580,15 @@ impl State {
         let file_restore = self.checkpoints.request_message_rewind(&active_id, index);
         match file_restore {
             Ok(count) => {
-                self.status = StatusMessage::info(format!(
-                    "Rewound · confirm restoring {count} file(s) with /rewind confirm · /rewind restore brings the transcript back"
+                self.status = StatusMessage::info(crate::i18n::tr_with(
+                    "korean.msg.rewound_confirm_restoring_file_s_with_re",
+                    &[("count", &count)],
                 ));
             }
             Err(_) => {
-                self.status = StatusMessage::info("Rewound · /rewind restore brings it back");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "korean.msg.rewound_rewind_restore_brings_it_back",
+                ));
             }
         }
         self.save();
@@ -604,7 +611,7 @@ impl State {
         match target {
             Some(index) => self.rewind_to_message(index),
             None => {
-                self.status = StatusMessage::info("Nothing to rewind");
+                self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_rewind"));
                 false
             }
         }
@@ -631,7 +638,7 @@ impl State {
         }
         self.draft.clear();
         self.cursor = 0;
-        self.status = StatusMessage::info("Rewind restored");
+        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true
     }

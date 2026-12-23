@@ -47,6 +47,7 @@ mod git_depth;
 mod git_parts;
 mod inline;
 mod insights_pages;
+mod ko_coverage;
 mod layout_geometry;
 mod min_window;
 mod motion;

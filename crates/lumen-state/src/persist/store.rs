@@ -36,10 +36,8 @@ pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
         // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
         // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
         persisted.approval = Cow::Borrowed("ask");
-        note = Some(
-            "Tool approvals were reset to \"ask\": Lumen now asks before it runs a tool. Use /approvals auto to allow tools without asking."
-                .to_owned(),
-        );
+        note =
+            Some(crate::i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
     }
     persisted.version = PERSIST_VERSION;
     note

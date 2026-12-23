@@ -176,7 +176,7 @@ fn part_messages_resolve_through_the_merged_catalog() {
 /// bring back the merge conflicts the parts exist to avoid.
 #[test]
 fn the_base_catalog_and_overlays_stay_frozen() {
-    const FROZEN: usize = 5008;
+    const FROZEN: usize = 4857;
     assert_eq!(
         BASE.len(),
         FROZEN,

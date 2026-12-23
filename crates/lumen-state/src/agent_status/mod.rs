@@ -265,7 +265,7 @@ impl State {
         let home = home
             .map(Path::to_path_buf)
             .or_else(user_home)
-            .ok_or_else(|| "home directory not found".to_owned())?;
+            .ok_or_else(|| crate::i18n::tr("korean.msg.home_directory_not_found"))?;
         let statuses = install_all(&home, &self.data_dir);
         self.agent_status.install_statuses = statuses.clone();
         self.settings_ui.prefs.agent_status_hooks = true;
@@ -474,9 +474,9 @@ impl State {
             let target = crate::dashboard::agent_rows::pane_target(&workspace, &notice.pane_key);
             match notice.transition {
                 StatusTransition::NeedsInput => {
-                    let title = format!("{agent} needs you");
+                    let title = crate::i18n::tr_with("korean.msg.needs_you", &[("agent", &agent)]);
                     let body = if detail.is_empty() {
-                        "Waiting for input".to_owned()
+                        crate::i18n::tr("korean.msg.waiting_for_input")
                     } else {
                         detail
                     };
@@ -494,7 +494,10 @@ impl State {
                     let finished = notice.transition == StatusTransition::TurnFinished;
                     let title = format!("{agent} {}", if finished { "finished" } else { "failed" });
                     let body = if detail.is_empty() {
-                        format!("{agent} stopped in the terminal")
+                        crate::i18n::tr_with(
+                            "korean.msg.stopped_in_the_terminal",
+                            &[("agent", &agent)],
+                        )
                     } else {
                         detail
                     };

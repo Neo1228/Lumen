@@ -94,26 +94,37 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
         let mut lines = vec![super::status_text(&state.browser_ui.status)];
         let page = &state.browser_ui.page;
         if !page.url.is_empty() || !page.title.is_empty() {
-            lines.push(format!(
-                "Page: {}{} ({} tab(s), back {}, forward {}, {})",
-                if page.title.is_empty() {
-                    "(untitled)"
-                } else {
-                    &page.title
-                },
-                if page.url.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {}", page.url)
-                },
-                state.browser_ui.tabs.len(),
-                page.can_back,
-                page.can_forward,
-                if result_loading(&state.browser_ui) {
-                    "loading"
-                } else {
-                    "idle"
-                },
+            lines.push(crate::i18n::tr_with(
+                "korean.msg.page_tab_s_back_forward",
+                &[
+                    (
+                        "a1",
+                        &(if page.title.is_empty() {
+                            "(untitled)"
+                        } else {
+                            &page.title
+                        }),
+                    ),
+                    (
+                        "a2",
+                        &(if page.url.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {}", page.url)
+                        }),
+                    ),
+                    ("a3", &state.browser_ui.tabs.len()),
+                    ("a4", &page.can_back),
+                    ("a5", &page.can_forward),
+                    (
+                        "a6",
+                        &(if result_loading(&state.browser_ui) {
+                            "loading"
+                        } else {
+                            "idle"
+                        }),
+                    ),
+                ],
             ));
         }
         if let Some(notice) = &state.browser_ui.notice {
@@ -328,7 +339,10 @@ pub(super) fn apply_failure(
                 super::status_text(&state.browser_ui.status),
             );
             if announce {
-                state.push_system(format!("Browser error: {reason}"));
+                state.push_system(crate::i18n::tr_with(
+                    "korean.msg.browser_error",
+                    &[("reason", &reason)],
+                ));
             }
         }
         BrowserFailure::Operation {
@@ -354,7 +368,10 @@ pub(super) fn apply_failure(
                 super::model::REASON_SHOWN_CHARS,
             );
             if announce {
-                state.push_system(format!("Browser error: {reason}"));
+                state.push_system(crate::i18n::tr_with(
+                    "korean.msg.browser_error",
+                    &[("reason", &reason)],
+                ));
             }
         }
     }

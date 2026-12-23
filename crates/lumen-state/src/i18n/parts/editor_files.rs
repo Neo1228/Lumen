@@ -300,7 +300,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         de: "Erneut versuchen"),
     msg!("editor_files.files.root_error",
         en: "Could not load files for this workspace:",
-        ko: "이 작업 공간의 파일을 불러올 수 없습니다:",
+        ko: "이 워크스페이스의 파일을 불러올 수 없습니다:",
         zh: "无法加载此工作区的文件：",
         zh_hant: "無法載入此工作區的檔案：",
         ja: "このワークスペースのファイルを読み込めません:",

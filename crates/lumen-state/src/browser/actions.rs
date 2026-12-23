@@ -414,22 +414,30 @@ impl State {
             let mut lines = vec![super::status_text(&ui.status)];
             let page = &ui.page;
             if !page.url.is_empty() || !page.title.is_empty() {
-                lines.push(format!(
-                    "Page: {}{} ({} tab(s), back {}, forward {}, {})",
-                    if page.title.is_empty() {
-                        "(untitled)"
-                    } else {
-                        &page.title
-                    },
-                    if page.url.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" · {}", page.url)
-                    },
-                    ui.tabs.len(),
-                    page.can_back,
-                    page.can_forward,
-                    if page.loading { "loading" } else { "idle" },
+                lines.push(crate::i18n::tr_with(
+                    "korean.msg.page_tab_s_back_forward",
+                    &[
+                        (
+                            "a1",
+                            &(if page.title.is_empty() {
+                                "(untitled)"
+                            } else {
+                                &page.title
+                            }),
+                        ),
+                        (
+                            "a2",
+                            &(if page.url.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", page.url)
+                            }),
+                        ),
+                        ("a3", &ui.tabs.len()),
+                        ("a4", &page.can_back),
+                        ("a5", &page.can_forward),
+                        ("a6", &(if page.loading { "loading" } else { "idle" })),
+                    ],
                 ));
             }
             if let Some(notice) = &ui.notice {

@@ -170,7 +170,8 @@ fn bind_listener(preferred_port: Option<u16>) -> Result<TcpListener, String> {
     {
         return Ok(listener);
     }
-    TcpListener::bind(addr(0)).map_err(|err| format!("hook server bind failed: {err}"))
+    TcpListener::bind(addr(0))
+        .map_err(|err| crate::i18n::tr_with("korean.msg.hook_server_bind_failed", &[("err", &err)]))
 }
 
 fn generate_token() -> String {

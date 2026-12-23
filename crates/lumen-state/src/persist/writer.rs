@@ -176,14 +176,14 @@ impl SaveWorker {
     pub(super) fn spawn() -> Self {
         let (tx, jobs) = mpsc::channel::<WriteJob>();
         let (done_tx, rx) = mpsc::channel::<WriteDone>();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             while let Ok(job) = jobs.recv() {
                 let outcome = run(job);
                 if done_tx.send(outcome).is_err() {
                     break;
                 }
             }
-        });
+        }));
         Self {
             tx,
             rx,
@@ -210,7 +210,9 @@ impl SaveWorker {
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.in_flight = false;
-                Some(WriteDone::Failed("the save worker stopped".into()))
+                Some(WriteDone::Failed(crate::i18n::tr(
+                    "korean.msg.the_save_worker_stopped",
+                )))
             }
         }
     }

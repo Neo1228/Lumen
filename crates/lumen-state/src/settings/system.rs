@@ -325,7 +325,7 @@ impl State {
             self.settings_ui.prefs.terminal_shell.trim().to_owned()
         };
         self.spawn_task(
-            "Checking tools",
+            crate::i18n::tr("korean.msg.checking_tools"),
             move || probe(&cwd, &shell),
             |state, results| {
                 let doctor = &mut state.settings_ui.doctor;
@@ -378,7 +378,7 @@ impl State {
         self.settings_ui.git.loading = true;
         let cwd = self.cwd.clone();
         self.spawn_task(
-            "Reading repository",
+            crate::i18n::tr("korean.msg.reading_repository"),
             move || {
                 lumen_provider::run_user_shell_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
                     .map(|(_, stdout, _)| stdout)
@@ -504,7 +504,7 @@ impl State {
         } else {
             let reason = decision.blocked.map_or_else(
                 || crate::i18n::tr("state.msg.desktop_notifications_are_off"),
-                |block| block.label().to_owned(),
+                |block| crate::i18n::tr_source(block.label()),
             );
             crate::i18n::tr_args(
                 "state.msg.test_notification_added_to_the_inbox_reason",
@@ -554,7 +554,7 @@ impl State {
         self.settings_ui.privacy.loading = true;
         let dir = self.data_dir.clone();
         self.spawn_task(
-            "Measuring data",
+            crate::i18n::tr("korean.msg.measuring_data"),
             move || dir_size(&dir),
             |state, (bytes, truncated)| {
                 let privacy = &mut state.settings_ui.privacy;

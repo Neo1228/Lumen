@@ -133,7 +133,9 @@ impl State {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    drain.error = Some("Provider ended without a response.".into());
+                    drain.error = Some(crate::i18n::tr(
+                        "korean.msg.provider_ended_without_a_response",
+                    ));
                     drain.finished = true;
                     drain.changed = true;
                     break;

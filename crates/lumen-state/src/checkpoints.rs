@@ -569,7 +569,10 @@ impl CheckpointState {
             target_turn,
             session_id: session_id.to_owned(),
             workspace: workspace_path,
-            target_label: format!("before message {}", message_index + 1),
+            target_label: crate::i18n::tr_with(
+                "korean.msg.before_message",
+                &[("a1", &(message_index + 1))],
+            ),
             paths,
         });
         Ok(count)

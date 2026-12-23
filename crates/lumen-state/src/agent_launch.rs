@@ -1149,7 +1149,7 @@ impl State {
                 self.agent_launch.failure = Some(AgentFailure {
                     agent_id: row.id.to_owned(),
                     name: row.name.to_owned(),
-                    summary: format!("could not start: {err}"),
+                    summary: crate::i18n::tr_with("korean.msg.could_not_start_2", &[("err", &err)]),
                     command,
                     output: String::new(),
                     kind: classified.kind,

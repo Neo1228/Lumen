@@ -257,9 +257,10 @@ impl ContextState {
         let outcome = match job.rx.try_recv() {
             Ok(result) => Some((job.key, result)),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => {
-                Some((job.key, Err("token count worker stopped".to_string())))
-            }
+            Err(TryRecvError::Disconnected) => Some((
+                job.key,
+                Err(crate::i18n::tr("korean.msg.token_count_worker_stopped")),
+            )),
         };
         let Some((key, result)) = outcome else {
             return false;
@@ -291,9 +292,9 @@ impl ContextState {
         let outcome = match rx.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => {
-                Some(Err("vocabulary download worker stopped".to_string()))
-            }
+            Err(TryRecvError::Disconnected) => Some(Err(crate::i18n::tr(
+                "korean.msg.vocabulary_download_worker_stopped",
+            ))),
         };
         let Some(result) = outcome else {
             return false;
@@ -324,13 +325,13 @@ impl ContextState {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let _ = tx.send(
                 counter
                     .ensure_vocab(encoding)
                     .map_err(|err| err.to_string()),
             );
-        });
+        }));
         state.inflight = Some((encoding, rx));
     }
 
@@ -358,12 +359,12 @@ impl ContextState {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let result =
                 lumen_provider::count_remote_provider(&provider, &model, &system, &messages)
                     .map_err(|err| err.to_string());
             let _ = tx.send(result);
-        });
+        }));
         state.inflight = Some(RemoteJob { key, rx });
     }
 }
@@ -472,7 +473,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.usage".into(),
-                label: crate::i18n::tr_source("Session usage"),
+                label: crate::i18n::tr_source(&crate::i18n::tr("korean.msg.session_usage")),
                 value: crate::i18n::tr_with(
                     "korean.context.tokens_cached",
                     &[
@@ -895,7 +896,7 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
     if files.is_empty() {
         rows.push(ContextPanelRow {
             key: "context.memory.none".into(),
-            label: crate::i18n::tr_source("Memory files"),
+            label: crate::i18n::tr_source(&crate::i18n::tr("korean.msg.memory_files")),
             value: crate::i18n::tr(
                 "korean.context.no_lumen_md_agents_md_or_claude_md_up_to_the_rep",
             ),

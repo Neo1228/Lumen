@@ -77,7 +77,10 @@ impl std::fmt::Display for GitError {
             Self::Shell(message) | Self::Command(message) | Self::Local(message) => {
                 f.write_str(message)
             }
-            Self::Step(label, cause) => write!(f, "{label} failed: {cause}"),
+            Self::Step(label, cause) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.failed",
+                &[("label", &crate::i18n::tr_source(label)), ("cause", cause)],
+            )),
         }
     }
 }

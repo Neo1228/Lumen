@@ -205,32 +205,48 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
     let login = host_login(host);
     let host = host_address(host);
     if text.contains("Host key verification failed") {
-        format!(
-            "Host key verification failed for {host}: confirm the fingerprint with `ssh-keygen -F {host}` or connect once with `ssh {target}`; Lumen does not disable host key checking."
+        crate::i18n::tr_with(
+            "korean.msg.host_key_verification_failed_for_confirm",
+            &[("host", &host), ("target", &target)],
         )
     } else if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
-        format!(
-            "The host key for {host} changed: verify the new key out of band, then remove the stale entry with `ssh-keygen -R {host}`."
+        crate::i18n::tr_with(
+            "korean.msg.the_host_key_for_changed_verify_the_new",
+            &[("host", &host)],
         )
     } else if text.contains("Permission denied") {
-        format!(
-            "SSH authentication failed for {host}: allow your key for the remote `{login}` account or configure IdentityFile in ~/.ssh/config."
+        crate::i18n::tr_with(
+            "korean.msg.ssh_authentication_failed_for_allow_your",
+            &[("host", &host), ("login", &login)],
         )
     } else if text.contains("Connection refused") {
-        format!("SSH connection refused by {host}; check the host address and port.")
+        crate::i18n::tr_with(
+            "korean.msg.ssh_connection_refused_by_check_the_host",
+            &[("host", &host)],
+        )
     } else if text.contains("Could not resolve hostname") {
-        format!("Could not resolve host name {host}; add it to ~/.ssh/config or use its address.")
+        crate::i18n::tr_with(
+            "korean.msg.could_not_resolve_host_name_add_it_to_ss",
+            &[("host", &host)],
+        )
     } else if text.contains("Connection timed out") || text.contains("Operation timed out") {
-        format!("SSH connection to {host} timed out; check the network or VPN.")
+        crate::i18n::tr_with(
+            "korean.msg.ssh_connection_to_timed_out_check_the_ne",
+            &[("host", &host)],
+        )
     } else if text.contains("lumen: command not found")
         || text.contains("lumen: not found")
         || text.contains("No such file or directory")
     {
-        format!(
-            "The remote host {host} did not run `lumen remote --stdio`: install Lumen on it or add it to the remote PATH."
+        crate::i18n::tr_with(
+            "korean.msg.the_remote_host_did_not_run_lumen_remote",
+            &[("host", &host)],
         )
     } else if text.is_empty() {
-        format!("The SSH session to {host} closed before answering.")
+        crate::i18n::tr_with(
+            "korean.msg.the_ssh_session_to_closed_before_answeri",
+            &[("host", &host)],
+        )
     } else {
         let first = text.lines().next().unwrap_or(text);
         first.chars().take(240).collect()
@@ -275,20 +291,20 @@ impl StdioTransport {
         let (sender, lines) = mpsc::channel();
         std::thread::Builder::new()
             .name("lumen-remote-stdout".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                     if sender.send(line).is_err() {
                         break;
                     }
                 }
-            })
+            }))
             .map_err(|err| format!("could not start reader: {err}"))?;
         let stderr = Arc::new(Mutex::new(String::new()));
         if let Some(pipe) = child.stderr.take() {
             let buffer = Arc::clone(&stderr);
             let _ = std::thread::Builder::new()
                 .name("lumen-remote-stderr".to_owned())
-                .spawn(move || {
+                .spawn(crate::i18n::inherit(move || {
                     for line in BufReader::new(pipe).lines().map_while(Result::ok) {
                         let Ok(mut guard) = buffer.lock() else {
                             return;
@@ -299,7 +315,7 @@ impl StdioTransport {
                         guard.push_str(&line);
                         guard.push('\n');
                     }
-                });
+                }));
         }
         Ok(Self {
             child: Some(child),
@@ -343,12 +359,17 @@ impl StdioTransport {
         let line = serde_json::to_string(&body).map_err(|err| format!("json: {err}"))?;
         writeln!(self.stdin, "{line}")
             .and_then(|()| self.stdin.flush())
-            .map_err(|err| format!("the SSH session closed: {err}"))?;
+            .map_err(|err| {
+                crate::i18n::tr_with("korean.msg.the_ssh_session_closed", &[("err", &err)])
+            })?;
         let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(format!("timed out waiting for the remote host ({op})"));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.timed_out_waiting_for_the_remote_host",
+                    &[("op", &op)],
+                ));
             }
             match self.lines.recv_timeout(remaining) {
                 Ok(line) => {
@@ -361,17 +382,20 @@ impl StdioTransport {
                     if reply.get("ok").and_then(Value::as_bool) == Some(true) {
                         return Ok(reply);
                     }
-                    let error = reply
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .unwrap_or("the remote host refused the request");
-                    return Err(error.to_owned());
+                    let error = reply.get("error").and_then(Value::as_str).map_or_else(
+                        || crate::i18n::tr_source("the remote host refused the request"),
+                        str::to_owned,
+                    );
+                    return Err(error);
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(format!("timed out waiting for the remote host ({op})"));
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.timed_out_waiting_for_the_remote_host",
+                        &[("op", &op)],
+                    ));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err("the SSH session closed".to_owned());
+                    return Err(crate::i18n::tr("korean.msg.the_ssh_session_closed_2"));
                 }
             }
         }
@@ -387,9 +411,9 @@ impl Drop for StdioTransport {
         let _ = child.kill();
         let _ = std::thread::Builder::new()
             .name("lumen-remote-reap".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = child.wait();
-            });
+            }));
     }
 }
 
@@ -614,10 +638,13 @@ impl RemoteWorker {
     fn request(&mut self, op: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(format!("timed out waiting for the remote host ({op})"));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.timed_out_waiting_for_the_remote_host",
+                &[("op", &op)],
+            ));
         }
         let Some(transport) = self.transport.as_mut() else {
-            return Err("not connected".to_owned());
+            return Err(crate::i18n::tr("korean.msg.not_connected"));
         };
         transport.request(op, params, timeout.min(left))
     }
@@ -922,7 +949,10 @@ impl State {
                     .map(|session| session.label.clone())
                     .unwrap_or_default();
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(format!("Connected to {label}"));
+                state.settings_note(crate::i18n::tr_with(
+                    "korean.msg.connected_to",
+                    &[("label", &label)],
+                ));
                 if !state.headless {
                     state.settings_remote_terminal(index);
                 }
@@ -937,7 +967,10 @@ impl State {
             session.label.clone()
         });
         if let Some(label) = label {
-            self.settings_note(format!("Disconnected from {label}"));
+            self.settings_note(crate::i18n::tr_with(
+                "korean.msg.disconnected_from",
+                &[("label", &label)],
+            ));
         }
     }
 
@@ -960,7 +993,10 @@ impl State {
                     .map(|session| session.label.clone())
                     .unwrap_or_default();
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(format!("Reconnected to {label}"));
+                state.settings_note(crate::i18n::tr_with(
+                    "korean.msg.reconnected_to",
+                    &[("label", &label)],
+                ));
             },
         );
     }
@@ -1038,7 +1074,10 @@ impl State {
                     session.expanded.clear();
                 }
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(format!("Opened {} remotely", short_path(&workspace)));
+                state.settings_note(crate::i18n::tr_with(
+                    "korean.msg.opened_remotely",
+                    &[("a1", &(short_path(&workspace)))],
+                ));
             },
         );
     }
@@ -1134,7 +1173,7 @@ impl State {
                     session.prompt_status = status;
                 }
                 state.settings_set_text(crate::settings::SettingsField::RemotePrompt, "");
-                state.settings_note("Remote prompt sent");
+                state.settings_note(crate::i18n::tr("korean.msg.remote_prompt_sent"));
             },
         );
     }
@@ -1186,10 +1225,13 @@ impl State {
             session.forward = Some(child);
             session.forward_url = Some(format!("http://127.0.0.1:{local_port}"));
         }
-        self.settings_note(format!(
-            "SSH forward http://127.0.0.1:{local_port} → {}:{}",
-            host_address(&host.host),
-            REMOTE_COMPANION_PORT
+        self.settings_note(crate::i18n::tr_with(
+            "korean.msg.ssh_forward_http_127_0_0_1",
+            &[
+                ("local_port", &local_port),
+                ("a1", &(host_address(&host.host))),
+                ("a2", &REMOTE_COMPANION_PORT),
+            ],
         ));
     }
 
@@ -1230,7 +1272,7 @@ impl State {
             .and_then(|session| session.forward_url.clone());
         if let Some(url) = url {
             self.clipboard_set(&url);
-            self.settings_note("Forward address copied");
+            self.settings_note(crate::i18n::tr("korean.msg.forward_address_copied"));
         }
     }
 }

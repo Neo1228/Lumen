@@ -209,7 +209,7 @@ impl State {
                 });
                 if print {
                     self.push_system(if count == 0 {
-                        "Diagnostics: clean (0 findings)".to_owned()
+                        crate::i18n::tr("korean.msg.diagnostics_clean_0_findings")
                     } else {
                         format!("Diagnostics ({count}):\n{}", summary)
                     });

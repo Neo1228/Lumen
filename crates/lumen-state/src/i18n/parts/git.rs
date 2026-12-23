@@ -478,7 +478,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         es: "Cerrando…", fr: "Fermeture…", pt: "Fechando…", ru: "Закрытие…", tr: "Kapatılıyor…",
         de: "Wird geschlossen…"),
     msg!("git.forge.pr.working_ready",
-        en: "Marking ready for review…", ko: "리뷰 준비 표시 중…", zh: "正在标记为可审查…",
+        en: "Marking ready for review…", ko: "리뷰 준비 완료로 표시하는 중…", zh: "正在标记为可审查…",
         zh_hant: "正在標記為可審查…", ja: "レビュー可能にしています…",
         es: "Marcando como listo para revisión…", fr: "Passage en prêt pour la revue…",
         pt: "Marcando como pronto para revisão…", ru: "Отметка «готов к проверке»…",

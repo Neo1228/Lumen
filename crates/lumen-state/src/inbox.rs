@@ -53,7 +53,10 @@ impl AttentionJob {
             lumen_workspace::hooks::run_event(data_dir, &self.cwd, self.event, &self.payload)
         {
             if !outcome.ok {
-                failures.push(format!("Hook failed: {}", shorten(&outcome.command, 40)));
+                failures.push(crate::i18n::tr_with(
+                    "korean.msg.hook_failed",
+                    &[("a1", &(shorten(&outcome.command, 40)))],
+                ));
             }
         }
         for outcome in lumen_workspace::hooks::run_commands(
@@ -63,9 +66,9 @@ impl AttentionJob {
             &self.plugin_commands,
         ) {
             if !outcome.ok {
-                failures.push(format!(
-                    "Plugin hook failed: {}",
-                    shorten(&outcome.command, 36)
+                failures.push(crate::i18n::tr_with(
+                    "korean.msg.plugin_hook_failed",
+                    &[("a1", &(shorten(&outcome.command, 36)))],
                 ));
             }
         }
@@ -74,9 +77,9 @@ impl AttentionJob {
                 lumen_workspace::hooks::run_notify_command(&self.cwd, &self.payload)
             && !outcome.ok
         {
-            failures.push(format!(
-                "Notify hook failed: {}",
-                shorten(&outcome.command, 36)
+            failures.push(crate::i18n::tr_with(
+                "korean.msg.notify_hook_failed",
+                &[("a1", &(shorten(&outcome.command, 36)))],
             ));
         }
         failures
@@ -324,11 +327,11 @@ impl State {
         let running = Arc::clone(&self.approval.hooks_running);
         let data_dir = self.data_dir.clone();
         running.fetch_add(1, Ordering::SeqCst);
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             for failure in job.run(&data_dir) {
                 let _ = tx.send(failure);
             }
             running.fetch_sub(1, Ordering::SeqCst);
-        });
+        }));
     }
 }

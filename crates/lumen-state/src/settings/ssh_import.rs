@@ -91,10 +91,7 @@ impl State {
             })
             .and_then(|path| std::fs::read_to_string(path).ok());
         let Some(text) = text else {
-            self.workflow_note(
-                "No ~/.ssh/config found",
-                "~/.ssh/config 파일을 찾지 못했습니다",
-            );
+            self.settings_note(crate::i18n::tr("korean.msg.no_ssh_config_found"));
             return;
         };
         self.settings_remote_merge_hosts(parse_ssh_config(&text));
@@ -120,9 +117,11 @@ impl State {
         if added > 0 {
             self.save_workflow();
         }
-        let en = format!("Imported {added} hosts from ~/.ssh/config");
-        let ko = format!("~/.ssh/config에서 호스트 {added}개를 가져왔습니다");
-        self.workflow_note(&en, &ko);
+        let en = crate::i18n::tr_with(
+            "korean.msg.imported_hosts_from_ssh_config",
+            &[("added", &added)],
+        );
+        self.settings_note(en);
     }
 }
 

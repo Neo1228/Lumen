@@ -106,7 +106,7 @@ fn session_row(
         .map(|path| path.display().to_string())
         .unwrap_or_default();
     let model = if meta.model.is_empty() {
-        "unknown model".to_owned()
+        crate::view::i18n::tr("korean.msg.unknown_model")
     } else {
         meta.model.clone()
     };

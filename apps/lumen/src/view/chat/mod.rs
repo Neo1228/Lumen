@@ -556,7 +556,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
             );
             let label = tr("chat.background_tasks");
             let mut header = row()
-                .button("subagents.toggle", label.clone())
+                .button("subagents.toggle", label.clone()) // token-ignore: disclosure header row
                 .checked(expanded)
                 .size(Size::Fixed(chat_w), Size::Fixed(28.0))
                 .radius(crate::view::theme::RADIUS_MD)

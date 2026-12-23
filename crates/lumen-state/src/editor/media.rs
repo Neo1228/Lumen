@@ -204,7 +204,7 @@ impl State {
         self.viewer.as_ref()?;
         let frames = self.viewer_image_animation().map(|anim| anim.frame_count());
         if self.viewer_image_is_png() {
-            let mut note = "PNG image".to_owned();
+            let mut note = crate::i18n::tr("korean.msg.png_image");
             if let Some(count) = frames.filter(|&n| n > 1) {
                 note.push_str(&format!(
                     " · {}×{} · animated · {count} frames",

@@ -1559,7 +1559,7 @@ impl State {
             port: Some(9222),
             reason: "The browser closed the connection".into(),
         };
-        self.status = StatusMessage::error(self.browser_ui.status.describe());
+        self.status = StatusMessage::error(crate::browser_status_text(&self.browser_ui.status));
     }
 
     /// A terminal split with a second chat docked beneath the second group.

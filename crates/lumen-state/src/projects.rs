@@ -141,11 +141,15 @@ impl State {
                         );
                         return;
                     }
-                    None => Err(format!("project not found: {}", args)),
+                    None => Err(crate::i18n::tr_with(
+                        "korean.msg.project_not_found",
+                        &[("args", &args)],
+                    )),
                 }
             }
-            other => Err(format!(
-                "Unknown /project subcommand '{other}'. Use list|add <name> [root]|member <project> <name> <path>|open <project>|status <project>"
+            other => Err(crate::i18n::tr_with(
+                "korean.msg.unknown_project_subcommand_use_list_add",
+                &[("other", &other)],
             )),
         };
         match result {

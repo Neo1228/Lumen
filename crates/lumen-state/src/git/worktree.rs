@@ -32,10 +32,17 @@ pub(super) enum WorktreeError {
 impl std::fmt::Display for WorktreeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotRepo => f.write_str("Not inside a git repository"),
-            Self::NoRepoName => f.write_str("Cannot determine repository name"),
-            Self::Exists(path) => write!(f, "Worktree path already exists: {path}"),
-            Self::Branch => f.write_str("Invalid worktree branch name"),
+            Self::NotRepo => f.write_str(&crate::i18n::tr("settings.not_inside_a_git_repository")),
+            Self::NoRepoName => f.write_str(&crate::i18n::tr(
+                "korean.msg.cannot_determine_repository_name",
+            )),
+            Self::Exists(path) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.worktree_path_already_exists",
+                &[("path", &path)],
+            )),
+            Self::Branch => {
+                f.write_str(&crate::i18n::tr("korean.msg.invalid_worktree_branch_name"))
+            }
             Self::Failed(message) => f.write_str(message),
         }
     }
@@ -139,7 +146,10 @@ pub(super) fn create_worktree(
                 &mut sink,
             );
             if !outcome.ok {
-                log.push(format!("setup script `{}` failed", outcome.command));
+                log.push(crate::i18n::tr_with(
+                    "korean.msg.setup_script_failed",
+                    &[("a1", &outcome.command)],
+                ));
             }
         }
     }
@@ -156,7 +166,7 @@ impl State {
         let rest = rest.trim_start();
         let parts: Vec<&str> = rest.split_whitespace().collect();
         let Some(action) = parts.first().copied() else {
-            self.push_system(WORKTREE_USAGE);
+            self.push_system(crate::i18n::tr_source(WORKTREE_USAGE));
             return;
         };
         self.note_feature("git");
@@ -165,7 +175,10 @@ impl State {
             "set" | "checkpoint" => self.handle_worktree_set(&rest[action.len()..]),
             "list" | "ls" => self.git_task(&["worktree", "list"], |s, result| match result {
                 Ok(text) => s.push_system(text),
-                Err(err) => s.push_system(format!("Git worktree list failed: {err}")),
+                Err(err) => s.push_system(crate::i18n::tr_with(
+                    "korean.msg.git_worktree_list_failed",
+                    &[("err", &err)],
+                )),
             }),
             "open" | "switch" | "use" => self.worktree_open(rest[action.len()..].trim()),
             "remove" | "rm" => self.worktree_remove(rest[action.len()..].trim()),
@@ -178,7 +191,7 @@ impl State {
                 {
                     self.set_workspace(&path);
                 } else {
-                    self.push_system(WORKTREE_USAGE);
+                    self.push_system(crate::i18n::tr_source(WORKTREE_USAGE));
                 }
             }
         }
@@ -215,7 +228,7 @@ impl State {
 
     fn worktree_open(&mut self, raw_path: &str) {
         if raw_path.trim_matches(['"', '\'']).is_empty() {
-            self.push_system("Usage: /worktree open <path>");
+            self.push_system(crate::i18n::tr("korean.msg.usage_worktree_open_path"));
             return;
         }
         let target = self.worktree_target(raw_path);
@@ -223,8 +236,14 @@ impl State {
             Ok(path) if path.is_dir() => {
                 self.set_workspace(&path);
             }
-            Ok(_) => self.push_system(format!("Not a directory: {}", target.display())),
-            Err(err) => self.push_system(format!("Could not open {}: {err}", target.display())),
+            Ok(_) => self.push_system(crate::i18n::tr_with(
+                "korean.msg.not_a_directory_2",
+                &[("target", &target.display())],
+            )),
+            Err(err) => self.push_system(crate::i18n::tr_with(
+                "korean.msg.could_not_open",
+                &[("target", &target.display()), ("err", &err)],
+            )),
         }
     }
 
@@ -253,13 +272,17 @@ impl State {
             .find(|t| !t.starts_with('-'))
             .unwrap_or("");
         if path_text.trim_matches(['"', '\'']).is_empty() {
-            self.push_system("Usage: /worktree remove <path> [--force] [--delete-branch]");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.usage_worktree_remove_path_force_delete",
+            ));
             return;
         }
         let target = self.worktree_target(path_text);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if canonical.starts_with(fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone())) {
-            self.push_system("Cannot remove the active workspace · switch to another first");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.cannot_remove_the_active_workspace_switc",
+            ));
             return;
         }
         let cwd = self.cwd.clone();
@@ -278,13 +301,15 @@ impl State {
                     let base = worktree_scan::default_base(&root);
                     let evidence = worktree_scan::evidence(&target, &base);
                     if evidence.dirty > 0 {
-                        return Err(format!(
-                            "Worktree has {} uncommitted change(s). Commit, stash or discard them, or rerun with --force.",
-                            evidence.dirty
+                        return Err(crate::i18n::tr_with(
+                            "korean.msg.worktree_has_uncommitted_change_s_commit",
+                            &[("a1", &evidence.dirty)],
                         ));
                     }
                     if entry.is_none() {
-                        return Err("Path is not a registered worktree of this repository".to_owned());
+                        return Err(crate::i18n::tr(
+                            "korean.msg.path_is_not_a_registered_worktree_of_thi",
+                        ));
                     }
                 }
                 worktree_scan::remove_with_branch(
@@ -298,14 +323,19 @@ impl State {
                 let kept = if delete_branch {
                     branch
                         .filter(|name| worktree_scan::branches(&root).iter().any(|b| b == name))
-                        .map(|name| format!(" (branch {name} kept: not merged)"))
+                        .map(|name| {
+                            crate::i18n::tr_with(
+                                "korean.msg.branch_kept_not_merged",
+                                &[("name", &name)],
+                            )
+                        })
                         .unwrap_or_default()
                 } else {
                     String::new()
                 };
-                Ok(format!(
-                    "Removed worktree {}{kept}",
-                    target.display()
+                Ok(crate::i18n::tr_with(
+                    "korean.msg.removed_worktree",
+                    &[("target", &target.display()), ("kept", &kept)],
                 ))
             },
             move |s, result| match result {
@@ -322,14 +352,16 @@ impl State {
     /// UI thread; the task's result is the new worktree's path, or the message to report.
     fn worktree_new(&mut self, parts: &[&str]) {
         let Some(name) = parts.get(1).copied() else {
-            self.push_system("Usage: /worktree new <name> [branch]");
+            self.push_system(crate::i18n::tr("korean.msg.usage_worktree_new_name_branch"));
             return;
         };
         if !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         {
-            self.push_system("Worktree name may only contain letters, digits, - _ and .");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.worktree_name_may_only_contain_letters_d",
+            ));
             return;
         }
         let branch = parts.get(2).map(|b| (*b).to_owned()).unwrap_or_else(|| {
@@ -401,9 +433,9 @@ impl State {
                             ),
                         ],
                     ));
-                    s.push_system(format!(
-                        "Created worktree {} on branch {branch}",
-                        s.cwd.display()
+                    s.push_system(crate::i18n::tr_with(
+                        "korean.msg.created_worktree_on_branch_2",
+                        &[("a1", &s.cwd.display()), ("branch", &branch)],
                     ));
                     if !log.is_empty() {
                         s.push_system(log.join("\n"));
@@ -429,7 +461,9 @@ impl State {
                         index += 2;
                         continue;
                     }
-                    self.push_system("Usage: /worktree set --comment <text> [--workspace-status todo|in-progress|in-review|completed]");
+                    self.push_system(crate::i18n::tr(
+                        "korean.msg.usage_worktree_set_comment_text_workspac",
+                    ));
                     return;
                 }
                 "--workspace-status" | "--status" | "-s" => {
@@ -442,16 +476,18 @@ impl State {
                             .take(MAX_WORKSPACE_STATUS_CHARS)
                             .collect();
                         if clean.is_empty() {
-                            self.push_system("Workspace status must be letters, digits, - or _");
+                            self.push_system(crate::i18n::tr(
+                                "korean.msg.workspace_status_must_be_letters_digits",
+                            ));
                             return;
                         }
                         status = Some(clean);
                         index += 2;
                         continue;
                     }
-                    self.push_system(
-                        "Usage: /worktree set --comment <text> [--workspace-status <status>]",
-                    );
+                    self.push_system(crate::i18n::tr(
+                        "korean.msg.usage_worktree_set_comment_text_workspac_2",
+                    ));
                     return;
                 }
                 other => {
@@ -464,7 +500,9 @@ impl State {
             comment = Some(free.join(" "));
         }
         if comment.is_none() && status.is_none() {
-            self.push_system("Usage: /worktree set --comment <text> [--workspace-status todo|in-progress|in-review|completed]");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.usage_worktree_set_comment_text_workspac",
+            ));
             return;
         }
         let key = self.cwd.to_string_lossy().into_owned();
@@ -504,14 +542,19 @@ impl State {
         })
         .to_string();
         self.run_event_hooks(&current, "on_worktree_checkpoint", payload);
-        self.push_system(format!(
-            "Checkpoint saved · {} · {}",
-            if meta.status.is_empty() {
-                "todo"
-            } else {
-                meta.status.as_str()
-            },
-            meta.comment
+        self.push_system(crate::i18n::tr_with(
+            "korean.msg.checkpoint_saved",
+            &[
+                (
+                    "a1",
+                    &(if meta.status.is_empty() {
+                        "todo"
+                    } else {
+                        meta.status.as_str()
+                    }),
+                ),
+                ("a2", &meta.comment),
+            ],
         ));
         self.save();
     }

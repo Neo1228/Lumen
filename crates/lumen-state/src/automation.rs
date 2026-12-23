@@ -466,7 +466,9 @@ impl State {
     fn list_automations(&mut self) {
         let mut out = Vec::new();
         if self.automations.items.is_empty() {
-            out.push("No automations. Add: /automate add <name> --schedule @daily --workspace <dir> --prompt <text>".to_owned());
+            out.push(crate::i18n::tr(
+                "korean.msg.no_automations_add_automate_add_name_sch",
+            ));
         }
         for item in &self.automations.items {
             out.push(format!(
@@ -597,7 +599,7 @@ impl State {
             })
             .collect();
         let text = if lines.is_empty() {
-            "No automation runs.".to_owned()
+            crate::i18n::tr("korean.msg.no_automation_runs")
         } else {
             lines.join("\n")
         };

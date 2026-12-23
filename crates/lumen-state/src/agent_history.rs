@@ -222,7 +222,8 @@ impl State {
         ) {
             Ok(()) => true,
             Err(_) => {
-                self.agent_history.notice = format!("Could not start {}", recipe.program);
+                self.agent_history.notice =
+                    crate::i18n::tr_with("korean.msg.could_not_start", &[("a1", &recipe.program)]);
                 false
             }
         }
@@ -235,11 +236,13 @@ impl State {
         };
         let limits = lumen_agent_history::ScanLimits::default();
         let Some(imported) = load_transcript(&meta, &limits) else {
-            self.agent_history.notice = "This session has no readable transcript.".to_owned();
+            self.agent_history.notice =
+                crate::i18n::tr("korean.msg.this_session_has_no_readable_transcript");
             return false;
         };
         if imported.messages.is_empty() {
-            self.agent_history.notice = "This session has no messages to import.".to_owned();
+            self.agent_history.notice =
+                crate::i18n::tr("korean.msg.this_session_has_no_messages_to_import");
             return false;
         }
         self.new_session();
@@ -250,7 +253,10 @@ impl State {
             session.updated = updated;
         }
         self.save();
-        self.agent_history.notice = format!("Imported {} into a new chat", meta.title);
+        self.agent_history.notice = crate::i18n::tr_with(
+            "korean.msg.imported_into_a_new_chat",
+            &[("a1", &meta.title)],
+        );
         true
     }
 

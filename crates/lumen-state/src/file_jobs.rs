@@ -80,7 +80,9 @@ fn copy_entry(src: &Path, dst: &Path, cancel: &AtomicBool, done: &AtomicU64) -> 
         #[cfg(unix)]
         std::os::unix::fs::symlink(fs::read_link(src)?, dst)?;
         #[cfg(not(unix))]
-        return Err(io::Error::other("links are not copied on this system"));
+        return Err(io::Error::other(crate::i18n::tr(
+            "korean.msg.links_are_not_copied_on_this_system",
+        )));
     } else if meta.is_dir() {
         fs::create_dir(dst)?;
         for entry in fs::read_dir(src)? {

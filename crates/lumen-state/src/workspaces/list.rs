@@ -1833,11 +1833,19 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
     match group_by {
         GroupBy::Status => match row.status.as_str() {
             "in-progress" | "doing" => ("status:in-progress".into(), "In progress".into(), 0),
-            "in-review" => ("status:in-review".into(), "In review".into(), 1),
+            "in-review" => (
+                "status:in-review".into(),
+                crate::i18n::tr("korean.msg.in_review"),
+                1,
+            ),
             "blocked" | "failed" => ("status:blocked".into(), "Blocked".into(), 2),
             "completed" | "done" => ("status:completed".into(), "Completed".into(), 3),
             "todo" => ("status:todo".into(), "Todo".into(), 4),
-            "" => ("status:none".into(), "No status".into(), 5),
+            "" => (
+                "status:none".into(),
+                crate::i18n::tr("korean.msg.no_status"),
+                5,
+            ),
             other => (format!("status:{other}"), other.to_owned(), 6),
         },
         GroupBy::Pr => match row.pr.as_ref().map(WorkspacePr::state_label) {
@@ -1845,7 +1853,11 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
             Some("draft") => ("pr:draft".into(), "Draft".into(), 1),
             Some("merged") => ("pr:merged".into(), "Merged".into(), 2),
             Some("closed") => ("pr:closed".into(), "Closed".into(), 3),
-            _ => ("pr:none".into(), "No pull request".into(), 4),
+            _ => (
+                "pr:none".into(),
+                crate::i18n::tr("korean.msg.no_pull_request"),
+                4,
+            ),
         },
         GroupBy::Repo | GroupBy::None => (String::new(), String::new(), 0),
     }

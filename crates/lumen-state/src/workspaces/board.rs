@@ -253,7 +253,7 @@ impl State {
     pub fn board_run_prompt_path(&mut self, path: &str) {
         let prompt = self.nav.board.prompt.text().trim().to_owned();
         if prompt.is_empty() {
-            self.nav.board.error = Some("Type a prompt to run".to_owned());
+            self.nav.board.error = Some(crate::i18n::tr("korean.msg.type_a_prompt_to_run"));
             return;
         }
         let target = PathBuf::from(path);

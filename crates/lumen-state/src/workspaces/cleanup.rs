@@ -738,8 +738,9 @@ impl State {
                 true
             }
             JobPoll::Lost => {
-                self.nav.cleanup.results =
-                    vec!["Failed: the removal stopped unexpectedly".to_owned()];
+                self.nav.cleanup.results = vec![crate::i18n::tr(
+                    "korean.msg.failed_the_removal_stopped_unexpectedly",
+                )];
                 self.nav.cleanup.phase = CleanupPhase::Done;
                 true
             }
@@ -823,7 +824,14 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         if let Ok(mut slot) = progress.lock() {
-            *slot = format!("Removing {name} ({} of {})", index + 1, jobs.len());
+            *slot = crate::i18n::tr_with(
+                "korean.msg.removing_of",
+                &[
+                    ("name", &name),
+                    ("a1", &(index + 1)),
+                    ("count", &jobs.len()),
+                ],
+            );
         }
         // The scan may be minutes old: read the worktree again and refuse to delete work that
         // appeared since the review (new uncommitted files, new unpushed commits).
@@ -834,8 +842,13 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
             .unwrap_or(0)
             .saturating_sub(candidate.evidence.ahead.unwrap_or(0));
         if new_dirty > 0 || new_ahead > 0 {
-            results.push(format!(
-                "Skipped {name}: it changed after the review ({new_dirty} uncommitted, {new_ahead} unpushed new)"
+            results.push(crate::i18n::tr_with(
+                "korean.msg.skipped_it_changed_after_the_review_unco",
+                &[
+                    ("name", &name),
+                    ("new_dirty", &new_dirty),
+                    ("new_ahead", &new_ahead),
+                ],
             ));
             continue;
         }

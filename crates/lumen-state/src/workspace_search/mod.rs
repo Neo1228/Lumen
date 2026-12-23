@@ -250,43 +250,60 @@ impl SearchPanel {
         match &self.phase {
             SearchPhase::Idle => {
                 if self.query.is_empty() {
-                    "Type to search the workspace".to_owned()
+                    crate::i18n::tr("inspector.search.idle")
                 } else {
-                    "Press Enter to search".to_owned()
+                    crate::i18n::tr("korean.msg.press_enter_to_search")
                 }
             }
             SearchPhase::Running => {
                 let matches = self.match_count();
                 let files = self.file_count();
-                format!(
-                    "Searching… {matches} {} in {files} {}",
-                    match_word(matches),
-                    file_word(files)
+                crate::i18n::tr_with(
+                    "korean.msg.searching_in",
+                    &[
+                        ("matches", &matches),
+                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("files", &files),
+                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                    ],
                 )
             }
             SearchPhase::Cancelled => {
                 let matches = self.match_count();
                 let files = self.file_count();
-                format!(
-                    "Cancelled · {matches} {} in {files} {}",
-                    match_word(matches),
-                    file_word(files)
+                crate::i18n::tr_with(
+                    "korean.msg.cancelled_in",
+                    &[
+                        ("matches", &matches),
+                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("files", &files),
+                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                    ],
                 )
             }
-            SearchPhase::Error(error) => format!("Search failed · {error}"),
+            SearchPhase::Error(error) => {
+                crate::i18n::tr_with("inspector.search.failed", &[("error", error)])
+            }
             SearchPhase::Done => {
                 let matches = self.match_count();
                 let files = self.file_count();
                 if matches == 0 {
-                    return "No matches".to_owned();
+                    return crate::i18n::tr("inspector.search.no_matches");
                 }
-                let base = format!(
-                    "{matches} {} in {files} {}",
-                    match_word(matches),
-                    file_word(files)
+                let base = crate::i18n::tr_with(
+                    "korean.msg.in",
+                    &[
+                        ("matches", &matches),
+                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("files", &files),
+                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                    ],
                 );
                 if self.truncated() {
-                    format!("{base} · truncated at {DEFAULT_MAX_RESULTS} matches (more exist)")
+                    crate::i18n::tr_with(
+                        "korean.msg.truncated_at_matches_more_exist",
+                        &[("base", &base), ("max", &DEFAULT_MAX_RESULTS)],
+                    )
                 } else {
                     base
                 }
@@ -552,7 +569,7 @@ impl State {
         self.search_panel
             .spawns
             .set(self.search_panel.spawns.get() + 1);
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::i18n::inherit(move || {
             let mut emit = |event: SearchEvent| {
                 let _ = tx.send(event);
             };
@@ -563,7 +580,7 @@ impl State {
                 &worker_cancel,
                 &mut emit,
             );
-        });
+        }));
         self.search_panel.job = Some(SearchJob { rx, cancel, root });
     }
 

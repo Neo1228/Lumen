@@ -114,8 +114,13 @@ pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
 /// The transcript note for `omitted` messages.
 pub(crate) fn marker_text(omitted: usize) -> String {
     let noun = if omitted == 1 { "message" } else { "messages" };
-    format!(
-        "{CONTEXT_MARKER_PREFIX}{omitted} earlier {noun} do not fit the context window and are left out of requests. Use /compact to keep their substance."
+    crate::i18n::tr_with(
+        "korean.msg.earlier_do_not_fit_the_context_window_an",
+        &[
+            ("CONTEXT_MARKER_PREFIX", &CONTEXT_MARKER_PREFIX),
+            ("omitted", &omitted),
+            ("noun", &noun),
+        ],
     )
 }
 
@@ -676,7 +681,10 @@ pub(crate) fn expand_custom_command(
     let loaded = load_custom_commands(cwd);
     let found = loaded.iter().find(|entry| entry.name == name)?;
     if found.body.trim().is_empty() {
-        return Some(Err(format!("Command /{name} is empty")));
+        return Some(Err(crate::i18n::tr_with(
+            "korean.msg.command_is_empty",
+            &[("name", &name)],
+        )));
     }
     let trimmed_args = args.trim();
     let words = if trimmed_args.is_empty() {

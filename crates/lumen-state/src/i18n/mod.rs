@@ -125,6 +125,15 @@ pub fn tr(id: &str) -> String {
     tr_args(id, &[])
 }
 
+/// Wrap a thread body so messages it builds use the spawning thread's language.
+pub(crate) fn inherit<T>(body: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let language = current();
+    move || {
+        set_current(language);
+        body()
+    }
+}
+
 /// Render any displayable value as an argument string.
 ///
 /// Render one catalog message in the current language, filling each named placeholder with the
@@ -150,7 +159,18 @@ pub fn display_arg(value: &impl std::fmt::Display) -> String {
 /// This bridges stable English strings produced by helpers and enums that are not yet keyed by
 /// catalog id; the catalog still owns the translated wording.
 pub fn tr_source(source: &str) -> String {
-    id_for_source(source).map_or_else(|| source.to_owned(), tr)
+    let Some(id) = id_for_source(source) else {
+        return source.to_owned();
+    };
+    // A source that shows braces to the reader (`{user}`) keeps them in every language.
+    let names = argument_names(source).unwrap_or_default();
+    let shown: Vec<String> = names.iter().map(|name| format!("{{{name}}}")).collect();
+    let args: Vec<(&str, Arg<'_>)> = names
+        .iter()
+        .zip(&shown)
+        .map(|(name, text)| (name.as_str(), Arg::Str(text)))
+        .collect();
+    tr_args(id, &args)
 }
 
 /// A short count phrase: `n` plus the plural-named source entry (`one_id` when the language's

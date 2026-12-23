@@ -321,7 +321,7 @@ impl State {
         let summary = if query.is_empty() {
             String::new()
         } else if find.matches.is_empty() {
-            "No results".into()
+            crate::i18n::tr("korean.msg.no_results")
         } else {
             let active = find.current.map_or(0, |index| index + 1);
             let suffix = if find.incomplete { "+" } else { "" };
@@ -933,7 +933,7 @@ impl State {
         let first = self.turn.queue.front()?;
         let line = first.text.lines().next().unwrap_or("").trim();
         if line.is_empty() {
-            return Some("Queued message".into());
+            return Some(crate::i18n::tr("korean.msg.queued_message"));
         }
         let mut out: String = line.chars().take(QUEUED_PREVIEW_CHARS).collect();
         if line.chars().count() > QUEUED_PREVIEW_CHARS {

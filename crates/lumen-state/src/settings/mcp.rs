@@ -437,17 +437,31 @@ impl State {
             return Ok(UserFile { root: Map::new() });
         };
         if meta.len() > MAX_FILE_BYTES {
-            return Err(format!("{} is too large to edit here", path.display()));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.is_too_large_to_edit_here",
+                &[("path", &path.display())],
+            ));
         }
-        let text = std::fs::read_to_string(&path)
-            .map_err(|err| format!("could not read {}: {err}", path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_read",
+                &[("path", &path.display()), ("err", &err)],
+            )
+        })?;
         if text.trim().is_empty() {
             return Ok(UserFile { root: Map::new() });
         }
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|err| format!("{} is not valid JSON: {err}", path.display()))?;
+        let value: Value = serde_json::from_str(&text).map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.is_not_valid_json",
+                &[("path", &path.display()), ("err", &err)],
+            )
+        })?;
         let Value::Object(mut root) = value else {
-            return Err(format!("{} must be a JSON object", path.display()));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.must_be_a_json_object",
+                &[("path", &path.display())],
+            ));
         };
         if !root.contains_key(ENABLED_KEY) {
             // The bare form `{"name": {..}}`: lift the servers under the wrapper key.
@@ -466,8 +480,12 @@ impl State {
         let text = serde_json::to_string_pretty(&Value::Object(file.root.clone()))
             .map_err(|err| err.to_string())?;
         std::fs::create_dir_all(&self.data_dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_private(&path, text)
-            .map_err(|err| format!("could not write {}: {err}", path.display()))
+        lumen_core::fsutil::write_private(&path, text).map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_write",
+                &[("path", &path.display()), ("err", &err)],
+            )
+        })
     }
 
     /// Re-read the user file and the workspace's files for the Settings list.
@@ -653,18 +671,24 @@ impl State {
         let name = ui.text(SettingsField::McpName).trim().to_owned();
         let target = ui.text(SettingsField::McpTarget).trim().to_owned();
         if name.is_empty() {
-            return Err("Name the server".to_owned());
+            return Err(crate::i18n::tr("korean.msg.name_the_server"));
         }
         if target.is_empty() {
-            return Err("Enter a command or an https:// URL".to_owned());
+            return Err(crate::i18n::tr(
+                "korean.msg.enter_a_command_or_an_https_url",
+            ));
         }
-        let extra = split_words(ui.text(SettingsField::McpExtra))
-            .map_err(|err| format!("Environment or headers: {err}"))?;
+        let extra = split_words(ui.text(SettingsField::McpExtra)).map_err(|err| {
+            crate::i18n::tr_with("korean.msg.environment_or_headers", &[("err", &err)])
+        })?;
         let pairs = |what: &str| -> Result<Map<String, Value>, String> {
             let mut map = Map::new();
             for word in &extra {
                 let Some((key, value)) = word.split_once('=') else {
-                    return Err(format!("{what}: write KEY=VALUE, got {word}"));
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.write_key_value_got",
+                        &[("what", &what), ("word", &word)],
+                    ));
                 };
                 map.insert(key.to_owned(), Value::String(value.to_owned()));
             }
@@ -702,11 +726,9 @@ impl State {
         wrapper.insert(ENABLED_KEY.to_owned(), Value::Object(probe));
         let parsed = lumen_provider::parse_mcp_config(&Value::Object(wrapper).to_string());
         if parsed.servers.len() != 1 {
-            return Err(parsed
-                .warnings
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "The server definition was not accepted".to_owned()));
+            return Err(parsed.warnings.first().cloned().unwrap_or_else(|| {
+                crate::i18n::tr("korean.msg.the_server_definition_was_not_accepted")
+            }));
         }
         let mut file = self.mcp_read_user()?;
         let mut enabled = file.section(ENABLED_KEY);
@@ -719,7 +741,10 @@ impl State {
         if (form.editing.is_none() || renamed)
             && (enabled.contains_key(&name) || disabled.contains_key(&name))
         {
-            return Err(format!("A server named {name} already exists"));
+            return Err(crate::i18n::tr_with(
+                "korean.msg.a_server_named_already_exists",
+                &[("name", &name)],
+            ));
         }
         if let Some(old) = form.editing.as_deref() {
             enabled.remove(old);
@@ -729,7 +754,10 @@ impl State {
             disabled.insert(name.clone(), entry);
         } else {
             if enabled.len() >= MAX_SERVERS {
-                return Err(format!("At most {MAX_SERVERS} servers are loaded"));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.at_most_servers_are_loaded",
+                    &[("MAX_SERVERS", &MAX_SERVERS)],
+                ));
             }
             enabled.insert(name.clone(), entry);
         }
@@ -754,7 +782,10 @@ impl State {
                 return Ok(());
             };
             if enable && to.len() >= MAX_SERVERS {
-                return Err(format!("At most {MAX_SERVERS} servers are loaded"));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.at_most_servers_are_loaded",
+                    &[("MAX_SERVERS", &MAX_SERVERS)],
+                ));
             }
             to.insert(name.to_owned(), value);
             file.set_section(ENABLED_KEY, enabled);
@@ -828,12 +859,23 @@ impl State {
             let Some(path) = paths.into_iter().find(|path| path.is_file()) else {
                 return Ok(0);
             };
-            let text = std::fs::read_to_string(&path)
-                .map_err(|err| format!("could not read {}: {err}", path.display()))?;
-            let mut root: Value = serde_json::from_str(&text)
-                .map_err(|err| format!("{} is not valid JSON: {err}", path.display()))?;
+            let text = std::fs::read_to_string(&path).map_err(|err| {
+                crate::i18n::tr_with(
+                    "korean.msg.could_not_read",
+                    &[("path", &path.display()), ("err", &err)],
+                )
+            })?;
+            let mut root: Value = serde_json::from_str(&text).map_err(|err| {
+                crate::i18n::tr_with(
+                    "korean.msg.is_not_valid_json",
+                    &[("path", &path.display()), ("err", &err)],
+                )
+            })?;
             let Value::Object(ref mut root_map) = root else {
-                return Err(format!("{} must be a JSON object", path.display()));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.must_be_a_json_object",
+                    &[("path", &path.display())],
+                ));
             };
             let servers = root_map
                 .get(ENABLED_KEY)
@@ -852,7 +894,10 @@ impl State {
                     continue;
                 }
                 if enabled.len() >= MAX_SERVERS {
-                    return Err(format!("At most {MAX_SERVERS} servers are loaded"));
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.at_most_servers_are_loaded",
+                        &[("MAX_SERVERS", &MAX_SERVERS)],
+                    ));
                 }
                 enabled.insert(name.clone(), value.clone());
                 added.push(name.clone());
@@ -868,8 +913,12 @@ impl State {
                 }
                 let out = serde_json::to_string_pretty(&Value::Object(root_map.clone()))
                     .map_err(|err| err.to_string())?;
-                lumen_core::fsutil::write_private(&path, out)
-                    .map_err(|err| format!("could not write {}: {err}", path.display()))?;
+                lumen_core::fsutil::write_private(&path, out).map_err(|err| {
+                    crate::i18n::tr_with(
+                        "korean.msg.could_not_write",
+                        &[("path", &path.display()), ("err", &err)],
+                    )
+                })?;
             }
             Ok(added.len())
         })();

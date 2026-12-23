@@ -321,12 +321,14 @@ impl State {
         let ready = selected.is_some_and(|spec| spec.available);
         let detail = match selected {
             Some(_) if ready => match env_key {
-                Some(name) => format!("{name} found in environment"),
+                Some(name) => {
+                    crate::i18n::tr_with("korean.msg.found_in_environment", &[("name", &name)])
+                }
                 None => crate::i18n::tr("korean.browser.provider_ready"),
             },
             Some(spec) if !spec.note.trim().is_empty() => spec.note.clone(),
-            Some(_) => "Provider is not configured".to_owned(),
-            None => "No provider selected".to_owned(),
+            Some(_) => crate::i18n::tr("korean.msg.provider_is_not_configured"),
+            None => crate::i18n::tr("korean.msg.no_provider_selected"),
         };
         ProviderCheck {
             provider,
@@ -346,20 +348,23 @@ impl State {
     pub fn onboarding_open_folder(&mut self) {
         let raw = self.onboarding.folder.text().trim().to_owned();
         if raw.is_empty() {
-            self.onboarding.folder_error = Some("Enter a folder path".to_owned());
+            self.onboarding.folder_error = Some(crate::i18n::tr("korean.msg.enter_a_folder_path"));
             return;
         }
         let target = expand_path(&raw, &self.cwd);
         if !target.is_dir() {
-            self.onboarding.folder_error = Some(format!("Not a folder: {}", target.display()));
+            self.onboarding.folder_error = Some(crate::i18n::tr_with(
+                "korean.msg.not_a_folder",
+                &[("target", &target.display())],
+            ));
             return;
         }
         let before = self.cwd.clone();
         self.set_workspace(&target);
         if self.cwd == before && fs::canonicalize(&target).ok() != Some(before.clone()) {
-            self.onboarding.folder_error = Some(
-                "Could not open that folder (save or discard the editor buffer first)".to_owned(),
-            );
+            self.onboarding.folder_error = Some(crate::i18n::tr(
+                "korean.msg.could_not_open_that_folder_save_or_disca",
+            ));
             return;
         }
         self.remember_folder_project(&target);
