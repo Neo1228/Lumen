@@ -1235,6 +1235,22 @@ fn rank_in(text: &str, term: &str) -> Option<u32> {
     None
 }
 
+/// Whether the pane draws the row of `anchor`: sound rows need a sound player, and Windows has
+/// no unread badge this app can set.
+fn row_shown(anchor: &str, sound_ok: bool, windows: bool) -> bool {
+    match anchor {
+        "notify-sound" | "notify-custom-file" => sound_ok,
+        "notify-dock-unread" => !windows,
+        _ => true,
+    }
+}
+
+/// [`row_shown`] for this machine.
+#[must_use]
+pub fn settings_row_shown(anchor: &str) -> bool {
+    row_shown(anchor, crate::notify::sound_supported(), cfg!(windows))
+}
+
 /// Entries matching every word of `query`, best first. Tiers: title, then section (the pane
 /// name), then the pane description, then keywords; inside a tier an exact word beats a prefix,
 /// a prefix beats a substring, and a small typo ranks last. Hits are grouped by pane, the pane
@@ -1245,8 +1261,13 @@ pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHi
         return Vec::new();
     }
     let mut scored: Vec<(u32, usize, SettingsMatch, &'static SettingsEntry)> = Vec::new();
+    let sound_ok = crate::notify::sound_supported();
     for (index, entry) in SETTINGS_ENTRIES.iter().enumerate() {
         if entry.pane == SettingsPane::Shortcuts && !shortcuts_available {
+            continue;
+        }
+        // A result must lead to a row that this machine shows.
+        if !row_shown(entry.anchor, sound_ok, cfg!(windows)) {
             continue;
         }
         let title = entry.title.to_lowercase();
