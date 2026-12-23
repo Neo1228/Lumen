@@ -376,12 +376,21 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
     }
     let title = tr("shell.sidebar.remote_hosts");
     let mut list = list_box("sidebar.remote_hosts", &title);
-    for (index, (label, status)) in hosts.iter().enumerate() {
+    for (index, (label, address, status)) in hosts.iter().enumerate() {
+        // Two saved hosts may share a label; the address tells them apart.
+        let name = if hosts.iter().filter(|(other, ..)| other == label).count() > 1 {
+            tr_args(
+                "shell.popovers.name_detail",
+                &[("name", Arg::Str(label)), ("detail", Arg::Str(address))],
+            )
+        } else {
+            (*label).to_owned()
+        };
         let text = tr_args(
             "shell.sidebar.remote_row",
             &[
-                ("label", Arg::Str(label)),
-                ("status", Arg::Str(status.label())),
+                ("label", Arg::Str(&name)),
+                ("status", Arg::Str(&tr(status.label()))),
             ],
         );
         list = list.child(

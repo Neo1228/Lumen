@@ -187,17 +187,14 @@ fn is_executable(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        meta.is_file()
     }
 }
 
@@ -210,25 +207,7 @@ fn find_program(program: &str, path_var: &OsStr) -> Option<PathBuf> {
     if direct.components().count() > 1 {
         return is_executable(direct).then(|| direct.to_path_buf());
     }
-    for dir in std::env::split_paths(path_var) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(program);
-        if is_executable(&candidate) {
-            return Some(candidate);
-        }
-        #[cfg(windows)]
-        {
-            for ext in ["exe", "cmd", "bat"] {
-                let candidate = dir.join(format!("{program}.{ext}"));
-                if is_executable(&candidate) {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
+    lumen_core::proc::find_on_path(program, path_var)
 }
 
 /// Build the recorder command line for `recorder` writing `wav` with `max_seconds` bound.

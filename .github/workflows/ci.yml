@@ -155,19 +155,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Compile-only Windows gate: platform-only imports otherwise break main first
-  # (extended.yml builds Windows after merge). Not a required check.
-  check-windows:
+  # Windows lint and tests. Much of the suite assumes a Unix shell and Unix paths, so only the
+  # first test step gates; the whole-workspace run reports until it is green. Widen the gating
+  # filter as packages pass, then drop the report-only step.
+  windows:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
     steps:
+      # Fixtures and golden files are compared byte for byte.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-check
+          shared-key: windows-test
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
-      - run: cargo check --locked --workspace --all-targets
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests (gating)
+        run: >-
+          cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          -E 'package(lumen-ui) | package(lumen-input) | package(lumen-agent-core) | package(lumen-agent-runtime)
+          | (package(lumen-common) & test(/^proc::tests::/))'
+        env:
+          LUMEN_FONTS: bundled
+      - name: Launch smoke
+        run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
+      - name: Tests (whole workspace, report only)
+        continue-on-error: true
+        # A hang here must not run into the job timeout, which would fail the job.
+        timeout-minutes: 35
+        run: >-
+          cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          -E 'not test(/^view::tests::sweeps::fit_/)'
+        env:
+          LUMEN_FONTS: bundled
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-windows
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7

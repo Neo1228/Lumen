@@ -138,7 +138,7 @@ pub(super) fn parse_ssh_config(text: &str) -> Vec<RemoteHost> {
 impl State {
     /// Merge the hosts of `~/.ssh/config` into the saved list: the pane's **Sync** action.
     pub fn settings_remote_import_ssh_config(&mut self) {
-        let found = std::env::var_os("HOME").and_then(|home| load_ssh_config(Path::new(&home)));
+        let found = crate::util::home_dir().and_then(|home| load_ssh_config(&home));
         let Some(found) = found else {
             self.settings_note(crate::i18n::tr("korean.msg.no_ssh_config_found"));
             return;

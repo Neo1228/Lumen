@@ -2302,7 +2302,12 @@ pub(super) const EXTRA_COMMANDS: &[Command] = &[
         path: &["host", "rm"],
         aliases: &[],
         positional: "",
-        flags: &[switch("--host", None, "Host")],
+        flags: &[valued(
+            "--host",
+            None,
+            "HOST",
+            "Saved host label or address",
+        )],
         summary: "Remove one saved SSH target from this Lumen host",
     },
     Command {

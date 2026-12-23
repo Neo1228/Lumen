@@ -146,7 +146,9 @@ pub fn try_text(
                 .iter()
                 .map(|(name, path)| (name.as_str(), Arg::Str(path))),
         );
-        render(language, template, &all)
+        // Key names in the built-in text are Mac ones; arguments are left as given.
+        let template = crate::os_ui::localize_keys(template, crate::os_ui::DesktopOs::current());
+        render(language, &template, &all)
     };
     // A plugin's language pack overlays the built-in text of its language.
     if let Some(template) = crate::plugin_language::lookup(language.code(), id)

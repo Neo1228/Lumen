@@ -145,7 +145,9 @@ pub(crate) fn strip_jsonc(text: &str) -> String {
 }
 
 fn home() -> String {
-    std::env::var(lumen_core::env::HOME).unwrap_or_default()
+    lumen_core::proc::home_dir()
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Replace `${name}` and `${env:NAME}` in `text`; unknown names stay as written.

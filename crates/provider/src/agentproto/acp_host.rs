@@ -202,7 +202,7 @@ impl Terminals {
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .ok_or("missing command")?;
-        let mut cmd = Command::new(command);
+        let mut cmd = Command::new(lumen_common::proc::resolve_program(command));
         if let Some(args) = params.get("args").and_then(Value::as_array) {
             cmd.args(args.iter().filter_map(Value::as_str));
         }

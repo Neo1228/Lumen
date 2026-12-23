@@ -148,7 +148,7 @@ pub(super) fn server_env(
 
 impl McpClient {
     pub(super) fn spawn(cwd: &Path, config: &McpServerConfig) -> Result<Self, McpError> {
-        let mut cmd = Command::new(&config.command);
+        let mut cmd = Command::new(lumen_common::proc::resolve_program(&config.command));
         cmd.args(&config.args).env_clear();
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);

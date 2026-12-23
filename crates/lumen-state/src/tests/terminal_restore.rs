@@ -23,6 +23,7 @@ fn seed_store(state: &State) {
             cursor: (1, 0),
             pid: None,
             now_unix: 1,
+            remote: None,
         },
     );
     terminal_store::save(&store, &state.data_dir).expect("save terminal store");

@@ -196,6 +196,18 @@ fn session_rows(
             "{status} · lumen {} · {}",
             session.version, session.hostname
         );
+        if session.version_differs() {
+            status = format!(
+                "{status} · {}",
+                crate::view::i18n::tr_args(
+                    "settings_a.remote.version_differs",
+                    &[(
+                        "version",
+                        crate::state::i18n::Arg::Str(env!("CARGO_PKG_VERSION"))
+                    )],
+                )
+            );
+        }
     }
     let status_controls = match session.status {
         RemoteStatus::Connected => vec![
@@ -395,12 +407,40 @@ fn tree_row(
 }
 
 fn prompt_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
-    let Some(session) = (0..state.remote_hosts().len())
-        .filter_map(|index| state.remote_session(index))
-        .find(|session| session.status == RemoteStatus::Connected)
-    else {
+    let connected: Vec<(usize, &str, &RemoteSession)> = state
+        .remote_hosts()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, host)| {
+            let session = state.remote_session(index)?;
+            (session.status == RemoteStatus::Connected).then_some((
+                index,
+                host.label.as_str(),
+                session,
+            ))
+        })
+        .collect();
+    if connected.is_empty() {
         return Vec::new();
-    };
+    }
+    let several = connected.len() > 1;
+    let mut controls = vec![text_field(
+        state,
+        kp,
+        SettingsField::RemotePrompt,
+        &tr("Ask the remote agent"),
+        field_w,
+    )];
+    if let [(index, ..)] = connected.as_slice() {
+        let index = *index;
+        controls.push(action_button(
+            state,
+            kp,
+            "remote.prompt.send",
+            "Send",
+            move |s| s.settings_remote_prompt(index),
+        ));
+    }
     let mut rows = vec![
         settings_group_marker_desc(
             "Remote agent",
@@ -410,35 +450,42 @@ fn prompt_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
             cols,
             "Prompt",
             "Runs on the remote host through lumen remote; only the remote REPL commands are allowed.",
-            vec![
-                text_field(
-                    state,
-                    kp,
-                    SettingsField::RemotePrompt,
-                    &tr("Ask the remote agent"),
-                    field_w,
-                ),
-                action_button(state, kp, "remote.prompt.send", "Send", |s| {
-                    s.settings_remote_prompt_submit();
-                }),
-            ],
+            controls,
         ),
     ];
-    if let Some(status) = &session.prompt_status {
-        rows.push(settings_info_row(
-            "Remote status",
-            clip(status, MESSAGE_PREVIEW),
-        ));
-    }
-    for message in session.messages.iter().rev().take(6) {
-        let title = crate::view::i18n::tr_args(
-            "korean.settings.remote",
-            &[("role", crate::state::i18n::Arg::Str(&tr(&message.role)))],
-        );
-        rows.push(settings_info_row(
-            &title,
-            clip(&message.text, MESSAGE_PREVIEW),
-        ));
+    // With several hosts, sending and every reply name the host they belong to.
+    for (index, label, session) in connected {
+        if several {
+            rows.push(settings_action_row(
+                cols,
+                label,
+                &session.host,
+                vec![named_button(
+                    state,
+                    kp,
+                    &format!("remote.prompt.send.{index}"),
+                    "Send",
+                    format!("{} {label}", tr("Send")),
+                    move |s| s.settings_remote_prompt(index),
+                )],
+            ));
+        }
+        if let Some(status) = &session.prompt_status {
+            rows.push(settings_info_row(
+                "Remote status",
+                clip(status, MESSAGE_PREVIEW),
+            ));
+        }
+        for message in session.messages.iter().rev().take(6) {
+            let title = crate::view::i18n::tr_args(
+                "korean.settings.remote",
+                &[("role", crate::state::i18n::Arg::Str(&tr(&message.role)))],
+            );
+            rows.push(settings_info_row(
+                &title,
+                clip(&message.text, MESSAGE_PREVIEW),
+            ));
+        }
     }
     rows
 }

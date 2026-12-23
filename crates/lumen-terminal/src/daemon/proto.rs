@@ -4,7 +4,10 @@
 //! bytes travel raw (`OUTPUT`, `INPUT`); everything else is a JSON [`Request`] or [`Response`].
 
 // Only the Unix client and server speak the protocol.
-#![cfg_attr(not(unix), allow(dead_code))]
+#![cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "only the Unix client and server use these")
+)]
 
 use std::io::{self, Read, Write};
 

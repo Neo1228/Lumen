@@ -245,9 +245,7 @@ fn hello(state: &State) -> Value {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
+    lumen_core::proc::home_dir()
 }
 
 fn expand_path(raw: &str, base: &Path) -> PathBuf {

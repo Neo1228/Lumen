@@ -413,10 +413,10 @@ mod windows {
             if let Some(value) = line.strip_prefix("EventType=") {
                 event_type = value.trim().to_owned();
             }
-            if line.starts_with("Sig[") {
-                if let Some((_, value)) = line.split_once('=') {
-                    sigs.push(value.trim().to_owned());
-                }
+            if line.starts_with("Sig[")
+                && let Some((_, value)) = line.split_once('=')
+            {
+                sigs.push(value.trim().to_owned());
             }
         }
         let summary = if event_type.is_empty() {

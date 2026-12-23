@@ -518,6 +518,7 @@ impl State {
             "commands.run" => self.handle_command(&text("command")),
             "terminal.sendText" => {
                 if self.term.session.is_some() {
+                    self.terminal_leave_remote();
                     self.terminal_text(&text("text"));
                     if effect
                         .params

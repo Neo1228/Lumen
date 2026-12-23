@@ -263,6 +263,11 @@ impl State {
         };
         self.term.session = Some(session);
         self.term.restored = None;
+        // The joined tab is identified by its session key, not by the saved screen.
+        self.term.remote = None;
+        self.term
+            .store_cache
+            .get_or_insert_with(|| lumen_terminal::terminal_store::load(&self.data_dir));
         self.term.grid = (rows, cols);
         self.term.dirty = true;
         true
@@ -281,7 +286,7 @@ impl State {
                     .find(|snapshot| snapshot.tab_id == tab_id)
                 {
                     self.term.session = None;
-                    self.term.restored = Some(snapshot);
+                    self.show_restored(snapshot);
                     changed = true;
                 }
             }

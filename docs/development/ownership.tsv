@@ -556,6 +556,7 @@ PlatformCli	crates/lumen-state/src/plugin_language.rs
 PlatformCli	crates/lumen-state/src/plugin_scenes.rs
 PlatformCli	crates/lumen-state/src/sharing.rs
 PlatformCli	crates/lumen-state/src/os.rs
+PlatformCli	crates/lumen-state/src/os_ui.rs
 PlatformCli	crates/lumen-state/src/host.rs
 PlatformCli	crates/lumen-state/src/clipboard.rs
 PlatformCli	crates/lumen-state/src/hooks_trust.rs

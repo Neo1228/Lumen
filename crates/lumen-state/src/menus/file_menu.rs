@@ -172,6 +172,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
         MenuAction::DuplicateFile(rel) => state.duplicate_path(&rel),
         MenuAction::OpenInTerminal(rel) => {
             state.open_terminal();
+            state.terminal_leave_remote();
             let abs = state.cwd.join(&rel);
             state.terminal_send(format!("cd {}\r", shell_quote(&abs.to_string_lossy())).as_bytes());
         }

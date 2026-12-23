@@ -5,12 +5,14 @@
 3 crates/lumen-state/src/crash.rs
 6 crates/lumen-state/src/dictation/worker.rs
 3 crates/lumen-state/src/editor/media.rs
+1 crates/lumen-state/src/file_trash.rs
 1 crates/lumen-state/src/files/clipboard_files.rs
 1 crates/lumen-state/src/files/explorer/actions.rs
 4 crates/lumen-state/src/i18n/language.rs
 3 crates/lumen-state/src/menus/file_ops.rs
-8 crates/lumen-state/src/notify/os.rs
-13 crates/lumen-state/src/os.rs
+7 crates/lumen-state/src/notify/os.rs
+12 crates/lumen-state/src/os.rs
+6 crates/lumen-state/src/os_ui.rs
 1 crates/lumen-state/src/perf_notices.rs
 1 crates/lumen-state/src/persist/mod.rs
 2 crates/lumen-state/src/persist/read.rs
@@ -20,7 +22,7 @@
 4 crates/lumen-state/src/remote_hosts.rs
 8 crates/lumen-state/src/scenes.rs
 1 crates/lumen-state/src/scenes/parts/editor_files.rs
-3 crates/lumen-state/src/settings/general_pages.rs
+1 crates/lumen-state/src/settings/general_pages.rs
 1 crates/lumen-state/src/settings/integrations.rs
 1 crates/lumen-state/src/skills.rs
 2 crates/lumen-state/src/status_bar.rs
