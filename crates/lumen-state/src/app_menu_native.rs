@@ -22,12 +22,6 @@ const APP_NAME: &str = "Lumen";
 const APP_PREFIX: &str = "app";
 
 impl State {
-    /// Whether the window host installed the system menu bar (reported once at start).
-    #[must_use]
-    pub fn native_menu_active(&self) -> bool {
-        self.menu.app_menu.native_active
-    }
-
     /// The window host reports whether the system menu bar is in use; when it is, the in-window
     /// bar is not drawn (unless the setting asks for it).
     pub fn set_native_menu_active(&mut self, active: bool) {

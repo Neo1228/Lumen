@@ -9,7 +9,7 @@ use super::lock::Provenance;
 use super::manifest::{Format, ManifestV2};
 use super::profile::Profile;
 use crate::plugins::{Plugin, PluginCommand, PluginManifest};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,12 +214,4 @@ pub fn into_plugin(
         changed: matches!(v2.consent, ConsentState::Stale(_)),
         v2: Some(Arc::new(v2)),
     }
-}
-
-/// Where this plugin's folder lives relative to the data dir, for display.
-pub fn short_dir(plugin: &PluginV2, data_dir: &Path) -> String {
-    plugin.dir.strip_prefix(data_dir).map_or_else(
-        |_| plugin.dir.display().to_string(),
-        |rel| rel.display().to_string(),
-    )
 }

@@ -6,7 +6,7 @@ use std::time::Instant;
 use lumen_core::jobs::{Job, JobPoll};
 
 use super::read::{ScmReadError, ScmReadRequest, list_refs, read_repository};
-use super::{InspectorTab, REFRESH_EVERY, RefreshJob, RefsJob, ScmLoad, ScmState};
+use super::{REFRESH_EVERY, RefreshJob, RefsJob, ScmLoad, ScmState};
 use crate::State;
 
 impl State {
@@ -216,11 +216,5 @@ impl State {
             cwd,
             job: Job::spawn(crate::i18n::inherit(move || list_refs(&root, timeout))),
         });
-    }
-
-    /// A tab other than Source Control became the visible one: the diff of the panel stays open
-    /// for when it comes back.
-    pub fn scm_tab_is(&self, tab: InspectorTab) -> bool {
-        self.scm.tab == tab
     }
 }

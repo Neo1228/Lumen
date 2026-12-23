@@ -141,17 +141,6 @@ impl<S: 'static> Runtime<S> {
             .map(|pre| pre.text.as_str())
     }
 
-    /// Replace the text of the input `key` from outside (no `on_input` call).
-    pub fn set_text_value(&mut self, key: &str, value: &str) -> bool {
-        let Some(state) = self.fields.get_mut(key) else {
-            return false;
-        };
-        state.field.set_text(value);
-        self.blink.restart = true;
-        self.dirty = true;
-        true
-    }
-
     /// Replace the value of the input `key` on behalf of assistive technology
     /// (the accessibility `SetValue` action): the app's `on_input` runs.
     pub fn access_set_value(&mut self, key: &str, value: &str) -> bool {
@@ -573,21 +562,5 @@ impl<S: 'static> Runtime<S> {
             f.place_caret(offset, false);
             f.insert(&text)
         });
-    }
-
-    /// Text dropped from outside the app at `(x, y)` (a host with OS text
-    /// drag-and-drop calls this). `true` when a text input took it.
-    pub fn drop_text_at(&mut self, x: f32, y: f32, text: &str) -> bool {
-        let Some((key, region)) = self.input_at(x, y) else {
-            return false;
-        };
-        let key = key.to_owned();
-        let offset = self.offset_at(&key, region, x);
-        self.focus_key = Some(key.clone());
-        self.edit_key(&key, |f| {
-            f.place_caret(offset, false);
-            f.insert(text)
-        });
-        true
     }
 }

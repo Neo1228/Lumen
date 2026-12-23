@@ -115,13 +115,6 @@ impl AccessInfo {
         self
     }
 
-    /// Read-only text value.
-    #[must_use]
-    pub const fn with_read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
     /// Heading level, clamped to 1..=6.
     #[must_use]
     pub fn with_heading_level(mut self, level: u8) -> Self {
@@ -168,20 +161,6 @@ impl AccessInfo {
     #[must_use]
     pub const fn with_menu_popup(mut self) -> Self {
         self.popup = Some("menu");
-        self
-    }
-
-    /// The element opens a list box (select, combo box).
-    #[must_use]
-    pub const fn with_listbox_popup(mut self) -> Self {
-        self.popup = Some("listbox");
-        self
-    }
-
-    /// The element opens a dialog or popover.
-    #[must_use]
-    pub const fn with_dialog_popup(mut self) -> Self {
-        self.popup = Some("dialog");
         self
     }
 

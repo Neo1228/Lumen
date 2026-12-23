@@ -1,7 +1,5 @@
 //! Load a discovered session as Lumen [`Msg`] values, ready for a chat transcript view or import.
 
-use std::path::Path;
-
 use lumen_core::session::{Msg, NEW_SESSION_TITLE, RoleKind, Session};
 
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
@@ -80,9 +78,4 @@ pub fn transcript_text(messages: &[Msg]) -> String {
         }
     }
     out
-}
-
-/// Bounded existence check used by app actions before offering "Open log".
-pub fn transcript_exists(meta: &SessionMeta) -> bool {
-    Path::new(&meta.path).is_file()
 }

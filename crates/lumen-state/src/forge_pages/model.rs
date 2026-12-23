@@ -55,11 +55,6 @@ impl TaskSourceFilter {
         }
     }
 
-    pub(super) fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|item| *item == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
-    }
-
     pub(super) fn matches(self, source: &str) -> bool {
         match self {
             Self::All => true,
@@ -90,11 +85,6 @@ impl TaskKindFilter {
             Self::PullRequests => "PRs",
         }
     }
-
-    pub(super) fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|item| *item == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
-    }
 }
 
 /// Fetch open items only, or every state.
@@ -110,13 +100,6 @@ impl TaskStateFilter {
         match self {
             Self::Open => "Open",
             Self::All => "All states",
-        }
-    }
-
-    pub(super) fn next(self) -> Self {
-        match self {
-            Self::Open => Self::All,
-            Self::All => Self::Open,
         }
     }
 
@@ -243,11 +226,6 @@ impl ProjectsPage {
             })
             .cloned()
             .collect()
-    }
-
-    pub fn active_view_summary(&self) -> Option<&ProjectViewSummary> {
-        let id = self.active_view.as_deref()?;
-        self.views.iter().find(|view| view.id == id)
     }
 }
 

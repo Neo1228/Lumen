@@ -146,11 +146,6 @@ impl OnboardingState {
         self.step
     }
 
-    #[must_use]
-    pub fn folder_text(&self) -> &str {
-        self.folder.text()
-    }
-
     /// True while the skip confirmation replaces the footer buttons.
     #[must_use]
     pub fn skip_confirming(&self) -> bool {

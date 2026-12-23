@@ -298,52 +298,6 @@ pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 /// Opacity of a disabled control's ink (`disabled:opacity-50`).
 pub(super) const DISABLED_ALPHA: f32 = 0.5;
 
-/// Spacing scale (px) for gaps and paddings: Tailwind `0.5 .. 8` steps. Values between steps
-/// stay literal until a call site is migrated.
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_0_5: f32 = 2.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_1: f32 = 4.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_1_5: f32 = 6.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_2: f32 = 8.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_2_5: f32 = 10.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_3: f32 = 12.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_4: f32 = 16.0;
-#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
-pub(super) const SP_6: f32 = 24.0;
-
-/// Control heights (px): xs / sm / md / lg / xl.
-#[allow(
-    dead_code,
-    reason = "control-height scale adopted as call sites migrate"
-)]
-pub(super) const CONTROL_H_XS: f32 = 20.0;
-#[allow(
-    dead_code,
-    reason = "control-height scale adopted as call sites migrate"
-)]
-pub(super) const CONTROL_H_SM: f32 = 24.0;
-#[allow(
-    dead_code,
-    reason = "control-height scale adopted as call sites migrate"
-)]
-pub(super) const CONTROL_H_MD: f32 = 28.0;
-#[allow(
-    dead_code,
-    reason = "control-height scale adopted as call sites migrate"
-)]
-pub(super) const CONTROL_H_LG: f32 = 32.0;
-#[allow(
-    dead_code,
-    reason = "control-height scale adopted as call sites migrate"
-)]
-pub(super) const CONTROL_H_XL: f32 = 36.0;
-
 /// `base` at `alpha` (0..=255): the one helper for a translucent wash of a token colour.
 pub(super) fn wash(base: Color, alpha: u8) -> Color {
     Color::rgba(base.r, base.g, base.b, alpha)

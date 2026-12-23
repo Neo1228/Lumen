@@ -161,14 +161,6 @@ impl State {
         self.provider_headers.headers.as_ref()
     }
 
-    /// When the last headers arrived (unix seconds).
-    pub fn provider_headers_at(&self) -> Option<u64> {
-        self.provider_headers
-            .headers
-            .as_ref()
-            .map(|_| self.provider_headers.received_at)
-    }
-
     /// Compact footer tooltip text for the last provider response headers.
     pub fn provider_headers_tooltip(&self) -> Option<String> {
         let headers = self.provider_headers.headers.as_ref()?;

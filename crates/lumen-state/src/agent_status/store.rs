@@ -228,10 +228,6 @@ impl AgentStatusStore {
         self.rows.get(pane_key)
     }
 
-    pub fn row_mut(&mut self, pane_key: &str) -> Option<&mut AgentStatusRow> {
-        self.rows.get_mut(pane_key)
-    }
-
     pub fn upsert_restored(&mut self, mut row: AgentStatusRow) {
         row.stale = true;
         self.rows.insert(row.pane_key.clone(), row);
@@ -241,17 +237,6 @@ impl AgentStatusStore {
         if let Some(row) = self.rows.get_mut(pane_key) {
             row.workspace = Some(workspace.to_owned());
         }
-    }
-
-    /// Rows for a workspace, newest activity first.
-    pub fn rows_for_workspace(&self, workspace: &str) -> Vec<&AgentStatusRow> {
-        let mut rows: Vec<&AgentStatusRow> = self
-            .rows
-            .values()
-            .filter(|row| row.workspace.as_deref() == Some(workspace))
-            .collect();
-        rows.sort_by_key(|row| std::cmp::Reverse(row.received_at));
-        rows
     }
 
     /// Take notices ready to announce.
@@ -1015,21 +1000,6 @@ impl AgentStatusStore {
         removed
     }
 
-    /// Drop restored rows whose pane no longer exists in the live app.
-    pub fn sweep_stale(&mut self, live_panes: &[String]) -> usize {
-        let stale: Vec<String> = self
-            .rows
-            .iter()
-            .filter(|(key, row)| row.stale && !live_panes.iter().any(|live| live == *key))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &stale {
-            self.rows.remove(key);
-            self.removed.push(key.clone());
-        }
-        stale.len()
-    }
-
     /// Advance the quiet gates to `now` and publish any notice whose delay elapsed.
     pub fn tick(&mut self, now: u64) {
         let due_done: Vec<String> = self
@@ -1074,26 +1044,6 @@ impl AgentStatusStore {
                 self.notices.push(pending.notice);
             }
         }
-    }
-
-    /// Rolled-up dot for a workspace across every external agent row in it.
-    pub fn workspace_dot(&self, workspace: &str) -> Option<DotState> {
-        let mut best: Option<(u8, DotState)> = None;
-        for row in self.rows_for_workspace(workspace) {
-            let Some(dot) = row.dot_state() else {
-                continue;
-            };
-            let rank = match dot {
-                DotState::NeedsYou => 0,
-                DotState::Working => 1,
-                DotState::Failed => 2,
-                DotState::Done => 3,
-            };
-            if best.is_none_or(|(best_rank, _)| rank < best_rank) {
-                best = Some((rank, dot));
-            }
-        }
-        best.map(|(_, dot)| dot)
     }
 
     /// Serialisable snapshot for `last-status.json`.

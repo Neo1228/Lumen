@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
 
@@ -28,11 +28,6 @@ impl PdfTool {
             Self::Mutool => "mutool",
             Self::QuickLook => "qlmanage",
         }
-    }
-
-    /// Whether this tool can render pages other than the first.
-    pub const fn multi_page(self) -> bool {
-        !matches!(self, Self::QuickLook)
     }
 }
 
@@ -407,13 +402,6 @@ impl PdfPageCache {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
-}
-
-/// A minimal valid PDF used by callers that need an empty document in tests.
-#[must_use]
-pub fn now_unix_or_zero(time: Option<SystemTime>) -> u64 {
-    time.and_then(|value| value.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 #[cfg(test)]

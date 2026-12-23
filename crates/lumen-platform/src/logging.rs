@@ -125,20 +125,6 @@ fn rotate_if_needed(dir: &Path, path: &Path, incoming: u64) {
     }
 }
 
-/// Read at most `max_lines` recent log lines (oldest first), for diagnostics and `logs` commands.
-#[must_use]
-pub fn recent_lines(data_dir: &Path, max_lines: usize) -> Vec<String> {
-    let path = log_path(data_dir);
-    let Ok(text) = fs::read_to_string(&path) else {
-        return Vec::new();
-    };
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if lines.len() > max_lines {
-        lines.drain(..lines.len() - max_lines);
-    }
-    lines
-}
-
 /// Print and record one startup milestone. No-op unless `LUMEN_STARTUP_DIAGNOSTICS` is set (the
 /// file log still records the event).
 pub fn startup_mark(milestone: &str) {

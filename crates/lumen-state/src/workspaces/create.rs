@@ -643,15 +643,6 @@ impl State {
         self.nav.create.create_more = !self.nav.create.create_more;
     }
 
-    /// Choose the `Create from` source: a name (`false`) or an issue or pull request link.
-    pub fn new_workspace_set_source(&mut self, link: bool) {
-        self.new_workspace_focus(if link {
-            CreateField::Link
-        } else {
-            CreateField::Name
-        });
-    }
-
     /// Step to the next (`1`) or previous (`-1`) repository.
     pub fn new_workspace_cycle_repo(&mut self, delta: i32) {
         let count = self.nav.create.repos.len();
@@ -713,13 +704,6 @@ impl State {
         self.nav.create.queue.set_text("");
         self.nav.create.queue.move_doc_end(false);
         self.nav.create.error = None;
-    }
-
-    /// Remove the last queued prompt.
-    pub fn new_workspace_remove_queued_prompt(&mut self) {
-        if self.nav.create.run.is_none() {
-            self.nav.create.queued.pop();
-        }
     }
 
     /// The base-branch chip: step to the next (`1`) or previous (`-1`) known branch.
@@ -1012,11 +996,6 @@ impl State {
     /// Prompts waiting to run in order after creation.
     pub fn queued_prompts(&self) -> Vec<String> {
         self.nav.prompt_queue.iter().cloned().collect()
-    }
-
-    /// The last queued prompt that was handed to the chat turn.
-    pub fn last_sent_queued_prompt(&self) -> Option<&str> {
-        self.nav.prompt_queue_last.as_deref()
     }
 
     /// `Create more`: stay in the dialog with empty fields, ready for the next worktree.

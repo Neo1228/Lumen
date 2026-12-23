@@ -321,7 +321,7 @@ pub struct TextSpec {
     pub mono: bool,
     /// Shape without ligatures and contextual alternates (`liga`, `clig`, `calt`,
     /// `dlig` off), so code keeps `=>` and `->` as plain glyph pairs. Set by
-    /// [`TextSpec::with_mono`] and [`crate::El::mono`].
+    /// [`crate::El::mono`].
     pub no_ligatures: bool,
     /// Named font family; `None` uses the default mono or proportional face.
     pub family: Option<Arc<str>>,
@@ -357,56 +357,5 @@ impl TextSpec {
             max_lines: 0,
             ellipsis: false,
         }
-    }
-
-    /// Wrap at word boundaries, showing at most `max_lines` (0 = all) lines.
-    #[must_use]
-    pub const fn with_wrap(mut self, max_lines: u16) -> Self {
-        self.wrap = true;
-        self.max_lines = max_lines;
-        self
-    }
-
-    /// Mark cut-off text with `…`.
-    #[must_use]
-    pub const fn with_ellipsis(mut self, ellipsis: bool) -> Self {
-        self.ellipsis = ellipsis;
-        self
-    }
-
-    /// Monospace face.
-    #[must_use]
-    pub const fn with_mono(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self.no_ligatures = mono;
-        self
-    }
-
-    /// Turn ligatures and contextual alternates off (or back on).
-    #[must_use]
-    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
-        self.no_ligatures = off;
-        self
-    }
-
-    /// Named font family for this text run.
-    #[must_use]
-    pub fn with_family(mut self, family: impl Into<Arc<str>>) -> Self {
-        self.family = Some(family.into());
-        self
-    }
-
-    /// Font weight.
-    #[must_use]
-    pub const fn with_weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    /// Synthetic italic.
-    #[must_use]
-    pub const fn with_italic(mut self, italic: bool) -> Self {
-        self.italic = italic;
-        self
     }
 }

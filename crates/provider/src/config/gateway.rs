@@ -174,7 +174,7 @@ pub(crate) fn merge_base_sources(
 /// `LUMEN_OPENGATEWAY_FALLBACK_URLS`, then the default base when no primary is set.
 ///
 /// A plain `http://` URL for a non-loopback host is left out (the API key would cross the network in the
-/// clear) unless `LUMEN_ALLOW_INSECURE_HTTP=1`; [`config_problems`] says which and why. The default
+/// clear) unless `LUMEN_ALLOW_INSECURE_HTTP=1`. The default
 /// base is always kept, so a rejected override never leaves the provider without an endpoint.
 pub(crate) fn opengateway_bases() -> Vec<String> {
     let env_base = env::var(BASE_URL_ENV)
@@ -291,47 +291,4 @@ pub(crate) fn direct_api_models(provider: &str) -> Vec<(String, String)> {
         ],
         _ => Vec::new(),
     }
-}
-
-/// Problems with the provider configuration, as text a user can act on (empty when it is fine).
-pub fn config_problems() -> Vec<String> {
-    let env_base = env::var(BASE_URL_ENV)
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    let config_base = provider_config().opengateway.base_url;
-    let fallbacks = env::var(FALLBACK_URLS_ENV).unwrap_or_default();
-    let allow = lumen_common::url_policy::insecure_allowed();
-    let mut problems = Vec::new();
-    for base in merge_base_sources(env_base.as_deref(), config_base.as_deref(), &fallbacks) {
-        if allow && base.starts_with("http://") {
-            continue;
-        }
-        if let Some(problem) =
-            lumen_common::url_policy::transport_problem(&base, "OpenGateway base URL")
-        {
-            problems.push(format!("{problem}; it is not used"));
-        }
-    }
-    let section = provider_config();
-    for (label, env_name, config_base) in [
-        (
-            "Anthropic base URL",
-            ANTHROPIC_BASE_ENV,
-            section.anthropic.base_url,
-        ),
-        ("Gemini base URL", GEMINI_BASE_ENV, section.gemini.base_url),
-    ] {
-        let env_base = env::var(env_name)
-            .ok()
-            .filter(|value| !value.trim().is_empty());
-        for base in [env_base, config_base].into_iter().flatten() {
-            if allow && base.trim_start().starts_with("http://") {
-                continue;
-            }
-            if let Some(problem) = lumen_common::url_policy::transport_problem(&base, label) {
-                problems.push(format!("{problem}; it is not used"));
-            }
-        }
-    }
-    problems
 }

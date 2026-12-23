@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::emulation::{DevicePreset, device_preset};
+use super::emulation::DevicePreset;
 use super::events::{ConsoleEntry, EventLog, NetworkEntry};
 use super::{target, ws};
 use crate::codec::base64_decode;
@@ -487,11 +487,6 @@ impl CdpClient {
         self.loading
     }
 
-    /// Last URL seen from navigation events/calls.
-    pub fn cached_url(&self) -> &str {
-        &self.url
-    }
-
     /// Console entries recorded so far (oldest first, capped).
     pub fn console_log(&self) -> &std::collections::VecDeque<ConsoleEntry> {
         self.log.console()
@@ -500,18 +495,6 @@ impl CdpClient {
     /// Network entries recorded so far (oldest first, capped).
     pub fn network_log(&self) -> &std::collections::VecDeque<NetworkEntry> {
         self.log.network()
-    }
-
-    pub fn clear_console(&mut self) {
-        self.log.clear_console();
-    }
-
-    pub fn clear_network(&mut self) {
-        self.log.clear_network();
-    }
-
-    pub fn clear_logs(&mut self) {
-        self.log.clear();
     }
 
     /// Navigate the page target to `url`.
@@ -704,12 +687,6 @@ impl CdpClient {
         )?;
         self.device = Some(preset.id);
         Ok(())
-    }
-
-    /// Apply a preset looked up by id.
-    pub fn emulate_device_by_id(&mut self, id: &str) -> Result<(), IntegrationsError> {
-        let preset = device_preset(id).ok_or_else(|| format!("unknown device preset: {id}"))?;
-        self.emulate_device(preset)
     }
 
     /// Drop viewport/touch/user-agent overrides.

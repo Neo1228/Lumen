@@ -704,13 +704,6 @@ impl State {
         self.set_focus(FocusArea::Chat);
         self.save();
     }
-
-    /// Test hook: drop the cached ledger/attribution so the next page open reloads from disk.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn history_forget_cache(&mut self) {
-        self.pages.history.meta_loaded = false;
-        self.pages.stats.loaded = false;
-    }
 }
 
 /// Scene: filtered session history with workspace, model and error badges.

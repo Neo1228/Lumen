@@ -900,10 +900,6 @@ impl State {
         self.bots_edit(|bot| bot.paused = paused);
     }
 
-    pub fn bots_set_notifications(&mut self, on: bool) {
-        self.bots_edit(|bot| bot.notifications = on);
-    }
-
     pub fn bots_set_notifications_muted(&mut self, muted: bool) {
         self.bots_edit(|bot| bot.notifications = !muted);
     }
@@ -1541,11 +1537,6 @@ impl State {
 
     // ---- group rooms -----------------------------------------------------------------------
 
-    /// Every group room.
-    pub fn bots_rooms(&self) -> &[GroupRoom] {
-        &self.bots.rooms
-    }
-
     /// Rooms `bot_id` belongs to.
     pub fn bots_rooms_for(&self, bot_id: &str) -> Vec<GroupRoom> {
         self.bots
@@ -1852,11 +1843,6 @@ impl State {
         }
         self.bots_edit(|bot| bot.connectors.retain(|c| c.kind != kind));
         self.bots.connector_open = None;
-    }
-
-    /// Turn a connector on or off without losing its tokens.
-    pub fn bots_set_connector_enabled(&mut self, kind: ConnectorKind, on: bool) {
-        self.bots_edit(|bot| bot.ensure_connector(kind).enabled = on);
     }
 
     /// Allow the person behind an access request.

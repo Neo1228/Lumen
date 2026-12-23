@@ -38,9 +38,9 @@ pub use crate::mcp::api::{
     list_mcp_resources, map_prompt_arguments, read_mcp_resource,
 };
 pub use config::{
-    McpConfig, McpServerConfig, discover_mcp_config_paths, load_mcp_config_from_paths,
-    parse_mcp_config, pending_workspace_mcp, pending_workspace_mcp_in, trust_workspace_mcp,
-    trust_workspace_mcp_in, untrust_workspace_mcp, untrust_workspace_mcp_in,
+    McpConfig, McpServerConfig, load_mcp_config_from_paths, parse_mcp_config,
+    pending_workspace_mcp, pending_workspace_mcp_in, trust_workspace_mcp_in,
+    untrust_workspace_mcp_in,
 };
 pub use error::McpError;
 pub(crate) use manager::McpManager;

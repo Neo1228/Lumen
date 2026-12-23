@@ -135,14 +135,6 @@ impl EventLog {
         &self.network
     }
 
-    pub(super) fn clear_console(&mut self) {
-        self.console.clear();
-    }
-
-    pub(super) fn clear_network(&mut self) {
-        self.network.clear();
-    }
-
     pub(super) fn clear(&mut self) {
         self.console.clear();
         self.network.clear();

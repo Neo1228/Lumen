@@ -224,12 +224,6 @@ pub fn set_text_measure_context(scale: f32, theme_revision: u64) {
     MEASURE_CONTEXT.with(|context| context.set((scale.to_bits(), theme_revision)));
 }
 
-/// `(scale, theme revision)` of this thread's measurement context.
-pub fn text_measure_context() -> (f32, u64) {
-    let (scale, theme) = MEASURE_CONTEXT.with(Cell::get);
-    (f32::from_bits(scale), theme)
-}
-
 fn fnv(text: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in text.as_bytes() {

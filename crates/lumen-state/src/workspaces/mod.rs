@@ -270,24 +270,4 @@ impl State {
             self.nav.overlay = NavOverlay::Usage;
         }
     }
-
-    /// Tokens and spend of this app so far for the status-bar usage chip; `None` before any use.
-    pub fn usage_label(&self) -> Option<String> {
-        if self.total_tokens == 0 {
-            return None;
-        }
-        let tokens = self.total_tokens;
-        let count = if tokens >= 1_000_000 {
-            format!("{:.1}M", tokens as f64 / 1_000_000.0)
-        } else if tokens >= 1_000 {
-            format!("{:.1}k", tokens as f64 / 1_000.0)
-        } else {
-            tokens.to_string()
-        };
-        Some(if self.total_cost > 0.0 {
-            format!("{count} tokens · ${:.2}", self.total_cost)
-        } else {
-            format!("{count} tokens")
-        })
-    }
 }

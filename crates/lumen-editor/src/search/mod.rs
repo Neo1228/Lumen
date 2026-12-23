@@ -46,15 +46,6 @@ impl Finder {
         })
     }
 
-    /// Compile a Vim pattern: magic-mode syntax, `smartcase` when `ignore_case` and the pattern
-    /// has no capital letter (`:help 'smartcase'`).
-    pub fn from_vim(pattern: &str, ignore_case: bool, smart_case: bool) -> Result<Self, Error> {
-        let fold = ignore_case && !(smart_case && pattern.chars().any(char::is_uppercase));
-        Ok(Self {
-            regex: Regex::new(&vim_to_regex(pattern), fold)?,
-        })
-    }
-
     pub fn regex(&self) -> &Regex {
         &self.regex
     }
@@ -295,14 +286,5 @@ mod tests {
         assert_eq!(vim_to_regex(r"\(foo\|bar\)\+"), "(foo|bar)+");
         assert_eq!(vim_to_regex("a(b)|c+"), r"a\(b\)\|c\+");
         assert_eq!(vim_to_regex(r"[(]x\="), r"[(]x?");
-        let f = Finder::from_vim("hello", true, true).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(f.ranges("Hello hello"), vec![0..5, 6..11]);
-        let smart = Finder::from_vim("Hello", true, true).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            smart.ranges("Hello hello"),
-            vec![0..5],
-            "a capital turns ignorecase off"
-        );
-        assert!(Finder::new("", FindOptions::default()).is_err());
     }
 }

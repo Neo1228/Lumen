@@ -70,14 +70,14 @@ pub(super) const CLI_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const ERROR_TEXT_CHARS: usize = 300;
 pub use github::{
     GitHubForge, github_available, github_checks, github_comment, github_issue_create,
-    github_issue_detail, github_issues, github_issues_filtered, github_merge, github_pr_create,
-    github_pr_detail, github_pr_list, github_pr_list_filtered, github_pr_rows, github_pr_view,
-    github_viewer_login, parse_pr_list, parse_pr_rows,
+    github_issue_detail, github_issues_filtered, github_merge, github_pr_create, github_pr_detail,
+    github_pr_list, github_pr_list_filtered, github_pr_rows, github_viewer_login, parse_pr_list,
+    parse_pr_rows,
 };
 pub use gitlab::{
     GitLabForge, gitlab_available, gitlab_checks, gitlab_comment, gitlab_issue_create,
-    gitlab_issue_detail, gitlab_issues, gitlab_issues_filtered, gitlab_merge, gitlab_pr_create,
-    gitlab_pr_detail, gitlab_pr_list, gitlab_pr_list_filtered, gitlab_pr_rows, gitlab_pr_view,
+    gitlab_issue_detail, gitlab_issues_filtered, gitlab_merge, gitlab_pr_create, gitlab_pr_detail,
+    gitlab_pr_list, gitlab_pr_list_filtered, gitlab_pr_rows,
 };
 pub use jira::{jira_configured, jira_create_issue, jira_issues};
 pub use linear::{linear_configured, linear_create_issue, linear_issues};
@@ -333,28 +333,6 @@ pub fn tasks_from_issues(items: &[IssueItem]) -> Vec<ForgeTask> {
             author: item.author.clone(),
             assignees: item.assignees.clone(),
             updated_at: item.updated_at.clone(),
-            ..ForgeTask::default()
-        })
-        .collect()
-}
-
-/// Convert pull request results to task rows for `source`.
-pub fn tasks_from_prs(source: &str, items: &[PrStatus]) -> Vec<ForgeTask> {
-    items
-        .iter()
-        .map(|pr| ForgeTask {
-            id: format!("#{}", pr.number),
-            title: pr.title.clone(),
-            state: pr.state.clone(),
-            url: pr.url.clone(),
-            labels: Vec::new(),
-            assignee: String::new(),
-            source: source.to_owned(),
-            kind: TaskKind::PullRequest,
-            number: Some(pr.number),
-            checks: pr.checks.clone(),
-            mergeable: pr.mergeable.clone(),
-            head_ref: pr.head_ref.clone(),
             ..ForgeTask::default()
         })
         .collect()

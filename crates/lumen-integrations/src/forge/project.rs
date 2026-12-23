@@ -207,13 +207,6 @@ impl ProjectViewSummary {
             _ => "Unsupported",
         }
     }
-
-    pub fn renderable(&self) -> bool {
-        matches!(
-            self.layout.as_str(),
-            "TABLE_LAYOUT" | "BOARD_LAYOUT" | "ROADMAP_LAYOUT"
-        )
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

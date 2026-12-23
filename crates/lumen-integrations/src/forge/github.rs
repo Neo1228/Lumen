@@ -305,19 +305,6 @@ pub(super) fn non_empty_selector(selector: &str) -> Result<&str, IntegrationsErr
     }
 }
 
-/// View a single pull request by number, URL, or branch selector.
-pub fn github_pr_view(cwd: &Path, selector: &str) -> Result<PrStatus, IntegrationsError> {
-    let selector = non_empty_selector(selector)?;
-    let stdout = run_gh(cwd, &["pr", "view", selector, "--json", PR_JSON_FIELDS])?;
-    let value: Value =
-        serde_json::from_str(&stdout).map_err(|err| format!("invalid gh pr view JSON: {err}"))?;
-    objects::<RawPr>(vec![value])
-        .pop()
-        .map(PrStatus::from)
-        .ok_or_else(|| "unexpected gh pr view JSON".to_owned())
-        .map_err(IntegrationsError::from)
-}
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct RawAuthor {
@@ -674,15 +661,6 @@ fn parse_gh_issues(json: &str) -> Vec<IssueItem> {
         .into_iter()
         .map(IssueItem::from)
         .collect()
-}
-
-/// List repository issues, optionally filtered by a search query.
-pub fn github_issues(
-    cwd: &Path,
-    limit: usize,
-    query: Option<&str>,
-) -> Result<Vec<IssueItem>, IntegrationsError> {
-    github_issues_filtered(cwd, limit, "open", query)
 }
 
 /// List repository issues with a state filter (`open`, `closed`, `all`) and optional search.

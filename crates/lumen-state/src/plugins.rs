@@ -138,9 +138,9 @@ impl State {
         lumen_workspace::plugins::summary(&self.plugins)
     }
 
-    /// Read the plugins here and now. Headless tests and scene setup only: the app goes through
+    /// Read the plugins here and now. Unit tests only: the app goes through
     /// [`Self::change_plugins`], which keeps the disk off the UI thread.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub(super) fn refresh_plugins(&mut self) {
         self.external.extensions_epoch = self.external.extensions_epoch.wrapping_add(1);
         self.plugins = lumen_workspace::plugins::discover(&self.cwd, &self.data_dir);

@@ -20,5 +20,5 @@ pub mod rest;
 #[cfg(test)]
 mod testserver;
 
-pub use http::{PinnedResponse, fetch_once_pinned, fetch_readable_text, fetch_with_limits};
+pub use http::{PinnedResponse, fetch_once_pinned, fetch_with_limits};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};

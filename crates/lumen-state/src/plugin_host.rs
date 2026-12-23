@@ -1036,12 +1036,6 @@ impl State {
         Audit::new(&self.data_dir.join("plugins")).tail(Some(id), limit)
     }
 
-    pub fn plugin_log_tail(&self, id: &str, limit: usize) -> Vec<String> {
-        let live = self.plugin_host.runtime.logs(id);
-        let skip = live.len().saturating_sub(limit);
-        live[skip..].to_vec()
-    }
-
     pub fn plugin_update_note(&self, id: &str) -> Option<&str> {
         self.plugin_host.update_status.get(id).map(String::as_str)
     }
@@ -1547,10 +1541,6 @@ impl State {
                 && plugin.source == "local"
                 && plugin.v2.as_ref().is_some_and(|v2| v2.provenance.is_some())
         })
-    }
-
-    pub fn plugin_data_dir(&self, id: &str) -> PathBuf {
-        PluginStore::new(&self.data_dir, id).dir().to_path_buf()
     }
 }
 

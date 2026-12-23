@@ -467,11 +467,6 @@ impl Bot {
         self.connectors.iter().find(|c| c.kind == kind)
     }
 
-    /// Mutable access to the connector config of `kind`.
-    pub fn connector_mut(&mut self, kind: ConnectorKind) -> Option<&mut ConnectorConfig> {
-        self.connectors.iter_mut().find(|c| c.kind == kind)
-    }
-
     /// Add the connector of `kind` when missing and return it.
     pub fn ensure_connector(&mut self, kind: ConnectorKind) -> &mut ConnectorConfig {
         let index = match self.connectors.iter().position(|c| c.kind == kind) {
@@ -562,23 +557,6 @@ pub fn clean_name(name: &str) -> String {
         .collect()
 }
 
-/// Stable avatar hue (0-359) derived from the bot id, so the avatar never changes.
-#[must_use]
-pub fn avatar_hue(id: &str) -> u16 {
-    let sum = id.bytes().fold(7u32, |acc, byte| {
-        acc.wrapping_mul(31).wrapping_add(u32::from(byte))
-    });
-    (sum % 360) as u16
-}
-
-/// The avatar letter: the first alphanumeric character of the name, uppercased.
-#[must_use]
-pub fn avatar_letter(name: &str) -> char {
-    name.chars()
-        .find(|c| c.is_alphanumeric())
-        .map_or('B', |c| c.to_uppercase().next().unwrap_or(c))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn names_slugs_and_avatars() {
+    fn names_and_slugs() {
         assert_eq!(slugify("  Release Notes!! v2 "), "release-notes-v2");
         assert_eq!(slugify("한글"), "bot");
         let taken = vec!["New bot".to_owned(), "new bot 2".to_owned()];
@@ -616,8 +594,6 @@ mod tests {
         assert_eq!(free_name("Ada", &taken), "Ada");
         assert_eq!(clean_name("a\u{7}b").as_str(), "ab");
         assert_eq!(clean_name(&"x".repeat(80)).chars().count(), NAME_MAX);
-        assert_eq!(avatar_letter("  ada"), 'A');
-        assert_eq!(avatar_hue("bot_1"), avatar_hue("bot_1"));
     }
 
     #[test]

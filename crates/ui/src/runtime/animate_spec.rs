@@ -36,14 +36,10 @@ pub(crate) const FEATURE_CLICK_RING_DURATION: f32 = 0.460;
 pub(crate) const FEATURE_MSG_POP_DURATION: f32 = 1.100;
 /// Feature wall child card enter (`feature-wall-child-card-in`: 260 ms ease-out).
 pub(crate) const FEATURE_CHILD_CARD_DURATION: f32 = 0.260;
-/// Onboarding launch demo loop (7 s, infinite).
-pub(crate) const ONBOARDING_DEMO_PERIOD: f32 = 7.0;
 /// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
 pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
 /// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
 pub(crate) const SIDEBAR_FOLD_DURATION: f32 = 0.180;
-/// Agent board view-transition group move (260 ms `cubic-bezier(0.2, 0, 0, 1)`).
-pub(crate) const BOARD_MOVE_DURATION: f32 = 0.260;
 /// Agent board card enter (240 ms `cubic-bezier(0.2, 0, 0, 1)`).
 pub(crate) const BOARD_CARD_IN_DURATION: f32 = 0.240;
 /// Agent board card exit (180 ms `cubic-bezier(0.4, 0, 1, 1)`).
@@ -216,15 +212,9 @@ pub mod transitions {
     pub const DIALOG_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::Ease);
     /// Dialog exit (200 ms, CSS `ease`).
     pub const DIALOG_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::Ease);
-    /// Sheet or drawer open (300 ms ease-in-out).
-    pub const SHEET_IN: Transition = Transition::new(DURATION_SLOW, Easing::EaseInOut);
-    /// Sheet or drawer close (200 ms ease-in-out).
-    pub const SHEET_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// A toast of the stack sliding in or out (400 ms, the stack library's curve).
     pub const TOAST_STACK: Transition =
         Transition::new(super::DURATION_TOAST_STACK, Easing::Emphasized);
-    /// Tab content switch and indicator slide.
-    pub const TAB_SWITCH: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Sidebar collapse and expand.
     pub const SIDEBAR: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Accordion and collapsible height (the disclosure chevron turn: 200 ms ease-in-out).
@@ -241,16 +231,8 @@ pub mod transitions {
     pub const KANBAN_IN: Transition = Transition::new(DURATION_SLOW, Easing::SwiftOut);
     /// Kanban sheet closing: 200 ms `cubic-bezier(0.7, 0, 0.84, 0)`.
     pub const KANBAN_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::SwiftIn);
-    /// Skeleton shimmer sweep: 1.45 s ease-in-out.
-    pub const SKELETON: Transition = Transition::new(super::SKELETON_PERIOD, Easing::CssEaseInOut);
-    /// Toast slide in.
-    pub const TOAST_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::CssEaseOut);
-    /// Toast slide out.
-    pub const TOAST_OUT: Transition = Transition::new(DURATION_BASE, Easing::CssEaseIn);
     /// Determinate progress bar value change.
     pub const PROGRESS: Transition = Transition::new(DURATION_SLOW, Easing::EaseOut);
-    /// Smooth scroll to an anchor.
-    pub const SCROLL_TO: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Settings view shell enter: 180 ms ease-out (opacity 0 and translateY(8px) to settled).
     pub const SETTINGS_SHELL: Transition =
         Transition::new(super::SETTINGS_SHELL_DURATION, Easing::CssEaseOut);
@@ -269,8 +251,6 @@ pub mod transitions {
     /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const SIDEBAR_FOLD: Transition =
         Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
-    /// Agent board view-transition group move: 260 ms `cubic-bezier(0.2, 0, 0, 1)`.
-    pub const BOARD_MOVE: Transition = Transition::new(super::BOARD_MOVE_DURATION, Easing::Board);
     /// Agent board card enter: 240 ms `cubic-bezier(0.2, 0, 0, 1)`.
     pub const BOARD_CARD_IN: Transition =
         Transition::new(super::BOARD_CARD_IN_DURATION, Easing::Board);
@@ -297,12 +277,6 @@ pub mod transitions {
     /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
     pub const BROWSER_GLOW: Transition =
         Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);
-    /// Onboarding launch demo stepped loop: 7 s `steps(1, end)` (repeating).
-    pub const ONBOARDING_DEMO: Transition =
-        Transition::new(super::ONBOARDING_DEMO_PERIOD, Easing::StepEnd);
-    /// Onboarding launch demo cursor loop: 7 s ease-in-out (repeating).
-    pub const ONBOARDING_CURSOR: Transition =
-        Transition::new(super::ONBOARDING_DEMO_PERIOD, Easing::CssEaseInOut);
     /// Tab-entry caret loop: 850 ms `step-end` (repeating).
     pub const TAB_ENTRY_CARET: Transition =
         Transition::new(super::TAB_ENTRY_CARET_PERIOD, Easing::StepEnd);
@@ -595,9 +569,6 @@ impl FlashStop {
     }
 }
 
-/// Largest stop count of a const [`Flash`]'s inline stops (kept for API compatibility).
-pub const FLASH_STOPS: usize = 4;
-
 /// An immutable stop list shared behind a [`Flash`] pointer, so an element stays small. Lists
 /// are interned: a helper building the same stops each frame reuses the same allocation.
 #[derive(Debug, PartialEq)]
@@ -687,12 +658,6 @@ impl Flash {
         self.push(FlashStop::new(at, alpha).scaled(scale))
     }
 
-    /// Append a stop that also slides horizontally by `dx` px.
-    #[must_use]
-    pub fn stop_shifted(self, at: f32, alpha: f32, dx: f32) -> Self {
-        self.push(FlashStop::new(at, alpha).shifted(dx, 0.0))
-    }
-
     /// Append a fully specified stop ([`FlashStop`]).
     #[must_use]
     pub fn with_stop(self, stop: FlashStop) -> Self {
@@ -735,12 +700,6 @@ impl Flash {
     #[must_use]
     pub const fn reduced_stop(&self) -> Option<FlashStop> {
         self.spec.reduced_stop
-    }
-
-    /// Number of keyframes.
-    #[must_use]
-    pub const fn stop_count(&self) -> usize {
-        self.spec.stops.len()
     }
 
     /// Animate only the element's own paint (its fill and border), not its children.
@@ -828,15 +787,6 @@ impl Flash {
             .stop(0.0, 1.0)
             .stop(0.60, 1.0)
             .stop(1.0, 0.0)
-    }
-
-    /// Note attention: 900 ms ease-out, a ring and a 3 px nudge left at 35%.
-    #[must_use]
-    pub fn note_attention() -> Self {
-        Self::new(0.9, Easing::EaseOut)
-            .stop_shifted(0.0, 1.0, 0.0)
-            .stop_shifted(0.35, 0.8, -3.0)
-            .stop_shifted(1.0, 0.0, 0.0)
     }
 
     /// Chat composer glow: 2 s ease-out, full for 50% then fade.

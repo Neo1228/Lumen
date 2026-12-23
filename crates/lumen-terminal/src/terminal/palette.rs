@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::cells::{DefaultColors, Rgb8};
+use super::cells::Rgb8;
 
 /// Resolved terminal colours: the default foreground/background plus the sixteen ANSI slots.
 /// Copied into the session so a custom imported scheme can be applied at runtime.
@@ -91,15 +91,6 @@ impl TerminalPalette {
             foreground,
             background,
             ansi: self.ansi(),
-        }
-    }
-
-    /// Default foreground and background, answered to OSC 10/11 and painted behind cells.
-    pub const fn default_colors(self) -> DefaultColors {
-        let (foreground, background) = self.chrome();
-        DefaultColors {
-            foreground,
-            background,
         }
     }
 
@@ -227,11 +218,6 @@ impl TerminalPalette {
             Self::Slate => ((0xe4, 0xe7, 0xeb), (0x1f, 0x29, 0x33)),
             Self::Orchid => ((0xf4, 0xec, 0xff), (0x24, 0x1b, 0x2f)),
         }
-    }
-
-    /// Whether the palette has a light background (used for contrast choices in the UI).
-    pub const fn is_light(self) -> bool {
-        matches!(self, Self::Paper)
     }
 }
 

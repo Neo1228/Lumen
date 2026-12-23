@@ -139,22 +139,7 @@ fn default_endpoint(
     }
 }
 
-/// Transcribe `wav` bytes at `endpoint` with the first key that succeeds.
-///
-/// `language` is an ISO-639-1 code or `"auto"` (omitted from the form when auto). The result is
-/// the trimmed transcript text.
-pub fn transcribe_audio(
-    endpoint: &str,
-    keys: &[String],
-    model: &str,
-    wav: &[u8],
-    filename: &str,
-    language: &str,
-) -> Result<String, String> {
-    transcribe_audio_with_prompt(endpoint, keys, model, wav, filename, language, "")
-}
-
-/// [`transcribe_audio`] with a `prompt` of expected vocabulary sent as the form's `prompt` field
+/// Transcribe with a `prompt` of expected vocabulary sent as the form's `prompt` field
 /// (omitted when blank), which biases the transcript toward those spellings.
 pub fn transcribe_audio_with_prompt(
     endpoint: &str,
@@ -326,23 +311,25 @@ mod tests {
 
     #[test]
     fn empty_key_list_and_insecure_endpoint_are_refused_before_network() {
-        let err = transcribe_audio(
+        let err = transcribe_audio_with_prompt(
             "https://x.test/audio",
             &[],
             "whisper-1",
             b"x",
             "a.wav",
             "en",
+            "",
         )
         .expect_err("no key");
         assert!(err.contains("No provider API key"));
-        let err = transcribe_audio(
+        let err = transcribe_audio_with_prompt(
             "http://remote.test/audio",
             &["k".to_owned()],
             "whisper-1",
             b"x",
             "a.wav",
             "en",
+            "",
         )
         .expect_err("insecure");
         assert!(err.contains("plain http"));

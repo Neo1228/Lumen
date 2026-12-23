@@ -118,14 +118,6 @@ impl ViewFilter {
             Self::Archived => "Archived",
         }
     }
-
-    fn next(self) -> Self {
-        match self {
-            Self::Active => Self::Sleeping,
-            Self::Sleeping => Self::Archived,
-            Self::Archived => Self::Active,
-        }
-    }
 }
 
 /// One worktree with what the scan learned about it.
@@ -1519,12 +1511,6 @@ impl State {
         Some((name, branch, self.pointer, 1))
     }
 
-    /// Drag `dragged` onto `target`: put it in front of the target, remember the order and
-    /// switch the list to manual sorting so the move is visible.
-    pub fn move_workspace_row(&mut self, dragged: &str, target: &str) -> bool {
-        self.move_workspace_row_at(dragged, target, false)
-    }
-
     /// Put `dragged` in front of (or, with `after`, behind) `target` in the manual order.
     fn move_workspace_row_at(&mut self, dragged: &str, target: &str, after: bool) -> bool {
         if dragged == target {
@@ -1555,12 +1541,6 @@ impl State {
     pub fn cycle_workspace_sort(&mut self) {
         let prefs = &mut self.nav.list.prefs;
         prefs.sort = prefs.sort.next();
-        self.save_nav_prefs();
-    }
-
-    pub fn cycle_workspace_view(&mut self) {
-        let prefs = &mut self.nav.list.prefs;
-        prefs.view = prefs.view.next();
         self.save_nav_prefs();
     }
 

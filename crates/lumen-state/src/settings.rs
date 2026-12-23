@@ -504,11 +504,6 @@ impl State {
         self.save();
     }
 
-    /// Set the UI zoom factor (clamped and snapped to the shortcut steps).
-    pub fn set_ui_zoom(&mut self, zoom: f32) {
-        self.set_zoom(zoom);
-    }
-
     /// Step the UI zoom for the Appearance stepper.
     pub fn step_ui_zoom(&mut self, delta: f32) {
         self.zoom_by(delta);

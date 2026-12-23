@@ -98,12 +98,6 @@ fn row_h() -> f32 {
     SettingsCtx::current().row_h()
 }
 
-/// Two-line label column height inside a row.
-#[allow(dead_code, reason = "compatibility shim kept for row callers")]
-fn label_h() -> f32 {
-    SettingsCtx::current().label_h()
-}
-
 /// Column geometry shared by every settings row on a page.
 #[derive(Clone, Copy)]
 pub(in crate::view) struct SettingsCols {

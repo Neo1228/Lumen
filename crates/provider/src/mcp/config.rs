@@ -3,7 +3,6 @@ use crate::config::{lumen_data_dir, truncate_chars};
 use lumen_common::trust::{self, Access, Kind, Pending};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -117,17 +116,6 @@ pub(crate) fn discover_mcp_config_paths_with(
         push_unique_path(&mut paths, lumen_data_dir().join(MCP_FILE));
     }
     paths
-}
-
-pub fn discover_mcp_config_paths(cwd: &Path) -> Vec<PathBuf> {
-    let var = |name: &str| {
-        env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    let lumen_home =
-        var(crate::config::LUMEN_HOME_ENV).or_else(|| var(crate::config::HEARTH_LUMEN_HOME_ENV));
-    discover_mcp_config_paths_with(cwd, lumen_home.as_deref())
 }
 
 pub fn parse_mcp_config(content: &str) -> McpConfig {
@@ -460,12 +448,7 @@ pub fn pending_workspace_mcp_in(data_dir: &Path, cwd: &Path) -> Option<Pending> 
     }
 }
 
-/// Trust the workspace MCP files as shown in `pending`.
-pub fn trust_workspace_mcp(pending: &Pending) -> Result<(), McpError> {
-    trust_workspace_mcp_in(&lumen_data_dir(), pending)
-}
-
-/// [`trust_workspace_mcp`] against an explicit data directory.
+/// Trust the pending workspace MCP config, storing the grant under `data_dir`.
 pub fn trust_workspace_mcp_in(data_dir: &Path, pending: &Pending) -> Result<(), McpError> {
     Ok(trust::grant(
         data_dir,
@@ -474,12 +457,7 @@ pub fn trust_workspace_mcp_in(data_dir: &Path, pending: &Pending) -> Result<(), 
     )?)
 }
 
-/// Withdraw the workspace's MCP trust.
-pub fn untrust_workspace_mcp(cwd: &Path) -> Result<(), McpError> {
-    untrust_workspace_mcp_in(&lumen_data_dir(), cwd)
-}
-
-/// [`untrust_workspace_mcp`] against an explicit data directory.
+/// Revoke the workspace MCP trust stored under `data_dir`.
 pub fn untrust_workspace_mcp_in(data_dir: &Path, cwd: &Path) -> Result<(), McpError> {
     Ok(trust::revoke(data_dir, cwd, Kind::Mcp)?)
 }

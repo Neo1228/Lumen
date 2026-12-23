@@ -302,14 +302,6 @@ impl State {
         self.run_doctor_with(probe_environment);
     }
 
-    /// Replace the doctor's results (view tests render a pane without running real tools).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn seed_doctor_results(&mut self, results: Vec<ToolProbe>) {
-        let doctor = &mut self.settings_ui.doctor;
-        doctor.results = results;
-        doctor.ran = true;
-    }
-
     pub(crate) fn run_doctor_with(
         &mut self,
         probe: impl FnOnce(&Path, &str) -> Vec<ToolProbe> + Send + 'static,

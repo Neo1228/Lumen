@@ -208,11 +208,6 @@ impl State {
         self.nav.board.rows_focus = rows;
     }
 
-    /// Typed prompt text of the board.
-    pub fn board_prompt_text(&self) -> &str {
-        self.nav.board.prompt.text()
-    }
-
     fn board_path_at(&self, index: usize) -> Option<String> {
         self.board_rows().into_iter().nth(index).map(|row| row.path)
     }

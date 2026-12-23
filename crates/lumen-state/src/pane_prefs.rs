@@ -85,20 +85,6 @@ const fn catalog_permission(mode: AgentPermission) -> lumen_agents::launch::Perm
     }
 }
 
-/// Arguments (and environment) that put `agent` in `mode`, from the catalog. Empty when the CLI
-/// has no such mode.
-#[must_use]
-pub fn permission_flags(
-    agent: &str,
-    mode: AgentPermission,
-) -> (Vec<&'static str>, Vec<(&'static str, &'static str)>) {
-    let Some(spec) = lumen_agents::spec(agent) else {
-        return (Vec::new(), Vec::new());
-    };
-    let (args, env) = lumen_agents::launch::permission_preset(spec, catalog_permission(mode));
-    (args.to_vec(), env.to_vec())
-}
-
 /// True when the CLI has a launch flag for `mode` (Ask is always available).
 #[must_use]
 pub fn supports_permission(agent: &str, mode: AgentPermission) -> bool {
@@ -510,23 +496,6 @@ pub fn valid_branch_template(text: &str) -> bool {
             }))
 }
 
-/// Record that `folder` is trusted for `agent` (any of the nine agents with a trust prompt)
-/// under `home`. Existing entries stay untouched.
-pub fn pre_trust_folder(home: &Path, agent: &str, folder: &Path) -> Result<(), String> {
-    let Some(spec) = lumen_agents::spec(agent) else {
-        return Ok(());
-    };
-    let ctx = lumen_agents::trust::TrustContext {
-        home,
-        env: &[],
-        platform: lumen_agents::Platform::current(),
-        now_secs: lumen_core::timeutil::now_secs(),
-    };
-    lumen_agents::trust::grant_for(spec, folder, &ctx)
-        .map(|_| ())
-        .map_err(|err| err.to_string())
-}
-
 impl State {
     #[must_use]
     pub fn pane_prefs(&self) -> &PanePrefs {
@@ -809,9 +778,6 @@ impl State {
         self.set_pref(|p| {
             p.terminal_shell_mode = if custom { "custom" } else { "system" }.to_owned()
         });
-    }
-    pub fn set_terminal_gpu(&mut self, index: u8) {
-        self.set_pref(|p| p.terminal_gpu = index.min(2));
     }
     pub fn set_terminal_contrast(&mut self, index: u8) {
         self.set_pref(|p| p.terminal_contrast = index.min(2));
@@ -1229,12 +1195,6 @@ impl State {
     pub fn set_share_publish_links(&mut self, on: bool) {
         self.set_pref(|p| p.share_publish_links = on);
     }
-    pub fn set_theme_light_slot(&mut self, slot: &'static str) {
-        self.set_pref(|p| p.theme_light_slot = slot.to_owned());
-    }
-    pub fn set_theme_dark_slot(&mut self, slot: &'static str) {
-        self.set_pref(|p| p.theme_dark_slot = slot.to_owned());
-    }
     pub fn set_app_font_family(&mut self, slot: &'static str) {
         self.set_pref(|p| p.app_font_family = slot.to_owned());
     }
@@ -1301,35 +1261,6 @@ mod tests {
                 .as_deref(),
             Some("20240229-fix")
         );
-    }
-
-    #[test]
-    fn pre_trust_writes_claude_and_codex_once() {
-        let home = std::env::temp_dir().join(format!("lumen-trust-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(
-            home.join(".claude.json"),
-            r#"{"projects":{"/other":{"x":1}},"k":2}"#,
-        )
-        .unwrap();
-        let folder = Path::new("/work/app");
-        pre_trust_folder(&home, "claude", folder).unwrap();
-        pre_trust_folder(&home, "claude", folder).unwrap();
-        let json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap())
-                .unwrap();
-        assert_eq!(
-            json["projects"]["/work/app"]["hasTrustDialogAccepted"],
-            true
-        );
-        assert_eq!(json["projects"]["/other"]["x"], 1);
-        assert_eq!(json["k"], 2);
-        pre_trust_folder(&home, "codex", folder).unwrap();
-        pre_trust_folder(&home, "codex", folder).unwrap();
-        let toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
-        assert_eq!(toml.matches("[projects.\"/work/app\"]").count(), 1);
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

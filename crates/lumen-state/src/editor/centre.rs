@@ -26,11 +26,6 @@ impl State {
         self.viewer.is_some() && !self.editor_in_centre()
     }
 
-    /// The centre pane is showing the foreground buffer.
-    pub fn centre_editor_visible(&self) -> bool {
-        self.viewer.is_some() && self.center_tab() == CenterTab::Editor
-    }
-
     /// The centre pane is showing the diff or conflict view.
     pub fn centre_diff_visible(&self) -> bool {
         self.center_tab() == CenterTab::Diff

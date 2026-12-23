@@ -62,6 +62,3 @@ fn friendly_error_in(language: crate::Language, raw: &str, agent: &str) -> Strin
     };
     format!("{lead}\n\n`{}`", raw.replace('`', "'"))
 }
-
-#[cfg(test)]
-mod tests {}

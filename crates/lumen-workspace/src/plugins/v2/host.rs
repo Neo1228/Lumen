@@ -284,14 +284,6 @@ impl HostContext {
             .collect()
     }
 
-    /// Does this plugin want `event` pushed?
-    pub fn wants_event(&self, event: &str) -> bool {
-        self.subscriptions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(event)
-    }
-
     fn declared_api(&self) -> (u32, u32) {
         self.manifest
             .host_api

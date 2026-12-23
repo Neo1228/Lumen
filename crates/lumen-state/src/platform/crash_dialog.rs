@@ -177,22 +177,6 @@ impl State {
         }
     }
 
-    /// Set the optional note attached to the next upload.
-    pub fn set_crash_note(&mut self, note: &str) {
-        if let Some(dialog) = self.platform.crash_dialog.as_mut() {
-            dialog.note = note.chars().take(8000).collect();
-        }
-    }
-
-    /// Copy the report plus diagnostic details for bug reports.
-    pub fn copy_crash_diagnostics(&mut self) {
-        let Some(dialog) = self.platform.crash_dialog.as_ref() else {
-            return;
-        };
-        let text = format!("{}\n{}", dialog.text(), crash::upload::diagnostics_bundle());
-        self.copy_text(&text, "crash diagnostics");
-    }
-
     /// Dismiss the dialog; the report stays in the store.
     pub fn dismiss_crash_dialog(&mut self) {
         self.record_event("crash_dialog", serde_json::json!({ "action": "dismissed" }));

@@ -170,31 +170,6 @@ impl JiraClient {
         format!("/rest/api/{}{tail}", self.api)
     }
 
-    /// Resolve the Atlassian gateway base for `site` through `/_edge/tenant_info` (`gateway_root` is
-    /// `https://api.atlassian.com` in production). Scoped API tokens and OAuth tokens need it.
-    ///
-    /// # Errors
-    /// The site did not answer with a cloud id.
-    pub fn gateway_base(site: &str, gateway_root: &str) -> Result<String, IntegrationsError> {
-        let reply = Call::new(
-            "GET",
-            format!("{}/_edge/tenant_info", site.trim().trim_end_matches('/')),
-        )
-        .send()?;
-        let cloud_id = reply
-            .json()
-            .ok()
-            .map(|v| str_at(&v, "/cloudId"))
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| {
-                IntegrationsError::Protocol("the site did not report a cloud id".into())
-            })?;
-        Ok(format!(
-            "{}/ex/jira/{cloud_id}",
-            gateway_root.trim_end_matches('/')
-        ))
-    }
-
     /// Verify the credential with `GET /myself` (v3, then v2 for Server). Failures read as advice.
     ///
     /// # Errors
@@ -246,11 +221,6 @@ impl JiraClient {
             "{} does not look like a Jira site (no /rest/api/3/myself or /rest/api/2/myself)",
             self.site
         )))
-    }
-
-    /// Route requests through the Atlassian gateway at `base` (from [`JiraClient::gateway_base`]).
-    pub fn use_gateway(&mut self, base: &str) {
-        self.base = base.trim_end_matches('/').to_owned();
     }
 
     fn detail(&self, issue: &Value) -> JiraIssueDetail {

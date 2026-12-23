@@ -677,14 +677,6 @@ impl El {
         self
     }
 
-    /// [`El::collapse`] with `curve` for both directions (compact agent expansion:
-    /// `lumen_framework::transitions::COMPACT_EXPANSION`, 180 ms cubic-bezier(0.16, 1, 0.3, 1)).
-    pub fn collapse_eased(mut self, open: bool, curve: crate::runtime::Transition) -> Self {
-        self.style.collapse = Some(open);
-        self.style.collapse_curve = Some(curve);
-        self
-    }
-
     /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
     /// steps, on the clock every spinner shares (so they all show the same angle), by patching
     /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
@@ -927,11 +919,6 @@ impl El {
     /// Round only the top corners (tab strips, header bars, sheet tops).
     pub fn radius_top(self, radius: f32) -> Self {
         self.radius_corners([radius, radius, 0.0, 0.0])
-    }
-
-    /// Round only the bottom corners.
-    pub fn radius_bottom(self, radius: f32) -> Self {
-        self.radius_corners([0.0, 0.0, radius, radius])
     }
 
     /// Round only the left corners (first segment of a segmented control).

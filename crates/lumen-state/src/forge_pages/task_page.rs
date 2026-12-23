@@ -469,9 +469,6 @@ impl State {
     }
 }
 
-#[cfg(test)]
-mod tests {}
-
 /// Unix seconds of an ISO-8601 timestamp (`2026-12-19T10:00:00Z`, `+09:00` offsets included).
 pub(crate) fn parse_iso8601(text: &str) -> Option<i64> {
     let text = text.trim();

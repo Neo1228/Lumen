@@ -1442,12 +1442,6 @@ impl State {
         self.set_focus(FocusArea::Chat);
         self.save();
     }
-
-    /// Test hook: forget the scanned entries so the next open rescans the filesystem.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn skills_forget_cache(&mut self) {
-        self.pages.skills.loaded_for = None;
-    }
 }
 
 fn unique_skill_path(dir: &Path) -> (String, PathBuf) {

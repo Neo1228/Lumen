@@ -193,13 +193,6 @@ pub fn foreground_process(_shell_pid: u32) -> Option<ForegroundProcess> {
     None
 }
 
-/// The agent CLI in the terminal's foreground, when one is recognised.
-pub fn foreground_agent(shell_pid: u32) -> Option<(&'static str, u32)> {
-    let process = foreground_process(shell_pid)?;
-    let id = agent_from_argv(&process.argv)?;
-    Some((id, process.pid))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

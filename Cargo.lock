@@ -2460,7 +2460,6 @@ dependencies = [
  "lumen-integrations",
  "lumen-provider",
  "lumen-workspace",
- "rand",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2480,7 +2479,6 @@ dependencies = [
  "lumen-state",
  "lumen-workspace",
  "serde_json",
- "tokio",
 ]
 
 [[package]]

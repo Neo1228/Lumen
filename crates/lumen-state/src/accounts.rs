@@ -465,11 +465,6 @@ impl State {
             .unwrap_or_else(|| "Default".to_owned())
     }
 
-    pub fn accounts_count(&mut self) -> usize {
-        self.accounts_ensure_loaded();
-        self.pages.accounts.profiles.len()
-    }
-
     /// Short note written by the last account action.
     pub fn accounts_note(&self) -> &str {
         &self.pages.accounts.last_note

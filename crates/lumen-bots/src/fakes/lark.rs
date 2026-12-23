@@ -163,23 +163,6 @@ impl FakeLark {
         self.push_envelope(event_id, &event, 1);
     }
 
-    /// Queue a text message split over `pieces` frames.
-    pub fn push_fragmented(
-        &self,
-        event_id: &str,
-        chat: &str,
-        user: &str,
-        text: &str,
-        pieces: usize,
-    ) {
-        let event = json!({
-            "sender": {"sender_id": {"open_id": user}, "sender_type": "user"},
-            "message": {"message_id": format!("om_{event_id}"), "chat_id": chat, "chat_type": "p2p",
-                "message_type": "text", "content": json!({"text": text}).to_string()}
-        });
-        self.push_envelope(event_id, &event, pieces);
-    }
-
     /// Queue a message whose body is only an image.
     pub fn push_image(&self, event_id: &str, chat: &str, user: &str) {
         let event = json!({
@@ -188,27 +171,6 @@ impl FakeLark {
                 "message_type": "image", "content": r#"{"image_key":"img_v2_1"}"#}
         });
         self.push_envelope(event_id, &event, 1);
-    }
-
-    /// Make the next `/callback/ws/endpoint` answer with this body (once).
-    pub fn fail_next_endpoint(&self, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.endpoint_failures.push_back(body.clone());
-        }
-    }
-
-    /// Make the next send answer "token expired" once, as after the real token's lifetime.
-    pub fn expire_token_on_next_send(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.expire_next_send = true;
-        }
-    }
-
-    /// Make the next send answer with this HTTP status and body (once).
-    pub fn fail_next_send(&self, status: u16, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.send_failures.push_back((status, body.clone()));
-        }
     }
 
     /// Frames the client sent (pings and acknowledgements), in order.

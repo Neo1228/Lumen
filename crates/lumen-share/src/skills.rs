@@ -20,10 +20,9 @@ use crate::bundle::{
     self, BundleFile, BundleKind, BundleMeta, PackedBundle, UnpackedBundle, safe_segment,
     validate_path,
 };
-use crate::destinations::{destination_from_settings, publish_and_record};
 use crate::error::ShareError;
 use crate::redact::redact_bytes;
-use crate::store::{ProvenanceStore, ShareSettings, ShareStore, SharedLink, SkillProvenance};
+use crate::store::{ProvenanceStore, SkillProvenance};
 
 /// Maximum skill folder files accepted while reading.
 pub const MAX_SKILL_FILES: usize = 256;
@@ -81,22 +80,7 @@ pub struct Freshness {
     pub bundle_created_at: u64,
 }
 
-impl Freshness {
-    /// True when this fetch differs from the recorded provenance and looks newer.
-    #[must_use]
-    pub fn differs_from(&self, record: &SkillProvenance) -> bool {
-        if !self.etag.is_empty() && self.etag != record.etag {
-            return true;
-        }
-        if !self.last_modified.is_empty() && self.last_modified != record.last_modified {
-            return true;
-        }
-        if !self.commit.is_empty() && self.commit != record.commit {
-            return true;
-        }
-        self.bundle_created_at != 0 && self.bundle_created_at != record.bundle_created_at
-    }
-}
+impl Freshness {}
 
 /// Source of an import.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -611,57 +595,6 @@ pub fn prepare_skills_bundle(
     Ok((packed, preview))
 }
 
-/// Publish prepared skill folders through the configured destination and record the link.
-pub fn publish_skills(
-    data_dir: &Path,
-    settings: &ShareSettings,
-    companion_base: Option<&str>,
-    bundle_name: &str,
-    description: &str,
-    folders: Vec<SkillFolder>,
-    now: u64,
-) -> Result<(SharedLink, PublishPreview), ShareError> {
-    let (packed, preview) = prepare_skills_bundle(bundle_name, description, folders, now)?;
-    let destination = destination_from_settings(data_dir, settings, companion_base)?;
-    let store = ShareStore::new(data_dir);
-    let link = publish_and_record(destination.as_ref(), &store, &packed, now)?;
-    Ok((link, preview))
-}
-
-/// Publish skill folders into a git repository through `backend`.
-pub fn publish_skills_to_git(
-    backend: &dyn GitBackend,
-    remote: &str,
-    branch: Option<&str>,
-    folders: Vec<SkillFolder>,
-    workdir: &Path,
-    message: &str,
-) -> Result<String, ShareError> {
-    if folders.is_empty() {
-        return Err(ShareError::Import("select at least one skill".to_owned()));
-    }
-    if workdir.exists() {
-        let _ = fs::remove_dir_all(workdir);
-    }
-    backend.clone(remote, branch, workdir)?;
-    let skills_root = workdir.join("skills");
-    for folder in &folders {
-        let segment = safe_segment(&folder.name);
-        let dest = skills_root.join(&segment);
-        lumen_core::fsutil::ensure_private_dir(&dest)?;
-        for file in &folder.files {
-            validate_path(&file.path)?;
-            let target = dest.join(&file.path);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let (data, _) = redact_bytes(&file.data, None);
-            lumen_core::fsutil::write_private(&target, &data)?;
-        }
-    }
-    backend.commit_and_push(remote, branch, workdir, message)
-}
-
 /// Import an item from a URL, git repository, bundle bytes or folder.
 pub fn import_from(
     fetcher: &dyn Fetcher,
@@ -1093,13 +1026,6 @@ pub fn install_preview(
     Ok(records)
 }
 
-/// Read the provenance registry sorted by skill name.
-pub fn list_registry(provenance: &ProvenanceStore) -> Result<Vec<SkillProvenance>, ShareError> {
-    let mut records = provenance.load()?;
-    records.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(records)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1233,10 +1159,6 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert!(dest.join("alpha/SKILL.md").is_file());
         assert!(dest.join("alpha/scripts/run.sh").is_file());
-        let listed = list_registry(&provenance).expect("registry");
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].source_url, "file:///b.lumenshare");
-        assert!(listed[0].trusted);
     }
 
     #[test]
@@ -1331,10 +1253,5 @@ mod tests {
         .expect("install");
         assert_eq!(records[0].source_kind, "url");
         assert_eq!(records[0].etag, "\"abc\"");
-        let fresh = Freshness {
-            etag: "\"def\"".into(),
-            ..Freshness::default()
-        };
-        assert!(fresh.differs_from(&records[0]));
     }
 }

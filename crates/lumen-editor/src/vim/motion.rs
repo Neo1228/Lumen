@@ -281,25 +281,7 @@ impl Landing {
     }
 }
 
-impl Motion {
-    /// Motions that make `d` + this a linewise delete etc.; used by tests and operator rules.
-    pub const fn is_linewise(self) -> bool {
-        matches!(
-            self,
-            Self::Up
-                | Self::Down
-                | Self::FileStart
-                | Self::FileEnd
-                | Self::ScreenTop
-                | Self::ScreenMiddle
-                | Self::ScreenBottom
-                | Self::NextLine
-                | Self::PrevLine
-                | Self::ThisLine
-                | Self::Mark { exact: false, .. }
-        )
-    }
-}
+impl Motion {}
 
 /// Resolve `motion` from the cursor. `None` means the motion failed (nothing to move to), which
 /// also cancels a pending operator.

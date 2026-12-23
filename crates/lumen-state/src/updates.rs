@@ -13,8 +13,6 @@ use crate::status::StatusMessage;
 pub(crate) const CONFIG_FILE: &str = "updates.json";
 /// Environment variable that overrides the configured releases URL.
 pub(crate) const ENV_URL: &str = "LUMEN_RELEASES_URL";
-/// Shown when no releases URL is configured; no network request is made.
-pub const NO_CHANNEL: &str = "no update channel configured";
 const MAX_BYTES: u64 = 16 * 1024;
 
 /// Result of the last update check.

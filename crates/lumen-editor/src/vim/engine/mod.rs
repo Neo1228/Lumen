@@ -357,11 +357,6 @@ impl Vim {
         self.regs.yank(Some(name), content, host, false);
     }
 
-    /// Text of the unnamed register (what `p` would put), for tests and status displays.
-    pub fn unnamed_register(&self) -> Option<&str> {
-        self.regs.unnamed_text()
-    }
-
     /// Replace the text from outside (reload, formatter): history that no longer fits is dropped.
     pub fn reset_history(&mut self) {
         self.undo = UndoLog::default();
