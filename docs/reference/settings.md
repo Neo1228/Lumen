@@ -6,11 +6,11 @@ The **Settings** view takes over the window below the title bar, with a searchab
 
 | Group | Panes |
 | --- | --- |
-| App | General, Appearance, Notifications, Keyboard shortcuts, Privacy & security, Account & sharing |
+| App | General, Appearance, Notifications, Keyboard shortcuts, Privacy & security, Sharing, Usage & history |
 | Agents & models | Agents, AI Accounts, Bots, Voice |
 | Workspace | Workspaces & input, Repository, Git & source control, Task sources |
 | Editor & terminal | Editor, Terminal |
-| Connections | Integrations, MCP servers, Plugins, Browser & computer use, Remote Lumen servers, Mobile |
+| Connections | Integrations, MCP servers, Plugins, Browser & computer use, SSH hosts, Mobile |
 | Advanced | Advanced, About |
 
 Settings search matches titles and keywords across all panes and shows up to 12 hits. Selecting a hit opens its pane and scrolls to the row anchor.
@@ -142,7 +142,7 @@ Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values a
 | `automations.json` | automation definitions | Automations; `/automate` |
 | `projects.json` | project list and active project | Projects; `/projects` |
 | `onboarding.json` | `seen` bool | Shown on first run; command palette **Show onboarding** |
-| `overlay_state.json` | `whats_new_seen` version string, `update_dismissed` version string, `feature_wall_seen` bool, `skip_remove_workspace` bool | What's new and update-detail dismissals, feature gallery completion, and General → Confirmations (remove workspace) |
+| `overlay_state.json` | `whats_new_seen` version string, `update_dismissed` version string, `skip_remove_workspace` bool | What's new and update-detail dismissals, and General → Confirmations (remove workspace) |
 | `updates.json` | `releases_url` string | About → update check; overridden by `LUMEN_RELEASES_URL` |
 
 
@@ -223,7 +223,7 @@ A damaged file is kept aside and the defaults apply.
 
 ## Usage & sessions (`agent-history.json`)
 
-Pane: Settings → **Account & sharing** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
+Pane: Settings → **Usage & history** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
 
 | Key | Default | Effect |
 | --- | --- | --- |

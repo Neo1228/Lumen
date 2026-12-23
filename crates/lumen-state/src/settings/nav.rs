@@ -35,7 +35,8 @@ pub enum SettingsPane {
     Notifications,
     Shortcuts,
     Privacy,
-    Account,
+    Sharing,
+    Usage,
     Agent,
     Accounts,
     Bots,
@@ -93,27 +94,21 @@ impl SettingsGroup {
 /// each one starts at there. Old deep links, commands and saved scripts keep working.
 pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
     (
-        "usage",
-        "Lumen Account",
-        SettingsPane::Account,
-        "usage-account",
-    ),
-    (
-        "sharing",
-        "Shared links",
-        SettingsPane::Account,
+        "account",
+        "Account & sharing",
+        SettingsPane::Sharing,
         "share-publish",
     ),
     (
         "skills",
         "Share Skills",
-        SettingsPane::Account,
+        SettingsPane::Sharing,
         "share-allow",
     ),
     (
         "artifacts",
         "Artifacts",
-        SettingsPane::Account,
+        SettingsPane::Sharing,
         "artifacts-open",
     ),
     (
@@ -150,13 +145,14 @@ pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::General,
         Self::Appearance,
         Self::Notifications,
         Self::Shortcuts,
         Self::Privacy,
-        Self::Account,
+        Self::Sharing,
+        Self::Usage,
         Self::Agent,
         Self::Accounts,
         Self::Bots,
@@ -184,7 +180,8 @@ impl SettingsPane {
             Self::Notifications => "Notifications",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::Privacy => "Privacy & security",
-            Self::Account => "Account & sharing",
+            Self::Sharing => "Sharing",
+            Self::Usage => "Usage & history",
             Self::Agent => "Agents",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
@@ -199,7 +196,7 @@ impl SettingsPane {
             Self::Mcp => "MCP servers",
             Self::Plugins => "Plugins",
             Self::Browser => "Browser & computer use",
-            Self::Remote => "Remote Lumen servers",
+            Self::Remote => "SSH hosts",
             Self::Mobile => "Mobile",
             Self::Advanced => "Advanced",
             Self::About => "About",
@@ -213,8 +210,9 @@ impl SettingsPane {
             Self::Appearance => "settings_a.appearance.pane_desc",
             Self::Notifications => "Native desktop notifications for agent and terminal events.",
             Self::Shortcuts => "",
-            Self::Privacy => "Account sign-in, diagnostics, and sharing.",
-            Self::Account => "Your Lumen account, shared links, skill links, artifacts and usage.",
+            Self::Privacy => "Stored secrets, diagnostics and crash reports.",
+            Self::Sharing => "Shared links, sharing targets, skills and artifacts.",
+            Self::Usage => "Token usage, rate limits and session history from your coding agents.",
             Self::Agent => "Default options, automations, orchestration and provider accounts.",
             Self::Accounts => "settings_a.accounts.pane_desc",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
@@ -247,7 +245,8 @@ impl SettingsPane {
             Self::Notifications => "notifications",
             Self::Shortcuts => "shortcuts",
             Self::Privacy => "privacy",
-            Self::Account => "account",
+            Self::Sharing => "sharing",
+            Self::Usage => "usage",
             Self::Agent => "agent",
             Self::Accounts => "accounts",
             Self::Bots => "bots",
@@ -277,7 +276,8 @@ impl SettingsPane {
             Self::Notifications => "settings.pane.notifications",
             Self::Shortcuts => "settings.pane.shortcuts",
             Self::Privacy => "settings.pane.privacy",
-            Self::Account => "settings.pane.account",
+            Self::Sharing => "settings.pane.sharing",
+            Self::Usage => "settings.pane.usage",
             Self::Agent => "settings.pane.agent",
             Self::Accounts => "settings.pane.accounts",
             Self::Bots => "settings.pane.bots",
@@ -328,7 +328,8 @@ impl SettingsPane {
             | Self::Notifications
             | Self::Shortcuts
             | Self::Privacy
-            | Self::Account => SettingsGroup::App,
+            | Self::Sharing
+            | Self::Usage => SettingsGroup::App,
             Self::Agent | Self::Accounts | Self::Bots | Self::Voice => SettingsGroup::Agents,
             Self::Projects | Self::Repository | Self::Git | Self::Tasks => SettingsGroup::Workspace,
             Self::Editor | Self::Terminal => SettingsGroup::EditorTerminal,
@@ -445,12 +446,11 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "Deleting an automation",
         "confirm ask remove delete automation",
     ),
-    entry(P::Appearance, "theme", "Theme", "dark light color mode"),
     entry(
         P::Appearance,
-        "colour-theme",
-        "Color theme",
-        "custom themes json palette picker colour",
+        "theme",
+        "Theme",
+        "dark light color colour mode custom themes json palette picker",
     ),
     entry(
         P::Appearance,
@@ -826,13 +826,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         P::Mobile,
         "pairing",
         "Pairing code",
-        "pair code url connect",
-    ),
-    entry(
-        P::Mobile,
-        "pairing-qr",
-        "Pairing QR code",
-        "scan qr code phone camera",
+        "pair code url connect scan qr phone camera",
     ),
     entry(
         P::Mobile,
@@ -1082,31 +1076,31 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "automatic cleanup idle worktrees",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "artifact-preview",
         "Preview size",
         "bytes kilobytes limit read file",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "artifact-limit",
         "Artifacts listed",
         "count limit most recent edited files",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "artifacts-open",
         "Open artifacts",
         "page list edited files preview",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "skills-list",
         "Skills and commands",
         "enable disable slash prompt custom",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "skills-open",
         "Open skills",
         "page catalogue new create refresh",
@@ -1118,31 +1112,31 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "concurrency workers agents limit",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "share-publish",
         "Allow publishing public artifact links",
         "artifacts sharing links publish public team",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "share-destination",
         "Share destination",
         "export file companion link gist github s3 bucket upload",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "share-links",
         "Shared links",
         "published links revoke copy manage sessions skills artifacts",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "skills-import",
         "Import skills from link",
         "install bundle url git trust preview provenance",
     ),
     entry(
-        P::Account,
+        P::Usage,
         "usage-source-claude",
         "Usage and session history sources",
         "stats usage claude codex opencode gemini copilot cursor tokens cost rate limits history search session import resume privacy",
@@ -1367,6 +1361,8 @@ pub enum SettingsField {
     RepoScript,
     RepoTimeout,
     RepoGlobs,
+    RepoRun,
+    RepoEnv,
     QuickLabel,
     QuickCommand,
     BrowserHome,
@@ -1389,7 +1385,6 @@ pub enum SettingsField {
     RemotePort,
     RemoteIdentity,
     RemoteJump,
-    RemotePrompt,
     WorkspaceDir,
     WorktreeRoot,
     OpenInLabel,
@@ -1473,6 +1468,8 @@ impl SettingsField {
             Self::RepoScript => "repo-script",
             Self::RepoTimeout => "repo-timeout",
             Self::RepoGlobs => "repo-globs",
+            Self::RepoRun => "repo-run",
+            Self::RepoEnv => "repo-env",
             Self::QuickLabel => "quick-label",
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
@@ -1495,7 +1492,6 @@ impl SettingsField {
             Self::RemotePort => "remote-port",
             Self::RemoteIdentity => "remote-identity",
             Self::RemoteJump => "remote-jump",
-            Self::RemotePrompt => "remote-prompt",
             Self::WorkspaceDir => "workspace-dir",
             Self::WorktreeRoot => "worktree-root",
             Self::OpenInLabel => "open-in-label",
@@ -1553,7 +1549,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 96] = [
+    pub const ALL: [Self; 97] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1573,6 +1569,8 @@ impl SettingsField {
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
+        Self::RepoRun,
+        Self::RepoEnv,
         Self::QuickLabel,
         Self::QuickCommand,
         Self::BrowserHome,
@@ -1595,7 +1593,6 @@ impl SettingsField {
         Self::RemotePort,
         Self::RemoteIdentity,
         Self::RemoteJump,
-        Self::RemotePrompt,
         Self::WorkspaceDir,
         Self::WorktreeRoot,
         Self::OpenInLabel,
@@ -1677,11 +1674,12 @@ impl SettingsField {
         Self::DictationWhisperModel,
     ];
 
-    pub(crate) const REPO_FORM: [Self; 4] = [
+    pub(crate) const REPO_FORM: [Self; 5] = [
         Self::RepoBase,
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
+        Self::RepoRun,
     ];
 
     const MCP_FORM: [Self; 4] = [
@@ -1728,6 +1726,8 @@ pub enum Confirm {
     MemoryForget(String),
     /// Cookies, or all browsing data when true.
     BrowserClear(bool),
+    /// Let phones on the local network reach the companion.
+    MobileNetwork,
 }
 
 /// Everything the Settings page remembers between frames.
@@ -2492,7 +2492,10 @@ impl State {
             SettingsField::RepoBase
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
-            | SettingsField::RepoGlobs => self.settings_repo_save(),
+            | SettingsField::RepoGlobs
+            | SettingsField::RepoRun => self.settings_repo_save(),
+            // Enter keeps a variable on this computer; sharing it is its own button.
+            SettingsField::RepoEnv => self.settings_repo_env_add(false),
             SettingsField::QuickLabel | SettingsField::QuickCommand => self.settings_quick_add(),
             SettingsField::IntegrationUrl
             | SettingsField::IntegrationUser
@@ -2545,7 +2548,6 @@ impl State {
             | SettingsField::RemotePort
             | SettingsField::RemoteIdentity
             | SettingsField::RemoteJump => self.settings_remote_add(),
-            SettingsField::RemotePrompt => self.settings_remote_prompt_submit(),
             SettingsField::WorkspaceDir => {
                 self.commit_workspace_dir();
                 self.settings_blur();
@@ -2662,6 +2664,8 @@ impl State {
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs
+            | SettingsField::RepoRun
+            | SettingsField::RepoEnv
             | SettingsField::QuickLabel
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
@@ -2678,7 +2682,6 @@ impl State {
             | SettingsField::RemotePort
             | SettingsField::RemoteIdentity
             | SettingsField::RemoteJump
-            | SettingsField::RemotePrompt
             | SettingsField::WorktreeRoot => self.settings_blur(),
             SettingsField::WorkspaceDir => {
                 self.prefill_workspace_dir();
@@ -2886,11 +2889,11 @@ impl State {
                 let rows = self.settings_ui.prefs.terminal_scrollback().to_string();
                 self.settings_set_text(SettingsField::TerminalScrollback, &rows);
             }
-            SettingsPane::Account => {
+            SettingsPane::Sharing => {
                 self.artifacts_refresh();
                 self.refresh_skills();
-                self.open_agent_history();
             }
+            SettingsPane::Usage => self.open_agent_history(),
             SettingsPane::Advanced => {
                 let url = self.pane_prefs().http_proxy_url.clone();
                 let bypass = self.pane_prefs().http_proxy_bypass.clone();

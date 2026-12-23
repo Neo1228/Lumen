@@ -213,9 +213,13 @@ pub struct PanePrefs {
     pub share_destination: u8,
     /// Artifacts: allow publishing public artifact links (UI, CLI and agents).
     pub share_publish_links: bool,
-    /// Signed in for sharing (local account flag; sign-out gates publishing).
-    pub share_signed_in: bool,
+    /// A chat that has cost this much waits for another send; 0 turns the pause off.
+    pub session_spend_limit_cents: u32,
     /// Appearance theme slots, editor themes and interface font.
+    /// Browser tab: show device presets and the console/network log.
+    pub browser_devtools: bool,
+    /// Browser tab: the open-pages list is folded away.
+    pub browser_pages_hidden: bool,
     pub theme_light_slot: String,
     pub theme_dark_slot: String,
     pub app_font_family: String,
@@ -309,8 +313,8 @@ impl Default for PanePrefs {
             browser_dialog: String::new(),
             browser_dialog_error: String::new(),
             remote_dialog_open: false,
-            browser_remote_workspaces: 0,
-            browser_ssh_workspaces: 0,
+            browser_remote_workspaces: 1,
+            browser_ssh_workspaces: 1,
             mobile_machine_name: String::new(),
             mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
@@ -318,7 +322,9 @@ impl Default for PanePrefs {
             share_allow_publish: false,
             share_destination: 0,
             share_publish_links: false,
-            share_signed_in: false,
+            session_spend_limit_cents: 0,
+            browser_devtools: false,
+            browser_pages_hidden: false,
             theme_light_slot: "built-in".to_owned(),
             theme_dark_slot: "built-in".to_owned(),
             app_font_family: "geist".to_owned(),
@@ -1056,18 +1062,17 @@ impl State {
         self.set_pref(|p| p.app_font_family = slot.to_owned());
     }
     pub fn set_theme_light_slot_index(&mut self, index: u8) {
+        self.adopt_theme_slots();
         let id = self.theme_slot_id(false, index);
         self.set_pref(|p| p.theme_light_slot = id);
     }
     pub fn set_theme_dark_slot_index(&mut self, index: u8) {
+        self.adopt_theme_slots();
         let id = self.theme_slot_id(true, index);
         self.set_pref(|p| p.theme_dark_slot = id);
     }
     pub fn set_app_font_family_index(&mut self, index: u8) {
         self.set_app_font_family(if index == 0 { "geist" } else { "system" });
-    }
-    pub fn set_share_signed_in(&mut self, on: bool) {
-        self.set_pref(|p| p.share_signed_in = on);
     }
     pub fn set_usage_analytics(&mut self, on: bool) {
         self.set_pref(|p| p.usage_analytics = on);

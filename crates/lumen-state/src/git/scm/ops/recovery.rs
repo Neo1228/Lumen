@@ -3,9 +3,7 @@
 
 use crate::State;
 use crate::git::scm::depth::{FailureKind, Recovery, RecoveryAction};
-use crate::git::scm::{NoticeKind, ScmArea, ScmBusy};
-use crate::i18n::tr;
-use crate::status::StatusMessage;
+use crate::git::scm::{ScmArea, ScmBusy};
 
 /// Output bytes handed to the agent.
 const MAX_OUTPUT: usize = 4000;
@@ -163,21 +161,9 @@ impl State {
     }
 
     fn scm_recovery_ask_agent(&mut self, recovery: &Recovery) {
-        if self.busy() {
-            self.scm.notice = Some(crate::git::scm::ScmNotice {
-                kind: NoticeKind::Error,
-                text: tr("state.msg.stop_the_active_turn_before_sending_review_notes"),
-            });
-            self.scm.depth.recovery = Some(recovery.clone());
-            return;
-        }
-        if self.sessions.is_empty() {
-            self.new_session();
-        }
         let prompt = self.recovery_prompt(recovery);
-        let index = self.active_index();
-        if self.start_chat(index, prompt) {
-            self.status = StatusMessage::success(tr("git.depth.sent_to_agent"));
+        if self.hand_to_agent(prompt) == crate::agent_handoff::Handoff::NotSent {
+            self.scm.depth.recovery = Some(recovery.clone());
         }
     }
 }

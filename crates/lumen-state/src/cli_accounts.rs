@@ -116,6 +116,9 @@ pub(crate) struct CliAccountsState {
     watch: Option<Watch>,
 }
 
+/// A CLI's login command: `(program, arguments, environment)`.
+pub type LoginCommand = (String, Vec<String>, Vec<(String, String)>);
+
 /// One managed account as the Accounts pane draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliAccountRow {
@@ -290,6 +293,13 @@ impl State {
         )]
     }
 
+    /// The folder of the managed account chosen for `agent`, from the loaded list (no disk).
+    pub(crate) fn cli_account_dir(&self, agent: &str) -> Option<PathBuf> {
+        let kind = CliKind::from_id(agent)?;
+        let id = self.pages.cli_accounts.index.active.get(kind.id())?;
+        self.cli_account_home(kind, id)
+    }
+
     /// Choose the account new launches of `kind` use; `None` returns to the system default.
     pub fn cli_account_select(&mut self, kind: CliKind, id: Option<&str>) {
         self.cli_accounts_ensure_loaded();
@@ -328,9 +338,21 @@ impl State {
         }
     }
 
-    /// Create an account for `kind` and run the CLI's login for it in the terminal tab. The
-    /// account becomes the active one once the login shows up in its folder.
-    pub fn cli_account_add(&mut self, kind: CliKind) -> bool {
+    /// Load the index and every account's sign-in state, then list the accounts of `kind`.
+    pub fn cli_accounts_list(&mut self, kind: CliKind) -> Vec<CliAccountRow> {
+        self.cli_accounts_ensure_loaded();
+        self.cli_accounts_refresh();
+        self.cli_accounts_view(kind)
+    }
+
+    /// Add an account that is not signed in yet and return its id (`lumen account add`).
+    pub fn cli_account_create(&mut self, kind: CliKind) -> Option<String> {
+        let (id, _, _) = self.cli_account_insert(kind)?;
+        self.cli_accounts_persist().then_some(id)
+    }
+
+    /// Index a new account of `kind` with its own private folder: `(id, name, folder)`.
+    fn cli_account_insert(&mut self, kind: CliKind) -> Option<(String, String, PathBuf)> {
         self.cli_accounts_ensure_loaded();
         let count = self
             .pages
@@ -345,7 +367,7 @@ impl State {
                 "settings_a.accounts.cli_error",
                 &[("err", Arg::Str(&tr("settings_a.accounts.cli_limit")))],
             ));
-            return false;
+            return None;
         }
         let mut number = count + 1;
         let taken = |number: usize, state: &Self| {
@@ -361,15 +383,13 @@ impl State {
             number += 1;
         }
         let id = format!("{}-{number}", kind.id());
-        let Some(home) = self.cli_account_home(kind, &id) else {
-            return false;
-        };
+        let home = self.cli_account_home(kind, &id)?;
         if let Err(err) = lumen_core::fsutil::ensure_private_dir(&home) {
             self.status = StatusMessage::error(tr_args(
                 "settings_a.accounts.cli_error",
                 &[("err", Arg::Str(&display_arg(&err)))],
             ));
-            return false;
+            return None;
         }
         let name = format!("{} {number}", kind.label());
         self.pages.cli_accounts.index.accounts.push(CliAccount {
@@ -377,6 +397,39 @@ impl State {
             cli: kind.id().to_owned(),
             name: name.clone(),
         });
+        Some((id, name, home))
+    }
+
+    /// The CLI's own login command for account `id`, with the account's folder selected:
+    /// `(program, arguments, environment)`. `None` when the CLI is not installed.
+    pub fn cli_account_login_command(&mut self, kind: CliKind, id: &str) -> Option<LoginCommand> {
+        self.cli_accounts_ensure_loaded();
+        let home = self.cli_account_home(kind, id)?;
+        let (row, program, mut env) = self.launch_target(kind.id())?;
+        if let Err(err) = lumen_core::fsutil::ensure_private_dir(&home) {
+            self.status = StatusMessage::error(tr_args(
+                "settings_a.accounts.cli_error",
+                &[("err", Arg::Str(&display_arg(&err)))],
+            ));
+            return None;
+        }
+        env.retain(|(key, _)| key != kind.env_var());
+        env.push((
+            kind.env_var().to_owned(),
+            home.to_string_lossy().into_owned(),
+        ));
+        let mut args: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
+        args.extend(row.spec.login.iter().skip(1).map(|arg| (*arg).to_owned()));
+        Some((program, args, env))
+    }
+
+    /// Create an account for `kind` and run the CLI's login for it in the terminal tab. The
+    /// account becomes the active one once the login shows up in its folder.
+    pub fn cli_account_add(&mut self, kind: CliKind) -> bool {
+        self.cli_accounts_ensure_loaded();
+        let Some((id, name, home)) = self.cli_account_insert(kind) else {
+            return false;
+        };
         if !self.cli_accounts_persist() || !self.cli_account_sign_in(kind, &id) {
             // Nothing signed in and nothing started: do not keep an empty folder around.
             self.pages
@@ -403,9 +456,6 @@ impl State {
     /// Run the CLI's login for account `id` in the terminal tab, with its folder selected.
     pub fn cli_account_sign_in(&mut self, kind: CliKind, id: &str) -> bool {
         self.cli_accounts_ensure_loaded();
-        let Some(home) = self.cli_account_home(kind, id) else {
-            return false;
-        };
         let known = self
             .pages
             .cli_accounts
@@ -416,23 +466,9 @@ impl State {
         if !known {
             return false;
         }
-        let Some((row, program, mut env)) = self.launch_target(kind.id()) else {
+        let Some((program, args, env)) = self.cli_account_login_command(kind, id) else {
             return false;
         };
-        if let Err(err) = lumen_core::fsutil::ensure_private_dir(&home) {
-            self.status = StatusMessage::error(tr_args(
-                "settings_a.accounts.cli_error",
-                &[("err", Arg::Str(&display_arg(&err)))],
-            ));
-            return false;
-        }
-        env.retain(|(key, _)| key != kind.env_var());
-        env.push((
-            kind.env_var().to_owned(),
-            home.to_string_lossy().into_owned(),
-        ));
-        let mut args: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
-        args.extend(row.spec.login.iter().skip(1).map(|arg| (*arg).to_owned()));
         let title = crate::i18n::tr_with("korean.msg.sign_in", &[("a1", &kind.label())]);
         self.agent_launch.failure = None;
         if self
@@ -454,22 +490,42 @@ impl State {
     /// Forget account `id` and delete its sign-in folder.
     pub fn cli_account_remove(&mut self, kind: CliKind, id: &str) {
         self.cli_accounts_ensure_loaded();
-        let Some(home) = self.cli_account_home(kind, id) else {
-            return;
-        };
-        let accounts = &mut self.pages.cli_accounts.index.accounts;
-        let Some(position) = accounts
+        let known = self
+            .pages
+            .cli_accounts
+            .index
+            .accounts
             .iter()
-            .position(|account| account.cli == kind.id() && account.id == id)
-        else {
+            .any(|account| account.cli == kind.id() && account.id == id);
+        if !known {
             return;
-        };
+        }
         if !self.settings_confirm(crate::Confirm::CliAccountRemove(format!(
             "{}/{id}",
             kind.id()
         ))) {
             return;
         }
+        self.cli_account_forget(kind, id);
+    }
+
+    /// Delete account `id` and its sign-in folder without asking; `false` when there is no such
+    /// account or its data could not be removed. Headless callers only: the app confirms first.
+    pub fn cli_account_forget(&mut self, kind: CliKind, id: &str) -> bool {
+        self.cli_accounts_ensure_loaded();
+        let Some(home) = self.cli_account_home(kind, id) else {
+            return false;
+        };
+        let Some(position) = self
+            .pages
+            .cli_accounts
+            .index
+            .accounts
+            .iter()
+            .position(|account| account.cli == kind.id() && account.id == id)
+        else {
+            return false;
+        };
         let accounts = &mut self.pages.cli_accounts.index.accounts;
         let removed = accounts.remove(position);
         let index = &mut self.pages.cli_accounts.index;
@@ -490,6 +546,7 @@ impl State {
             self.pages.cli_accounts.watch = None;
         }
         self.pages.cli_accounts.sign_in.remove(id);
+        let mut deleted = true;
         if home.exists()
             && let Err(err) = std::fs::remove_dir_all(&home)
         {
@@ -497,13 +554,16 @@ impl State {
                 "settings_a.accounts.cli_error",
                 &[("err", Arg::Str(&display_arg(&err)))],
             ));
+            deleted = false;
         }
-        if self.cli_accounts_persist() {
+        let saved = self.cli_accounts_persist();
+        if saved && deleted {
             self.status = StatusMessage::info(tr_args(
                 "settings_a.accounts.cli_removed",
                 &[("name", Arg::Str(&display_arg(&removed.name)))],
             ));
         }
+        saved && deleted
     }
 
     /// Watch a running sign-in: once the account's folder holds a login, make it the active one.

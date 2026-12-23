@@ -148,6 +148,7 @@ impl CompanionServer {
 
     pub fn stop(&self) {
         self.inner.stop.store(true, Ordering::Release);
+        lock(&self.inner.running).take();
         let handle = lock(&self.inner.join).take();
         if let Some(handle) = handle {
             // The accept thread blocks in `accept`; a loopback connect wakes it
@@ -200,11 +201,14 @@ pub fn start(config: CompanionConfig) -> Result<CompanionServer, String> {
         .map_err(|err| format!("spawn companion thread: {err}"))?;
     *lock(&inner.join) = Some(handle);
 
-    Ok(CompanionServer {
+    let server = CompanionServer {
         addr,
         pairing_code,
         inner,
-    })
+    };
+    *lock(&server.inner.running) =
+        super::store::invite::mark_running(&server.inner.config.data_dir, &server.pair_url());
+    Ok(server)
 }
 
 /// Best-effort LAN IPv4 for pair URLs when bound to `0.0.0.0`. A UDP connect

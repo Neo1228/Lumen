@@ -184,7 +184,10 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         .viewer
         .as_ref()
         .map_or("", |viewer| viewer.path.as_str());
-    let (path_prefix, path_name) = header_path_parts(raw_path, path_budget, 12.5);
+    // A copy of a remote file is named by its host, not by where the copy lies.
+    let remote = state.remote_file_label(raw_path);
+    let shown_path = remote.as_deref().unwrap_or(raw_path);
+    let (path_prefix, path_name) = header_path_parts(shown_path, path_budget, 12.5);
     let meta_label = if state.inspector().edit_mode {
         tr_args(
             "inspector.viewer.editing",

@@ -209,6 +209,8 @@ fn spawn_and_wait_command(
     timeout: Duration,
     read_limit: usize,
 ) -> Result<(Option<i32>, String, String), String> {
+    // After any `env_clear`: the worktree's port block and project variables.
+    lumen_common::proc::apply_cwd_env(cmd);
     let mut child = cmd
         .spawn()
         .map_err(|err| format!("run_command failed to spawn: {err}"))?;

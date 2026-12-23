@@ -300,7 +300,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("light-settings-select", |state| {
         state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Appearance);
-        state.settings_toggle_select("colour-theme");
+        state.settings_toggle_select("theme-dark-slot");
     }),
     ("settings-folder", |state| {
         state.show_settings_pane(crate::SettingsPane::General);
@@ -373,14 +373,14 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Browser);
     }),
     ("settings-artifacts", |state| {
-        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "artifacts-open");
     }),
     ("light-settings-artifacts", |state| {
         state.set_theme(false);
-        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "artifacts-open");
     }),
     ("settings-skills", |state| {
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-allow");
     }),
     ("light-skills", |state| {
         state.set_theme(false);
@@ -391,15 +391,15 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_skills();
     }),
     ("settings-sharing", |state| {
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-publish");
     }),
     ("light-settings-sharing", |state| {
         state.set_theme(false);
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-publish");
     }),
     ("ko-settings-sharing", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-publish");
     }),
     // --- Bots scenes ---
     ("settings-bots", |state| state.scene_bots("list")),
@@ -441,7 +441,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-usage", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Account);
+        state.show_settings_pane(crate::SettingsPane::Usage);
     }),
     ("ko-settings-remote", |state| {
         state.set_language(crate::Lang::Ko);
@@ -453,7 +453,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-artifacts", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "artifacts-open");
     }),
     ("ko-settings-bots", |state| {
         state.set_language(crate::Lang::Ko);
@@ -489,7 +489,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-skills", |state| {
         state.set_theme(false);
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-allow");
     }),
     ("light-settings-plugins", |state| {
         state.set_theme(false);
@@ -513,7 +513,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-skills", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
+        state.show_settings_anchor(crate::SettingsPane::Sharing, "share-allow");
     }),
     ("ko-settings-plugins", |state| {
         state.set_language(crate::Lang::Ko);
@@ -543,11 +543,11 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Advanced);
     }),
     ("settings-usage", |state| {
-        state.show_settings_pane(crate::SettingsPane::Account);
+        state.show_settings_pane(crate::SettingsPane::Usage);
     }),
     ("light-settings-usage", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Account);
+        state.show_settings_pane(crate::SettingsPane::Usage);
     }),
     ("settings-korean", |state| {
         state.set_language(crate::Lang::Ko);
@@ -925,7 +925,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     // ---- end git depth scenes ----
     // Product dialogs: shortcut sheet, what's new, update, trust, confirmations, export,
-    // notification setup, large paste and the feature gallery.
+    // notification setup and large paste.
     ("shortcuts-sheet", |state| state.scene_shortcuts_sheet()),
     ("whats-new", |state| state.scene_whats_new()),
     ("update-dialog", |state| state.scene_update_dialog()),
@@ -966,11 +966,6 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_notification_setup()
     }),
     ("large-paste", |state| state.scene_large_paste()),
-    ("feature-wall", |state| state.scene_feature_wall()),
-    ("light-feature-wall", |state| {
-        state.set_theme(false);
-        state.scene_feature_wall();
-    }),
     ("light-shortcuts-sheet", |state| {
         state.set_theme(false);
         state.scene_shortcuts_sheet();
@@ -1089,7 +1084,6 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_browser_error();
     }),
-    ("tour", |state| state.open_tour()),
     ("new-tab-menu", |state| state.scene_new_tab_menu()),
     ("sidebar-collapsed", |state| state.scene_sidebar_collapsed()),
     ("usage-popover", |state| state.scene_usage_popover()),

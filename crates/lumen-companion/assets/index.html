@@ -3,213 +3,570 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0b0c">
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Lumen Companion</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--line:#e2e2e6;--fg:#17171a;--dim:#66666f;--field:#fff;--solid:#17171a;--on-solid:#fff;--code:#f0f0f3;--add:#e4f5e9;--add-fg:#14602c;--del:#fbe7e7;--del-fg:#8c1d1d;--warn:#fff6df;--warn-line:#ecd79a;--bad:#b42318;--ok:#157347}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#141416;--line:#26262b;--fg:#ececee;--dim:#96969f;--field:#0e0e10;--solid:#ececee;--on-solid:#0b0b0c;--code:#1b1b1f;--add:#10291a;--add-fg:#9fdcb3;--del:#2e1416;--del-fg:#f4b4b4;--warn:#221d0f;--warn-line:#4a3f1c;--bad:#ff8f8f;--ok:#7bd0a0}}
 *{box-sizing:border-box}
-body{margin:0;background:#0b0b0c;color:#e8e8ea;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-font-smoothing:antialiased}
-main{max-width:680px;margin:0 auto;padding:16px 16px 64px;display:grid;gap:14px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:env(safe-area-inset-top)}
-h1{font-size:16px;letter-spacing:.14em;text-transform:uppercase;margin:0;font-weight:600}
-.badge{font-size:11px;padding:2px 8px;border:1px solid #2c2c30;border-radius:999px;color:#a1a1aa}
-.card{min-width:0;background:#141416;border:1px solid #232327;border-radius:14px;padding:14px;display:grid;gap:10px}
-label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8a8a93}
-input,textarea,button{font:inherit;color:inherit}
-input,textarea{width:100%;background:#0e0e10;border:1px solid #2a2a2f;border-radius:10px;padding:10px 12px;outline:none}
-input:focus,textarea:focus{border-color:#71717a}
-textarea{min-height:96px;resize:vertical}
-button{background:#e8e8ea;color:#0b0b0c;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;min-height:44px}
-button:disabled{opacity:.5}
-button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.grow{flex:1}
-.session{border:1px solid #232327;border-radius:10px;padding:10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
-.session>span{min-width:0;overflow-wrap:anywhere}
-.session>span.role{flex:none}
-.session>button{flex:none}
-#sessions,#transcript,#approvals,#devices{display:grid;gap:8px;min-width:0}
-.muted{color:#8a8a93;font-size:12px}
-.approval{border:1px solid #3a3320;border-radius:10px;padding:10px;display:grid;gap:8px}
-.detail{margin:0;padding:8px;background:#0e0e10;border:1px solid #2a2a2f;border-radius:8px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px}
-.session.error{border:2px solid #f87171;background:#2a1214;color:#ffe4e6}
-.session.error .role{color:#fecaca;font-weight:700}
-.session.error .role::before{content:"\26A0\FE0E ";}
-.status{font-size:12px;color:#a1a1aa;min-height:18px}
-.terminal{white-space:pre;overflow-x:auto;min-height:120px;max-height:260px}
-@media(min-width:720px){main{padding-top:32px}}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+main{max-width:720px;margin:0 auto;padding:0 12px 24px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+header{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 0 10px}
+h1{font-size:18px;margin:0;font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{flex:none;font-size:12px;padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim);white-space:nowrap}
+.badge.busy{color:var(--ok);border-color:var(--ok)}
+.badge.offline{color:var(--bad);border-color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+h2,summary{font-size:13px;margin:0;font-weight:600;color:var(--dim)}
+summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+details[open]>summary{margin-bottom:8px}
+details>div+div{margin-top:8px}
+input,textarea,select,button{font:inherit;color:inherit}
+input,textarea,select{width:100%;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{min-height:88px;resize:vertical}
+button{background:var(--solid);color:var(--on-solid);border:1px solid var(--solid);border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;min-height:44px}
+button:disabled{opacity:.45}
+button.secondary{background:transparent;color:var(--fg);border-color:var(--line)}
+button.small{min-height:34px;padding:4px 10px;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.grow{flex:1;min-width:0}
+.muted{color:var(--dim);font-size:13px}
+.item{width:100%;display:block;text-align:start;background:transparent;color:var(--fg);border:0;border-top:1px solid var(--line);border-radius:0;padding:10px 2px;font-weight:400}
+.item:first-child{border-top:0}
+.item b{display:block;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.item span{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+.tag{color:var(--ok);font-weight:600}
+.approval{background:var(--warn);border:1px solid var(--warn-line);border-radius:12px;padding:10px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+pre{margin:0;padding:8px;background:var(--code);border:1px solid var(--line);border-radius:8px;overflow:auto;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-width:100%}
+.detail{max-height:220px;white-space:pre-wrap}
+.msg{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);min-width:0}
+.msg .who{font-size:12px;font-weight:600;color:var(--dim)}
+.msg.user .body{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.msg.system .body{color:var(--dim);font-size:13px}
+.msg.error .body{background:var(--del);color:var(--del-fg);border:2px solid var(--bad);border-radius:12px;padding:8px 12px}
+.body>*{margin:0 0 8px}
+.body>*:last-child{margin-bottom:0}
+.body h1,.body h2,.body h3,.body h4,.body h5,.body h6{font-size:16px;color:var(--fg);white-space:normal}
+.body h1{font-size:19px}.body h2{font-size:17px}
+.body ul,.body ol{padding-inline-start:22px}
+.body blockquote{border-inline-start:3px solid var(--line);padding-inline-start:10px;color:var(--dim)}
+.body code{font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:5px;padding:1px 4px}
+.body pre code{background:none;padding:0;font-size:inherit}
+.body a{color:inherit}
+.body hr{border:0;border-top:1px solid var(--line)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:start}
+.code{display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;gap:4px}
+.code pre{width:100%}
+.code button{background:transparent;color:var(--dim);border-color:var(--line)}
+.composer{position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(env(safe-area-inset-bottom) + 8px);display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.composer textarea{min-height:52px}
+.deliver{font-size:13px;color:var(--dim);min-height:20px}
+.deliver.bad{color:var(--bad)}
+.diff{white-space:pre;max-height:60vh;padding:6px 0}
+.diff span{display:block;padding:0 8px;min-width:max-content}
+.diff .add{background:var(--add);color:var(--add-fg)}
+.diff .del{background:var(--del);color:var(--del-fg)}
+.diff .hunk{color:var(--dim)}
+.stat{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.stat .add{color:var(--ok)}.stat .del{color:var(--bad)}
+.terminal{white-space:pre;min-height:120px;max-height:260px}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Lumen</h1><span class="badge" id="status">idle</span></header>
-<section class="card">
-<label for="session">Session</label>
-<input id="session" value="main" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="text">Reply</label>
-<textarea id="text" placeholder="Message Lumen…"></textarea>
-<div class="row"><button id="send" class="grow">Send</button><button id="stop" class="secondary" hidden>Stop reply</button></div>
-<div class="status" id="msg"></div>
+<header>
+<button class="secondary small" id="back" data-i18n="nav.back" hidden></button>
+<h1 id="title">Lumen</h1>
+<span class="badge" id="status"></span>
+</header>
+
+<section id="approvals-card" class="card" hidden>
+<h2 data-i18n="approvals.title"></h2>
+<div id="approvals"></div>
 </section>
-<section class="card">
-<label>Sessions</label>
-<div id="sessions" class="muted">No sessions yet.</div>
+
+<div id="view-home" class="view">
+<button id="new-task" data-i18n="home.new_task" style="width:100%"></button>
+<section class="card" style="margin-top:12px">
+<h2 data-i18n="home.sessions"></h2>
+<div id="sessions"></div>
 </section>
-<section class="card">
-<label>Live transcript <span class="muted" id="transcript-session"></span></label>
-<div id="transcript" class="muted">Select a session to follow it read-only.</div>
-</section>
-<section class="card">
-<label>Terminal <span class="muted" id="terminal-meta">desktop size</span></label>
+<button id="home-changes" class="secondary" data-i18n="home.changes" style="width:100%;margin-top:12px"></button>
+<details class="card" id="terminal-card" style="display:block;margin-top:12px">
+<summary><span data-i18n="terminal.title"></span>&nbsp;<span class="muted" id="terminal-meta"></span></summary>
 <div class="row" id="terminal-tabs"></div>
-<pre class="detail terminal" id="terminal">No terminal output yet.</pre>
-<div class="row"><input id="terminal-input" placeholder="Type into terminal…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="terminal-send">Send</button></div>
-<div class="row"><button class="secondary" id="terminal-fit">Fit phone</button><button class="secondary" id="terminal-release">Release</button><button class="secondary" id="terminal-restore">Restore desktop</button><button class="secondary" id="terminal-copy">Copy output</button><button class="secondary" id="terminal-new">New tab</button><button class="secondary" id="terminal-close">Close tab</button></div>
-<div class="row"><button class="secondary" data-term-key="ctrlc">Ctrl+C</button><button class="secondary" data-term-key="esc">Esc</button><button class="secondary" data-term-key="tab">Tab</button><button class="secondary" data-term-key="up">↑</button><button class="secondary" data-term-key="down">↓</button></div>
-</section>
+<div><pre class="terminal" id="terminal"></pre></div>
+<div class="row"><input class="grow" id="terminal-input" data-i18n-placeholder="terminal.input" data-i18n-label="terminal.input" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="terminal-send" data-i18n="terminal.send"></button></div>
+<div class="row"><button class="secondary small" id="terminal-fit" data-i18n="terminal.fit"></button><button class="secondary small" id="terminal-release" data-i18n="terminal.release"></button><button class="secondary small" id="terminal-restore" data-i18n="terminal.restore"></button><button class="secondary small" id="terminal-copy" data-i18n="terminal.copy"></button><button class="secondary small" id="terminal-new" data-i18n="terminal.new"></button><button class="secondary small" id="terminal-close" data-i18n="terminal.close"></button></div>
+<div class="row"><button class="secondary small" data-term-key="ctrlc">Ctrl+C</button><button class="secondary small" data-term-key="esc">Esc</button><button class="secondary small" data-term-key="tab">Tab</button><button class="secondary small" data-term-key="up" aria-label="Up">↑</button><button class="secondary small" data-term-key="down" aria-label="Down">↓</button></div>
+</details>
+<details class="card" style="display:block;margin-top:12px">
+<summary data-i18n="notify.title"></summary>
+<div class="muted" id="push-meta" data-i18n="notify.hint"></div>
+<div class="row"><button id="push-on" data-i18n="notify.on"></button><button class="secondary" id="push-off" data-i18n="notify.off"></button></div>
+</details>
+<details class="card" style="display:block;margin-top:12px">
+<summary data-i18n="devices.title"></summary>
+<div id="devices"></div>
+</details>
+</div>
+
+<div id="view-new" class="view" hidden>
 <section class="card">
-<label>Approvals</label>
-<div id="approvals" class="muted">No pending approvals.</div>
+<label class="muted" for="new-workspace" data-i18n="new.workspace"></label>
+<select id="new-workspace"></select>
+<label class="muted" for="new-text" data-i18n="new.prompt_label"></label>
+<textarea id="new-text" data-i18n-placeholder="new.placeholder"></textarea>
+<button id="new-start" data-i18n="new.start"></button>
+<div class="deliver" id="new-deliver" role="status"></div>
 </section>
+</div>
+
+<div id="view-session" class="view" hidden>
+<div class="row" style="margin-bottom:8px">
+<span class="muted grow" id="session-meta"></span>
+<button class="secondary small" id="session-changes" data-i18n="nav.changes"></button>
+<button class="secondary small" id="session-show" data-i18n="session.show_on_desktop"></button>
+</div>
+<div id="transcript" style="display:grid;gap:14px;grid-template-columns:minmax(0,1fr)"></div>
+<div class="composer">
+<textarea id="text" rows="2" data-i18n-placeholder="session.reply_placeholder" data-i18n-label="session.reply_label"></textarea>
+<div class="row"><button id="send" class="grow" data-i18n="session.send"></button><button id="stop" class="secondary" data-i18n="session.stop" hidden></button></div>
+<div class="deliver" id="deliver" role="status"></div>
+</div>
+</div>
+
+<div id="view-changes" class="view" hidden>
 <section class="card">
-<label>Notifications</label>
-<div class="muted" id="push-meta">Get approvals and finished turns while this page is closed.</div>
-<div class="row"><button id="push-on">Turn on notifications</button><button class="secondary" id="push-off">Turn off</button></div>
+<select id="changes-workspace" data-i18n-label="new.workspace"></select>
+<div id="changes"></div>
 </section>
-<section class="card">
-<label>Paired devices</label>
-<div id="devices" class="muted">No paired devices.</div>
-</section>
+</div>
 </main>
+<script src="/strings.js"></script>
 <script>
+'use strict';
 const $ = (id) => document.getElementById(id);
+localizePage();
+
+const SERVER_ERRORS = {
+  'slash commands are not accepted from the companion': 'error.slash',
+  'text too long': 'error.too_long',
+  'workspace not found': 'error.workspace',
+  'Lumen is not running': 'error.not_running',
+  'session not found': 'session.gone',
+};
 async function api(path, opts) {
   const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
   let res;
   try { res = await fetch(path, init); }
-  catch (_) { throw new Error('Cannot reach Lumen. Retrying…'); }
+  catch (_) { throw new Error(_t('error.unreachable')); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     // A revoked or expired device: leave at once, do not keep polling.
     location.replace('/pair');
     throw new Error('HTTP 401');
   }
-  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  if (!res.ok) {
+    const error = new Error(SERVER_ERRORS[data.error] ? _t(SERVER_ERRORS[data.error]) : _t('error.http', { status: res.status }));
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function renderState(state) {
-  $('status').textContent = state.status || 'idle';
-  running = state.running_session || '';
-  $('stop').hidden = !running;
-  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
-  $('sessions').innerHTML = sessions.length ? sessions.map((item) => {
-    const id = item.id || item.session || item.name || '';
-    const title = item.title || id;
-    return '<div class="session"><span>' + esc(title) + '</span><button class="secondary" data-open="' + esc(id) + '">Open</button></div>';
-  }).join('') : 'No sessions yet.';
-  const sessionInput = $('session');
-  if (sessions.length && sessionInput && (!sessionInput.value.trim() || sessionInput.value.trim() === 'main')) {
-    sessionInput.value = sessions[0].id || sessions[0].session || sessions[0].name || '';
+/** Replace an element's content only when it changed, so a poll does not eat taps or scroll. */
+function paint(el, html) {
+  if (el.dataset.painted === html) return false;
+  el.dataset.painted = html;
+  el.innerHTML = html;
+  return true;
+}
+
+// ---- Markdown: everything is escaped first, then a small set of constructs is marked up. ----
+function inline(text) {
+  return text.split('`').map((part, index, all) => {
+    if (index % 2 === 1 && index < all.length - 1) return '<code>' + esc(part) + '</code>';
+    const lead = index % 2 === 1 ? '`' : '';
+    return lead + esc(part)
+      .replace(/\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer noopener">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>')
+      .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  }).join('');
+}
+const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+function markdown(source) {
+  const lines = String(source).replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  const block = /^\s*(```|~~~|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|([-*_])\s*(\2\s*){2,}$)/;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    let m;
+    if ((m = /^\s*(```|~~~)/.exec(line))) {
+      const body = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(m[1]); i++) body.push(lines[i]);
+      i++;
+      out.push('<div class="code"><button class="small" data-copy>' + esc(_t('session.copy_code')) + '</button><pre><code>' + esc(body.join('\n')) + '</code></pre></div>');
+    } else if ((m = /^\s*(#{1,6})\s+(.*)$/.exec(line))) {
+      out.push('<h' + m[1].length + '>' + inline(m[2]) + '</h' + m[1].length + '>');
+      i++;
+    } else if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) {
+      out.push('<hr>');
+      i++;
+    } else if (/^\s*>/.test(line)) {
+      const body = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(inline(lines[i].replace(/^\s*>\s?/, '')));
+      out.push('<blockquote>' + body.join('<br>') + '</blockquote>');
+    } else if ((m = /^\s*([-*+]|\d+[.)])\s+/.exec(line))) {
+      const tag = /\d/.test(m[1]) ? 'ol' : 'ul';
+      const items = [];
+      while (i < lines.length) {
+        const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        if (item) {
+          items.push({ indent: item[1].length, text: inline(item[3]) });
+          i++;
+        } else if (items.length && /^\s+\S/.test(lines[i]) && !/^\s*(```|~~~)/.test(lines[i])) {
+          items[items.length - 1].text += ' ' + inline(lines[i].trim());
+          i++;
+        } else break;
+      }
+      const base = items[0].indent;
+      out.push('<' + tag + '>' + items.map((item) => '<li style="margin-inline-start:' + Math.min(6, Math.max(0, item.indent - base)) * 8 + 'px">' + item.text + '</li>').join('') + '</' + tag + '>');
+    } else if (line.includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(lines[i + 1] || '')) {
+      const head = cells(line);
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]));
+      out.push('<div class="tablewrap"><table><tr>' + head.map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</table></div>');
+    } else if (!line.trim()) {
+      i++;
+    } else {
+      const body = [inline(line)];
+      for (i++; i < lines.length && lines[i].trim() && !block.test(lines[i]); i++) body.push(inline(lines[i]));
+      out.push('<p>' + body.join('<br>') + '</p>');
+    }
   }
-  const approvals = Array.isArray(state.approvals) ? state.approvals : [];
-  $('approvals').innerHTML = approvals.length ? approvals.map((item) => {
-    const id = item.id;
-    const title = item.title || item.tool || ('Approval ' + id);
+  return out.join('');
+}
+
+// ---- State ----
+let latest = {};
+let online = true;
+const sessionsOf = () => Array.isArray(latest.sessions) ? latest.sessions : [];
+const sessionOf = (id) => sessionsOf().find((s) => s.id === id);
+const folderName = (path) => String(path || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(path || '');
+function workspaces() {
+  const list = Array.isArray(latest.workspaces) ? latest.workspaces : [];
+  if (list.length || !latest.workspace) return list;
+  return [{ path: latest.workspace, name: folderName(latest.workspace) }];
+}
+function ago(unix) {
+  if (!unix) return '';
+  const secs = Math.max(0, Date.now() / 1000 - unix);
+  if (secs < 60) return _t('time.now');
+  if (secs < 3600) return _t('time.minutes', { n: Math.floor(secs / 60) });
+  if (secs < 86400) return _t('time.hours', { n: Math.floor(secs / 3600) });
+  return _t('time.days', { n: Math.floor(secs / 86400) });
+}
+function renderStatus() {
+  const badge = $('status');
+  const busy = latest.status === 'working';
+  const value = !online ? 'offline' : busy ? 'working' : 'idle';
+  badge.textContent = _t('status.' + value);
+  badge.className = 'badge' + (value === 'working' ? ' busy' : value === 'offline' ? ' offline' : '');
+}
+function renderApprovals() {
+  const approvals = Array.isArray(latest.approvals) ? latest.approvals : [];
+  $('approvals-card').hidden = !approvals.length;
+  paint($('approvals'), approvals.map((item) => {
+    const owner = sessionOf(item.session);
+    const title = item.title || item.tool || _t('approvals.unnamed', { id: item.id });
     // What the tool will do, in full: approving by tool name alone would be approving blind.
-    const detail = item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '<div class="muted">No details were provided: deny unless you started this.</div>';
-    return '<div class="approval"><b>' + esc(title) + ' #' + esc(id) + '</b>' + detail + '<span class="row"><button data-approve="' + esc(id) + '">Approve</button><button class="secondary" data-deny="' + esc(id) + '">Deny</button></span></div>';
-  }).join('') : 'No pending approvals.';
-  document.querySelectorAll('[data-open]').forEach((el) => el.addEventListener('click', () => openSession(el.getAttribute('data-open'))));
-  document.querySelectorAll('[data-approve]').forEach((el) => el.addEventListener('click', () => decide(Number(el.getAttribute('data-approve')), 'approve')));
-  document.querySelectorAll('[data-deny]').forEach((el) => el.addEventListener('click', () => decide(Number(el.getAttribute('data-deny')), 'deny')));
+    const detail = item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
+    return '<div class="approval"><b>' + esc(title) + ' #' + esc(item.id) + '</b>' +
+      (owner ? '<button class="secondary small" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + detail +
+      '<div class="row"><button class="grow" data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="secondary grow" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div></div>';
+  }).join(''));
 }
-async function refresh() {
-  try { renderState(await api('/api/state')); }
-  catch (err) { $('status').textContent = 'offline'; }
+function renderSessions() {
+  // An untouched "New session" tab of the desktop is noise here. (An unloaded transcript also
+  // counts no messages, so the title decides.)
+  const sessions = sessionsOf().filter((s) => s.messages !== 0 || s.title !== 'New session' || s.id === latest.running_session)
+    .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  paint($('sessions'), sessions.length ? sessions.map((s) =>
+    '<button class="item" data-session="' + esc(s.id) + '"><b>' + esc(s.title || s.id) + '</b><span>' +
+    (s.id === latest.running_session ? '<i class="tag">' + esc(_t('session.running')) + '</i>' : '') +
+    (s.unread ? '<i class="tag">' + esc(_t('session.unread')) + '</i>' : '') +
+    (s.workspace ? '<i>' + esc(folderName(s.workspace)) + '</i>' : '') +
+    '<i>' + esc(ago(s.updated)) + '</i></span></button>'
+  ).join('') : '<div class="muted">' + esc(_t('home.no_sessions')) + '</div>');
 }
-async function sendReply() {
-  const session = $('session').value.trim();
-  const text = $('text').value.trim();
-  if (!session) { $('msg').textContent = 'Session required'; return; }
-  if (!text) return;
-  $('send').disabled = true;
-  try {
-    await api('/api/reply', { method: 'POST', body: JSON.stringify({ session, text }) });
-    $('text').value = '';
-    $('msg').textContent = 'Sent';
-  } catch (err) { $('msg').textContent = err.message; }
-  finally { $('send').disabled = false; }
+function renderPickers() {
+  const list = workspaces();
+  const options = list.map((w) => '<option value="' + esc(w.path) + '">' + esc(w.name || folderName(w.path)) +
+    (w.path === latest.workspace ? ' — ' + esc(_t('new.current')) : '') + '</option>').join('');
+  for (const select of [$('new-workspace'), $('changes-workspace')]) {
+    const keep = select.value;
+    if (paint(select, options) && list.some((w) => w.path === keep)) select.value = keep;
+  }
 }
-let running = '';
-async function stopReply() {
-  if (!running) return;
-  $('stop').disabled = true;
-  try {
-    await api('/api/stop', { method: 'POST', body: JSON.stringify({ session: running }) });
-    $('msg').textContent = 'Stop requested';
-  } catch (err) { $('msg').textContent = err.message; }
-  finally { $('stop').disabled = false; }
+function renderState() {
+  renderStatus();
+  renderApprovals();
+  renderSessions();
+  renderPickers();
+  if (route.view === 'session') renderSessionHeader();
+  if (route.view === 'home') $('title').textContent = latest.machine ? 'Lumen · ' + latest.machine : 'Lumen';
+  checkDelivery();
 }
-async function decide(id, decision) {
-  try {
-    await api('/api/approval', { method: 'POST', body: JSON.stringify({ id, decision }) });
-    refresh();
-  } catch (err) { $('msg').textContent = err.message; }
+
+// ---- Navigation: the address names the view, so a notification can open one session. ----
+let route = { view: 'home' };
+function parseRoute(search) {
+  const query = new URLSearchParams(search);
+  if (query.get('session')) return { view: 'session', session: query.get('session') };
+  if (query.get('view') === 'new') return { view: 'new' };
+  if (query.get('view') === 'changes') return { view: 'changes', workspace: query.get('workspace') || '' };
+  return { view: 'home' };
 }
-async function openSession(id) {
-  try {
-    $('session').value = id;
-    follow(id);
-    await api('/api/open', { method: 'POST', body: JSON.stringify({ id }) });
-    $('msg').textContent = 'Open requested';
-  } catch (err) { $('msg').textContent = err.message; }
+function go(search, replace) {
+  if (replace) history.replaceState(history.state, '', search);
+  else history.pushState({ depth: ((history.state || {}).depth || 0) + 1 }, '', search);
+  show(parseRoute(new URL(search, location.href).search));
 }
-let followed = '';
-async function follow(id) {
-  if (!id || id === followed) return;
-  followed = id;
-  $('transcript-session').textContent = '· ' + id;
+function show(next) {
+  const changed = route.view !== next.view || route.session !== next.session;
+  route = next;
+  for (const view of document.querySelectorAll('.view')) view.hidden = view.id !== 'view-' + route.view;
+  $('back').hidden = route.view === 'home';
+  if (route.view === 'new') { $('title').textContent = _t('new.title'); $('new-deliver').textContent = ''; }
+  if (route.view === 'changes') {
+    $('title').textContent = _t('changes.title');
+    renderPickers();
+    if (route.workspace) $('changes-workspace').value = route.workspace;
+    loadChanges();
+  }
+  if (route.view === 'session' && changed) {
+    paint($('transcript'), '');
+    transcriptSignature = '';
+    if (!delivery || delivery.session !== route.session) deliverStatus('');
+    loadTranscript(true);
+  }
+  renderState();
+  if (changed) window.scrollTo(0, 0);
+}
+$('back').addEventListener('click', () => {
+  if (history.state && history.state.depth) history.back();
+  else go('/', true);
+});
+window.addEventListener('popstate', () => show(parseRoute(location.search)));
+
+// ---- Session: following is read only and leaves the computer as it is. ----
+let transcriptSignature = '';
+let transcriptLoading = false;
+function renderSessionHeader() {
+  const session = sessionOf(route.session);
+  $('title').textContent = session ? session.title : _t('nav.chat');
+  $('session-meta').textContent = session && session.workspace ? folderName(session.workspace) : '';
+  $('stop').hidden = latest.running_session !== route.session;
+  if (!session) return;
+  const signature = [session.messages, session.updated, latest.running_session === session.id].join(':');
+  if (transcriptSignature && signature !== transcriptSignature) loadTranscript(false);
+  transcriptSignature = signature;
+}
+async function loadTranscript(first) {
+  const id = route.session;
+  if (transcriptLoading && !first) return;
+  transcriptLoading = true;
   try {
     const data = await api('/api/transcript?session=' + encodeURIComponent(id) + '&limit=50');
+    if (route.session !== id) return;
     const messages = Array.isArray(data.messages) ? data.messages : [];
-    $('transcript').innerHTML = messages.length ? messages.map((m) =>
-      m.error === true
-        ? '<div class="session error" role="alert"><span class="role">' + esc((m.role || 'error') + ' error') + '</span><span>' + esc(m.text || '') + '</span></div>'
-        : '<div class="session"><span class="muted role">' + esc(m.role || '') + '</span><span>' + esc(m.text || '') + '</span></div>'
-    ).join('') : 'No messages yet.';
-  } catch (err) { $('transcript').textContent = err.message; }
+    const html = (data.truncated ? '<div class="muted">' + esc(_t('session.truncated')) + '</div>' : '') +
+      (messages.length ? messages.filter((m) => m.text || m.error).map((m) => {
+        const role = String(m.role || '').toLowerCase();
+        const who = role === 'user' ? 'user' : role === 'system' ? 'system' : 'assistant';
+        const label = m.error === true ? _t('session.error') : _t('session.role_' + who);
+        return '<div class="msg ' + who + (m.error === true ? ' error" role="alert' : '') + '"><div class="who">' + esc(label) + '</div><div class="body">' + markdown(m.text || '') + '</div></div>';
+      }).join('') : '<div class="muted">' + esc(_t('session.no_messages')) + '</div>');
+    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    if (paint($('transcript'), html) && (first || atEnd)) window.scrollTo(0, document.body.scrollHeight);
+  } catch (err) {
+    if (route.session === id) paint($('transcript'), '<div class="muted">' + esc(err.status === 404 ? _t('session.gone') : err.message) + '</div>');
+  } finally { transcriptLoading = false; }
+}
+
+// ---- Sending: the computer says what became of each request in its state. ----
+let delivery = null;
+const WAIT_NOTICE_MS = 5000;
+function deliverStatus(text, bad) {
+  for (const el of [$('deliver'), $('new-deliver')]) {
+    el.textContent = text;
+    el.className = 'deliver' + (bad ? ' bad' : '');
+  }
+}
+function checkDelivery() {
+  if (!delivery) return;
+  const result = (Array.isArray(latest.results) ? latest.results : []).find((r) => r.request === delivery.request);
+  if (!result) {
+    if (Date.now() - delivery.at > WAIT_NOTICE_MS) deliverStatus(_t('deliver.waiting'));
+    return;
+  }
+  if (result.status === 'queued') { deliverStatus(_t('deliver.queued')); return; }
+  const done = delivery;
+  delivery = null;
+  if (result.status !== 'sent') {
+    // Give the text back: nothing ran.
+    const box = done.from === 'new' ? $('new-text') : $('text');
+    if (!box.value) box.value = done.text;
+    deliverStatus(result.message || _t('error.http', { status: result.status }), true);
+    return;
+  }
+  deliverStatus(_t('deliver.sent'));
+  if (done.from === 'new' && route.view === 'new' && result.session) go('/?session=' + encodeURIComponent(result.session), true);
+  else if (route.view === 'session' && route.session === result.session) loadTranscript(true);
+}
+async function submit(path, body, box, button, from) {
+  const text = box.value.trim();
+  if (!text) return;
+  button.disabled = true;
+  deliverStatus(_t('deliver.sending'));
+  try {
+    const data = await post(path, Object.assign({ text }, body));
+    box.value = '';
+    delivery = { request: data.request, at: Date.now(), text, from, session: body.session };
+    setTimeout(refresh, 700);
+    setTimeout(refresh, 2500);
+    setTimeout(checkDelivery, WAIT_NOTICE_MS + 100);
+  } catch (err) { deliverStatus(err.message, true); }
+  finally { button.disabled = false; }
+}
+const sendReply = () => submit('/api/reply', { session: route.session }, $('text'), $('send'), 'session');
+const startTask = () => submit('/api/task', { workspace: $('new-workspace').value }, $('new-text'), $('new-start'), 'new');
+$('send').addEventListener('click', sendReply);
+$('new-start').addEventListener('click', startTask);
+for (const [box, action] of [[$('text'), sendReply], [$('new-text'), startTask]]) {
+  box.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') action();
+  });
+}
+$('stop').addEventListener('click', async () => {
+  $('stop').disabled = true;
+  try { await post('/api/stop', { session: route.session }); deliverStatus(_t('deliver.stop_requested')); }
+  catch (err) { deliverStatus(err.message, true); }
+  finally { $('stop').disabled = false; }
+});
+$('session-show').addEventListener('click', async () => {
+  try { await post('/api/open', { id: route.session }); deliverStatus(_t('deliver.open_requested')); }
+  catch (err) { deliverStatus(err.message, true); }
+});
+
+// ---- Changed files ----
+function diffHtml(data) {
+  if (data.binary) return '<div class="muted">' + esc(_t('changes.binary')) + '</div>';
+  const lines = String(data.diff || '').replace(/\n$/, '').split('\n');
+  let inHunk = false;
+  const body = lines.map((line) => {
+    if (line.startsWith('@@')) { inHunk = true; return '<span class="hunk">' + esc(line) + '</span>'; }
+    if (!inHunk) return '';
+    const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '';
+    return '<span class="' + kind + '">' + (esc(line) || ' ') + '</span>';
+  }).join('');
+  return '<pre class="diff">' + body + '</pre>' + (data.truncated ? '<div class="muted">' + esc(_t('changes.cut')) + '</div>' : '');
+}
+async function loadChanges() {
+  const workspace = $('changes-workspace').value || route.workspace || '';
+  try {
+    const data = await api('/api/changes?workspace=' + encodeURIComponent(workspace));
+    const files = Array.isArray(data.files) ? data.files : [];
+    let html;
+    if (!data.git) html = '<div class="muted">' + esc(_t('changes.no_git')) + '</div>';
+    else if (!files.length) html = '<div class="muted">' + esc(_t('changes.none')) + '</div>';
+    else html = files.map((f) =>
+      '<div><button class="item" aria-expanded="false" data-file="' + esc(f.path) + '"><b>' + esc(f.path) + '</b><span><i>' + esc(_t('changes.' + f.status)) + '</i>' +
+      (f.added === undefined ? '' : '<i class="stat"><i class="add">+' + esc(f.added) + '</i> <i class="del">−' + esc(f.removed || 0) + '</i></i>') +
+      '</span></button><div hidden></div></div>'
+    ).join('') + (data.truncated ? '<div class="muted">' + esc(_t('changes.more')) + '</div>' : '');
+    $('changes').dataset.workspace = data.workspace;
+    paint($('changes'), html);
+  } catch (err) { paint($('changes'), '<div class="muted">' + esc(err.message) + '</div>'); }
+}
+async function toggleDiff(button) {
+  const box = button.nextElementSibling;
+  const open = box.hidden;
+  box.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  try {
+    const data = await api('/api/diff?workspace=' + encodeURIComponent($('changes').dataset.workspace || '') + '&path=' + encodeURIComponent(button.dataset.file));
+    box.innerHTML = diffHtml(data);
+  } catch (err) { box.innerHTML = '<div class="muted">' + esc(err.message) + '</div>'; }
+}
+$('changes-workspace').addEventListener('change', () => go('/?view=changes&workspace=' + encodeURIComponent($('changes-workspace').value), true));
+$('home-changes').addEventListener('click', () => go('/?view=changes&workspace=' + encodeURIComponent(latest.workspace || '')));
+$('session-changes').addEventListener('click', () => {
+  const session = sessionOf(route.session);
+  go('/?view=changes&workspace=' + encodeURIComponent((session && session.workspace) || latest.workspace || ''));
+});
+$('new-task').addEventListener('click', () => {
+  go('/?view=new');
+  if (latest.workspace) $('new-workspace').value = latest.workspace;
+});
+
+// Buttons rendered from data.
+document.addEventListener('click', async (event) => {
+  const el = event.target.closest('button');
+  if (!el) return;
+  if (el.dataset.session) go('/?session=' + encodeURIComponent(el.dataset.session));
+  else if (el.dataset.file) toggleDiff(el);
+  else if (el.dataset.approve || el.dataset.deny) {
+    el.disabled = true;
+    try { await post('/api/approval', { id: Number(el.dataset.approve || el.dataset.deny), decision: el.dataset.approve ? 'approve' : 'deny' }); refresh(); }
+    catch (err) { alert(err.message); }
+  } else if (el.hasAttribute('data-copy')) {
+    try { await navigator.clipboard.writeText(el.nextElementSibling.textContent); el.textContent = _t('session.copied'); }
+    catch (_) {}
+  } else if (el.dataset.revoke) {
+    if (!confirm(_t('devices.confirm'))) return;
+    try { await api('/api/devices/' + encodeURIComponent(el.dataset.revoke), { method: 'DELETE' }); refreshDevices(); }
+    catch (err) { alert(err.message); }
+  } else if (el.dataset.termTab !== undefined) {
+    terminalAction('/api/terminal/select', { index: Number(el.dataset.termTab) });
+  }
+});
+
+// ---- Refreshing ----
+async function refresh() {
+  try { latest = await api('/api/state'); online = true; renderState(); }
+  catch (_) { online = false; renderStatus(); }
 }
 async function refreshDevices() {
   try {
     const data = await api('/api/devices');
     const devices = Array.isArray(data.devices) ? data.devices : [];
-    $('devices').innerHTML = devices.length ? devices.map((d) =>
-      '<div class="session"><span>' + esc(d.name || d.id) + '</span><button class="secondary" data-revoke="' + esc(d.id) + '">Revoke</button></div>'
-    ).join('') : 'No paired devices.';
-    document.querySelectorAll('[data-revoke]').forEach((el) => el.addEventListener('click', async () => {
-      if (!confirm('Revoke this device? It will need to pair again.')) return;
-      try { await api('/api/devices/' + encodeURIComponent(el.getAttribute('data-revoke')), { method: 'DELETE' }); refreshDevices(); }
-      catch (err) { $('msg').textContent = err.message; }
-    }));
-  } catch (err) { $('devices').textContent = err.message; }
+    paint($('devices'), devices.length ? devices.map((d) =>
+      '<div class="row" style="margin-bottom:8px"><span class="grow">' + esc(d.name || d.id) + '</span><button class="secondary small" data-revoke="' + esc(d.id) + '">' + esc(_t('devices.revoke')) + '</button></div>'
+    ).join('') : '<div class="muted">' + esc(_t('devices.none')) + '</div>');
+  } catch (err) { paint($('devices'), '<div class="muted">' + esc(err.message) + '</div>'); }
 }
 function connectEvents() {
   if (!('EventSource' in window)) return;
   const events = new EventSource('/api/events');
   // The server sends only the keys that changed since the id this page last got (Last-Event-ID
   // is sent by the browser on every reconnect), so merge them into what is already shown.
-  let latest = {};
   events.addEventListener('state', (event) => {
-    try { latest = Object.assign(latest, JSON.parse(event.data)); renderState(latest); } catch (_) {}
-    if (followed) { followed = ''; follow($('session').value.trim()); }
-    refreshDevices();
+    try { latest = Object.assign({}, latest, JSON.parse(event.data)); online = true; renderState(); } catch (_) {}
   });
   // A 401 answer to the stream makes EventSource give up (readyState CLOSED, no retry): probe
   // once so api() sends the page to /pair instead of leaving it silently stale.
@@ -217,44 +574,47 @@ function connectEvents() {
     if (events.readyState === EventSource.CLOSED) refresh();
   });
 }
+
+// ---- Terminal ----
 let phoneFitted = false;
 let terminalBusy = false;
+const terminalShown = () => route.view === 'home' && $('terminal-card').open;
 async function refreshTerminal() {
   // The poll fires every 1.5 s: never stack requests behind a slow or dead connection.
-  if (terminalBusy) return;
+  if (terminalBusy || !terminalShown()) return;
   terminalBusy = true;
   try {
     const data = await api('/api/terminal');
     const pre = $('terminal');
     const lines = Array.isArray(data.lines) ? data.lines : [];
     const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-    pre.textContent = lines.length ? lines.join('\n') : 'No terminal output yet.';
+    pre.textContent = lines.length ? lines.join('\n') : _t('terminal.empty');
     if (atBottom) pre.scrollTop = pre.scrollHeight;
     const vp = data.viewport || {};
     const tabs = Array.isArray(data.tabs) ? data.tabs : [];
     const active = tabs.find((tab) => tab.active);
-    $('terminal-tabs').innerHTML = tabs.map((tab, index) =>
-      '<button class="' + (tab.active ? '' : 'secondary') + '" data-term-tab="' + index + '">' + esc(tab.title || ('Terminal ' + (index + 1))) + '</button>'
-    ).join('');
-    document.querySelectorAll('[data-term-tab]').forEach((el) => el.addEventListener('click', () => terminalAction('/api/terminal/select', { index: Number(el.getAttribute('data-term-tab')) })));
+    paint($('terminal-tabs'), tabs.map((tab, index) =>
+      '<button class="small' + (tab.active ? '' : ' secondary') + '" data-term-tab="' + index + '">' + esc(tab.title || _t('terminal.tab', { n: index + 1 })) + '</button>'
+    ).join(''));
     const title = active && active.title ? active.title + ' · ' : '';
-    $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '') + (data.exited ? ' · exited' : '');
+    $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? ' · ' + _t('terminal.held') : '') + (data.exited ? ' · ' + _t('terminal.exited') : '');
   } catch (err) { $('terminal-meta').textContent = err.message; }
   finally { terminalBusy = false; }
 }
 async function terminalAction(path, body) {
   try {
-    await api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+    await post(path, body);
     await refreshTerminal();
   } catch (err) { $('terminal-meta').textContent = err.message; }
 }
+$('terminal-card').addEventListener('toggle', refreshTerminal);
 $('terminal-send').addEventListener('click', async () => {
   const input = $('terminal-input');
   const text = input.value;
   if (!text.trim()) return;
   input.disabled = true;
   try {
-    await api('/api/terminal/input', { method: 'POST', body: JSON.stringify({ text, enter: true }) });
+    await post('/api/terminal/input', { text, enter: true });
     input.value = '';
     await refreshTerminal();
   } catch (err) { $('terminal-meta').textContent = err.message; }
@@ -267,19 +627,13 @@ function fitPhone() {
   phoneFitted = true;
   terminalAction('/api/terminal/viewport', { cols, rows });
 }
-async function sendTerminalRaw(text) {
-  try {
-    await api('/api/terminal/input', { method: 'POST', body: JSON.stringify({ text, enter: false }) });
-    await refreshTerminal();
-  } catch (err) { $('terminal-meta').textContent = err.message; }
-}
 $('terminal-fit').addEventListener('click', fitPhone);
 $('terminal-new').addEventListener('click', () => terminalAction('/api/terminal/create'));
 $('terminal-close').addEventListener('click', () => terminalAction('/api/terminal/close'));
 const TERM_KEYS = { ctrlc: '\x03', esc: '\x1b', tab: '\t', up: '\x1b[A', down: '\x1b[B' };
-document.querySelectorAll('[data-term-key]').forEach((el) => el.addEventListener('click', () => sendTerminalRaw(TERM_KEYS[el.getAttribute('data-term-key')] || '')));
+document.querySelectorAll('[data-term-key]').forEach((el) => el.addEventListener('click', () => terminalAction('/api/terminal/input', { text: TERM_KEYS[el.getAttribute('data-term-key')] || '', enter: false })));
 $('terminal-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($('terminal').textContent || ''); $('terminal-meta').textContent += ' · copied'; }
+  try { await navigator.clipboard.writeText($('terminal').textContent || ''); $('terminal-meta').textContent += ' · ' + _t('session.copied'); }
   catch (err) { $('terminal-meta').textContent = err.message; }
 });
 if (screen.orientation && screen.orientation.addEventListener) {
@@ -296,16 +650,19 @@ window.addEventListener('pagehide', () => {
   if (!phoneFitted) return;
   fetch('/api/terminal/release', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
 });
-$('send').addEventListener('click', sendReply);
-$('stop').addEventListener('click', stopReply);
-$('text').addEventListener('keydown', (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendReply();
-});
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// ---- Notifications ----
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // A tapped notification while this page is open: go where it points.
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data && typeof event.data.open === 'string') go(event.data.open);
+  });
+}
 const canPush = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 if (!canPush) {
   $('push-on').disabled = $('push-off').disabled = true;
-  $('push-meta').textContent = 'Not available here. Open Lumen over trusted HTTPS; on iPhone, add it to the Home Screen first.';
+  $('push-meta').textContent = _t('notify.unavailable');
 }
 function keyBytes(text) {
   const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
@@ -313,12 +670,12 @@ function keyBytes(text) {
 }
 $('push-on').addEventListener('click', async () => {
   try {
-    if (await Notification.requestPermission() !== 'granted') { $('push-meta').textContent = 'Notifications are blocked for this site.'; return; }
+    if (await Notification.requestPermission() !== 'granted') { $('push-meta').textContent = _t('notify.blocked'); return; }
     const { key } = await api('/api/push/key');
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
-    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(subscription) });
-    $('push-meta').textContent = 'Notifications are on for this device.';
+    await post('/api/push/subscribe', subscription);
+    $('push-meta').textContent = _t('notify.enabled');
   } catch (err) { $('push-meta').textContent = err.message; }
 });
 $('push-off').addEventListener('click', async () => {
@@ -326,16 +683,22 @@ $('push-off').addEventListener('click', async () => {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) await subscription.unsubscribe();
-    await api('/api/push/unsubscribe', { method: 'POST', body: '{}' });
-    $('push-meta').textContent = 'Notifications are off for this device.';
+    await post('/api/push/unsubscribe');
+    $('push-meta').textContent = _t('notify.disabled');
   } catch (err) { $('push-meta').textContent = err.message; }
 });
+
+show(parseRoute(location.search));
 refresh();
 refreshDevices();
-refreshTerminal();
 connectEvents();
 setInterval(() => { if (!document.hidden) refresh(); }, 15000);
 setInterval(() => { if (!document.hidden) refreshTerminal(); }, 1500);
+// A running reply grows without the session list changing: reload the followed transcript.
+setInterval(() => {
+  if (document.hidden) return;
+  if (route.view === 'session' && latest.running_session === route.session) loadTranscript(false);
+}, 3000);
 // Back in the foreground: one state request (throttled) detects a revoked device at once.
 let lastVisibleCheck = 0;
 document.addEventListener('visibilitychange', () => {

@@ -2,7 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{SidebarPlan, SidebarSection};
+use crate::state::{RemoteEntry, RemoteSidebarRow, RemoteStatus, SidebarPlan, SidebarSection};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -137,7 +137,7 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     let step = ((done * 4) / total.max(1)).min(4);
     let hide_hovered = is_hovered(state, "sidebar.checklist.hide");
     let hide = tr("shell.sidebar.checklist_hide");
-    let label = tr("shell.sidebar.checklist");
+    let label = tr("setup.title");
     let fg = t().worktree_sidebar_foreground;
     let tone = wash(fg, 153);
     // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
@@ -368,49 +368,217 @@ fn fixed_list(mut list: El) -> El {
     list
 }
 
-/// Remote hosts with a live or in-progress SSH session: one compact row per host.
+/// Saved SSH hosts and, under a connected one, the files of its folder: each row acts on that
+/// machine (new chat, changes, terminal, files).
 fn remote_section(state: &State, width: f32) -> Vec<El> {
-    let hosts = state.remote_connected();
-    if hosts.is_empty() {
+    let rows = state.remote_sidebar_rows();
+    if rows.is_empty() {
         return Vec::new();
     }
     let title = tr("shell.sidebar.remote_hosts");
     let mut list = list_box("sidebar.remote_hosts", &title);
-    for (index, (label, address, status)) in hosts.iter().enumerate() {
-        // Two saved hosts may share a label; the address tells them apart.
-        let name = if hosts.iter().filter(|(other, ..)| other == label).count() > 1 {
-            tr_args(
-                "shell.popovers.name_detail",
-                &[("name", Arg::Str(label)), ("detail", Arg::Str(address))],
-            )
-        } else {
-            (*label).to_owned()
-        };
-        let text = tr_args(
-            "shell.sidebar.remote_row",
-            &[
-                ("label", Arg::Str(&name)),
-                ("status", Arg::Str(&tr(status.label()))),
-            ],
-        );
-        list = list.child(
-            row()
-                .key(format!("sidebar.remote.{index}"))
+    let labels: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| match row {
+            RemoteSidebarRow::Host { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    for item in &rows {
+        let height = item.height();
+        list = list.child(match item {
+            RemoteSidebarRow::Host {
+                index,
+                label,
+                address,
+                status,
+                folder,
+                files_open,
+            } => {
+                // Two saved hosts may share a label; the address tells them apart.
+                let name = if labels
+                    .iter()
+                    .filter(|other| **other == label.as_str())
+                    .count()
+                    > 1
+                {
+                    tr_args(
+                        "shell.popovers.name_detail",
+                        &[("name", Arg::Str(label)), ("detail", Arg::Str(address))],
+                    )
+                } else {
+                    label.clone()
+                };
+                remote_host_row(state, width, *index, &name, *status, folder, *files_open)
+            }
+            RemoteSidebarRow::File { index, entry } => remote_file_row(state, width, *index, entry),
+            RemoteSidebarRow::More { index, count } => row()
+                .key(format!("sidebar.remote.more.{index}"))
                 .role("listitem")
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(height))
                 .align(Align::Center)
-                .padding(Edges::xy(12.0, 0.0))
-                .child(fixed_label_medium(
-                    &fit_text(&text, FS_LABEL, (width - 36.0).max(40.0), false),
-                    FS_LABEL,
+                .padding(edges(28.0, 0.0, 8.0, 0.0))
+                .child(fixed_label(
+                    &tr_args("terminal_browser.remote.more", &[("n", Arg::Usize(*count))]),
+                    FS_TINY,
                     muted(),
                     16.0,
                 )),
-        );
+        });
     }
     let mut out = vec![inset(section_header(&title, ""))];
     out.push(inset(fixed_list(list)));
     out
+}
+
+fn remote_host_row(
+    state: &State,
+    width: f32,
+    index: usize,
+    name: &str,
+    status: RemoteStatus,
+    folder: &Option<String>,
+    files_open: bool,
+) -> El {
+    let connected = status == RemoteStatus::Connected;
+    let mut actions: Vec<El> = Vec::new();
+    let mut action = |svg: &'static str, id: &str, key: String, press: Box<dyn Fn(&mut State)>| {
+        actions.push(section_action(
+            state,
+            svg,
+            &key,
+            tr_args(id, &[("name", Arg::Str(name))]),
+            ICON_SM,
+            false,
+            move |s: &mut State| press(s),
+        ));
+    };
+    match status {
+        RemoteStatus::Connected => {
+            action(
+                icons::svg(AppIcon::MessageSquare),
+                "sidebar_home.remote.new_chat",
+                format!("sidebar.remote.chat.{index}"),
+                Box::new(move |s| s.remote_new_chat(index)),
+            );
+            action(
+                icons::svg(AppIcon::FolderGit),
+                "sidebar_home.remote.changes",
+                format!("sidebar.remote.changes.{index}"),
+                Box::new(move |s| s.remote_show_changes(index, None)),
+            );
+            action(
+                icons::svg(AppIcon::Terminal),
+                "sidebar_home.remote.terminal",
+                format!("sidebar.remote.terminal.{index}"),
+                Box::new(move |s| s.settings_remote_terminal(index)),
+            );
+            action(
+                icons::svg(if files_open {
+                    AppIcon::FolderOpen
+                } else {
+                    AppIcon::Folder
+                }),
+                "sidebar_home.remote.files",
+                format!("sidebar.remote.files.{index}"),
+                Box::new(move |s| s.remote_toggle_files(index)),
+            );
+        }
+        RemoteStatus::Disconnected | RemoteStatus::Failed => action(
+            icons::svg(AppIcon::Plug),
+            "sidebar_home.remote.connect",
+            format!("sidebar.remote.connect.{index}"),
+            Box::new(move |s| s.settings_remote_reconnect(index)),
+        ),
+        RemoteStatus::Connecting | RemoteStatus::Reconnecting => {}
+    }
+    let actions_w = 24.0 * actions.len() as f32;
+    let text_w = (width - 40.0 - actions_w).max(40.0);
+    let head = if connected {
+        name.to_owned()
+    } else {
+        tr_args(
+            "shell.sidebar.remote_row",
+            &[
+                ("label", Arg::Str(name)),
+                (
+                    "status",
+                    Arg::Str(&crate::view::settings::i18n::tr(status.label())),
+                ),
+            ],
+        )
+    };
+    let height = if folder.is_some() { 44.0 } else { 28.0 };
+    let mut text = col()
+        .size(Size::Grow(1.0), Size::Fixed(height - 8.0))
+        .child(fixed_label_medium(
+            &fit_text(&head, FS_LABEL, text_w, false),
+            FS_LABEL,
+            fg_text(),
+            17.0,
+        ));
+    if let Some(folder) = folder {
+        text = text.child(fixed_label(
+            &fit_text(folder, FS_TINY, text_w, false),
+            FS_TINY,
+            muted(),
+            16.0,
+        ));
+    }
+    row()
+        .key(format!("sidebar.remote.{index}"))
+        .role("listitem")
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .align(Align::Center)
+        .padding(edges(12.0, 0.0, 4.0, 0.0))
+        .child(text)
+        .children(actions)
+}
+
+fn remote_file_row(state: &State, width: f32, index: usize, entry: &RemoteEntry) -> El {
+    let is_dir = entry.kind == "dir";
+    let indent = 16.0 + 12.0 * entry.depth.min(6) as f32;
+    let key = format!("sidebar.remote.file.{index}.{}", entry.path);
+    let path = entry.path.clone();
+    let hovered = is_hovered(state, &key);
+    let color = if hovered { fg_text() } else { muted() };
+    let mut line = row()
+        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .align(Align::Center)
+        .gap(4.0)
+        .padding(edges(indent, 0.0, 8.0, 0.0));
+    let name_w = width - indent - 24.0 - ICON_SM - 4.0;
+    if is_dir {
+        let chevron = if entry.expanded {
+            AppIcon::ChevronDown
+        } else {
+            AppIcon::ChevronRight
+        };
+        line = line.child(El::icon(icons::svg(chevron), ICON_SM, color));
+    } else {
+        // Files keep the chevron's place, so their names line up with the folder names.
+        line = line.child(row().size(Size::Fixed(ICON_SM), Size::Fixed(ICON_SM)));
+    }
+    crate::view::widgets::press::Pressable::new(&key, entry.path.clone())
+        .frame(line.child(fixed_label(
+            &fit_text(&entry.name, FS_SMALL, name_w.max(40.0), false),
+            FS_SMALL,
+            color,
+            16.0,
+        )))
+        .radius(RADIUS_MD)
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(move |s: &mut State| {
+            if is_dir {
+                s.settings_remote_toggle_dir(index, &path);
+            } else {
+                s.remote_open_file(index, &path);
+            }
+        })
 }
 
 fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &SidebarPlan) -> Vec<El> {

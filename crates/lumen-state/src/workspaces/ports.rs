@@ -153,12 +153,14 @@ impl State {
             self.nav.ports.cursor = 0;
             self.ports_dialog_close();
             self.nav.overlay = NavOverlay::Ports;
+            self.remote_refresh_ports();
         }
     }
 
     /// Scan again now.
     pub fn refresh_ports(&mut self) {
         self.nav.ports.refresh = true;
+        self.remote_refresh_ports();
     }
 
     /// Terminate the process listening on `port` (its workspace scan row) and rescan.
@@ -202,7 +204,7 @@ impl State {
 
     /// Open `http://localhost:<port>` in the browser.
     pub fn open_port(&mut self, port: u16) {
-        self.terminal_open_link(&format!("http://localhost:{port}"));
+        self.open_local_url(&format!("http://localhost:{port}"));
     }
 
     pub(super) fn ports_key(&mut self, key: &KeyInput) {

@@ -3,9 +3,8 @@
 
 use crate::view::prelude::*;
 use crate::view::widgets::enter::{
-    Side, board_card, browser_agent_glow, compact_expansion_content, context_menu,
-    feature_child_card, feature_click_ring, feature_marquee, feature_meta_pulse, feature_msg_pop,
-    media_stage, quiet_turn_leave, settings_shell, sidebar_fold, tab_entry_caret, tour_target_ring,
+    Side, board_card, browser_agent_glow, compact_expansion_content, context_menu, media_stage,
+    quiet_turn_leave, settings_shell, sidebar_fold, tab_entry_caret,
 };
 use lumen_framework::{Cx, Enter, Env, Flash, RectPrimitive, Runtime};
 
@@ -129,14 +128,6 @@ fn border_alpha_is(expected: u8) -> Check {
     })
 }
 
-fn width_is(expected: f32) -> Check {
-    Box::new(move |p| near(p.rect.w, expected))
-}
-
-fn on_border(check: impl Fn(&RectPrimitive) -> bool + 'static) -> Check {
-    Box::new(check)
-}
-
 #[test]
 fn settings_shell_and_media_stage_enters_step_to_settled() {
     // settings-shell-enter: 180 ms ease-out, opacity 0 and translateY(8px) to settled.
@@ -173,30 +164,13 @@ fn settings_shell_and_media_stage_enters_step_to_settled() {
 }
 
 #[test]
-fn compact_and_child_card_content_reveals_step_to_settled() {
+fn compact_content_reveals_step_to_settled() {
     let mut rt = mounted(compact_expansion_content("compact.content"));
     let p = subject(&rt).expect("compact content");
     assert!(near(p.rect.y, BASE.1 - 2.0), "{}", p.rect.y);
     assert_eq!(p.fill.a, 0);
     rt.frame(0.18);
     let done = subject(&rt).expect("compact content done");
-    assert!(near(done.rect.y, BASE.1), "{}", done.rect.y);
-    assert_eq!(done.fill.a, 255);
-    assert!(!rt.animating());
-
-    let mut rt = mounted(feature_child_card("feature.child"));
-    let p = subject(&rt).expect("child card");
-    assert!(near(p.rect.y, BASE.1 + 4.0), "{}", p.rect.y);
-    assert_eq!(p.fill.a, 0);
-    rt.frame(0.13);
-    let mid = subject(&rt).expect("child card mid");
-    assert!(
-        mid.rect.y > BASE.1 && mid.rect.y < BASE.1 + 4.0,
-        "{}",
-        mid.rect.y
-    );
-    rt.frame(0.13);
-    let done = subject(&rt).expect("child card done");
     assert!(near(done.rect.y, BASE.1), "{}", done.rect.y);
     assert_eq!(done.fill.a, 255);
     assert!(!rt.animating());
@@ -354,32 +328,6 @@ fn quiet_turn_leave_fades_300ms_then_collapses_280ms() {
 }
 
 #[test]
-fn tour_ring_loops_1800ms_and_holds_static_under_reduced_motion() {
-    assert_flash_steps(
-        "tour ring",
-        tour_target_ring(),
-        vec![
-            (0.0, width_is(SIZE.0 * 0.68)),
-            (0.0, border_alpha_is(184)),
-            (1.296, width_is(SIZE.0 * 2.4)),
-            (1.296, border_alpha_is(0)),
-            (1.8, width_is(SIZE.0 * 0.68)),
-            (1.8, border_alpha_is(184)),
-        ],
-    );
-    let mut rt = flash_rt(tour_target_ring());
-    rt.set_reduce_motion(true);
-    rt.frame(0.0);
-    let p = flash_subject(&rt);
-    assert!(near(p.rect.w, SIZE.0 * 1.28), "{}", p.rect.w);
-    assert!((i32::from(p.border_color.a) - 184).abs() <= 2);
-    assert!(!rt.animating());
-    for _ in 0..5 {
-        assert!(!rt.frame(0.2));
-    }
-}
-
-#[test]
 fn browser_glow_breathes_2400ms_between_055_and_1() {
     assert_flash_steps(
         "browser glow",
@@ -396,74 +344,6 @@ fn browser_glow_breathes_2400ms_between_055_and_1() {
     rt.frame(0.0);
     assert_eq!(flash_subject(&rt).border_color.a, 255);
     assert!(!rt.animating());
-}
-
-#[test]
-fn feature_wall_marquee_loops_36s_shifting_half_its_width() {
-    assert_flash_steps(
-        "feature marquee",
-        feature_marquee(),
-        vec![
-            (0.0, on_border(|p| near(p.rect.x, BASE.0))),
-            (18.0, on_border(|p| near(p.rect.x, BASE.0 - SIZE.0 * 0.25))),
-            (36.0, on_border(|p| near(p.rect.x, BASE.0))),
-        ],
-    );
-}
-
-#[test]
-fn feature_wall_click_ring_msg_pop_meta_pulse_and_child_card_step() {
-    assert_flash_steps(
-        "feature click ring",
-        feature_click_ring(),
-        vec![
-            (0.0, width_is(SIZE.0 * 0.4)),
-            (0.0, border_alpha_is(230)),
-            (0.46, width_is(SIZE.0 * 1.4)),
-            (0.46, border_alpha_is(0)),
-        ],
-    );
-    let foreground = Color::rgb(250, 242, 232);
-    assert_flash_steps(
-        "feature msg pop",
-        feature_msg_pop(foreground),
-        vec![
-            (
-                0.0,
-                on_border(|p| {
-                    p.border_color.r == 180 && p.border_color.g == 83 && p.border_color.b == 9
-                }),
-            ),
-            (
-                0.77,
-                on_border(|p| p.border_color.r == 180 && p.border_color.g == 83),
-            ),
-            (
-                1.1,
-                on_border(move |p| {
-                    p.border_color.r == foreground.r && p.border_color.b == foreground.b
-                }),
-            ),
-        ],
-    );
-    assert_flash_steps(
-        "feature meta pulse",
-        feature_meta_pulse(),
-        vec![
-            (
-                0.0,
-                on_border(|p| p.border_color.r == 220 && near(p.rect.w, SIZE.0)),
-            ),
-            (
-                0.22,
-                on_border(|p| p.border_color.g == 163 && near(p.rect.w, SIZE.0 * 1.08)),
-            ),
-            (
-                1.1,
-                on_border(|p| p.border_color.g == 163 && near(p.rect.w, SIZE.0)),
-            ),
-        ],
-    );
 }
 
 #[test]
@@ -484,81 +364,4 @@ fn tab_entry_caret_blinks_850ms_step_end_and_stays_visible_when_reduced() {
     rt.frame(0.0);
     assert_eq!(flash_subject(&rt).border_color.a, 255);
     assert!(!rt.animating());
-}
-
-#[test]
-fn feature_child_card_enters_in_the_view_and_then_the_window_idles() {
-    let dir = super::super::temp_dir("child-enter");
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    assert!(state.apply_scene("feature-wall"));
-    let mut rt = Runtime::new(state, crate::view::view, (1512.0, 982.0), Env::default());
-    rt.frame(0.0);
-    rt.state_mut_clean()
-        .feature_wall_select(crate::state::FeatureStep::Agents);
-    rt.mark_dirty();
-    rt.frame(1.0 / 60.0);
-    // The agents step adds the child card: 260 ms ease-out, opacity 0 and translateY(4px).
-    let sample = |rt: &Runtime<State>| -> (f32, u8) {
-        let range = rt
-            .scene()
-            .enters
-            .iter()
-            .find(|r| {
-                rt.scene()
-                    .texts
-                    .get(r.texts.start as usize)
-                    .is_some_and(|t| t.rect.y > 450.0 && t.rect.h == 20.0)
-            })
-            .expect("the child card enter");
-        let text = rt
-            .scene()
-            .texts
-            .get(range.texts.start as usize)
-            .expect("child card text");
-        (text.rect.y, text.color.a)
-    };
-    let (y0, a0) = sample(&rt);
-    assert_eq!(a0, 0, "child card starts transparent");
-    rt.frame(0.13);
-    let (y1, a1) = sample(&rt);
-    assert!((150..=230).contains(&a1), "half-way alpha {a1}");
-    assert!(y1 < y0 && y1 > y0 - 4.0, "half-way slide {y0} -> {y1}");
-    rt.frame(0.14);
-    let (y2, a2) = sample(&rt);
-    assert_eq!(a2, 255);
-    assert!((y2 - (y0 - 4.0)).abs() <= 0.6, "{y2} vs {}", y0 - 4.0);
-    rt.frame(0.1);
-    assert_eq!(sample(&rt), (y2, a2), "settled after 260 ms");
-}
-
-#[test]
-fn repeating_overlays_return_to_idle_after_closing() {
-    for scene in ["tour", "motion-feature-agents"] {
-        let dir = super::super::temp_dir(scene);
-        let mut state = State::new_with_data_dir(dir.to_path_buf());
-        assert!(state.apply_scene(scene));
-        let mut rt = Runtime::new(state, crate::view::view, (1512.0, 982.0), Env::default());
-        rt.frame(0.0);
-        assert!(
-            rt.animating(),
-            "{scene}: the repeating loop runs while open"
-        );
-        if scene == "tour" {
-            rt.state_mut_clean().tour_skip();
-        } else {
-            rt.state_mut_clean().close_feature_wall();
-        }
-        rt.mark_dirty();
-        for _ in 0..45 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert!(!rt.animating(), "{scene}: idle after closing");
-        let revision = rt.scene_revision();
-        let repaints = (0..60).filter(|_| rt.frame(1.0 / 60.0)).count();
-        assert!(
-            repaints <= 3,
-            "{scene}: {repaints} repaints in one idle second"
-        );
-        assert_eq!(rt.scene_revision() - revision, repaints as u64);
-    }
 }

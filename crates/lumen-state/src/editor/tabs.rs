@@ -678,7 +678,7 @@ impl State {
             }
         }
         if !self.editor_in_centre() {
-            self.inspector_open = true;
+            self.reveal_inspector();
         }
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
@@ -1088,7 +1088,7 @@ impl State {
         self.tools.tabs.active = index;
         self.restore_buffer_into_active(index);
         if !self.editor_in_centre() {
-            self.inspector_open = true;
+            self.reveal_inspector();
         }
         self.set_focus(FocusArea::Viewer);
         self.show_editor_centre(&path);

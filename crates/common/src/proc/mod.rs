@@ -1,17 +1,22 @@
 //! Bounded child-process helpers: capped pipe reads, process-group spawn,
 //! deadline waits and tree kill.
 
+mod shell_env;
 mod tree;
 
+pub use shell_env::{
+    IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
+    probe_shell_env, shell_environment,
+};
 #[cfg(unix)]
 pub use tree::kill_groups;
 pub use tree::kill_process_tree;
 
 use std::ffi::OsStr;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::sync::mpsc;
+use std::sync::{PoisonError, RwLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -57,7 +62,7 @@ pub fn home_dir() -> Option<PathBuf> {
 /// `sh` script named `claude` beside `claude.cmd`.
 #[must_use]
 pub fn executable_names(program: &str, windows: bool) -> Vec<String> {
-    let has_extension = std::path::Path::new(program)
+    let has_extension = Path::new(program)
         .extension()
         .and_then(OsStr::to_str)
         .is_some_and(|ext| {
@@ -235,6 +240,29 @@ pub struct CaptureLimits {
     pub grace: Duration,
     /// How long to wait for a reader thread after the tree was killed.
     pub timeout_grace: Duration,
+}
+
+type CwdEnv = Box<dyn Fn(&Path) -> Vec<(String, String)> + Send + Sync>;
+
+static CWD_ENV: RwLock<Option<CwdEnv>> = RwLock::new(None);
+
+/// Install the variables agent processes get for their working directory (the app does this at
+/// startup: the worktree's port block and the project variables). Replaces an earlier source.
+pub fn install_cwd_env(source: impl Fn(&Path) -> Vec<(String, String)> + Send + Sync + 'static) {
+    *CWD_ENV.write().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(source));
+}
+
+/// Add the installed variables for `command`'s working directory; nothing without one. Call it
+/// after any `env_clear`.
+pub fn apply_cwd_env(command: &mut Command) {
+    let source = CWD_ENV.read().unwrap_or_else(PoisonError::into_inner);
+    let Some(source) = source.as_ref() else {
+        return;
+    };
+    let Some(dir) = command.get_current_dir().map(Path::to_path_buf) else {
+        return;
+    };
+    command.envs(source(&dir));
 }
 
 /// Result of [`capture`].
@@ -476,5 +504,36 @@ mod tests {
         kill_tree(&mut child);
         let _ = child.wait();
         assert_all_die(&pids);
+    }
+}
+
+#[cfg(test)]
+mod cwd_env_tests {
+    use super::*;
+
+    #[test]
+    fn installed_variables_follow_the_working_directory() {
+        let marked = std::env::temp_dir().join("lumen-cwd-env-marker");
+        let wanted = marked.clone();
+        install_cwd_env(move |dir| {
+            if dir == wanted {
+                vec![("LUMEN_PORT".to_owned(), "20010".to_owned())]
+            } else {
+                Vec::new()
+            }
+        });
+        let value = |command: &Command| {
+            command
+                .get_envs()
+                .find(|(name, _)| *name == "LUMEN_PORT")
+                .and_then(|(_, value)| value.map(OsStr::to_owned))
+        };
+        let mut inside = Command::new("agent");
+        inside.current_dir(&marked).env_clear();
+        apply_cwd_env(&mut inside);
+        assert_eq!(value(&inside), Some("20010".into()));
+        let mut elsewhere = Command::new("agent");
+        apply_cwd_env(&mut elsewhere);
+        assert_eq!(value(&elsewhere), None);
     }
 }

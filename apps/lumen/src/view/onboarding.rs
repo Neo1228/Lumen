@@ -95,6 +95,9 @@ fn flush_ghost_button(
 
 /// The onboarding card overlay, when the first-run flow is open.
 pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if state.onboarding_away() {
+        return Some(return_pill(state, width));
+    }
     if !state.onboarding_visible() {
         return None;
     }
@@ -272,11 +275,52 @@ fn status_label(status: ConnectionStatus) -> (String, Color) {
     }
 }
 
+/// The way back to the card while a sign-in terminal or the key form is in front.
+fn return_pill(state: &State, width: f32) -> El {
+    let label = tr("sidebar_home.onboarding.back_to_setup");
+    let button_w = card_button_width(&label, 20.0);
+    row()
+        .key("onboarding.away")
+        .size(Size::Fixed(button_w), Size::Fixed(32.0))
+        .fill(t().popover)
+        .radius(RADIUS_MD)
+        .child(card_button_with(
+            state,
+            "onboarding.return",
+            &label,
+            ButtonVariant::Primary,
+            true,
+            Some(AppIcon::ChevronLeft),
+            None,
+            |s: &mut State| s.onboarding_return(),
+        ))
+        .absolute(((width - button_w) / 2.0).round().max(8.0), 44.0)
+}
+
 fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
     let key = format!("onboarding.connect.{}", connection.provider);
     let (status, color) = status_label(connection.status);
-    let text_w = width - 20.0;
     let selected = connection.selected && connection.status.usable();
+    // The next step for a row that is not ready sits beside it: Install, Sign in or Add key.
+    let fix = connection.status.fix();
+    let button = fix.map(|fix| {
+        let label = tr(fix.label_id());
+        let provider = connection.provider.clone();
+        card_button_with(
+            state,
+            &format!("onboarding.fix.{}", connection.provider),
+            &label,
+            ButtonVariant::Outline,
+            true,
+            None,
+            None,
+            move |s: &mut State| s.apply_provider_fix(&provider, fix),
+        )
+        .label(format!("{label}: {}", connection.label)) // i18n-ignore
+    });
+    let button_w = fix.map_or(0.0, |fix| card_button_width(&tr(fix.label_id()), 0.0) + 6.0);
+    let width = width - button_w;
+    let text_w = width - 20.0;
     let content = row()
         .size(Size::Fixed(width), Size::Fixed(TILE_H))
         .border(if selected { t().ring } else { divider() }, 1.0)
@@ -308,20 +352,30 @@ fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
                 )),
         );
     let name = format!("{}, {status}", connection.label); // i18n-ignore
-    if !connection.status.usable() {
-        return content.key(key).role("text").label(name);
-    }
-    let fill = if state.input().hovered == Some(key.as_str()) {
-        fg_u8(ALPHA_HOVER)
+    let main = if connection.status.usable() {
+        let fill = if state.input().hovered == Some(key.as_str()) {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        };
+        let provider = connection.provider;
+        crate::view::widgets::press::Pressable::new(key, name)
+            .rest(fill)
+            .build(content.pressed(selected), move |s: &mut State| {
+                s.connect_provider(&provider)
+            })
     } else {
-        Color::TRANSPARENT
+        content.key(key).role("text").label(name)
     };
-    let provider = connection.provider;
-    crate::view::widgets::press::Pressable::new(key, name)
-        .rest(fill)
-        .build(content.pressed(selected), move |s: &mut State| {
-            s.connect_provider(&provider)
-        })
+    match button {
+        Some(button) => row()
+            .size(Size::Fixed(width + button_w), Size::Fixed(TILE_H))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(main)
+            .child(button),
+        None => main,
+    }
 }
 
 /// Step one: what was found on this machine, to pick from, and how to add the rest.

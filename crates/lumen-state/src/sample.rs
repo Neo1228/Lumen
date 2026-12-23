@@ -29,18 +29,24 @@ pub(super) fn seed_sample_data() -> (Vec<Session>, u64, f64) {
             msg.thought_secs = Some(4);
             msg.tools = vec![
                 ToolNote {
+                    id: String::new(),
+                    parent: String::new(),
                     name: "read_file".into(),
                     detail: "src/stream.ts".into(),
                     status: "done".into(),
                     result: String::new(),
                 },
                 ToolNote {
+                    id: String::new(),
+                    parent: String::new(),
                     name: "read_file".into(),
                     detail: "src/backoff.ts".into(),
                     status: "done".into(),
                     result: String::new(),
                 },
                 ToolNote {
+                    id: String::new(),
+                    parent: String::new(),
                     name: "search".into(),
                     detail: "session.updated".into(),
                     status: "done".into(),

@@ -8,10 +8,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::{
     HEADER_CHIP_GAP_PX, HEADER_CHIP_H_PX, HEADER_CHIP_HOVER_ALPHA, HEADER_CHIP_ICON_PX,
-    HEADER_COMPACT_BELOW_PX, HEADER_CONTROLS_INSET_PX, HEADER_GAP_PX,
-    HEADER_INSPECTOR_TOGGLE_BELOW_PX, HEADER_PAD_LEFT_PX, HEADER_TRAFFIC_INSET_PX,
-    INBOX_CHIP_CHROME_PX, INBOX_CHIP_MIN_W_PX, INSPECTOR_CHIP_CHROME_PX, INSPECTOR_CHIP_MIN_W_PX,
-    SIDEBAR_TOGGLE_H_PX, SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
+    HEADER_COMPACT_BELOW_PX, HEADER_CONTROLS_INSET_PX, HEADER_GAP_PX, HEADER_PAD_LEFT_PX,
+    HEADER_TRAFFIC_INSET_PX, INBOX_CHIP_CHROME_PX, INBOX_CHIP_MIN_W_PX, INSPECTOR_CHIP_CHROME_PX,
+    INSPECTOR_CHIP_MIN_W_PX, SIDEBAR_TOGGLE_H_PX, SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
 };
 use crate::view::shell::session_tabs::session_tabs;
 use crate::view::text::{format_tokens, text_width_px};
@@ -23,10 +22,8 @@ use crate::view::widgets::{fixed_label, is_hovered};
 
 pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> El {
     let compact = main_w < HEADER_COMPACT_BELOW_PX;
-    let inspector_visible = state.layout_widths().inspector > 0.0;
-    // The toggle stays while the panel is closed (it only needs room to open): defect 24.
-    let show_inspector_toggle =
-        inspector_visible || state.panels().viewport.0 >= HEADER_INSPECTOR_TOGGLE_BELOW_PX;
+    let widths = state.layout_widths();
+    let inspector_visible = widths.inspector > 0.0 && !widths.inspector_overlay;
     let controls_inset = if cfg!(not(target_os = "macos")) && !inspector_visible {
         HEADER_CONTROLS_INSET_PX
     } else {
@@ -34,7 +31,10 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     };
     let tokens_text = format_tokens(state.total_tokens());
     let cost = format!("${:.2}", state.total_cost());
-    let cost_text = format!("{tokens_text} · {cost}");
+    let cost_text = tr_args(
+        "shell_ux.header.session",
+        &[("usage", Arg::Str(&format!("{tokens_text} · {cost}")))],
+    );
     let unread = state.unread_count();
     let inbox_label = if unread > 0 {
         tr_args("shell.header.inbox_n", &[("n", Arg::Usize(unread))])
@@ -44,13 +44,10 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     let inbox_w = (text_width_px(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX)
         .max(INBOX_CHIP_MIN_W_PX)
         .ceil();
-    let inspector_w = if show_inspector_toggle {
-        (text_width_px(&tr("shell.header.inspector"), FS_SMALL, false) + INSPECTOR_CHIP_CHROME_PX)
-            .max(INSPECTOR_CHIP_MIN_W_PX)
-            .ceil()
-    } else {
-        0.0
-    };
+    let inspector_w = (text_width_px(&tr("shell.header.inspector"), FS_SMALL, false)
+        + INSPECTOR_CHIP_CHROME_PX)
+        .max(INSPECTOR_CHIP_MIN_W_PX)
+        .ceil();
     let pad_left = if cfg!(target_os = "macos") && !state.panels().sidebar_open {
         HEADER_TRAFFIC_INSET_PX
     } else {
@@ -69,11 +66,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     } else {
         (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
-    let fixed_children = 1
-        + usize::from(show_sidebar_toggle)
-        + usize::from(meter)
-        + 1
-        + usize::from(show_inspector_toggle);
+    let fixed_children = 1 + usize::from(show_sidebar_toggle) + usize::from(meter) + 2;
     let gaps_w = fixed_children.saturating_sub(1) as f32 * HEADER_GAP_PX;
     let tabs_w = (main_w
         - pad_left
@@ -127,7 +120,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         bar = bar.child(fixed_label(&cost_text, FS_SMALL, muted(), LINE_H_SMALL));
     }
     let inbox_active = state.panels().center_tab == CenterTab::Inbox;
-    let panel_active = inspector_visible && state.panels().inspector_open;
+    let panel_active = state.inspector_shown() && state.panels().inspector_open;
     bar = bar.child(
         header_chip(
             state,
@@ -147,23 +140,21 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         )
         .on_press(|s: &mut State| s.toggle_inbox()),
     );
-    if show_inspector_toggle {
-        bar = bar.child(
-            header_chip(
-                state,
-                HeaderChip {
-                    key: "inspector.header.toggle",
-                    aria: tr("shell.header.toggle_inspector"),
-                    label: &tr("shell.header.inspector"),
-                    icon: AppIcon::PanelRight,
-                    width: inspector_w,
-                    active: panel_active,
-                    strong: panel_active,
-                },
-            )
-            .on_press(|s: &mut State| s.toggle_inspector()),
-        );
-    }
+    bar = bar.child(
+        header_chip(
+            state,
+            HeaderChip {
+                key: "inspector.header.toggle",
+                aria: tr("shell.header.toggle_inspector"),
+                label: &tr("shell.header.inspector"),
+                icon: AppIcon::PanelRight,
+                width: inspector_w,
+                active: panel_active,
+                strong: panel_active,
+            },
+        )
+        .on_press(|s: &mut State| s.toggle_inspector()),
+    );
     bar
 }
 

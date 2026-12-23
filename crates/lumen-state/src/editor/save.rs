@@ -181,6 +181,7 @@ impl State {
         } else {
             editor.save(&self.cwd)
         };
+        let editor_path = editor.path.clone();
         match result {
             Ok(()) => {
                 if let Some(viewer) = self.viewer.as_mut() {
@@ -199,6 +200,8 @@ impl State {
                 ));
                 // Saving keeps editing: the buffer, caret and undo history stay.
                 self.notify_lsp_saved();
+                let saved = editor_path;
+                self.remote_after_save(&saved);
                 self.save();
                 self.run_after_save();
             }

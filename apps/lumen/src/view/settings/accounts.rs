@@ -9,7 +9,7 @@ use crate::view::settings::fields::{action_button, status_word, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker_desc,
-    settings_info_row, settings_switch_row,
+    settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::{FS_BODY, RADIUS_MD};
@@ -488,10 +488,38 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             )],
         ),
     ));
+    let provider = state.accounts_form_provider();
+    let choices = [
+        ("chat_agents.provider.opengateway", "opengateway"),
+        ("chat_agents.provider.openai", "openai"),
+        ("chat_agents.provider.anthropic", "anthropic"),
+        ("chat_agents.provider.gemini", "gemini"),
+        ("chat_agents.provider.ollama", "ollama"),
+    ]
+    .map(|(label, id)| (label, id, provider == id, id));
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-provider",
+        settings_select_row(
+            state,
+            cols,
+            "chat_agents.accounts.provider",
+            "chat_agents.accounts.provider_desc",
+            &choices,
+            "account-provider",
+            &format!("{kp}settings.accounts.provider."),
+            State::accounts_set_form_provider,
+        ),
+    ));
     out.push(settings_action_row(
         cols,
         "settings.base_url",
-        "settings.opengateway_endpoint_for_this_profile_empty_uses_the_default",
+        if provider == "opengateway" {
+            "settings.opengateway_endpoint_for_this_profile_empty_uses_the_default"
+        } else {
+            "chat_agents.accounts.base_url_desc"
+        },
         vec![text_field(
             state,
             kp,

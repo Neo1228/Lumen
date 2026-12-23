@@ -172,6 +172,9 @@ pub struct PrDialog {
     pub created: Option<String>,
     /// Draft state of the dialog's fields has been generated at least once.
     pub generated: bool,
+    /// An agent is writing the title and description: `None` while the diff is read, then the
+    /// session and message of the turn.
+    pub drafting: Option<Option<(usize, usize)>>,
 }
 
 /// Why a push or pull failed, as far as the text git printed tells.

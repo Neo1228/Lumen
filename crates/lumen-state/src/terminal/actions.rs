@@ -551,6 +551,11 @@ impl State {
                 self.term
                     .recent_images
                     .truncate(super::images::MAX_RECENT_IMAGES);
+                // A remote shell cannot read this computer's path: copy the file there first.
+                if let Some(remote) = self.terminal_remote() {
+                    self.upload_to_remote_terminal(remote, path);
+                    return true;
+                }
                 let typed = format!("{} ", quote_path(&path.to_string_lossy()));
                 self.terminal_send(typed.as_bytes());
                 self.status = StatusMessage::success(crate::i18n::tr(
@@ -638,6 +643,10 @@ impl State {
     pub(crate) fn terminal_drop_path(&mut self, path: &Path) -> bool {
         if !self.terminal_input_active() || self.terminal_exited() {
             return false;
+        }
+        if let Some(remote) = self.terminal_remote() {
+            self.upload_to_remote_terminal(remote, path.to_path_buf());
+            return true;
         }
         let typed = format!("{} ", quote_path(&path.to_string_lossy()));
         self.terminal_send(typed.as_bytes());
@@ -748,7 +757,12 @@ impl State {
             None if new_tab => format!("pane:{}", self.term.group),
             None => self.terminal_pane_key(),
         };
-        let mut env: Vec<(String, String)> = env.to_vec();
+        // The worktree's port block and project variables first: the caller's own win.
+        let mut env: Vec<(String, String)> =
+            lumen_workspace::worktree_env::env_for(&self.data_dir, cwd)
+                .into_iter()
+                .chain(env.iter().cloned())
+                .collect();
         for key in [
             "LUMEN_AGENT_HOOK_PORT",
             "LUMEN_AGENT_HOOK_TOKEN",
@@ -804,6 +818,7 @@ impl State {
         }
         self.term.forget_restored();
         self.term.remote = None;
+        self.term.run_of = None;
         self.terminal_error = None;
         self.term.grid = (rows, cols);
         self.term.dirty = true;

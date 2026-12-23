@@ -39,8 +39,8 @@ pub enum SetupMilestone {
 
 impl SetupMilestone {
     pub const ALL: [Self; 11] = [
-        Self::Notifications,
         Self::DefaultAgent,
+        Self::Notifications,
         Self::Appearance,
         Self::AgentSurface,
         Self::Skills,
@@ -238,9 +238,11 @@ impl State {
         self.nav.setup.checked = None;
     }
 
-    /// The person chose a model: the default-agent step is done.
+    /// The person chose a model that can answer: the default-agent step is done.
     pub(crate) fn setup_note_model_chosen(&mut self) {
-        self.setup_mark(SetupMilestone::DefaultAgent);
+        if self.onboarding_provider_check().ready {
+            self.setup_mark(SetupMilestone::DefaultAgent);
+        }
     }
 
     /// The browser panel opened.
@@ -271,10 +273,19 @@ impl State {
                 let on = prefs.notify_turn || prefs.notify_agent || prefs.notify_approval;
                 (on, String::new())
             }
-            SetupMilestone::DefaultAgent => (
-                self.onboarding_provider_check().ready,
-                format!("{} · {}", self.provider, self.model),
-            ),
+            SetupMilestone::DefaultAgent => {
+                let check = self.onboarding_provider_check();
+                let value = if check.ready {
+                    format!("{} · {}", check.provider, check.model)
+                } else {
+                    // Naming a model beside "Not done yet" reads as if it were in use.
+                    crate::i18n::tr_args(
+                        "sidebar_home.setup.default_agent.not_ready",
+                        &[("model", crate::i18n::Arg::Str(&check.model))],
+                    )
+                };
+                (check.ready, value)
+            }
             SetupMilestone::Appearance => {
                 let prefs = &self.settings_ui.prefs;
                 let chosen = prefs.lang != crate::Lang::System || !prefs.follow_system_theme;
@@ -440,7 +451,14 @@ impl State {
         }
         match milestone.action() {
             SetupAction::OpenNotifications => self.show_settings_pane(SettingsPane::Notifications),
-            SetupAction::ChooseModel => self.set_picker(crate::types::PickerKind::Models),
+            SetupAction::ChooseModel => {
+                if self.onboarding_provider_check().ready {
+                    self.set_picker(crate::types::PickerKind::Models);
+                } else {
+                    // Nothing to choose yet: the first-run card connects a provider.
+                    self.open_onboarding();
+                }
+            }
             SetupAction::OpenAppearance => self.show_settings_pane(SettingsPane::Appearance),
             SetupAction::OpenAgentSurface => self.show_settings_pane(SettingsPane::Agent),
             SetupAction::OpenCodeHosts => self.show_settings_pane(SettingsPane::Integrations),

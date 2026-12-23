@@ -29,6 +29,11 @@ const WIDE_INSPECTOR_MIN: f32 = 220.0;
 /// Hover time before a tooltip shows.
 pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 
+/// Narrowest window that still gives the inspector its own column.
+const INSPECTOR_COLUMN_MIN_W: f32 = 1040.0;
+/// Main pane left visible beside the inspector drawer, so a press there can close it.
+const INSPECTOR_DRAWER_GAP: f32 = 56.0;
+
 impl State {
     /// Height of the window menu bar while shown.
     pub(crate) fn menu_bar_height(&self) -> f32 {
@@ -242,6 +247,7 @@ impl State {
     }
 
     pub fn handle_scroll(&mut self, delta: f32) {
+        self.note_user_input();
         self.scroll_active(delta);
     }
 
@@ -345,6 +351,17 @@ impl State {
         !(over_rail || focus_rail || menu_rail)
     }
 
+    /// Open the inspector: its column, or the drawer when the window is too narrow for one.
+    pub fn reveal_inspector(&mut self) {
+        self.inspector_open = true;
+        self.inspector_peek = true;
+    }
+
+    /// Whether the inspector is on screen, as a column or a drawer.
+    pub fn inspector_shown(&self) -> bool {
+        self.layout_widths().inspector > 0.0
+    }
+
     pub fn layout_widths(&self) -> LayoutWidths {
         let width = self.viewport.0.max(1.0);
         if self.page_fullscreen() {
@@ -367,6 +384,7 @@ impl State {
                 sidebar: 0.0,
                 inspector,
                 main: (width - rail - inspector).max(0.0),
+                inspector_overlay: false,
             };
         }
         let rail = if self.rail_hidden() {
@@ -394,7 +412,7 @@ impl State {
         // Widening is the old viewer's affordance: with files in the centre the inspector keeps
         // its own width.
         let wide = self.inspector_wide && !self.editor_in_centre();
-        let mut inspector = if self.inspector_open && width >= 1040.0 {
+        let mut inspector = if self.inspector_open && width >= INSPECTOR_COLUMN_MIN_W {
             if wide {
                 // Widen: everything the rail, the sidebar and a 320 px chat column leave over.
                 (available_after_rail - WIDE_INSPECTOR_MAIN_MIN).max(WIDE_INSPECTOR_MIN)
@@ -413,11 +431,24 @@ impl State {
             }
         }
         let main = (width - rail - sidebar - inspector).max(0.0);
+        // Below the column breakpoint the panel is a drawer over the main pane, opened on demand.
+        let overlay = width < INSPECTOR_COLUMN_MIN_W && self.inspector_open && self.inspector_peek;
+        if overlay {
+            inspector = self
+                .inspector_width
+                .clamp(220.0, 480.0)
+                .min((width - rail - INSPECTOR_DRAWER_GAP).max(0.0));
+        }
         LayoutWidths {
             rail,
             sidebar,
             inspector,
-            main,
+            main: if overlay {
+                (width - rail - sidebar).max(0.0)
+            } else {
+                main
+            },
+            inspector_overlay: overlay,
         }
     }
 
@@ -569,6 +600,25 @@ impl State {
 #[cfg(test)]
 mod layout_invariants_tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_window_opens_the_inspector_as_a_drawer() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-layout", "drawer").canonical();
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.viewport = (800.0, 600.0);
+        assert!(!state.inspector_shown(), "closed until asked for");
+        let main = state.layout_widths().main;
+        state.toggle_inspector();
+        let widths = state.layout_widths();
+        assert!(widths.inspector_overlay && widths.inspector > 0.0);
+        assert_eq!(widths.main, main, "a drawer takes no width from the chat");
+        state.toggle_inspector();
+        assert!(!state.inspector_shown());
+        state.toggle_source_control();
+        assert!(state.inspector_shown(), "Source Control opens the drawer");
+        state.viewport = (1512.0, 948.0);
+        assert!(!state.layout_widths().inspector_overlay);
+    }
 
     #[test]
     fn narrow_windows_keep_the_centre_pane_minimum_and_sum_to_the_viewport() {

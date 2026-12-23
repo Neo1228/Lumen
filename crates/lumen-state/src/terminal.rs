@@ -157,6 +157,7 @@ impl State {
                 match self.open_configured_shell(rows, cols) {
                     Ok(session) => {
                         self.term.session = Some(session);
+                        self.term.run_of = None;
                         self.term.grid = (rows, cols);
                         self.term.dirty = true;
                     }
@@ -442,6 +443,7 @@ impl State {
         match self.open_configured_shell(rows, cols) {
             Ok(session) => {
                 self.term.session = Some(session);
+                self.term.run_of = None;
                 self.term.forget_restored();
                 self.terminal_error = None;
                 self.term.grid = (rows, cols);
@@ -553,6 +555,7 @@ impl State {
             Ok(session) => {
                 self.stash_into_new_tab();
                 self.term.session = Some(session);
+                self.term.run_of = None;
                 self.term.grid = (rows, cols);
                 self.term.last_save = 0;
                 self.term.dirty = true;
@@ -721,6 +724,7 @@ impl State {
         match started {
             Ok(session) => {
                 self.term.session = Some(session);
+                self.term.run_of = None;
                 self.term.grid = (rows, cols);
                 self.term.dirty = true;
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_restarted"));
@@ -1365,6 +1369,8 @@ pub(crate) struct TerminalTabState {
     last_poll: Option<Instant>,
     /// The agent this tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
+    /// The worktree whose run script this tab's process is.
+    pub(crate) run_of: Option<String>,
 }
 
 /// What the terminal toolbar strip reads for one terminal tab.
@@ -1447,6 +1453,8 @@ pub(crate) struct TerminalState {
     pub(crate) recent_images: Vec<images::TerminalImageChip>,
     /// The agent the active tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
+    /// The worktree whose run script the active tab's process is.
+    pub(crate) run_of: Option<String>,
     pub(crate) mobile_viewport: Option<MobileViewport>,
     /// Desktop grid captured when the first mobile lease began (headless restore has no pane report).
     pub(crate) mobile_previous_grid: Option<(u16, u16)>,
@@ -1490,6 +1498,7 @@ impl Default for TerminalState {
             grid: (0, 0),
             recent_images: Vec::new(),
             agent: None,
+            run_of: None,
             mobile_viewport: None,
             mobile_previous_grid: None,
             font_zoom: None,
@@ -1559,6 +1568,7 @@ impl TerminalState {
             dirty: self.dirty,
             last_poll: None,
             agent: self.agent.take(),
+            run_of: self.run_of.take(),
         }
     }
 
@@ -1573,6 +1583,7 @@ impl TerminalState {
         self.last_save = tab.last_save;
         self.dirty = tab.dirty;
         self.agent = tab.agent;
+        self.run_of = tab.run_of;
     }
 }
 

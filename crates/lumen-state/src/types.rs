@@ -159,6 +159,8 @@ pub struct LayoutWidths {
     pub sidebar: f32,
     pub inspector: f32,
     pub main: f32,
+    /// The inspector floats over the main pane (narrow window) instead of taking a column.
+    pub inspector_overlay: bool,
 }
 
 pub(crate) use lumen_core::workbench::FocusArea;

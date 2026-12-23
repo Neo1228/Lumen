@@ -132,7 +132,7 @@ impl State {
         if self.editor_in_centre() {
             self.show_diff_centre();
         } else {
-            self.inspector_open = true;
+            self.reveal_inspector();
         }
         self.set_focus(FocusArea::Viewer);
         self.reload_conflict();
@@ -328,7 +328,7 @@ impl State {
         if self.editor_in_centre() {
             self.show_diff_centre();
         } else {
-            self.inspector_open = true;
+            self.reveal_inspector();
         }
         self.set_focus(FocusArea::Viewer);
         self.reload_diff();

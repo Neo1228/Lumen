@@ -35,7 +35,7 @@ Vertical scroll requests from assistive technology are not carried out yet; move
 
 ## Dialogs and focus
 
-While an onboarding card, product dialog, picker or context menu covers the workspace, the overlay is the active layer: lower layers are hidden from the accessibility tree, and Tab / Shift+Tab cycle only the dialog's own focusable controls. Opening an overlay saves the focused control and closing it restores that focus to the window. Destructive confirmations start on **Cancel**; the shortcut sheet exposes its search box, category chips and close button to assistive technology, and the feature gallery exposes its rail as a tab list. The tooltip is a description, not a focusable target, so it never takes focus from the control it describes.
+While an onboarding card, product dialog, picker or context menu covers the workspace, the overlay is the active layer: lower layers are hidden from the accessibility tree, and Tab / Shift+Tab cycle only the dialog's own focusable controls. Opening an overlay saves the focused control and closing it restores that focus to the window. Destructive confirmations start on **Cancel**; the shortcut sheet exposes its search box, category chips and close button to assistive technology. The tooltip is a description, not a focusable target, so it never takes focus from the control it describes.
 
 ## Live announcements
 

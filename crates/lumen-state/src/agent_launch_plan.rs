@@ -307,7 +307,7 @@ impl State {
     }
 
     /// Run the agent's sign-in command in a terminal tab, where the user sees and answers it.
-    fn run_agent_sign_in(&mut self, id: &str, argv: &[String]) {
+    pub(crate) fn run_agent_sign_in(&mut self, id: &str, argv: &[String]) {
         let Some((program, rest)) = argv.split_first() else {
             return;
         };

@@ -242,7 +242,12 @@ impl State {
             "reduced" => Some(PR_TTL * 3),
             _ => Some(PR_TTL),
         };
-        self.nav.pr.poll(&roots, self.nav.live, refresh)
+        let changed = self.nav.pr.poll(&roots, self.nav.live, refresh);
+        if changed {
+            let vanished = self.note_workspace_prs();
+            self.check_vanished_prs(vanished);
+        }
+        changed
     }
 
     pub(super) fn prs_pending(&self) -> bool {

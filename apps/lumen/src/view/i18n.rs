@@ -162,7 +162,6 @@ mod tests {
         ("settings/mobile.rs", include_str!("settings/mobile.rs")),
         ("settings/mod.rs", include_str!("settings/mod.rs")),
         ("settings/nav.rs", include_str!("settings/nav.rs")),
-        ("settings/qr.rs", include_str!("settings/qr.rs")),
         ("settings/repo.rs", include_str!("settings/repo.rs")),
         ("settings/rows.rs", include_str!("settings/rows.rs")),
         (

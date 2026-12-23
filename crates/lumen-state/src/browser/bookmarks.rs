@@ -151,7 +151,12 @@ impl State {
     /// Escape in the browser panel closes the innermost layer: the menu, then a library
     /// drawer, then the panel.
     pub fn browser_escape(&mut self) {
-        if self.browser_ui.menu_open {
+        if self.browser_ui.clear_confirm.is_some() {
+            self.browser_cancel_clear();
+        } else if self.browser_ui.design.is_some() {
+            self.browser_design_cancel();
+        } else if self.browser_cancel_pick() {
+        } else if self.browser_ui.menu_open {
             self.browser_close_menu();
         } else if self.browser_ui.overlay != BrowserOverlay::None {
             self.browser_close_overlay();

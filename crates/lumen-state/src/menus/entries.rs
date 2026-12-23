@@ -86,7 +86,7 @@ impl State {
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
                 after_separator(entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet)),
                 entry("Help", MenuAction::OpenHelp),
-                entry("Show tour", MenuAction::ShowTourAgain),
+                entry("Show onboarding", MenuAction::ShowOnboarding),
             ]);
         }
         if key == "rail.more" {
@@ -436,6 +436,7 @@ impl State {
             entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
             !hidden_reason || row.sleeping,
         )];
+        rows.splice(0..0, run_menu_entry(&row));
         if !nested.is_empty() && !row.sleeping {
             rows.push(disabled_unless(
                 entry(
@@ -881,10 +882,17 @@ fn app_menu() -> Vec<MenuEntry> {
 
 /// Flat workspace row index behind a card key (`ws.card.<n>`, `ws.open.<n>`, ...).
 fn workspace_card_index(key: &str) -> Option<usize> {
-    ["ws.card.", "ws.open.", "ws.sleep.", "ws.archive.", "ws.pr."]
-        .iter()
-        .find_map(|prefix| key.strip_prefix(prefix))
-        .and_then(|index| index.parse().ok())
+    [
+        "ws.card.",
+        "ws.open.",
+        "ws.sleep.",
+        "ws.archive.",
+        "ws.pr.",
+        "ws.run.",
+    ]
+    .iter()
+    .find_map(|prefix| key.strip_prefix(prefix))
+    .and_then(|index| index.parse().ok())
 }
 
 /// Chrome elements with no context menu of their own: right-clicking them opens nothing instead
@@ -933,6 +941,21 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             MenuAction::Editor(EditorMenuAction::CommandPalette),
         )),
     ]
+}
+
+/// Run or Stop for a card whose repository has a run script.
+fn run_menu_entry(row: &crate::workspaces::WorkspaceRowView) -> Option<MenuEntry> {
+    let label = if row.running {
+        "review_loop.run.stop"
+    } else {
+        "review_loop.run.start"
+    };
+    row.runnable.then(|| {
+        entry(
+            &crate::i18n::tr(label),
+            MenuAction::ToggleWorkspaceRun(row.path.clone()),
+        )
+    })
 }
 
 /// "Move to Status" submenu rows of the workspace at `path`.

@@ -72,13 +72,16 @@ pub(in crate::view) fn gallery_rows(
         let text = match (&source.trust, &source.error) {
             (_, Some(error)) => tr_args(
                 "plugins.gallery.source_error",
-                &[("name", Arg::Str(&source.name)), ("error", Arg::Str(error))],
+                &[
+                    ("name", Arg::Str(&source.name)),
+                    ("error", Arg::Str(&crate::state::localized_error(error))),
+                ],
             ),
             (Some(trust), None) => tr_args(
                 "a11y_i18n.plural.plugins.gallery.source",
                 &[
                     ("name", Arg::Str(&source.name)),
-                    ("trust", Arg::Str(trust)),
+                    ("trust", Arg::Str(&trust_text(trust))),
                     ("count", Arg::Usize(source.plugins)),
                 ],
             ),
@@ -125,20 +128,31 @@ pub(in crate::view) fn gallery_rows(
                 &[("list", Arg::Str(&entry.capabilities.join(", ")))],
             )
         };
-        rows.push(settings_info_row(
-            "",
+        rows.push(crate::view::settings::fields::muted_line(
             tr_args(
                 "plugins.gallery.meta",
                 &[
                     ("author", Arg::Str(&entry.author)),
                     ("catalog", Arg::Str(&entry.catalog)),
-                    ("trust", Arg::Str(&entry.trust)),
+                    ("trust", Arg::Str(&trust_text(&entry.trust))),
                     ("permissions", Arg::Str(&permissions)),
                 ],
             ),
+            cols.content_w - 40.0,
         ));
     }
     rows
+}
+
+/// How far a catalog is trusted, in words; the signing key's fingerprint means nothing here.
+fn trust_text(trust: &str) -> String {
+    if trust.starts_with("signed") {
+        tr("shell_ux.plugins.signed")
+    } else if trust == "unsigned" {
+        tr("shell_ux.plugins.unsigned")
+    } else {
+        trust.to_owned()
+    }
 }
 
 fn key(kp: &str, id: &str, part: &str) -> String {

@@ -85,6 +85,14 @@ pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<
             out.push(extra.clone());
         }
     }
+    // One sign-in serves every agent.
+    for server in &mut out {
+        if let Some(token) = crate::mcp::bearer_for(server) {
+            server
+                .headers
+                .insert("Authorization".to_owned(), format!("Bearer {token}"));
+        }
+    }
     out
 }
 

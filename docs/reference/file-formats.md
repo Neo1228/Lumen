@@ -52,6 +52,8 @@ Lumen keeps application state under the data directory and project-local configu
 | `tokenizers/<encoding>.tiktoken` | `.tiktoken` lines (`base64(bytes) rank`) | Lazy OpenAI-family tokenizer vocabularies (`cl100k_base`, `o200k_base`), downloaded on demand with pinned SHA-256; absent files fall back to the heuristic |
 | `token_calibration.json` | JSON | Per-family heuristic correction ratios `{ "entries": { Family: { "factor", "observations" } } }` learned from measured provider input tokens |
 | `provider.json` | JSON, mode 0600 | Account profiles and the active provider block when `LUMEN_PROVIDER_CONFIG` is unset |
+| `model-catalog.json` | JSON | Models and commands the CLIs and endpoints reported, reported context windows, and typed model ids; no secrets |
+| `tool-oauth.json` | JSON, mode 0600 | Sign-in tokens of HTTP MCP servers |
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
 | `review-notes/<hash>.json` | JSON | Per-repository diff review notes |
@@ -71,7 +73,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `agent-tools.json` | JSON | Agent tool switches: `browser_use`, `computer_use`, `computer_ask_each_action`, `computer_kill_chord` (0600) |
 | `browser-agent/<hash>.json` | JSON | Per-workspace browser allow-list of origins (`allowed_origins`, 0600) |
 | `computer-kill-switch` | sentinel | While present, computer-use actions are refused |
-| `overlay_state.json` | JSON | Dialog state: What's new and update-detail dismissals, feature gallery marker, workspace-remove confirmation preference |
+| `overlay_state.json` | JSON | Dialog state: What's new and update-detail dismissals, workspace-remove confirmation preference |
 | `pastes/` | Directory | Saved large-paste text files referenced from the composer |
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
@@ -436,11 +438,16 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
   "setupScript": "npm ci",
   "setupTimeoutSeconds": 300,
   "includeGlobs": [".env*", "config/{local,dev}.toml"],
-  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }]
+  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }],
+  "env": { "STAGE": "local" },
+  "runScript": "npm run dev -- --port $LUMEN_PORT",
+  "archiveScript": "docker compose down"
 }
 ```
 
-- Limits: 64 KiB, default base 200 characters, setup script 4,000 characters, timeout 1–3600 seconds (default 300), 64 include globs of 200 characters, 16 sparse presets of 32 paths each.
+- Limits: 64 KiB, default base 200 characters, each script 4,000 characters, timeout 1–3600 seconds (default 300), 64 include globs of 200 characters, 16 sparse presets of 32 paths each, 64 variables of 4,000 characters.
+- `env`, `runScript` and `archiveScript` apply only while the file is trusted. Variable names are shell identifiers and must not start with `LUMEN_`. See [Project variables and ports](../guide/workspaces-worktrees.md#project-variables-and-ports).
+- The data folder also holds `project-env.json` (private project variables, owner-only) and `port-blocks.json` (each worktree's first port).
 - Sparse paths are relative, must not start with `-`, must not contain whitespace or control characters, and must not contain `..` or `.git`.
 - `setupScript` runs only after the file is trusted for its current bytes. Grants live in `<data dir>/repo-trust.json` keyed by the canonical repository root and SHA-256 of the file contents; edits withdraw trust. Manage with **Settings → Repository** or `lumen worktree trust --repo PATH [--untrust]`.
 - Include globs copy matching repository files into each new worktree beside `.worktreeinclude` entries; symlinks, `.git`, `target` and `node_modules` are skipped and existing files are kept.

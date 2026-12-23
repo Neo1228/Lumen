@@ -964,7 +964,7 @@ fn terminal_content(
             }
             None => {
                 let text = fit_text(
-                    &tr("terminal.not_started"),
+                    &tr("shell_ux.terminal.not_started"),
                     FS_SMALL,
                     (card_w - 52.0).max(80.0),
                     false,
@@ -999,11 +999,11 @@ fn terminal_content(
                         .child(
                             small_button(
                                 state,
-                                &tr("terminal.restart"),
+                                &tr("shell_ux.terminal.start"),
                                 &format!("{key_prefix}terminal.start"),
                                 84.0,
                             )
-                            .label(tr("terminal.restart_aria"))
+                            .label(tr("shell_ux.terminal.start"))
                             .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
                             .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
                             .on_press(|s: &mut State| s.terminal_restart()),

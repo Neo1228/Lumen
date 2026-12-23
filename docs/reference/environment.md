@@ -28,6 +28,9 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `LUMEN_ANTHROPIC_BASE_URL` | Anthropic Messages API base URL override |
 | `GEMINI_API_KEY`, `GEMINI_API_KEYS` | Gemini generateContent API key or comma/semicolon/newline-separated pool |
 | `LUMEN_GEMINI_BASE_URL` | Gemini generateContent API base URL override |
+| `OPENAI_API_KEY`, `OPENAI_API_KEYS` | OpenAI-compatible chat (and dictation) keys; not sent to a base URL set in the provider file, which uses the file's keys |
+| `LUMEN_OPENAI_BASE_URL`, `OPENAI_BASE_URL` | OpenAI-compatible base URL (default `https://api.openai.com/v1`) |
+| `OLLAMA_HOST` | Ollama server, in the forms the Ollama CLI takes (`host`, `host:port` or a URL) |
 | `LUMEN_MODELS_FILE` | Explicit `models.yml` path |
 | `LUMEN_PROVIDER_RETRY_BASE_MS` | Retry backoff base in milliseconds (default 150) |
 | `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 50) |

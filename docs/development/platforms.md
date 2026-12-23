@@ -67,7 +67,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 
 ### URL scheme and file open
 
-`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
+`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as Apple events, which the framework receives through `fmv-macos-events` (see the packaging guide); winit 0.30 exposes no open-URL event. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
 
 ### Shell and PTY
 

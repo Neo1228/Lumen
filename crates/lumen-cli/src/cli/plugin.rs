@@ -42,18 +42,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             "usage: lumen plugin <new|validate|pack|install|list|inspect|trust|untrust|enable|disable|update|uninstall|audit|logs|catalog|schema|api> [options]",
         ));
     };
-    let sub = match raw_sub {
-        "check" => "validate",
-        "open" | "shot" | "restart" | "system" | "dev" => {
-            return Err(CliError::coded(
-                "unavailable",
-                format!(
-                    "plugin {raw_sub} needs the Lumen desktop app or an unsupported host action"
-                ),
-            ));
-        }
-        other => other,
-    };
+    let sub = raw_sub;
     let mut full = vec!["plugin".to_owned()];
     full.extend(args.iter().cloned());
     let Some((command, used)) = spec::find(&full) else {

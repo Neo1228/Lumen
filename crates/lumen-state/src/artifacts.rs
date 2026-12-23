@@ -631,140 +631,7 @@ impl State {
 }
 
 /// Scene: artifacts from edit tool events with a workspace file preview.
-impl State {
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one scene fixture / exhaustive menu router and fixture data"
-    )]
-    pub(crate) fn scene_artifacts(&mut self) {
-        use crate::model::{Msg, Session, ToolNote};
-        static SCENE_ARTIFACTS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _scene_guard = SCENE_ARTIFACTS_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _file_guard = lumen_core::fsutil::FileLock::acquire(
-            &std::env::temp_dir().join("lumen-scene-artifacts.lock"),
-            std::time::Duration::from_secs(30),
-        );
-        // Never write fixtures into a source checkout: when the working directory
-        // sits inside a git worktree (tests, tooling), use a stable temp folder.
-        let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
-        let root = if inside_checkout {
-            std::env::temp_dir().join("lumen-scene-workspace")
-        } else {
-            self.cwd.join("scene-workspace")
-        };
-        let files: [(&str, &str); 3] = [
-            (
-                "src/pipeline.rs",
-                "pub fn run(input: &str) -> usize {\n    input.lines().filter(|line| !line.trim().is_empty()).count()\n}\n",
-            ),
-            (
-                "docs/notes.md",
-                "# Pipeline notes\n\n- Input is split per line.\n- Empty lines are skipped.\n",
-            ),
-            (
-                "README.md",
-                "# Atlas\n\nPipeline utilities for the workspace.\n",
-            ),
-        ];
-        for (relative, body) in files {
-            let path = root.join(relative);
-            if let Some(parent) = path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::write(&path, body);
-        }
-        let workspace = root.display().to_string();
-        let mut sessions = Vec::new();
-        let rows = [
-            (
-                "s1",
-                "Stream reconnect fix",
-                "write_file src/pipeline.rs (142 bytes)",
-                "replace_in_file docs/notes.md",
-            ),
-            (
-                "s2",
-                "Release checklist",
-                "write_file README.md (48 bytes)",
-                "write_file docs/notes.md (76 bytes)",
-            ),
-        ];
-        for (index, (id, title, first, second)) in rows.into_iter().enumerate() {
-            let mut msg = Msg::assistant("Edited the workspace files.");
-            msg.tools.push(ToolNote {
-                name: "write_file".to_owned(),
-                detail: first.to_owned(),
-                status: "done".to_owned(),
-                result: String::new(),
-            });
-            msg.tools.push(ToolNote {
-                name: if second.starts_with("replace_in_file") {
-                    "replace_in_file".to_owned()
-                } else {
-                    "write_file".to_owned()
-                },
-                detail: second.to_owned(),
-                status: "done".to_owned(),
-                result: String::new(),
-            });
-            let mut read = Msg::assistant("Read the file first.");
-            read.tools.push(ToolNote {
-                name: "read_file".to_owned(),
-                detail: "read_file src/pipeline.rs".to_owned(),
-                status: "done".to_owned(),
-                result: String::new(),
-            });
-            sessions.push(Session {
-                id: id.to_owned(),
-                parent_id: None,
-                title: title.to_owned(),
-                badge: if index == 0 {
-                    "A".to_owned()
-                } else {
-                    "B".to_owned()
-                },
-                badge_color: index as u8,
-                messages: vec![Msg::user("Update the pipeline files."), read, msg],
-                updated: 1_797_680_049 - index as u64 * 3_600,
-                unread: false,
-            });
-        }
-        self.sessions = sessions;
-        self.active = 0;
-        self.counter = self.sessions.len() as u64;
-        let entries: Vec<crate::stats::UsageEntry> = ["s1", "s2"]
-            .iter()
-            .enumerate()
-            .map(|(index, id)| crate::stats::UsageEntry {
-                ts: 1_797_680_049 - index as u64 * 3_600,
-                session_id: (*id).to_owned(),
-                workspace: workspace.clone(),
-                provider: "opengateway".to_owned(),
-                model: "deepseek/deepseek-v4.1-flash-eco".to_owned(),
-                input_tokens: 12_000,
-                output_tokens: 2_000,
-                cached_tokens: 3_000,
-                cost_usd: 0.031,
-            })
-            .collect();
-        let mut text = String::new();
-        for entry in &entries {
-            if let Ok(line) = serde_json::to_string(entry) {
-                text.push_str(&line);
-                text.push('\n');
-            }
-        }
-        let _ = lumen_core::fsutil::write_private(&crate::stats::usage_path(&self.data_dir), text);
-        self.pages.stats.entries = entries;
-        self.pages.stats.loaded = true;
-        self.cwd = root;
-        self.artifacts_refresh();
-        self.route_to_page(crate::pages::PageKind::Artifacts);
-        self.artifacts_select(0);
-    }
-}
+impl State {}
 
 #[cfg(test)]
 mod tests {
@@ -772,6 +639,8 @@ mod tests {
 
     fn note(name: &str, detail: &str, status: &str) -> ToolNote {
         ToolNote {
+            id: String::new(),
+            parent: String::new(),
             name: name.into(),
             detail: detail.into(),
             status: status.into(),

@@ -12,6 +12,7 @@ pub(super) mod messages;
 pub(super) mod metrics;
 pub(super) mod rollup;
 pub(super) mod select;
+pub(super) mod subagents;
 pub(super) mod table;
 pub(super) mod tool_card;
 pub(super) mod tools;

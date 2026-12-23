@@ -154,6 +154,21 @@ mod tests {
     }
 
     #[test]
+    fn providers_are_stored_under_the_names_the_companion_verifies() {
+        for provider in WebhookProvider::ALL {
+            assert_eq!(
+                serde_json::to_value(provider).ok(),
+                Some(json!(provider.slug()))
+            );
+        }
+        // Written by earlier builds.
+        assert_eq!(
+            serde_json::from_value::<WebhookProvider>(json!("git_hub")).ok(),
+            Some(WebhookProvider::GitHub)
+        );
+    }
+
+    #[test]
     fn acceptance_checks_provider_event_and_enabled() {
         let event = event(WebhookProvider::Linear, "Issue");
         let mut hook = WebhookConfig {

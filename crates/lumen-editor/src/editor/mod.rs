@@ -352,6 +352,28 @@ fn byte_for_column(line: &str, column: usize) -> usize {
         .map_or(line.len(), |(index, _)| index)
 }
 
+/// Directories outside the workspace whose files the editor may also open: the application's
+/// local copies of remote files.
+static EXTERNAL_ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Let the editor open and save files below `root` (a canonical path). Their paths stay
+/// absolute.
+pub fn allow_external_root(root: &Path) {
+    if let Ok(mut roots) = EXTERNAL_ROOTS.lock()
+        && !roots.iter().any(|known| known == root)
+    {
+        roots.push(root.to_path_buf());
+    }
+}
+
+/// Is canonical `path` below a directory given to [`allow_external_root`]?
+#[must_use]
+pub fn in_external_root(path: &Path) -> bool {
+    EXTERNAL_ROOTS
+        .lock()
+        .is_ok_and(|roots| roots.iter().any(|root| path.starts_with(root)))
+}
+
 fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
     if path.is_empty() {
         return Err("path is empty".to_owned());
@@ -399,6 +421,11 @@ fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
     };
 
     if !resolved.starts_with(&root) {
+        // A mirrored remote file keeps its absolute path as the buffer's name.
+        if raw.is_absolute() && in_external_root(&resolved) {
+            let stored = resolved.display().to_string();
+            return Ok((resolved, stored));
+        }
         return Err("path outside cwd rejected".to_owned());
     }
     let relative = resolved

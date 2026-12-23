@@ -36,7 +36,6 @@ SidebarHome	apps/lumen/src/view/overlays.rs
 SidebarHome	apps/lumen/src/view/overlay_dialogs.rs
 SidebarHome	apps/lumen/src/view/overlay_dialogs/*
 SidebarHome	apps/lumen/src/view/onboarding.rs
-SidebarHome	apps/lumen/src/view/tour.rs
 SidebarHome	apps/lumen/src/view/dialog_scroll.rs
 SidebarHome	apps/lumen/src/view/toasts.rs
 SidebarHome	apps/lumen/src/view/dashboard.rs
@@ -69,7 +68,6 @@ SidebarHome	crates/lumen-state/src/app_menu_native.rs
 SidebarHome	crates/lumen-state/src/overlay_dialogs.rs
 SidebarHome	crates/lumen-state/src/onboarding.rs
 SidebarHome	crates/lumen-state/src/connections.rs
-SidebarHome	crates/lumen-state/src/tour.rs
 SidebarHome	crates/lumen-state/src/dashboard.rs
 SidebarHome	crates/lumen-state/src/inbox.rs
 SidebarHome	crates/lumen-state/src/workspaces/*
@@ -159,6 +157,7 @@ ChatAgents	apps/lumen/src/view/tests/inline.rs
 ChatAgents	apps/lumen/src/view/tests/table.rs
 ChatAgents	apps/lumen/src/view/tests/transcript/*
 ChatAgents	crates/lumen-state/src/agent_backend.rs
+ChatAgents	crates/lumen-state/src/agent_handoff.rs
 ChatAgents	crates/lumen-state/src/agent_hibernate.rs
 ChatAgents	crates/lumen-state/src/agent_history.rs
 ChatAgents	crates/lumen-state/src/agent_keys.rs
@@ -477,6 +476,8 @@ Git	crates/lumen-integrations/src/forge/*
 Git	crates/lumen-core/src/git.rs
 Git	crates/lumen-core/src/branch.rs
 Git	crates/lumen-workspace/src/worktree.rs
+Git	crates/lumen-workspace/src/worktree_env.rs
+Git	crates/lumen-workspace/src/worktree_overlap.rs
 Git	crates/lumen-workspace/src/worktree_scan.rs
 Git	crates/lumen-workspace/src/worktree_sources.rs
 Git	crates/lumen-workspace/src/repo_config.rs
@@ -927,3 +928,13 @@ ErrorL10n	crates/lumen-state/src/error_text/*
 ErrorL10n	crates/lumen-state/src/i18n/parts/errors.rs
 StateFix	crates/lumen-state/src/i18n/parts/state_fix.rs
 StateFix	crates/lumen-state/src/tests/state_fix.rs
+# ---- DocsSite
+DocsSite	website/*
+TerminalBrowser	apps/lumen/src/view/browser_design.rs
+PlatformCli	crates/lumen-state/src/remote_prompt.rs
+ChatAgents	crates/lumen-state/src/model_catalog.rs
+ChatAgents	crates/lumen-state/src/subagents.rs
+ChatAgents	crates/lumen-state/src/tests/agent_reach.rs
+SettingsA	crates/lumen-state/src/settings/mcp_auth.rs
+PlatformCli	crates/lumen-state/src/tests/phone.rs
+SidebarHome	crates/lumen-state/src/spend_limit.rs

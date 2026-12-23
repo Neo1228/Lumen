@@ -137,6 +137,7 @@ impl State {
             "palette.quickOpen" => self.handle_key(KeyInput::QuickOpen),
             "palette.jump" => self.handle_key(KeyInput::JumpPalette),
             "session.new" => self.handle_key(KeyInput::NewSession),
+            "project.openFolder" => self.open_folder_dialog(),
             "window.new" => self.new_window(),
             "sidebar.toggle" => self.handle_key(KeyInput::ToggleSidebar),
             "inspector.toggle" => self.handle_key(KeyInput::ToggleInspector),

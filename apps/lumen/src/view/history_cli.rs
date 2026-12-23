@@ -108,7 +108,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 false,
             )
             .on_press(|s: &mut State| {
-                s.show_settings_anchor(crate::state::SettingsPane::Account, "usage-source-claude")
+                s.show_settings_anchor(crate::state::SettingsPane::Usage, "usage-source-claude")
             }),
         );
     blocks.push(filters);

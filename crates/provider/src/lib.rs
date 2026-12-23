@@ -22,6 +22,7 @@ mod claude;
 mod codex;
 mod config;
 mod direct;
+mod discovery;
 mod emit;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
@@ -35,6 +36,7 @@ mod model_table;
 mod native;
 mod ollama;
 mod openai;
+mod openai_compat;
 mod process;
 mod registry;
 mod sse;
@@ -47,17 +49,20 @@ pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
 pub use config::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
+pub use discovery::{CliCommand, CliModel, agent_commands, is_model_id, save_reported};
 pub use images::{
     MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, attachment_from_bytes, attachment_from_path,
     base64_encode, image_media_type, is_image_path,
 };
 pub use mcp::{
-    McpConfig, McpError, McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, McpServerConfig,
-    count_noun, get_mcp_prompt, list_mcp_prompts, list_mcp_resources, load_mcp_config_from_paths,
-    map_prompt_arguments, mcp_config_summary, parse_mcp_config, pending_workspace_mcp,
-    pending_workspace_mcp_in, read_mcp_resource, set_shared_processes, trust_workspace_mcp_in,
-    untrust_workspace_mcp_in,
+    BearerSource, McpConfig, McpError, McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo,
+    McpServerConfig, count_noun, get_mcp_prompt, list_mcp_prompts, list_mcp_resources,
+    load_mcp_config_from_paths, map_prompt_arguments, mcp_config_summary, parse_mcp_config,
+    pending_workspace_mcp, pending_workspace_mcp_in, read_mcp_resource, set_mcp_bearer_source,
+    set_shared_processes, trust_workspace_mcp_in, untrust_workspace_mcp_in,
 };
+/// The tool name of the rows that hold a subagent's own messages.
+pub const SUBAGENT_MESSAGE: &str = claude::SUBAGENT_TEXT;
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
     ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,

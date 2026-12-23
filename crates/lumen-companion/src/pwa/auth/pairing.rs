@@ -9,7 +9,7 @@ use crate::pwa::assets;
 use crate::pwa::http::url::query_param;
 use crate::pwa::http::{Header, Headers, HttpError, Request, Response};
 use crate::pwa::inner::Inner;
-use crate::pwa::store::{AddError, lock, sanitize_name};
+use crate::pwa::store::{AddError, invite, lock, sanitize_name};
 
 const MAX_PAIR_FAILURES: u32 = 10;
 /// How long the pairing code printed at start-up works. A code is typed within a minute or two; one
@@ -129,21 +129,30 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
         return Err(HttpError::new(429, "too many pairing attempts"));
     }
     let mut pairing = lock(&inner.pairing);
-    let Some(expected) = pairing.as_deref() else {
-        return Err(HttpError::new(403, "pairing code already used"));
-    };
-    if Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL {
-        *pairing = None;
-        return Err(HttpError::new(
-            403,
-            "pairing code expired; restart `lumen companion` for a new one",
-        ));
-    }
-    if !constant_time_eq(code.as_bytes(), expected.as_bytes()) {
-        if lock(&inner.pair_failures).record_failure() {
+    // A code issued by `lumen pair new` works beside the start-up code.
+    let invited = invite::matches(
+        &inner.config.data_dir,
+        &code,
+        lumen_core::timeutil::now_secs(),
+        PAIRING_TTL.as_secs(),
+    );
+    if !invited {
+        let Some(expected) = pairing.as_deref() else {
+            return Err(HttpError::new(403, "pairing code already used"));
+        };
+        if Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL {
             *pairing = None;
+            return Err(HttpError::new(
+                403,
+                "pairing code expired; restart `lumen companion` for a new one",
+            ));
         }
-        return Err(HttpError::new(403, "invalid pairing code"));
+        if !constant_time_eq(code.as_bytes(), expected.as_bytes()) {
+            if lock(&inner.pair_failures).record_failure() {
+                *pairing = None;
+            }
+            return Err(HttpError::new(403, "invalid pairing code"));
+        }
     }
 
     let (token, device) = issue_device(&name);
@@ -153,7 +162,11 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
         AddError::Persist(message) => HttpError::internal(message),
     })?;
     // The code is single-use: only a stored device consumes it.
-    *pairing = None;
+    if invited {
+        invite::consume(&inner.config.data_dir);
+    } else {
+        *pairing = None;
+    }
     drop(pairing);
     lock(&inner.pair_failures).reset(Instant::now());
 

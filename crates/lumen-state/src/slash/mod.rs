@@ -54,6 +54,18 @@ impl State {
             if self.try_skill_slash(command, rest) {
                 return;
             }
+            // Commands the agent runs itself go to it as typed.
+            if self.agent_runs_command(command) {
+                if self.command_is_disabled(command) {
+                    self.push_system(crate::i18n::tr_with(
+                        "korean.msg.command_is_disabled_on_the_skills_page_e",
+                        &[("command", &command)],
+                    ));
+                } else {
+                    self.send_prompt_text(raw);
+                }
+                return;
+            }
             if let Some(expanded) =
                 crate::chat_context::expand_custom_command(&self.cwd, command, rest)
             {
@@ -73,6 +85,10 @@ impl State {
                 return;
             }
             let other = command.to_ascii_lowercase();
+            if self.forwards_unknown_command(&other) {
+                self.send_prompt_text(raw);
+                return;
+            }
             let hint = match suggest_command(&other) {
                 Some(name) => crate::i18n::tr_with("korean.msg.did_you_mean", &[("name", &name)]),
                 None => " Try /help.".to_owned(),
@@ -90,5 +106,41 @@ impl State {
             rest
         };
         (entry.run)(self, rest);
+    }
+}
+
+impl State {
+    /// Whether the chat's model is an agent with its own slash commands.
+    fn agent_backend(&self) -> bool {
+        matches!(self.provider.as_str(), "claude-cli" | "codex-cli")
+            || self.provider.starts_with("acp-")
+    }
+
+    /// Whether the agent is known to run `command` (with its slash).
+    fn agent_runs_command(&self, command: &str) -> bool {
+        if !self.agent_backend() {
+            return false;
+        }
+        let name = command.trim_start_matches('/');
+        if lumen_provider::agent_commands(&self.provider)
+            .iter()
+            .any(|known| known.name.eq_ignore_ascii_case(name))
+        {
+            return true;
+        }
+        // Claude Code reads the workspace's command files itself.
+        self.provider == "claude-cli"
+            && crate::chat_context::load_custom_commands(&self.cwd)
+                .iter()
+                .any(|known| known.name.eq_ignore_ascii_case(name))
+    }
+
+    /// An unknown command goes to the agent too, unless the agent listed its commands and this
+    /// looks like a mistyped one of Lumen's.
+    fn forwards_unknown_command(&self, command: &str) -> bool {
+        self.agent_backend()
+            && crate::slash_popup::is_command_name(command)
+            && (lumen_provider::agent_commands(&self.provider).is_empty()
+                || suggest_command(command).is_none())
     }
 }

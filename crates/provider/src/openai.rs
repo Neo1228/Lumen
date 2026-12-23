@@ -84,13 +84,15 @@ fn stream_completion(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let body = json!({
+    let mut body = json!({
         "model": request.model,
         "messages": messages_json(&request.system, &request.messages),
         "stream": true,
         "stream_options": {"include_usage": true},
-        "reasoning_effort": request.effort.as_str(),
     });
+    if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
+        body["reasoning_effort"] = json!(effort);
+    }
     let builder = agent
         .post(&url)
         .header("Authorization", &format!("Bearer {key}"))

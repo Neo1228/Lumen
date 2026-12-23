@@ -370,7 +370,7 @@ impl State {
 
     /// Focus a panel field (a press on it).
     pub fn search_focus_field(&mut self, field: SearchField) {
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.fields.kb_focus = Some(field.key().to_owned());
     }
 

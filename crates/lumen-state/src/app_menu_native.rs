@@ -247,7 +247,6 @@ impl State {
             AppMenuAction::Shortcuts,
             AppMenuAction::ClearRecents,
             AppMenuAction::ReportCrash,
-            AppMenuAction::FeatureTour,
             AppMenuAction::SetupGuide,
             AppMenuAction::Keymap("app.settings"),
         ];
@@ -287,7 +286,6 @@ fn action_token(action: &AppMenuAction) -> String {
         AppMenuAction::About => "about".to_owned(),
         AppMenuAction::CheckUpdates => "updates".to_owned(),
         AppMenuAction::ReportCrash => "crash.report".to_owned(),
-        AppMenuAction::FeatureTour => "tour.feature".to_owned(),
         AppMenuAction::SetupGuide => "setup.guide".to_owned(),
     }
 }

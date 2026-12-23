@@ -4,6 +4,7 @@ mod config;
 mod direct;
 mod http;
 mod parsing;
+mod reach;
 mod registry;
 mod sse;
 mod sse_chunk;

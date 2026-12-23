@@ -190,7 +190,12 @@ fn agent_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32
                         .size(Size::Fixed(press_w), Size::Fixed(ACTION_H))
                         .align(Align::Center)
                         .child(fixed_label(
-                            &fit_text(&row_data.preview, FS_TINY, press_w - 4.0, false),
+                            &fit_text(
+                                &crate::state::i18n::tr_source(&row_data.preview),
+                                FS_TINY,
+                                press_w - 4.0,
+                                false,
+                            ),
                             FS_TINY,
                             muted(),
                             TITLE_H,

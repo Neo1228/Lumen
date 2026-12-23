@@ -284,9 +284,31 @@ fn agent() -> ureq::Agent {
     )
 }
 
-/// Send `title` and `body` to every paired device that subscribed; returns how many push
-/// services accepted it. Blocks on the network, so call it from a worker thread.
-pub fn push_notify(data_dir: &Path, title: &str, body: &str) -> Result<usize, String> {
+/// The page a tapped notification opens: the session it is about, or the session list.
+fn open_url(session: Option<&str>) -> String {
+    let Some(session) = session.filter(|id| !id.is_empty()) else {
+        return "/".to_owned();
+    };
+    let mut url = "/?session=".to_owned();
+    for byte in session.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url
+}
+
+/// Send `title` and `body` to every paired device that subscribed, opening `session` when
+/// tapped; returns how many push services accepted it. Blocks on the network, so call it from
+/// a worker thread.
+pub fn push_notify(
+    data_dir: &Path,
+    title: &str,
+    body: &str,
+    session: Option<&str>,
+) -> Result<usize, String> {
     let mut targets = load(data_dir);
     if targets.is_empty() {
         return Ok(0);
@@ -296,8 +318,12 @@ pub fn push_notify(data_dir: &Path, title: &str, body: &str) -> Result<usize, St
     let rng = SystemRandom::new();
     let key = vapid_key(data_dir, &rng)?;
     let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
-    let payload =
-        serde_json::json!({ "title": clip(title, 120), "body": clip(body, 300) }).to_string();
+    let payload = serde_json::json!({
+        "title": clip(title, 120),
+        "body": clip(body, 300),
+        "url": open_url(session),
+    })
+    .to_string();
     let now = lumen_core::timeutil::now_secs();
     let agent = agent();
     let mut accepted = 0;
@@ -485,9 +511,20 @@ mod tests {
         )?;
         assert_eq!(load(&dir).len(), 1);
         // Not a paired device: nothing is sent.
-        assert_eq!(push_notify(&dir, "t", "b")?, 0);
+        assert_eq!(push_notify(&dir, "t", "b", None)?, 0);
         unsubscribe(&dir, "d1")?;
         assert!(load(&dir).is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn a_notification_opens_the_session_it_is_about() {
+        assert_eq!(open_url(None), "/");
+        assert_eq!(open_url(Some("")), "/");
+        assert_eq!(open_url(Some("s1-a_b.c~")), "/?session=s1-a_b.c~");
+        assert_eq!(
+            open_url(Some("a b&c=d/é")),
+            "/?session=a%20b%26c%3Dd%2F%C3%A9"
+        );
     }
 }

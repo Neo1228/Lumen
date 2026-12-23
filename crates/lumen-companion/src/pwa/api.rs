@@ -1,5 +1,7 @@
 //! JSON API handlers behind `/api/*`. Authentication and CSRF are enforced by the router.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use lumen_platform::ipc::Client;
 use serde::Serialize;
 
@@ -62,14 +64,12 @@ fn queue(inner: &Inner, request: CliRequest) -> Result<(), HttpError> {
         .map_err(HttpError::internal)
 }
 
-pub(crate) fn reply(inner: &Inner, req: &Request) -> ApiResult {
-    let value = json_body(req)?;
-    let session = str_field(&value, "session").ok_or(HttpError::bad_request("missing session"))?;
-    let text = str_field(&value, "text").ok_or(HttpError::bad_request("missing text"))?;
-    if session.trim().is_empty() || text.trim().is_empty() {
-        return Err(HttpError::bad_request("session and text required"));
+/// The chat text of a phone request, checked before it is queued.
+fn prompt_text(value: &serde_json::Value) -> Result<&str, HttpError> {
+    let text = str_field(value, "text").ok_or(HttpError::bad_request("missing text"))?;
+    if text.trim().is_empty() {
+        return Err(HttpError::bad_request("text required"));
     }
-    check_session_id(session, "invalid session id", "session id too long")?;
     if text.chars().count() > MAX_ACTION_TEXT_CHARS {
         return Err(HttpError::bad_request("text too long"));
     }
@@ -80,19 +80,135 @@ pub(crate) fn reply(inner: &Inner, req: &Request) -> ApiResult {
             "slash commands are not accepted from the companion",
         ));
     }
-    let (session, text) = (session.to_owned(), text.to_owned());
+    Ok(text)
+}
+
+/// An id under which the desktop reports what became of one phone request.
+fn request_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    format!("p{nanos:x}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Queue a prompt for the desktop and answer with the id its outcome is published under.
+fn queue_prompt(inner: &Inner, text: &str, session: &str, workspace: String) -> ApiResult {
+    let request = request_id();
     queue(
         inner,
-        CliRequest::SendPrompt {
-            text: text.clone(),
-            workspace: Some(inner.config.workspace.display().to_string()),
-            session: Some(session.clone()),
+        CliRequest::RemotePrompt {
+            request: request.clone(),
+            text: text.to_owned(),
+            session: session.to_owned(),
+            workspace,
         },
     )?;
-    inner
-        .actions
-        .record(CompanionAction::Reply { session, text });
-    Ok(Response::json_ok())
+    inner.actions.record(CompanionAction::Reply {
+        session: session.to_owned(),
+        text: text.to_owned(),
+    });
+    Ok(Response::json(
+        200,
+        &serde_json::json!({ "ok": true, "request": request }),
+    ))
+}
+
+/// `POST /api/reply` with `{"session": .., "text": ..}`. The desktop answers in the session's
+/// own workspace and does not switch to it.
+pub(crate) fn reply(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let session = str_field(&value, "session").ok_or(HttpError::bad_request("missing session"))?;
+    if session.trim().is_empty() {
+        return Err(HttpError::bad_request("session required"));
+    }
+    check_session_id(session, "invalid session id", "session id too long")?;
+    let text = prompt_text(&value)?;
+    queue_prompt(inner, text, session, String::new())
+}
+
+/// `POST /api/task` with `{"text": .., "workspace"?: ..}`: a new session in one of the
+/// desktop's workspaces.
+pub(crate) fn task(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let text = prompt_text(&value)?;
+    let workspace = known_workspace(inner, str_field(&value, "workspace").unwrap_or(""))?;
+    queue_prompt(inner, text, "", workspace)
+}
+
+/// The workspaces the desktop offers phones, the one it has open first.
+fn offered_workspaces(inner: &Inner) -> Vec<String> {
+    let state = state_body(&inner.config.data_dir)
+        .and_then(|body| serde_json::from_slice::<serde_json::Value>(&body).ok())
+        .unwrap_or_default();
+    let mut offered: Vec<String> = str_field(&state, "workspace")
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    offered.extend(
+        state
+            .get("workspaces")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| str_field(entry, "path"))
+            .map(str::to_owned),
+    );
+    offered.push(inner.config.workspace.to_string_lossy().into_owned());
+    offered
+}
+
+/// `requested` if the desktop offers it (empty means the one it has open). A paired phone may
+/// not point the agent or the diff view at an arbitrary folder.
+fn known_workspace(inner: &Inner, requested: &str) -> Result<String, HttpError> {
+    let offered = offered_workspaces(inner);
+    let found = if requested.is_empty() {
+        offered.first()
+    } else {
+        offered.iter().find(|path| *path == requested)
+    };
+    found
+        .cloned()
+        .ok_or_else(|| HttpError::new(404, "workspace not found"))
+}
+
+fn workspace_changes(
+    inner: &Inner,
+    query: &str,
+) -> Result<(String, Option<super::changes::Changes>), HttpError> {
+    let requested = query_param(query, "workspace").unwrap_or_default();
+    let workspace = known_workspace(inner, &requested)?;
+    let changes =
+        super::changes::changes(std::path::Path::new(&workspace)).map_err(HttpError::internal)?;
+    Ok((workspace, changes))
+}
+
+/// `GET /api/changes?workspace=..`: the uncommitted files of a workspace.
+pub(crate) fn changes(inner: &Inner, req: &Request) -> ApiResult {
+    let query = req.target.split_once('?').map_or("", |(_, query)| query);
+    let (workspace, changes) = workspace_changes(inner, query)?;
+    let body = serde_json::json!({
+        "workspace": workspace,
+        "git": changes.is_some(),
+        "files": changes.as_ref().map(|changes| changes.files.as_slice()).unwrap_or_default(),
+        "truncated": changes.as_ref().is_some_and(|changes| changes.truncated),
+    });
+    Ok(Response::json(200, &body))
+}
+
+/// `GET /api/diff?workspace=..&path=..`: the diff of one file listed by `/api/changes`.
+pub(crate) fn diff(inner: &Inner, req: &Request) -> ApiResult {
+    let query = req.target.split_once('?').map_or("", |(_, query)| query);
+    let path = query_param(query, "path").ok_or(HttpError::bad_request("missing path"))?;
+    let (_, changes) = workspace_changes(inner, query)?;
+    let diff = changes
+        .map(|changes| super::changes::file_diff(&changes, &path))
+        .transpose()
+        .map_err(HttpError::internal)?
+        .flatten()
+        .ok_or_else(|| HttpError::new(404, "file has no changes"))?;
+    Ok(Response::json(200, &diff))
 }
 
 pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {

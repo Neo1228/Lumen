@@ -444,6 +444,8 @@ mod tests {
     fn summary_transcript_is_bounded_and_includes_tool_activity() {
         let mut messages = convo(&[20_000; 4]);
         messages[1].tools.push(ToolNote {
+            id: String::new(),
+            parent: String::new(),
             name: "read_file".into(),
             detail: "src/big.rs".into(),
             status: "done".into(),

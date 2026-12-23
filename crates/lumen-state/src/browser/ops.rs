@@ -5,11 +5,11 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lumen_integrations::browser::{
-    BrowserProfile, BrowserStatus, CdpClient, PageState, add_annotation, append_visit,
-    clear_data_summary, connect_session, copy_image_to_clipboard, endpoint_alive,
-    find_device_preset, format_annotation_for_chat, list_pages,
+    BrowserProfile, BrowserStatus, CdpClient, PageState, append_visit, clear_data_summary,
+    connect_session, copy_image_to_clipboard, endpoint_alive, find_device_preset, list_pages,
 };
 
+use super::design::{Design, DesignPick};
 use super::model::{BrowserFailure, BrowserOp, BrowserResult, DeviceChange, OpOutcome};
 
 /// Short event drain after a browser command so console/network logs catch up.
@@ -300,8 +300,6 @@ pub(super) fn record_nav_visit(
     let _ = append_visit(workspace, data_dir, url, &title);
 }
 
-pub(super) type Design = Result<(BrowserProfile, String, String), String>;
-
 /// Page script: a CSS selector for the element at viewport point (`x`, `y`), empty when none.
 pub(super) fn selector_at_script(x: f32, y: f32) -> String {
     format!(
@@ -370,14 +368,13 @@ pub(super) fn grab_element(
     Ok((profile, format!("{selector}\n\n{html}\n\n{css}")))
 }
 
-/// Worker half of `/browser design`: launch/attach, capture the element, store the annotation.
+/// Worker half of Design Mode: attach, then read the element's markup, style and picture.
 /// `Err` is the finished status line.
 pub(super) fn capture_design(
     cwd: &Path,
     data_dir: &Path,
     target_id: Option<&str>,
     selector: &str,
-    note: &str,
 ) -> Design {
     let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
         .map_err(|err| crate::i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
@@ -391,6 +388,8 @@ pub(super) fn capture_design(
     let (html, css, _selector) = client.capture_element(selector).map_err(|err| {
         crate::i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
     })?;
+    // A missing picture still leaves a usable message, so it is not an error.
+    let shot = client.element_screenshot(selector).ok();
     let url = client
         .evaluate("location.href")
         .ok()
@@ -404,10 +403,15 @@ pub(super) fn capture_design(
             })
         })
         .unwrap_or_default();
-    let annotation =
-        add_annotation(cwd, data_dir, &url, selector, &html, &css, note).map_err(|err| {
-            crate::i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
-        })?;
-    let text = format_annotation_for_chat(&annotation);
-    Ok((profile, text, annotation.id))
+    Ok((
+        profile,
+        DesignPick {
+            url,
+            selector: selector.to_owned(),
+            html,
+            css,
+            shot,
+            note: String::new(),
+        },
+    ))
 }

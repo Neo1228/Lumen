@@ -3,41 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b0b0c">
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pair Lumen Companion</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <style>
+:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--line:#e2e2e6;--fg:#17171a;--dim:#66666f;--field:#fff;--solid:#17171a;--on-solid:#fff;--bad:#b42318;--ok:#157347}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#141416;--line:#26262b;--fg:#ececee;--dim:#96969f;--field:#0e0e10;--solid:#ececee;--on-solid:#0b0b0c;--bad:#ff8f8f;--ok:#9bd4ae}}
 *{box-sizing:border-box}
-body{margin:0;background:#0b0b0c;color:#e8e8ea;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;min-height:100vh}
-form{background:#141416;border:1px solid #232327;border-radius:14px;padding:18px;display:grid;gap:12px;width:min(390px,calc(100vw - 32px))}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;display:grid;place-items:center;min-height:100vh}
+form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:12px;width:min(390px,calc(100vw - 32px))}
+h1{font-size:18px;margin:0}
 input{width:100%}
-input,button{font:inherit;color:inherit;border-radius:10px;padding:10px 12px}
-input{background:#0e0e10;border:1px solid #2a2a2f}
-button{background:#e8e8ea;color:#0b0b0c;border:0;font-weight:600;cursor:pointer}
+input,button{font:inherit;color:inherit;border-radius:10px;padding:10px 12px;min-height:44px}
+input{background:var(--field);border:1px solid var(--line)}
+button{background:var(--solid);color:var(--on-solid);border:0;font-weight:600;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
-label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8a8a93}
-p{margin:0;font-size:12px;color:#8a8a93;min-height:18px}
-p.error{color:#ff8f8f}
-.tls{font-size:11px;line-height:1.45;color:#a1a1aa;border:1px solid #232327;border-radius:10px;padding:9px 10px;display:grid;gap:6px;word-break:break-all}
-.tls.ok{border-color:#22402e;color:#9bd4ae}
-.tls.error{border-color:#5b2525;color:#ff8f8f}
-.tls a{color:#e8e8ea}
+label{font-size:13px;color:var(--dim)}
+p{margin:0;font-size:13px;color:var(--dim);min-height:18px}
+p.error{color:var(--bad)}
+.tls{font-size:12px;line-height:1.45;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:9px 10px;display:grid;gap:6px;overflow-wrap:anywhere}
+.tls.ok{border-color:var(--ok);color:var(--ok)}
+.tls.error{border-color:var(--bad);color:var(--bad)}
+.tls a{color:var(--fg)}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <form id="pair">
+<h1 data-i18n="pair.title">Pair with Lumen</h1>
+<p data-i18n="pair.intro"></p>
 <div id="tls" class="tls" hidden></div>
-<label for="code">Pairing code</label>
+<label for="code" data-i18n="pair.code">Pairing code</label>
 <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>
-<label for="name">Device name</label>
-<input id="name" name="name" maxlength="64" placeholder="Mobile device">
-<button type="submit" id="submit">Pair</button>
+<label for="name" data-i18n="pair.name">Device name</label>
+<input id="name" name="name" maxlength="64" data-i18n-placeholder="pair.default_name">
+<button type="submit" id="submit" data-i18n="pair.submit">Pair</button>
 <p id="status" role="status"></p>
 </form>
+<script src="/strings.js"></script>
 <script>
+localizePage();
+document.title = _t('pair.title');
+const PAIR_ERRORS = {
+  'invalid pairing code': 'pair.bad_code',
+  'pairing code already used': 'pair.bad_code',
+  'too many pairing attempts': 'pair.too_many',
+  'too many paired devices': 'pair.full',
+};
 const form = document.getElementById('pair');
 const status = document.getElementById('status');
 const tlsBox = document.getElementById('tls');
@@ -63,7 +79,7 @@ function failTls(message) {
       if (location.protocol === 'http:' && !local) {
         tlsBox.hidden = false;
         tlsBox.className = 'tls error';
-        tlsBox.textContent = 'Not encrypted: plain HTTP on a network address. The pairing code and device token are visible on the network.';
+        tlsBox.textContent = _t('pair.insecure');
       }
       return;
     }
@@ -71,9 +87,9 @@ function failTls(message) {
     if (pinned) {
       if (pinned === info.fingerprint) {
         tlsBox.className = 'tls ok';
-        tlsBox.textContent = 'Certificate verified. SHA-256 ' + info.fingerprint;
+        tlsBox.textContent = _t('pair.verified', { hash: info.fingerprint });
       } else {
-        failTls('Certificate fingerprint mismatch. Do not pair: expected ' + pinned + ' but this server presented ' + info.fingerprint + '.');
+        failTls(_t('pair.mismatch', { expected: pinned, got: info.fingerprint }));
       }
       return;
     }
@@ -84,11 +100,11 @@ function failTls(message) {
     if (info.ca_url) {
       const link = document.createElement('a');
       link.href = info.ca_url;
-      link.textContent = 'Install the local certificate';
+      link.textContent = _t('pair.install_ca');
       tlsBox.appendChild(link);
     }
   } catch (_) {
-    if (pinned) failTls('Could not verify the certificate fingerprint.');
+    if (pinned) failTls(_t('pair.unverified'));
   }
 })();
 
@@ -96,10 +112,10 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!tlsOk) return;
   status.className = '';
-  status.textContent = 'Pairing…';
+  status.textContent = _t('pair.pairing');
   const body = JSON.stringify({
     code: form.code.value.trim(),
-    name: form.name.value.trim() || 'Mobile device',
+    name: form.name.value.trim() || _t('pair.default_name'),
   });
   try {
     const response = await fetch('/api/pair', {
@@ -110,14 +126,14 @@ form.addEventListener('submit', async (event) => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       status.className = 'error';
-      status.textContent = data.error || 'Pairing failed';
+      status.textContent = _t(PAIR_ERRORS[data.error] || 'pair.failed');
       return;
     }
-    status.textContent = 'Paired. Opening Lumen…';
+    status.textContent = _t('pair.done');
     location.replace('/');
   } catch (_) {
     status.className = 'error';
-    status.textContent = 'Could not reach Lumen';
+    status.textContent = _t('error.unreachable');
   }
 });
 </script>

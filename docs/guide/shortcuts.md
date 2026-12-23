@@ -65,7 +65,7 @@ Platform-specific defaults from the table:
 
 Press **`Mod+/`** (or pick **Keyboard shortcuts** in the palette) to open the shortcut sheet over the workspace. It lists every effective chord from the active keymap, grouped by category. Type to filter titles and chords, **Tab** / **Shift+Tab** cycle the category chips, **↑** / **↓**, **PageUp** / **PageDown**, **Home** and **End** scroll the list, and **Esc** or **`Mod+/`** closes it. The sheet reads the same keymap as the Keyboard shortcuts pane, so a rebind appears there immediately.
 
-The palette also opens the other product dialogs: **What's new in Lumen**, **Show update details**, **Review workspace trust**, **Export session…**, **Notification setup**, **Explore Lumen features**, **Discard unsaved changes…**, **Rename current session…**, **Delete current session…**, **Rename current workspace…** and **Remove current workspace…**. Each closes on `Esc` and on a press outside its panel; a destructive confirmation starts on **Cancel**.
+The palette also opens the other product dialogs: **What's new in Lumen**, **Show update details**, **Review workspace trust**, **Export session…**, **Notification setup**, **Discard unsaved changes…**, **Rename current session…**, **Delete current session…**, **Rename current workspace…** and **Remove current workspace…**. Each closes on `Esc` and on a press outside its panel; a destructive confirmation starts on **Cancel**.
 
 ## Customize with keybindings.json
 

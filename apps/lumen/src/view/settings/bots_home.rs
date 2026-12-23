@@ -19,17 +19,20 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
         "settings_a.bots_ui.overview_title",
         "settings_a.bots_ui.overview_desc",
     )];
-    rows.push(settings_action_row(
-        cols,
-        "Back to bots",
-        "All bots and the global switches.",
-        vec![
-            action_button(state, kp, "bots.back", "Back", |s| s.bots_open(None)),
-            action_button(state, kp, "bots.share", "Share…", |s| {
+    // Navigation, not a setting: a plain button row above the facts about this bot.
+    rows.insert(
+        0,
+        row()
+            .size(Size::Fixed(cols.content_w), Size::Fixed(36.0))
+            .align(Align::Center)
+            .child(action_button(state, kp, "bots.back", "Back to bots", |s| {
+                s.bots_open(None)
+            }))
+            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+            .child(action_button(state, kp, "bots.share", "Share…", |s| {
                 s.bots_open_share();
-            }),
-        ],
-    ));
+            })),
+    );
     rows.push(settings_info_row(
         "Status",
         super::bots::list_detail(state, bot),

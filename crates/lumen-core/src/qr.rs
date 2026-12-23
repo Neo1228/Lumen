@@ -1,5 +1,5 @@
 //! Small QR Code encoder (byte mode, EC level M, versions 1-10) for the mobile pairing address.
-//! In-tree so the app needs no dependency; modules are drawn as rectangles by the Mobile pane.
+//! In-tree so neither the app (rectangles) nor the CLI (half blocks) needs a dependency.
 
 /// Maximum payload bytes at EC level M across versions 1-10.
 const MAX_BYTES: usize = 213;
@@ -23,20 +23,20 @@ const ALIGNMENT: [&[usize]; 10] = [
 
 /// A QR matrix: `size` modules per side, row-major, `true` = dark.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::view) struct QrCode {
-    pub(in crate::view) size: usize,
-    pub(in crate::view) dark: Vec<bool>,
+pub struct QrCode {
+    pub size: usize,
+    pub dark: Vec<bool>,
 }
 
 impl QrCode {
-    pub(in crate::view) fn module(&self, row: usize, col: usize) -> bool {
+    pub fn module(&self, row: usize, col: usize) -> bool {
         self.dark[row * self.size + col]
     }
 }
 
 /// Encode `text` as UTF-8 bytes in byte mode at EC level M, picking the smallest fitting
 /// version 1-10. Returns `None` when the payload is longer than version 10 allows.
-pub(in crate::view) fn encode(text: &str) -> Option<QrCode> {
+pub fn encode(text: &str) -> Option<QrCode> {
     let data = text.as_bytes();
     if data.len() > MAX_BYTES {
         return None;

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_workspace::worktree_overlap::{self, Overlap};
 use lumen_workspace::worktree_scan::{self, Evidence, WorktreeEntry};
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,27 @@ pub(crate) struct ScanRepo {
     pub(crate) hidden: Vec<WorktreeEntry>,
     /// False for a plain folder opened as a project: no branches, no worktrees.
     pub(crate) git: bool,
+    pub(crate) extras: RepoExtras,
+}
+
+/// What the scan learned beyond git's worktree list.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RepoExtras {
+    /// The trusted repository settings have a run script.
+    pub(crate) runnable: bool,
+    /// Worktrees changing the same files, by canonical path.
+    pub(crate) overlaps: std::collections::BTreeMap<PathBuf, Vec<Overlap>>,
+}
+
+/// The other worktrees changing files this one changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowOverlap {
+    /// Display names of the other worktrees.
+    pub with: Vec<String>,
+    /// The shared files.
+    pub files: Vec<String>,
+    /// Merging the committed work would conflict.
+    pub conflicts: bool,
 }
 
 /// Work that finished in a workspace the user is not looking at: which agent finished (its glyph)
@@ -252,6 +274,12 @@ pub struct WorkspaceRowView {
     pub parent: String,
     /// Nesting level under parents: 0 for a top-level row.
     pub depth: usize,
+    /// The repository has a trusted run script.
+    pub runnable: bool,
+    /// The run script is running here.
+    pub running: bool,
+    /// Other worktrees changing the same files.
+    pub overlap: Option<RowOverlap>,
 }
 
 /// What one agent in a workspace is doing, as the card's status dot reads it.
@@ -390,6 +418,8 @@ impl WorkspaceSection {
 /// What a scan needs from the settings: which sources of worktrees to show and Lumen's own
 /// worktree folder.
 struct ScanRules {
+    /// Where trust grants for repository settings are kept.
+    data_dir: PathBuf,
     visibility: lumen_workspace::worktree_sources::Visibility,
     managed_base: Option<PathBuf>,
     /// The workspace the app is in: always shown, whatever its source says.
@@ -421,6 +451,7 @@ fn folder_project(root: PathBuf, rules: &ScanRules) -> Option<ScanRepo> {
         }],
         hidden: Vec::new(),
         git: false,
+        extras: Default::default(),
     })
 }
 
@@ -481,11 +512,13 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
         }
         entries.truncate(MAX_ITEMS_PER_REPO);
         let items = read_evidence(entries, &base);
+        let extras = repo_extras(&root, &base, &items, &rules.data_dir);
         repos.push(ScanRepo {
             root,
             base,
             items,
             git: true,
+            extras,
             hidden: hidden.into_iter().take(MAX_ITEMS_PER_REPO).collect(),
         });
     }
@@ -531,6 +564,24 @@ fn read_evidence(entries: Vec<WorktreeEntry>, base: &str) -> Vec<ScanItem> {
         .zip(evidence)
         .map(|(entry, evidence)| ScanItem { entry, evidence })
         .collect()
+}
+
+/// The run script and file overlaps of one repository, read on the scan thread.
+fn repo_extras(root: &Path, base: &str, items: &[ScanItem], data_dir: &Path) -> RepoExtras {
+    let paths: Vec<PathBuf> = items
+        .iter()
+        .filter(|item| !item.entry.prunable && item.entry.path.is_dir())
+        .map(|item| item.entry.path.clone())
+        .collect();
+    RepoExtras {
+        runnable: lumen_workspace::repo_config::load_trusted(data_dir, root)
+            .is_some_and(|settings| !settings.run_script.is_empty()),
+        overlaps: if paths.len() > 1 {
+            worktree_overlap::overlaps(&paths, base)
+        } else {
+            Default::default()
+        },
+    }
 }
 
 fn dir_name(path: &Path) -> String {
@@ -634,6 +685,7 @@ impl State {
                 current: lumen_common::paths::canonicalize(&self.cwd)
                     .unwrap_or_else(|_| self.cwd.clone()),
                 folders: self.nav.list.prefs.folders.clone(),
+                data_dir: self.data_dir.clone(),
             };
             self.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
                 scan(&paths, &rules)
@@ -675,7 +727,7 @@ impl State {
             .max_by_key(|path| path.as_os_str().len())
     }
 
-    fn running_agents_in(&self, path: &Path) -> usize {
+    pub(super) fn running_agents_in(&self, path: &Path) -> usize {
         self.agents
             .iter()
             .filter(|run| run.status == RunState::Running)
@@ -685,6 +737,35 @@ impl State {
                     .is_some_and(|ws| ws == path)
             })
             .count()
+    }
+
+    /// Whether the card at `path` has its run script running.
+    fn row_running(&self, repo: &ScanRepo, path: &Path) -> bool {
+        repo.extras.runnable && self.worktree_running(&path.to_string_lossy())
+    }
+
+    /// The warning of the card at `path` when other worktrees change its files.
+    fn row_overlap(&self, repo: &ScanRepo, path: &Path) -> Option<RowOverlap> {
+        let found = repo.extras.overlaps.get(path)?;
+        let mut files: Vec<String> = found.iter().flat_map(|o| o.files.clone()).collect();
+        files.sort();
+        files.dedup();
+        Some(RowOverlap {
+            with: found
+                .iter()
+                .map(|o| {
+                    self.nav
+                        .list
+                        .prefs
+                        .titles
+                        .get(o.with.to_string_lossy().as_ref())
+                        .cloned()
+                        .unwrap_or_else(|| dir_name(&o.with))
+                })
+                .collect(),
+            files,
+            conflicts: found.iter().any(|o| o.conflicts),
+        })
     }
 
     pub(super) fn row_view(
@@ -736,6 +817,7 @@ impl State {
             marks.extend(seeded.iter().cloned());
             marks.sort_by_key(|mark| mark_rank(mark.state));
         }
+        let overlap = self.row_overlap(repo, &item.entry.path);
         let session_activity = if is_active {
             self.active_session()
                 .map(|session| session.updated)
@@ -753,6 +835,9 @@ impl State {
         .flatten()
         .max();
         WorkspaceRowView {
+            runnable: repo.extras.runnable,
+            running: self.row_running(repo, path),
+            overlap,
             main,
             active: is_active,
             sleeping: self.nav.list.prefs.sleeping.contains(&key),
@@ -1244,6 +1329,7 @@ impl State {
                 base: "main".to_owned(),
                 hidden: Vec::new(),
                 git: true,
+                extras: Default::default(),
                 items: vec![
                     item(root.clone(), "main", 0, Some(0), Some(0), true, 3_600),
                     item(
@@ -1298,6 +1384,7 @@ impl State {
                 base: "main".to_owned(),
                 hidden: Vec::new(),
                 git: true,
+                extras: Default::default(),
                 items: vec![
                     item(atlas.clone(), "main", 0, Some(0), Some(0), true, 90_000),
                     item(

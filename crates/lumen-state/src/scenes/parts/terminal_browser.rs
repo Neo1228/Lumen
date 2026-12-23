@@ -67,6 +67,38 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
             form.error = Some(ForwardError::PortInUse(3000));
         }
     }),
+    ("remote-sidebar", |state| {
+        state.scene_remote_hosts();
+    }),
+    ("dark-remote-sidebar", |state| {
+        state.set_theme(true);
+        state.scene_remote_hosts();
+    }),
+    ("dark-remote-ports", |state| {
+        state.set_theme(true);
+        state.scene_ports();
+        state.scene_remote_hosts();
+    }),
+    ("remote-ports", |state| {
+        state.scene_ports();
+        state.scene_remote_hosts();
+    }),
+    ("ko-remote-ports", |state| {
+        state.set_language(crate::settings::Lang::Ko);
+        state.scene_ports();
+        state.scene_remote_hosts();
+    }),
+    ("remote-chat", |state| {
+        state.scene_remote_chat();
+    }),
+    ("light-ko-remote-chat", |state| {
+        state.set_theme(false);
+        state.set_language(crate::settings::Lang::Ko);
+        state.scene_remote_chat();
+    }),
+    ("remote-askpass", |state| {
+        state.scene_remote_askpass();
+    }),
     ("ssh-add-host", |state| {
         state.scene_ports();
         state.nav.overlay = crate::NavOverlay::Ssh;

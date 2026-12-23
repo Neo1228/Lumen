@@ -379,6 +379,11 @@ impl std::fmt::Debug for Credential {
 pub trait CredentialSource: Send + Sync {
     /// The credential for `provider`, preferring the account whose host is `host` (empty: selected).
     fn credential(&self, provider: Provider, host: &str) -> Option<Credential>;
+
+    /// The code host a connected account names `host`, without reading any secret.
+    fn provider_for_host(&self, _host: &str) -> Option<Provider> {
+        None
+    }
 }
 
 /// Credentials from the account book plus the secret store.
@@ -483,6 +488,14 @@ fn refresh_due_account(
 }
 
 impl CredentialSource for StoredCredentials {
+    fn provider_for_host(&self, host: &str) -> Option<Provider> {
+        let book = AccountBook::load(&self.dir);
+        Provider::ALL
+            .into_iter()
+            .filter(|provider| provider.is_review())
+            .find(|provider| book.for_host(*provider, host).is_some())
+    }
+
     fn credential(&self, provider: Provider, host: &str) -> Option<Credential> {
         let book = AccountBook::load(&self.dir);
         let mut account = if host.is_empty() {
@@ -518,6 +531,13 @@ pub fn install_source(source: Arc<dyn CredentialSource>) {
     if let Ok(mut guard) = slot.write() {
         *guard = Some(source);
     }
+}
+
+/// The code host a connected account names `host`.
+#[must_use]
+pub fn provider_for_host(host: &str) -> Option<Provider> {
+    let guard = SOURCE.get()?.read().ok()?;
+    guard.as_ref()?.provider_for_host(host)
 }
 
 /// Credential for `provider` from the installed source.

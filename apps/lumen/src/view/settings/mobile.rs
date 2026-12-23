@@ -14,7 +14,6 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
     DESC_LINE_H_PX, LABEL_H_COMFORTABLE_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
-use crate::view::settings::qr;
 use crate::view::settings::rows::settings_label_col;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
@@ -22,6 +21,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
+use lumen_core::qr;
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -255,7 +255,7 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                             .text(SettingsField::MobileMachineName)
                             .trim()
                             .to_owned();
-                        s.set_mobile_machine_name(name);
+                        s.mobile_rename_machine(name);
                     }),
                 ],
             ),
@@ -267,20 +267,20 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             settings_action_row(
                 cols,
                 "settings.pair_a_phone",
-                "settings_a.mobile_web.pair_desc",
+                "phone.pair_desc",
                 vec![action_button(
                     state,
                     kp,
                     "mobile.generate_qr",
-                    "settings.generate_qr_code",
-                    |s| {
-                        if s.settings_ui().mobile().running() {
-                            s.mobile_new_code();
-                        } else {
-                            let network = s.settings_ui().mobile().network();
-                            s.mobile_start(network);
-                        }
+                    if state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::MobileNetwork)
+                    {
+                        "phone.allow_network"
+                    } else {
+                        "settings.generate_qr_code"
                     },
+                    State::mobile_pair_phone,
                 )],
             ),
         ),
@@ -442,7 +442,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         ..cols
     };
     let status = if running {
-        match mobile.pair_url() {
+        match mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             Some(url) => tr_args("settings.listening_url", &[("url", Arg::Str(url.as_str()))]),
             None => tr("settings.not_found").to_string(),
         }
@@ -461,23 +461,25 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 cols,
                 "settings.mobile_companion",
                 &status,
-                vec![if running {
-                    action_button(state, kp, "mobile.stop", "settings.stop", |s| {
-                        s.mobile_stop()
-                    })
+                // Starting is "Pair a phone" above; here the running server can be stopped.
+                if running {
+                    vec![action_button(
+                        state,
+                        kp,
+                        "mobile.stop",
+                        "settings.stop",
+                        State::mobile_stop,
+                    )]
                 } else {
-                    action_button(state, kp, "mobile.start", "settings.start", |s| {
-                        let network = s.settings_ui().mobile().network();
-                        s.mobile_start(network);
-                    })
-                }],
+                    Vec::new()
+                },
             ),
         ),
         settings_toggle_row(
             state,
             small,
             "settings.network_access",
-            "settings.local_network_serves_plain_http_use_it_on_a_network_you_trust",
+            "phone.network_desc",
             &choice_options(
                 network,
                 &[
@@ -539,16 +541,36 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             "pairing",
             settings_action_row(cols, "settings.pairing_code", &hint, controls),
         ));
-        if let Some(url) = mobile.pair_url() {
-            let qr_target = mobile.qr_url().unwrap_or_else(|| url.clone());
-            if let Some(matrix) = cached_qr(&qr_target) {
+        // A QR code a phone cannot open would only look ready.
+        if let Some(target) = mobile.phone_url() {
+            if let Some(matrix) = cached_qr(&target) {
                 rows.push(anchored(
                     state,
                     kp,
                     "pairing-qr",
-                    pairing_qr_row(&matrix, &qr_target, cols, kp, "qr"),
+                    pairing_qr_row(&matrix, &target, cols, kp, "qr"),
                 ));
             }
+        } else {
+            rows.push(anchored(
+                state,
+                kp,
+                "pairing-qr",
+                settings_action_row(
+                    cols,
+                    "settings.pairing_qr_code",
+                    "phone.only_this_computer",
+                    vec![action_button(
+                        state,
+                        kp,
+                        "mobile.allow-network",
+                        "phone.allow_network",
+                        |s| s.mobile_set_network(true),
+                    )],
+                ),
+            ));
+        }
+        if let Some(url) = mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             rows.push(settings_action_row(
                 cols,
                 "settings.pairing_address",
@@ -558,9 +580,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                     kp,
                     "mobile.copy.url",
                     "settings.copy",
-                    |s| {
-                        s.mobile_copy_pair_url();
-                    },
+                    State::mobile_copy_pair_url,
                 )],
             ));
         }
@@ -602,19 +622,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             kp,
             "pairing",
-            settings_info_row(
-                "settings.pairing_code",
-                tr("settings.start_the_companion_to_get_a_code").to_string(),
-            ),
-        ));
-        rows.push(anchored(
-            state,
-            kp,
-            "pairing-qr",
-            settings_info_row(
-                "settings.pairing_qr_code",
-                tr("settings.start_the_companion_to_get_a_qr_code").to_string(),
-            ),
+            settings_info_row("settings.pairing_code", tr("phone.pair_first").to_string()),
         ));
     }
     rows.extend(tailscale_rows(state, cols, kp));
@@ -818,33 +826,6 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             "settings.tailscale_access",
             "settings.tailscale_help",
             flow_controls,
-        ));
-    }
-    if let Some(url) = mobile.tailscale_url() {
-        if let Some(matrix) = cached_qr(&url) {
-            rows.push(anchored(
-                state,
-                kp,
-                "tailscale-qr",
-                pairing_qr_row(&matrix, &url, cols, kp, "tailscale.qr"),
-            ));
-        }
-        rows.push(anchored(
-            state,
-            kp,
-            "tailscale-url",
-            settings_action_row(
-                cols,
-                "settings.tailscale_url",
-                &url,
-                vec![action_button(
-                    state,
-                    kp,
-                    "mobile.tailscale.copy",
-                    "settings.copy",
-                    |s| s.mobile_tailscale_copy_url(),
-                )],
-            ),
         ));
     }
     rows

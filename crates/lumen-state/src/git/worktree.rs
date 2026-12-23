@@ -106,6 +106,7 @@ pub(super) fn create_worktree(
         "branch": branch,
     })
     .to_string();
+    let env = lumen_workspace::worktree_env::env_for(data_dir, &dest);
     let event_hooks = hooks::event_hooks(data_dir, &root, hooks::SETUP_EVENT);
     if !event_hooks.is_empty() {
         let mut sink = |stream: HookStream, line: &str| {
@@ -119,6 +120,7 @@ pub(super) fn create_worktree(
             &dest,
             hooks::SETUP_EVENT,
             &payload,
+            &env,
             &event_hooks,
             &cancel,
             &mut sink,
@@ -136,8 +138,11 @@ pub(super) fn create_worktree(
         if !script.is_empty() {
             let mut sink = |_stream: HookStream, line: &str| log.push(line.to_owned());
             let outcome = hooks::run_shell_streaming(
-                &dest,
-                &script,
+                &hooks::Script {
+                    cwd: &dest,
+                    command: &script,
+                    env: &env,
+                },
                 hooks::SETUP_EVENT,
                 &payload,
                 trusted.setup_timeout(),

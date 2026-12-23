@@ -21,6 +21,7 @@ The right inspector hosts the file tree, search, Source Control and notes. Files
 - The explorer toolbar has search, **Collapse All** (disabled while no folder is open), refresh and a more-actions menu. Long names are cut in the middle and the hover shows the full path.
 - File rows show Git status decorations.
 - Open a file with an external editor from the context menu (the app list includes common installed editors).
+- Below 1040 px wide the inspector opens as a drawer over the chat (header **Inspector** button, `Cmd/Ctrl+I`, or the Source Control and Search shortcuts); click outside it or press `Escape` to close it.
 - `Cmd/Ctrl+I` or `/files` opens the inspector; **Wide inspector** in Settings or the viewer control widens it.
 
 ## Viewer

@@ -320,13 +320,18 @@ pub struct SeenPr {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WebhookProvider {
+    /// Stored as `github`, the name the companion server verifies; `git_hub` is what earlier
+    /// builds wrote.
+    #[serde(rename = "github", alias = "git_hub")]
     GitHub,
     Linear,
+    /// Any caller that sends the secret as a bearer token or signs the body with it.
+    Generic,
 }
 
 impl WebhookProvider {
     /// Every provider, in list order.
-    pub const ALL: [Self; 2] = [Self::GitHub, Self::Linear];
+    pub const ALL: [Self; 3] = [Self::GitHub, Self::Linear, Self::Generic];
 
     /// Stable lowercase name.
     #[must_use]
@@ -334,6 +339,7 @@ impl WebhookProvider {
         match self {
             Self::GitHub => "github",
             Self::Linear => "linear",
+            Self::Generic => "generic",
         }
     }
 
@@ -343,6 +349,7 @@ impl WebhookProvider {
         match self {
             Self::GitHub => "GitHub",
             Self::Linear => "Linear",
+            Self::Generic => "Generic",
         }
     }
 

@@ -7264,7 +7264,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.feature.preview.task1",
-        source: "set up lumen.yaml",
+        source: "set up .lumen/repo.json",
     },
     Message {
         id: "overlay.feature.preview.task2",
@@ -18900,7 +18900,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "stats.agent_no_sources",
-        source: "Enable agent sources in {settings_account} to collect local usage.",
+        source: "Enable agent sources in {settings_usage} to collect local usage.",
     },
     Message {
         id: "stats.agent_provider_row",

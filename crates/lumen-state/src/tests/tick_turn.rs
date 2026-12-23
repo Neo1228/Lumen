@@ -36,6 +36,8 @@ fn last_msg(state: &State) -> Msg {
 
 fn tool(name: &str, detail: &str, status: ToolStatus) -> ChatEvent {
     ChatEvent::Tool(ToolActivity {
+        id: String::new(),
+        parent: String::new(),
         name: name.into(),
         detail: detail.into(),
         status,

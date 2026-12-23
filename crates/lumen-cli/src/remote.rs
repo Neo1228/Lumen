@@ -150,9 +150,9 @@ pub(crate) fn run_cli(command: RemoteCommand) -> Result<(), CliError> {
             data_dir,
         } => {
             let data_dir = data_dir.unwrap_or_else(lumen_state::default_data_dir);
-            let stdin = std::io::stdin();
+            let stdin = std::io::BufReader::new(std::io::stdin());
             let stdout = std::io::stdout();
-            stdio::serve_blocking(stdin.lock(), stdout.lock(), &data_dir, workspace)
+            stdio::serve_blocking(stdin, stdout.lock(), &data_dir, workspace)
                 .map_err(|err| err.into())
         }
     }

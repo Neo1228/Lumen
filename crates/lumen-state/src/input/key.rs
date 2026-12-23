@@ -18,6 +18,7 @@ use crate::types::PickerKind;
 
 impl State {
     pub fn handle_key(&mut self, key: KeyInput) {
+        self.note_user_input();
         if !matches!(
             key,
             KeyInput::NextTab | KeyInput::PreviousTab | KeyInput::BackTab
@@ -153,6 +154,7 @@ impl State {
     /// `AppSpec::on_chord`: keys with Shift/Alt/Cmd held. `true` consumes the key; `false` lets
     /// it take the plain `KeyInput` path.
     pub fn handle_chord(&mut self, chord: Chord) -> bool {
+        self.note_user_input();
         self.dismiss_tab_switcher();
         if self.keys_recording() {
             return self.record_chord(chord);

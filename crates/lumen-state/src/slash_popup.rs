@@ -52,6 +52,16 @@ pub(crate) struct SlashPopupState {
     dynamic_at: Option<Instant>,
 }
 
+/// Whether `token` reads as `/name`, not as a path.
+pub(crate) fn is_command_name(token: &str) -> bool {
+    token.strip_prefix('/').is_some_and(|name| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || "-_:.".contains(ch))
+    })
+}
+
 /// The active slash token when the draft starts with `/` and has no whitespace yet.
 fn draft_token(draft: &str) -> Option<&str> {
     if !draft.starts_with('/') || draft.chars().any(char::is_whitespace) {
@@ -90,6 +100,15 @@ impl State {
             dynamic.push(SlashSuggestion {
                 command: format!("/{}", command.name),
                 detail,
+                kind: SlashSuggestionKind::CustomCommand,
+                scope: None,
+            });
+        }
+        // What the chat's agent says it runs.
+        for command in lumen_provider::agent_commands(&self.provider) {
+            dynamic.push(SlashSuggestion {
+                command: format!("/{}", command.name),
+                detail: command.description,
                 kind: SlashSuggestionKind::CustomCommand,
                 scope: None,
             });
