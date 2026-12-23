@@ -217,10 +217,7 @@ pub fn find_bin() -> Option<PathBuf> {
 }
 
 fn which(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+    lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
 }
 
 /// Run `tailscale status --json` with `bin` and parse it. Never blocks on stdin.

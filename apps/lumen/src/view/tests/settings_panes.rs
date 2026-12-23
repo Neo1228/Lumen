@@ -1,7 +1,7 @@
 //! Settings sidebar, panes, search, narrow layout, fields and translation.
 
 use super::*;
-use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane};
+use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane, settings_row_shown};
 use crate::view::settings::i18n::ko;
 
 fn fresh(name: &str) -> (TempDir, State) {
@@ -23,17 +23,24 @@ fn has_key(runtime: &Runtime<State>, key: &str) -> bool {
 fn every_catalogue_anchor_is_a_row_of_its_pane() {
     for pane in SettingsPane::ALL {
         let (_dir, mut state) = fresh(&format!("anchors-{}", pane.slug()));
+        // Keeps the Mobile pane's emulator probe off the host: `adb` starts a server that
+        // outlives the test.
+        state.assume_connected();
         state.show_settings_pane(pane);
         // Tall enough that no row is cut off by the scroll viewport.
         state.handle_resize(1512.0, 3000.0);
-        let runtime = runtime_at(state, 1512.0, 3000.0);
-        for entry in SETTINGS_ENTRIES.iter().filter(|entry| entry.pane == pane) {
+        let mut runtime = runtime_at(state, 1512.0, 3000.0);
+        for entry in SETTINGS_ENTRIES
+            .iter()
+            .filter(|entry| entry.pane == pane && settings_row_shown(entry.anchor))
+        {
             assert!(
                 has_key(&runtime, &format!("settings.row.{}", entry.anchor)),
                 "{pane:?}: no row for anchor {}",
                 entry.anchor
             );
         }
+        finish_background_work(runtime.state_mut());
     }
 }
 
@@ -320,7 +327,7 @@ fn every_route_keeps_the_rail_with_exactly_one_current_button() {
     for kind in crate::state::PageKind::ALL {
         let (_dir, mut state) = fresh(&format!("route-rail-{}", kind.key()));
         state.open_page(kind);
-        let runtime = runtime_at(state, 1512.0, 948.0);
+        let mut runtime = runtime_at(state, 1512.0, 948.0);
         let current: Vec<&str> = runtime
             .scene()
             .hits
@@ -330,5 +337,6 @@ fn every_route_keeps_the_rail_with_exactly_one_current_button() {
             .filter(|key| key.starts_with("rail."))
             .collect();
         assert_eq!(current.len(), 1, "{kind:?}: {current:?}");
+        finish_background_work(runtime.state_mut());
     }
 }

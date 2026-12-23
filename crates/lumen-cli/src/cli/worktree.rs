@@ -373,7 +373,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         .filter(|text| !text.is_empty())
         .collect();
     ensure_repo_root(Path::new(&repo_arg))?;
-    let repo_canon = std::fs::canonicalize(&repo_arg)
+    let repo_canon = lumen_core::paths::canonicalize(&repo_arg)
         .map_err(|err| invalid_argument(format!("repo '{repo_arg}' is not accessible: {err}")))?;
     if !repo_canon.is_dir() {
         return Err(invalid_argument(format!(
@@ -450,7 +450,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
     // nested checkout would show up as untracked content of the main working tree).
     // `Settings > General > Workspace folder` moves it (`general.json` of the data directory).
     let placement = lumen_workspace::placement::load(&resolved_data_dir(data_dir));
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = lumen_core::proc::home_dir();
     let dest = placement
         .destination(&repo_canon, &name, home.as_deref())
         .ok_or_else(|| invalid_argument("cannot place a worktree in the workspace folder"))?;
@@ -482,7 +482,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
     let head = run_git(&dest, lumen_core::git::REV_PARSE_HEAD)
         .map(|value| value.trim().to_owned())
         .unwrap_or_default();
-    let dest_canon = std::fs::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
+    let dest_canon = lumen_core::paths::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
     let mut warnings = Vec::new();
     let data = resolved_data_dir(data_dir);
     if run_setup {
@@ -661,7 +661,7 @@ fn worktree_remove(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         repo.ok_or_else(|| invalid_argument("worktree remove requires --repo <path>"))?;
     let repo = PathBuf::from(&repo_arg);
     ensure_repo_root(&repo)?;
-    let repo_canon = std::fs::canonicalize(&repo)
+    let repo_canon = lumen_core::paths::canonicalize(&repo)
         .map_err(|err| invalid_argument(format!("repo '{repo_arg}' is not accessible: {err}")))?;
     let (position, entry) = find_target(&repo_canon, name.as_deref(), path.as_deref())?;
     // `git worktree list` always names the main working tree first.
@@ -733,9 +733,9 @@ fn find_target(
     let entries = parse_worktree_porcelain(&listing);
     let wanted = match (name, path) {
         (Some(name), _) => Wanted::Name(name.to_owned(), repo.to_path_buf()),
-        (None, Some(path)) => {
-            Wanted::Path(std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path)))
-        }
+        (None, Some(path)) => Wanted::Path(
+            lumen_core::paths::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path)),
+        ),
         (None, None) => return Err(invalid_argument("pass --name or --path")),
     };
     let (position, entry) = entries
@@ -765,7 +765,7 @@ fn worktree_hidden(args: &[String], data_dir: Option<&Path>, sleep: bool) -> Res
         .ok_or_else(|| invalid_argument(format!("worktree {command} requires --repo <path>")))?;
     let repo = PathBuf::from(repo_arg);
     ensure_repo_root(&repo)?;
-    let repo_canon = std::fs::canonicalize(&repo)
+    let repo_canon = lumen_core::paths::canonicalize(&repo)
         .map_err(|err| invalid_argument(format!("repo '{repo_arg}' is not accessible: {err}")))?;
     let (position, entry) =
         find_target(&repo_canon, parsed.value("--name"), parsed.value("--path"))?;
@@ -820,7 +820,7 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
         .ok_or_else(|| invalid_argument("worktree settings requires --repo <path>"))?;
     let repo = PathBuf::from(repo_arg);
     ensure_repo_root(&repo)?;
-    let repo_canon = std::fs::canonicalize(&repo)
+    let repo_canon = lumen_core::paths::canonicalize(&repo)
         .map_err(|err| invalid_argument(format!("repo '{repo_arg}' is not accessible: {err}")))?;
     let mut settings = lumen_workspace::repo_config::load(&repo_canon);
     let mut changed = false;
@@ -880,7 +880,7 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
         .ok_or_else(|| invalid_argument("worktree trust requires --repo <path>"))?;
     let repo = PathBuf::from(repo_arg);
     ensure_repo_root(&repo)?;
-    let repo_canon = std::fs::canonicalize(&repo)
+    let repo_canon = lumen_core::paths::canonicalize(&repo)
         .map_err(|err| invalid_argument(format!("repo '{repo_arg}' is not accessible: {err}")))?;
     let data = resolved_data_dir(data_dir);
     let hooks = parsed.has("--hooks");
@@ -961,12 +961,13 @@ enum Wanted {
 
 impl Wanted {
     fn matches(&self, listed: &str) -> bool {
-        let listed = std::fs::canonicalize(listed).unwrap_or_else(|_| PathBuf::from(listed));
+        let listed =
+            lumen_core::paths::canonicalize(listed).unwrap_or_else(|_| PathBuf::from(listed));
         match self {
             Self::Path(path) => &listed == path,
             Self::Name(name, repo) => {
                 let sibling = lumen_workspace::worktree::sibling_destination(repo, name)
-                    .and_then(|path| std::fs::canonicalize(path).ok());
+                    .and_then(|path| lumen_core::paths::canonicalize(path).ok());
                 sibling.as_ref() == Some(&listed)
                     || [".worktrees", ".local/wt"]
                         .iter()

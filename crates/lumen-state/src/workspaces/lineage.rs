@@ -58,8 +58,9 @@ pub(super) fn nest_rows(rows: &mut [WorkspaceRowView]) {
 /// Whether `path` can be a project of its own: neither a file-system root nor the home
 /// directory, which hold everything else.
 pub(crate) fn is_project_root(path: &Path) -> bool {
-    let canonical =
-        |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canonical = |path: &Path| {
+        lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    };
     let path = canonical(path);
     path.parent().is_some() && crate::util::home_dir().is_none_or(|home| canonical(&home) != path)
 }
@@ -260,7 +261,8 @@ impl State {
     /// The person opened `path` as a project: list it even without git, and list it again if
     /// it was removed.
     pub(crate) fn remember_folder_project(&mut self, path: &Path) {
-        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let canonical =
+            lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let root = canonical.to_string_lossy().into_owned();
         let prefs = &mut self.nav.list.prefs;
         prefs.removed_projects.remove(&root);
@@ -277,7 +279,8 @@ impl State {
     /// Project header menu: remove the project from the sidebar. The folder and its worktrees
     /// stay on disk; the project holding the open workspace cannot be removed.
     pub(crate) fn remove_project(&mut self, root: &str) {
-        let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
+        let canonical =
+            lumen_common::paths::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
         // The open workspace belongs to the deepest worktree that contains it: a folder project
         // above that one does not hold it.
         let owner = self

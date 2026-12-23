@@ -367,7 +367,11 @@ impl ConflictView {
         parsed
             .lines
             .splice(target.start..target.end, target.replacement(choice));
-        let text = parsed.content();
+        // A CRLF checkout (the Windows default) keeps its line endings.
+        let mut text = parsed.content();
+        if content.contains("\r\n") {
+            text = text.replace('\n', "\r\n");
+        }
         lumen_core::fsutil::write_atomic(path, text)
             .map_err(|e| ConflictError::Write(path.to_path_buf(), e.to_string()))?;
         Ok(parse_conflict_markers(&parsed.content()))
@@ -462,5 +466,18 @@ mod tests {
         assert!(parsed.blocks.is_empty());
         assert_eq!(parsed.content(), "a\ntwo\nmid\nthree\nfour\nend\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolving_keeps_crlf_line_endings() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-conflict", "crlf");
+        let file = dir.join("f.txt");
+        std::fs::write(
+            &file,
+            "a\r\n<<<<<<< HEAD\r\none\r\n=======\r\ntwo\r\n>>>>>>> side\r\n",
+        )
+        .unwrap();
+        ConflictView::resolve(&file, 0, ConflictChoice::Theirs).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"a\r\ntwo\r\n");
     }
 }

@@ -108,8 +108,8 @@ fn workspace_snapshots_survive_a_restart() {
     state.provider = "missing-provider".into();
     state.model = "missing-model".into();
     assert_eq!(
-        fs::canonicalize(&state.cwd).unwrap(),
-        fs::canonicalize(&beta).unwrap()
+        lumen_common::paths::canonicalize(&state.cwd).unwrap(),
+        lumen_common::paths::canonicalize(&beta).unwrap()
     );
     wait_for(&mut state, |s| {
         s.viewer

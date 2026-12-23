@@ -197,10 +197,10 @@ impl PluginRuntime {
             .main
             .as_ref()
             .ok_or("the plugin has no main")?;
-        let dir =
-            std::fs::canonicalize(&plugin.dir).map_err(|err| format!("plugin folder: {err}"))?;
+        let dir = lumen_common::paths::canonicalize(&plugin.dir)
+            .map_err(|err| format!("plugin folder: {err}"))?;
         let program = if main.program.starts_with("./") {
-            let path = std::fs::canonicalize(dir.join(&main.program))
+            let path = lumen_common::paths::canonicalize(dir.join(&main.program))
                 .map_err(|err| format!("{}: {err}", main.program))?;
             if !path.starts_with(&dir) {
                 return Err("main.program points outside the plugin folder".into());

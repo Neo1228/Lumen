@@ -1,6 +1,5 @@
 use super::error::ToolError;
 use crate::config::truncate_chars;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) fn is_within(root: &Path, candidate: &Path) -> bool {
@@ -25,7 +24,7 @@ fn canonicalize_lenient(path: &Path) -> Option<PathBuf> {
     let mut remaining: Vec<std::ffi::OsString> = Vec::new();
     let mut current = path.to_path_buf();
     loop {
-        if let Ok(canonical) = fs::canonicalize(&current) {
+        if let Ok(canonical) = lumen_common::paths::canonicalize(&current) {
             let mut out = canonical;
             for part in remaining.iter().rev() {
                 out.push(part);

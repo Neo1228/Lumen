@@ -1318,7 +1318,12 @@ fn query_box(state: &State, key: &str, width: f32) -> El {
         ));
     }
     if show_hint {
-        field = field.child(keycap("⌘")).child(keycap("F"));
+        let modifier = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl" // i18n-ignore
+        };
+        field = field.child(keycap(modifier)).child(keycap("F"));
     }
     field
 }

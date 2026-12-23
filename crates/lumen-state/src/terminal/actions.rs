@@ -803,6 +803,7 @@ impl State {
             old.kill();
         }
         self.term.forget_restored();
+        self.term.remote = None;
         self.terminal_error = None;
         self.term.grid = (rows, cols);
         self.term.dirty = true;

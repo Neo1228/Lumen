@@ -345,7 +345,8 @@ impl State {
                 6,
             );
         }
-        let root = std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let mut matched: Vec<String> = self
             .recent_files
             .iter()

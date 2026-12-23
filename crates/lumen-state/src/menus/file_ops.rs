@@ -39,7 +39,7 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         ));
     }
     let full = cwd.join(path);
-    let root = fs::canonicalize(cwd).map_err(|err| {
+    let root = lumen_common::paths::canonicalize(cwd).map_err(|err| {
         crate::i18n::tr_args(
             "state.msg.could_not_read_the_workspace_err",
             &[(
@@ -54,7 +54,7 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         .parent()
         .into_iter()
         .flat_map(Path::ancestors)
-        .find_map(|dir| fs::canonicalize(dir).ok());
+        .find_map(|dir| lumen_common::paths::canonicalize(dir).ok());
     match landing {
         Some(dir) if dir.starts_with(&root) => Ok(full),
         _ => Err(crate::i18n::tr_args(
@@ -391,12 +391,18 @@ impl State {
                 if closes_viewer(self) {
                     self.close_viewer();
                 }
+                // Name the place the file really went: only that one decides how it comes back.
+                let recycled = done.in_trash == crate::os_ui::recycle_bin();
                 self.last_trashed = Some(done);
                 self.delete_armed = None;
                 self.finish_file_op(
                     Ok(()),
                     crate::i18n::tr_args(
-                        "state.msg.moved_target_to_the_trash_undelete_brings_it_back",
+                        if recycled {
+                            "platform.files.moved_to_recycle_bin"
+                        } else {
+                            "state.msg.moved_target_to_the_trash_undelete_brings_it_back"
+                        },
                         &[(
                             "target",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),

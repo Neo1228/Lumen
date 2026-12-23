@@ -151,7 +151,7 @@ pub struct SandboxPlan {
 }
 
 fn canon(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn push_unique(list: &mut Vec<PathBuf>, path: PathBuf) {

@@ -33,6 +33,8 @@ pub use scm::{
     ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
+pub(crate) use lumen_provider::run_posix_bounded;
+
 #[cfg(all(test, unix))]
 pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_includes;
 
@@ -94,7 +96,7 @@ pub(super) fn run_shell_in(
     timeout: Duration,
 ) -> Result<String, GitError> {
     let (code, stdout, stderr) =
-        lumen_provider::run_user_shell_bounded(cwd, command, timeout).map_err(GitError::Shell)?;
+        run_posix_bounded(cwd, command, timeout).map_err(GitError::Shell)?;
     let mut combined = String::new();
     if !stdout.trim().is_empty() {
         combined.push_str(stdout.trim_end());

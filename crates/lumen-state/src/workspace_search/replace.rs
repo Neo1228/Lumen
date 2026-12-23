@@ -117,7 +117,7 @@ fn resolve_file(root: &Path, relative: &str) -> Option<PathBuf> {
     {
         return None;
     }
-    let full = fs::canonicalize(root.join(&normalized)).ok()?;
+    let full = lumen_common::paths::canonicalize(root.join(&normalized)).ok()?;
     if !full.starts_with(root) || !full.is_file() {
         return None;
     }
@@ -130,7 +130,7 @@ fn run_apply(
     target: ReplaceTarget,
     replacement: String,
 ) -> ReplaceOutcome {
-    let root = fs::canonicalize(&root).unwrap_or(root);
+    let root = lumen_common::paths::canonicalize(&root).unwrap_or(root);
     let mut outcome = ReplaceOutcome::empty();
     let mut checkpoint_bytes = 0usize;
     let paths = target.paths();
@@ -219,7 +219,7 @@ fn run_apply(
 }
 
 fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
-    let root = fs::canonicalize(&root).unwrap_or(root);
+    let root = lumen_common::paths::canonicalize(&root).unwrap_or(root);
     let mut outcome = ReplaceOutcome::empty();
     for file in files {
         let Some(full) = resolve_file(&root, &file.path) else {
@@ -300,7 +300,8 @@ impl State {
             self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         };
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let files = checkpoint.files.clone();
         self.search_panel.replace_job = Some(ReplaceJob {
             job: Job::spawn(crate::i18n::inherit(move || run_undo(root, files))),
@@ -331,7 +332,8 @@ impl State {
             return;
         }
         let replacement = self.search_panel.replacement.text().to_owned();
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let count = match &target {
             ReplaceTarget::Match { .. } => 1,
             ReplaceTarget::File(path) => self

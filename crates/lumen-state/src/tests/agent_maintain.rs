@@ -2,7 +2,10 @@
 //! daily release check, all against fake CLIs and a local registry.
 
 // The tests using these run on Unix only.
-#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+#![cfg_attr(
+    not(unix),
+    allow(unused_imports, dead_code, reason = "not used on this platform")
+)]
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

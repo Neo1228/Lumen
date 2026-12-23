@@ -4,6 +4,37 @@ use std::path::{Path, PathBuf};
 
 use unicode_segmentation::UnicodeSegmentation;
 
+/// A workspace-relative path as the app names files: `/` separated on every platform, so it
+/// matches tree rows, tabs and links. A `\\` is left alone elsewhere, where it is a name character.
+pub(crate) fn relative_text(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
+/// A saved workspace path in today's spelling: earlier Windows builds stored `\\?\C:\…`, which no
+/// longer equals the canonical path of the same folder.
+pub(crate) fn plain_path_text(text: String) -> String {
+    let plain = lumen_common::paths::simplified(Path::new(&text));
+    if plain.as_os_str().len() == text.len() {
+        text
+    } else {
+        plain.to_string_lossy().into_owned()
+    }
+}
+
+/// The path of a `file:` URL as the file system takes it: Windows writes `file:///C:/dir`, whose
+/// path part has a slash before the drive.
+pub(crate) fn local_url_path(path: &str) -> &str {
+    match path.as_bytes() {
+        [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    }
+}
+
 pub(super) fn keyword_arg<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     if text == keyword {
         return Some("");

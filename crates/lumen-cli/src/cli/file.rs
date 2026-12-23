@@ -55,7 +55,7 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
         None => std::env::current_dir()
             .map_err(|err| format!("error: io: could not determine current directory: {err}"))?,
     };
-    let workspace_canon = std::fs::canonicalize(&workspace_dir).map_err(|err| {
+    let workspace_canon = lumen_core::paths::canonicalize(&workspace_dir).map_err(|err| {
         invalid_argument(format!(
             "workspace is not accessible: {}: {err}",
             workspace_dir.display()
@@ -75,7 +75,7 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
             workspace_canon.join(path)
         }
     };
-    let canonical = std::fs::canonicalize(&candidate)
+    let canonical = lumen_core::paths::canonicalize(&candidate)
         .map_err(|err| format!("error: not_found: {}: {err}", candidate.display()))?;
     if !canonical.starts_with(&workspace_canon) {
         return Err(format!(

@@ -42,7 +42,7 @@ pub(super) fn run_session(args: &[String], data_dir: Option<&Path>) -> Result<i3
                 )));
             }
             Some(
-                std::fs::canonicalize(&path)
+                lumen_core::paths::canonicalize(&path)
                     .unwrap_or(path)
                     .to_string_lossy()
                     .into_owned(),

@@ -199,10 +199,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         },
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://opencode.ai/install | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://opencode.ai/install | bash",
+            },
+            // https://opencode.ai/v1/docs/ ("Using NPM")
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "npm install -g opencode-ai",
+            },
+        ],
         login: &["opencode", "auth", "login"],
         update: UpdateHint {
             source: ReleaseSource::Npm("opencode-ai"),
@@ -229,10 +236,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["auto", "sonnet-4", "gpt-5"],
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl https://cursor.com/install -fsS | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl https://cursor.com/install -fsS | bash",
+            },
+            // https://cursor.com/install?win32=true (Cursor's PowerShell installer)
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm 'https://cursor.com/install?win32=true' | iex",
+            },
+        ],
         login: &["cursor-agent", "login"],
         update: UpdateHint {
             source: ReleaseSource::None,
@@ -264,10 +278,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         }),
         model_flag: Some("--model"),
         models: &["gpt-5", "claude-sonnet-4"],
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://gh.io/copilot-install | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://gh.io/copilot-install | bash",
+            },
+            // https://github.com/github/copilot-cli#installation
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "winget install GitHub.Copilot",
+            },
+        ],
         login: &["copilot", "login"],
         update: UpdateHint {
             source: ReleaseSource::Npm("@github/copilot"),
@@ -296,10 +317,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["claude-sonnet-4", "gpt-5"],
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://app.factory.ai/cli | sh",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://app.factory.ai/cli | sh",
+            },
+            // https://github.com/Factory-AI/factory#installation
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://app.factory.ai/cli/windows | iex",
+            },
+        ],
         login: &["droid"],
         login_slash: Some("/login"),
         homepage: "https://factory.ai",
@@ -316,10 +344,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--yes-always"],
         auto_args: &["--yes-always"],
         model_flag: Some("--model"),
-        install: &[InstallCommand {
-            platform: None,
-            command: "pip install aider-chat",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "pip install aider-chat",
+            },
+            // https://aider.chat/docs/install.html
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://aider.chat/install.ps1 | iex",
+            },
+        ],
         homepage: "https://aider.chat",
         icon: "prompt",
         ..BASE
@@ -719,10 +754,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         expected_process: "kilo",
         injection: PromptInjection::StdinAfterStart,
         model_flag: Some("--model"),
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://kilo.ai/cli/install | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://kilo.ai/cli/install | bash",
+            },
+            // https://kilo.ai/docs/code-with-ai/platforms/cli
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "npm install -g @kilocode/cli",
+            },
+        ],
         login: &["kilo", "auth", "login"],
         update: UpdateHint {
             source: ReleaseSource::Npm("@kilocode/cli"),
@@ -743,10 +785,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::StdinAfterStart,
         yolo_args: &["--trust-all-tools"],
         resume: Some(ResumeSpec::id(&["--resume-id"])),
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://cli.kiro.dev/install | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://cli.kiro.dev/install | bash",
+            },
+            // https://cli.kiro.dev/install.ps1 (usage line in the script; Windows 11)
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://cli.kiro.dev/install.ps1 | iex",
+            },
+        ],
         login: &["kiro-cli", "login"],
         homepage: "https://kiro.dev",
         icon: "ring",
@@ -869,10 +918,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--auto"],
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+            },
+            // https://github.com/MoonshotAI/kimi-code#install
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
+            },
+        ],
         login: &["kimi", "login"],
         update: UpdateHint {
             source: ReleaseSource::Npm("@moonshot-ai/kimi-code"),
@@ -955,10 +1011,17 @@ pub static AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::HermesQuery,
         yolo_args: &["--yolo"],
         resume: Some(ResumeSpec::id(&["--resume"])),
-        install: &[InstallCommand {
-            platform: None,
-            command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
-        }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+            },
+            // https://hermes-agent.nousresearch.com/docs/user-guide/windows-native
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "iex (irm https://hermes-agent.nousresearch.com/install.ps1)",
+            },
+        ],
         login: &["hermes", "model"],
         update: UpdateHint {
             source: ReleaseSource::Github {

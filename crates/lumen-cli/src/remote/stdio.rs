@@ -17,7 +17,7 @@
 //! Responses are `{"id": N, "ok": true, ...}` or `{"id": N, "ok": false, "error": "..."}`.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -124,7 +124,7 @@ fn serve(
     let workspace = workspace
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
-    let workspace = std::fs::canonicalize(&workspace).unwrap_or(workspace);
+    let workspace = lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace);
     let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
     state.set_external_polling(false);
     state.set_session_only_writer(true);
@@ -245,9 +245,7 @@ fn hello(state: &State) -> Value {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
+    lumen_core::proc::home_dir()
 }
 
 fn expand_path(raw: &str, base: &Path) -> PathBuf {
@@ -271,7 +269,7 @@ fn list_workspaces(state: &State, root: Option<&str>) -> Result<Value, String> {
         Some(raw) => expand_path(raw, &workspace),
         None => home_dir().unwrap_or_else(|| workspace.clone()),
     };
-    let root_path = std::fs::canonicalize(&root_path)
+    let root_path = lumen_core::paths::canonicalize(&root_path)
         .map_err(|err| format!("{}: {err}", root_path.display()))?;
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     let entries =
@@ -322,7 +320,7 @@ fn open_workspace(state: &mut State, raw: &str) -> Result<Value, String> {
             candidate.display()
         ));
     }
-    let path = std::fs::canonicalize(&candidate)
+    let path = lumen_core::paths::canonicalize(&candidate)
         .map_err(|err| format!("{}: {err}", candidate.display()))?;
     state.set_headless_workspace(path.clone());
     Ok(json!({"workspace": path.display().to_string()}))
@@ -330,10 +328,11 @@ fn open_workspace(state: &mut State, raw: &str) -> Result<Value, String> {
 
 /// Resolve `raw` inside the active workspace; `..` and symlinks leaving it are refused.
 fn resolve_in_workspace(state: &State, raw: &str) -> Result<PathBuf, String> {
+    const ESCAPES: &str = "path escapes the workspace";
     let raw = raw.trim();
     let workspace = state.cwd().to_path_buf();
     if raw.split(['/', '\\']).any(|part| part == "..") || raw.contains('\0') {
-        return Err("path escapes the workspace".into());
+        return Err(ESCAPES.into());
     }
     let candidate = if raw.is_empty() || raw == "." {
         workspace.clone()
@@ -342,12 +341,30 @@ fn resolve_in_workspace(state: &State, raw: &str) -> Result<PathBuf, String> {
     } else {
         workspace.join(raw)
     };
-    let path = std::fs::canonicalize(&candidate)
-        .map_err(|err| format!("{}: {err}", candidate.display()))?;
+    let outside = !candidate.starts_with(&workspace);
+    // Merely resolving a UNC path logs in to the named server, so refuse it unseen.
+    if outside && is_unc_or_device(&candidate) {
+        return Err(ESCAPES.into());
+    }
+    let path = match lumen_core::paths::canonicalize(&candidate) {
+        Ok(path) => path,
+        // Outside the workspace, "not found" would tell the caller what exists there.
+        Err(_) if outside => return Err(ESCAPES.into()),
+        Err(err) => return Err(format!("{}: {err}", candidate.display())),
+    };
     if !path.starts_with(&workspace) {
-        return Err("path escapes the workspace".into());
+        return Err(ESCAPES.into());
     }
     Ok(path)
+}
+
+/// A Windows path that names a network share or a device; never true elsewhere.
+fn is_unc_or_device(path: &Path) -> bool {
+    matches!(
+        path.components().next(),
+        Some(Component::Prefix(prefix))
+            if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    )
 }
 
 fn list_dir(state: &State, raw: &str) -> Result<Value, String> {
@@ -542,7 +559,12 @@ mod tests {
                 json!({"id": 6, "op": "list_dir", "path": "/etc"}),
                 json!({"id": 7, "op": "read_file", "path": "src"}),
                 json!({"id": 8, "op": "bogus"}),
+                json!({"id": 9, "op": "list_dir", "path": outside.join("absent").display().to_string()}),
             ],
+        );
+        assert_eq!(
+            replies[8]["error"], "path escapes the workspace",
+            "a missing outside path must not be told apart from an existing one"
         );
         assert_eq!(replies[0]["entries"][0]["name"], ".hidden");
         let names: Vec<&str> = replies[0]["entries"]

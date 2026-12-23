@@ -176,14 +176,9 @@ impl State {
             .find(|def| def.palette == command.id || def.id == command.id)
         {
             Some(def) => self.keys.map.label(def.id),
-            None => command.shortcut.replace(
-                '\u{2318}',
-                if cfg!(target_os = "macos") {
-                    "\u{2318}"
-                } else {
-                    "Ctrl+"
-                },
-            ),
+            None => {
+                crate::localize_keys(command.shortcut, crate::DesktopOs::current()).into_owned()
+            }
         }
     }
 

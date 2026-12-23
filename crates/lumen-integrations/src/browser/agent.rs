@@ -40,7 +40,8 @@ pub struct BrowserPolicy {
 
 /// Workspace policy file under `data_dir/browser-agent/<hash>.json`.
 pub fn policy_path(data_dir: &Path, workspace: &Path) -> PathBuf {
-    let canonical = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let canonical =
+        lumen_common::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let key = canonical.to_string_lossy().replace('\\', "/");
     let hash = format!("{:016x}", lumen_core::textutil::fnv1a64(key.as_bytes()));
     data_dir.join(POLICY_DIR).join(format!("{hash}.json"))

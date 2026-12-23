@@ -92,12 +92,43 @@ fn os_open_launch(args: &[String]) -> bool {
     }
 }
 
+/// The binary is also the CLI, so it stays a console program, and Windows opens a console window
+/// for a desktop launch. Restart once with a hidden console: that window closes, and every child
+/// process (git, shells, agents) inherits the hidden one instead of opening its own.
+#[cfg(windows)]
+fn relaunch_without_console(args: &[String]) {
+    use std::os::windows::process::CommandExt;
+    const MARKER: &str = "LUMEN_HIDDEN_CONSOLE";
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Other flags (`--snap`, `--version`, ...) print to the caller's console.
+    let desktop = args
+        .iter()
+        .all(|arg| !arg.starts_with('-') || arg == "--new-window");
+    if !desktop || std::env::var_os(MARKER).is_some() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let spawned = std::process::Command::new(exe)
+        .args(args)
+        .env(MARKER, "1")
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    // On failure keep running here, console window and all.
+    if spawned.is_ok() {
+        std::process::exit(0);
+    }
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = lumen_cli::dispatch(&args) {
         std::process::exit(code);
     }
+    #[cfg(windows)]
+    relaunch_without_console(&args);
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
         // Subcommands first; the framework prints its own flags after this.
         print!("{}", lumen_cli::help_text());

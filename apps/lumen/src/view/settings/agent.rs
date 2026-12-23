@@ -354,7 +354,9 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             settings_action_row(
                 cols,
                 &title_text,
-                if no_whisper {
+                if no_whisper && cfg!(windows) {
+                    "nav_flows.voice.needs_whisper_windows"
+                } else if no_whisper {
                     "nav_flows.voice.needs_whisper"
                 } else {
                     desc
@@ -1678,40 +1680,43 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         &format!("{kp}settings.term.save_history"),
         State::set_terminal_save_history,
     ));
-    rows.push(settings_toggle_row(
-        state,
-        small,
-        "settings.option_as_alt",
-        "settings_a.terminal.option_as_alt_desc",
-        &[
-            (
-                "settings.auto",
-                "settings.term.alt.auto",
-                prefs.terminal_option_as_alt == 0,
-                0_u8,
-            ),
-            (
-                "settings.left",
-                "settings.term.alt.left",
-                prefs.terminal_option_as_alt == 1,
-                1_u8,
-            ),
-            (
-                "settings.right",
-                "settings.term.alt.right",
-                prefs.terminal_option_as_alt == 2,
-                2_u8,
-            ),
-            (
-                "settings.off",
-                "settings.term.alt.off",
-                prefs.terminal_option_as_alt == 3,
-                3_u8,
-            ),
-        ],
-        kp,
-        State::set_terminal_option_as_alt,
-    ));
+    // Only Mac keyboards have an Option key that can also type characters.
+    if cfg!(target_os = "macos") {
+        rows.push(settings_toggle_row(
+            state,
+            small,
+            "settings.option_as_alt",
+            "settings_a.terminal.option_as_alt_desc",
+            &[
+                (
+                    "settings.auto",
+                    "settings.term.alt.auto",
+                    prefs.terminal_option_as_alt == 0,
+                    0_u8,
+                ),
+                (
+                    "settings.left",
+                    "settings.term.alt.left",
+                    prefs.terminal_option_as_alt == 1,
+                    1_u8,
+                ),
+                (
+                    "settings.right",
+                    "settings.term.alt.right",
+                    prefs.terminal_option_as_alt == 2,
+                    2_u8,
+                ),
+                (
+                    "settings.off",
+                    "settings.term.alt.off",
+                    prefs.terminal_option_as_alt == 3,
+                    3_u8,
+                ),
+            ],
+            kp,
+            State::set_terminal_option_as_alt,
+        ));
+    }
     rows.push(settings_switch_row(
         state,
         cols,

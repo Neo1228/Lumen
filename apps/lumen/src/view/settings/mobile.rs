@@ -246,7 +246,7 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                         state,
                         kp,
                         SettingsField::MobileMachineName,
-                        "settings.my_mac",
+                        crate::state::machine_name_hint_id(crate::state::DesktopOs::current()),
                         name_w,
                     ),
                     action_button(state, kp, "mobile.machine.apply", "git.stash.apply", |s| {

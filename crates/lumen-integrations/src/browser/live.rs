@@ -1584,7 +1584,7 @@ impl Session {
         queued: &QueuedPrompt,
         reply: &PromptReply,
     ) -> Result<(), IntegrationsError> {
-        let home = std::env::var("HOME").ok();
+        let home = lumen_common::proc::home_dir().map(|home| home.to_string_lossy().into_owned());
         if let Some((method, params)) = prompts::reply_call(queued, reply, home.as_deref()) {
             self.fire(method, params)?;
         }

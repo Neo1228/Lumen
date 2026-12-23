@@ -1,5 +1,6 @@
 //! Argument parsing, queueing and git worktree behaviour of the headless commands.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use lumen_companion::cli_queue::{self, CliRequest};
@@ -278,7 +279,7 @@ fn worktree_create_uses_settings_include_globs_and_trust() -> Result<(), String>
     git_out(&repo, &["add", "."])?;
     git_out(&repo, &["commit", "-q", "-m", "dirs"])?;
     std::fs::create_dir_all(repo.join(".lumen")).map_err(|e| e.to_string())?;
-    let config = r#"{"defaultBase":"main","setupScript":"printf done > setup-marker","setupTimeoutSeconds":30,"includeGlobs":[".env*"],"sparsePresets":[{"name":"Docs","paths":["docs"]}]}"#;
+    let config = r#"{"defaultBase":"main","setupScript":"echo done>setup-marker","setupTimeoutSeconds":30,"includeGlobs":[".env*"],"sparsePresets":[{"name":"Docs","paths":["docs"]}]}"#;
     std::fs::write(repo.join(".lumen/repo.json"), config).map_err(|e| e.to_string())?;
     let pending =
         lumen_workspace::repo_config::pending_trust(&data, &repo).ok_or("settings not pending")?;
@@ -308,10 +309,12 @@ fn worktree_create_uses_settings_include_globs_and_trust() -> Result<(), String>
             .as_deref(),
         Some("A=1\n")
     );
+    // `echo` exists in both shells; only the line ending differs.
     assert_eq!(
         std::fs::read_to_string(created.join("setup-marker"))
             .ok()
-            .as_deref(),
+            .as_deref()
+            .map(str::trim_end),
         Some("done")
     );
     // Bad branch names use the shared branch rules and create nothing.
@@ -483,6 +486,17 @@ fn ask_never_inherits_approvals_and_rejects_a_mode_it_cannot_honour() {
     );
 }
 
+/// `shell` from `PATH`, leaving out `System32`: its `bash.exe` starts WSL, and Windows would pick
+/// it over Git's for a bare program name.
+fn installed_shell(shell: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let dirs = std::env::split_paths(&path).filter(|dir| {
+        !dir.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("System32"))
+    });
+    lumen_core::proc::find_on_path(shell, &std::env::join_paths(dirs).ok()?)
+}
+
 #[test]
 fn completion_scripts_cover_every_command_and_flag_and_parse_in_their_shell() {
     for shell in ["bash", "zsh", "fish"] {
@@ -517,21 +531,30 @@ fn completion_scripts_cover_every_command_and_flag_and_parse_in_their_shell() {
     );
     for (shell, flag) in [("bash", "-n"), ("zsh", "-n")] {
         let script = spec::completions(shell).expect(shell);
-        let file =
-            std::env::temp_dir().join(format!("lumen-completion-{shell}-{}", std::process::id()));
-        std::fs::write(&file, script).expect("write script");
-        if let Ok(output) = std::process::Command::new(shell)
+        // A shell that is not installed is skipped.
+        let Some(program) = installed_shell(shell) else {
+            continue;
+        };
+        // Through stdin, so no file path needs translating for an MSYS shell.
+        let mut child = std::process::Command::new(program)
             .arg(flag)
-            .arg(&file)
-            .output()
-        {
-            assert!(
-                output.status.success(),
-                "{shell} -n rejected the script: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-        let _ = std::fs::remove_file(&file);
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("start shell");
+        child
+            .stdin
+            .take()
+            .expect("piped stdin")
+            .write_all(script.as_bytes())
+            .expect("send script");
+        let output = child.wait_with_output().expect("shell exit");
+        assert!(
+            output.status.success(),
+            "{shell} -n rejected the script: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     assert_eq!(
         run_with_data_dir(&strings(&["completions", "bash"]), None),
@@ -557,7 +580,7 @@ fn parser_rejects_unknown_flags_and_worktree_remove_guards_checkouts() -> Result
     let repo = init_repo("wt-remove-guard")?;
     let data = TestDir::with_prefix("lumen-cli", "wt-remove-guard-data");
     let repo_string = repo.to_string_lossy().into_owned();
-    let main_string = std::fs::canonicalize(&repo)
+    let main_string = lumen_core::paths::canonicalize(&repo)
         .map_err(|e| e.to_string())?
         .to_string_lossy()
         .into_owned();

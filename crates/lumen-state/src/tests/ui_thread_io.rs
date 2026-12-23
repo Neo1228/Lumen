@@ -6,7 +6,12 @@ use std::fs;
 use super::support::*;
 use crate::*;
 
-const PARKED_HOOK: &str = "while [ ! -e release ]; do sleep 0.01; done; exit 3";
+/// Hooks run in the platform shell (`sh`, or `cmd` on Windows).
+const PARKED_HOOK: &str = if cfg!(windows) {
+    "for /l %i in (0,0,1) do @if exist release exit 3"
+} else {
+    "while [ ! -e release ]; do sleep 0.01; done; exit 3"
+};
 
 /// A workspace with its own git directory so `git push` fails here and never reaches an
 /// enclosing repository (the temp root may sit inside one).
@@ -85,8 +90,12 @@ fn plugin_declaring(event: &str, command: &str) -> lumen_workspace::plugins::Plu
     }
 }
 
-const RECORD_HOOK: &str =
-    "printf '%s' \"$LUMEN_EVENT\" > plugin-event.txt; cat > plugin-payload.txt";
+const RECORD_HOOK: &str = if cfg!(windows) {
+    // `set /p` writes its prompt without a line end; `more` copies standard input.
+    "<nul set /p \"=%LUMEN_EVENT%\" > plugin-event.txt & more > plugin-payload.txt"
+} else {
+    "printf '%s' \"$LUMEN_EVENT\" > plugin-event.txt; cat > plugin-payload.txt"
+};
 
 #[test]
 fn plugin_hooks_get_the_event_environment_and_the_json_payload() {

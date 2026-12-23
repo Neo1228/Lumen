@@ -26,10 +26,16 @@ fn zone(name: &str) -> Arc<Zone> {
     }
 }
 
-#[test]
-fn reference_transitions_flip_the_offset_at_the_exact_second() {
+fn embedded(name: &str) -> Arc<Zone> {
+    match bundled_zone(name) {
+        Some(Ok(zone)) => Arc::new(zone),
+        other => panic!("embedded tz database must provide {name}: {other:?}"),
+    }
+}
+
+fn assert_reference_transitions(load: fn(&str) -> Arc<Zone>) {
     for (name, at, before, after) in REFERENCE {
-        let zone = zone(name);
+        let zone = load(name);
         assert_eq!(zone.offset_at(at - 1), *before, "{name} just before {at}");
         assert_eq!(zone.offset_at(*at), *after, "{name} at {at}");
         assert_eq!(
@@ -44,16 +50,32 @@ fn reference_transitions_flip_the_offset_at_the_exact_second() {
     }
 }
 
-#[test]
-fn far_future_years_follow_the_footer_rule() {
+fn assert_footer_rule(load: fn(&str) -> Arc<Zone>) {
     // 2050 is past every explicit transition in a slim file: second Sunday of March, 07:00 UTC in New York.
-    let new_york = zone("America/New_York");
+    let new_york = load("America/New_York");
     let march_2050 = 2_540_000_000; // 2050-06-..: summer
     assert_eq!(new_york.offset_at(march_2050), -14_400);
     assert_eq!(new_york.offset_at(2_555_000_000), -18_000); // 2050-12
-    let lord_howe = zone("Australia/Lord_Howe");
+    let lord_howe = load("Australia/Lord_Howe");
     assert_eq!(lord_howe.offset_at(2_555_000_000), 39_600); // southern summer
     assert_eq!(lord_howe.offset_at(2_540_000_000), 37_800);
+}
+
+#[test]
+fn reference_transitions_flip_the_offset_at_the_exact_second() {
+    assert_reference_transitions(zone);
+}
+
+#[test]
+fn far_future_years_follow_the_footer_rule() {
+    assert_footer_rule(zone);
+}
+
+#[test]
+fn the_embedded_database_behaves_like_the_system_one() {
+    assert_reference_transitions(embedded);
+    assert_footer_rule(embedded);
+    assert!(bundled_zone("Mars/Olympus_Mons").is_none());
 }
 
 #[test]

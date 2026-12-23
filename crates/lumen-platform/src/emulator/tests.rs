@@ -183,10 +183,10 @@ fn simctl_listing_keeps_ios_and_sorts() {
 #[test]
 fn sdk_discovery_prefers_a_full_sdk() {
     let exists = |path: &Path| {
-        let text = path.to_string_lossy();
-        text.ends_with("/a/platform-tools/adb")
-            || text.ends_with("/b/platform-tools/adb")
-            || text.ends_with("/b/emulator/emulator")
+        // By components: joined paths carry `\` on Windows.
+        path.ends_with("a/platform-tools/adb")
+            || path.ends_with("b/platform-tools/adb")
+            || path.ends_with("b/emulator/emulator")
     };
     let var = |name: &str| match name {
         "ANDROID_HOME" => Some("/a".to_owned()),

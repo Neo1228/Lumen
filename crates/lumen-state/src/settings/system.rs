@@ -374,7 +374,7 @@ impl State {
         self.spawn_task(
             crate::i18n::tr("korean.msg.reading_repository"),
             move || {
-                lumen_provider::run_user_shell_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
+                crate::git::run_posix_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
                     .map(|(_, stdout, _)| stdout)
                     .unwrap_or_default()
             },
@@ -664,56 +664,19 @@ fn owner_only(path: &Path) -> bool {
 impl State {
     /// SetPanesC43: open the OS privacy pane for notifications or the microphone.
     pub fn open_os_privacy(&mut self, microphone: bool) {
-        if microphone {
-            self.open_os_privacy_pane("microphone");
+        self.open_os_privacy_pane(if microphone {
+            "microphone"
         } else {
-            #[cfg(target_os = "macos")]
-            let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
-            #[cfg(not(target_os = "macos"))]
-            let url = "";
-            self.open_privacy_url(url);
-        }
+            "notifications"
+        });
     }
 
-    /// Open a macOS privacy pane by kind: `microphone`, `screen`, `fulldisk` or
-    /// `localnetwork`. Other platforms do nothing.
+    /// Open the system settings page for `pane` (see [`crate::settings_page`]). Systems without
+    /// one do nothing; the panes hide the button there.
     pub fn open_os_privacy_pane(&mut self, pane: &str) {
-        #[cfg(target_os = "macos")]
-        let url = match pane {
-            "microphone" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-            }
-            "screen" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-            }
-            "fulldisk" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-            }
-            "localnetwork" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
-            }
-            "camera" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera",
-            "accessibility" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-            }
-            "automation" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
-            }
-            "bluetooth" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
-            }
-            _ => "",
-        };
-        #[cfg(not(target_os = "macos"))]
-        let url = {
-            let _ = pane;
-            ""
-        };
-        self.open_privacy_url(url);
-    }
-
-    fn open_privacy_url(&mut self, url: &str) {
-        if !url.is_empty() && !crate::os::open_in_browser(url) {
+        if let Some(url) = crate::os_ui::settings_page(crate::os_ui::DesktopOs::current(), pane)
+            && !crate::os_ui::open_settings_page(url)
+        {
             self.settings_note(crate::i18n::tr(
                 "state.settings.open_privacy_settings_failed",
             ));

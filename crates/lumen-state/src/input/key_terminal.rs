@@ -391,7 +391,8 @@ impl State {
             };
         }
         // "Option as Alt: Off" keeps the Option key for typing composed characters.
-        let option_as_alt = self.pane_prefs().terminal_option_as_alt != 3;
+        let option_as_alt =
+            !cfg!(target_os = "macos") || self.pane_prefs().terminal_option_as_alt != 3;
         if mods.alt && !mods.cmd && option_as_alt && !self.terminal_exited() {
             self.terminal_send_key(Key::Char(ch), mods_of(mods));
             return true;

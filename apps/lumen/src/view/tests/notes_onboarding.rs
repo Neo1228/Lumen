@@ -101,14 +101,11 @@ fn notes_tab_lists_notes_and_opens_them_with_live_split() {
     assert!(has_key(&runtime, "notes.row.plan.md"), "{tree}");
     // Open plan.md so the split preview shows its text.
     runtime.state_mut().open_note("plan.md");
-    for _ in 0..20000 {
-        if runtime.state().inspector().edit_mode {
-            break;
-        }
+    // The file is read on a worker: wait by deadline, not by a count of yields.
+    lumen_core::testutil::wait_for("the note to open in the editor", || {
         runtime.state_mut().tick();
-        std::thread::yield_now();
-    }
-    assert!(runtime.state().inspector().edit_mode);
+        runtime.state().inspector().edit_mode
+    });
     assert!(runtime.state().note_split_active());
     runtime.frame(0.0);
     let tree = runtime.tree_text().to_owned();

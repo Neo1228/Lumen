@@ -1531,6 +1531,31 @@ impl State {
         });
     }
 
+    /// The custom shell program, or empty when the system shell is used.
+    fn custom_shell(&self) -> &str {
+        if self.pane_prefs().terminal_shell_mode == "custom" {
+            self.settings_ui.prefs.terminal_shell.trim()
+        } else {
+            ""
+        }
+    }
+
+    /// The command language of the shell that new terminals start.
+    pub(crate) fn terminal_dialect(&self) -> crate::editor::debug::Dialect {
+        let plugin = self
+            .plugin_host
+            .terminal_override
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|shell| shell.program.clone());
+        let program = plugin.unwrap_or_else(|| match self.custom_shell() {
+            "" => lumen_terminal::terminal::shell::default_shell().program,
+            custom => custom.to_owned(),
+        });
+        crate::editor::debug::Dialect::of(&program)
+    }
+
     /// Start a terminal session in the workspace with the preferred shell (the account's when
     /// none is set).
     pub(crate) fn spawn_configured_shell(
@@ -1539,11 +1564,7 @@ impl State {
         cols: u16,
     ) -> Result<TerminalSession, String> {
         let config = self.settings_ui.prefs.terminal_config();
-        let custom = if self.pane_prefs().terminal_shell_mode == "custom" {
-            self.settings_ui.prefs.terminal_shell.trim()
-        } else {
-            ""
-        };
+        let custom = self.custom_shell();
         let pane_key = self.terminal_pane_key();
         let mut hook_env = self.agent_status.hook_env(&pane_key);
         let plugin_shell = self

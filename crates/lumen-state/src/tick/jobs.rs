@@ -1074,7 +1074,10 @@ mod tests {
             }
             job_fields(&source, &mut fields);
             // A part file's wrapper functions are not state pollers; its slots name the real ones.
-            if !path.to_string_lossy().contains("tick/jobs_parts/") {
+            if !path
+                .parent()
+                .is_some_and(|dir| dir.ends_with("tick/jobs_parts"))
+            {
                 poll_functions(&source, &mut polls);
             }
         }

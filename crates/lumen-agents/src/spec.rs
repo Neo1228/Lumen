@@ -270,13 +270,20 @@ impl AgentSpec {
         !self.unsupported.contains(&platform)
     }
 
-    /// The install command for `platform`: a platform-specific one first, then a generic one.
+    /// The install command for `platform`: a platform-specific one first, then a generic one. A
+    /// generic piped installer (`curl … | bash`) is a POSIX shell line, which PowerShell cannot
+    /// run, so Windows needs its own entry for it.
     #[must_use]
     pub fn install_command(&self, platform: Platform) -> Option<&'static str> {
         self.install
             .iter()
             .find(|c| c.platform == Some(platform))
-            .or_else(|| self.install.iter().find(|c| c.platform.is_none()))
+            .or_else(|| {
+                self.install.iter().find(|c| {
+                    c.platform.is_none()
+                        && (platform != Platform::Windows || !c.command.contains('|'))
+                })
+            })
             .map(|c| c.command)
     }
 }

@@ -97,10 +97,10 @@ fn sandbox_path_checks() {
     {
         return;
     }
-    let Ok(root) = std::fs::canonicalize(&ws) else {
+    let Ok(root) = lumen_common::paths::canonicalize(&ws) else {
         return;
     };
-    let Ok(out) = std::fs::canonicalize(&outside) else {
+    let Ok(out) = lumen_common::paths::canonicalize(&outside) else {
         return;
     };
     let inside = native::resolve_tool_path(&root, "sub/new.txt", false);

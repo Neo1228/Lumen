@@ -343,11 +343,11 @@ impl State {
 
     /// `path` as a path under the workspace, for `open_file`.
     pub(crate) fn workspace_relative(&self, path: &Path) -> Option<String> {
-        let root = std::fs::canonicalize(&self.cwd).ok()?;
-        let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let root = lumen_common::paths::canonicalize(&self.cwd).ok()?;
+        let real = lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         real.strip_prefix(&root)
             .ok()
-            .map(|rel| rel.to_string_lossy().into_owned())
+            .map(crate::util::relative_text)
     }
 
     /// Run a server command (`workspace/executeCommand`); the server may answer with edits.

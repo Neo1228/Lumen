@@ -367,7 +367,9 @@ impl State {
         }
         let before = self.cwd.clone();
         self.set_workspace(&target);
-        if self.cwd == before && fs::canonicalize(&target).ok() != Some(before.clone()) {
+        if self.cwd == before
+            && lumen_common::paths::canonicalize(&target).ok() != Some(before.clone())
+        {
             self.onboarding.folder_error = Some(crate::i18n::tr(
                 "korean.msg.could_not_open_that_folder_save_or_disca",
             ));

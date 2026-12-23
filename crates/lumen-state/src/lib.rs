@@ -64,6 +64,7 @@ mod dictation;
 mod dock;
 mod draft;
 mod drag;
+mod os_ui;
 pub use drag::WorkspaceDropZone;
 mod editor;
 pub mod editor_files_parts;
@@ -340,6 +341,10 @@ pub use self::orchestration::{
     orchestration_agent_for, orchestration_next_agent,
 };
 pub use self::os::shift_prefix;
+pub use self::os_ui::{
+    DesktopOs, localize_keys, machine_name_hint_id, privacy_card_ids, settings_page,
+    sound_volume_supported, unread_badge_id,
+};
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
     NotificationCard, OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState,
@@ -381,7 +386,7 @@ pub use self::settings::{
     TerminalFontFamily, TerminalScheme, TerminalSchemeColors, ThemeFile, ToolProbe,
     WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml, parse_ghostty_conf,
     parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme, quote_word,
-    search_settings, split_words,
+    search_settings, settings_row_shown, split_words,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,

@@ -2,7 +2,6 @@
 //! state, branch, pull request and CI status, last commit activity and quick actions (open, run a
 //! prompt, sleep or wake).
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use lumen_input::KeyInput;
@@ -258,8 +257,9 @@ impl State {
         }
         self.nav.overlay = NavOverlay::None;
         self.open_workspace_row(path);
-        let wanted = fs::canonicalize(&target).unwrap_or(target);
-        let current = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let wanted = lumen_common::paths::canonicalize(&target).unwrap_or(target);
+        let current =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if current != wanted {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_switch_to_path",

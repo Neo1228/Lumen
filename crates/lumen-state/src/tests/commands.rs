@@ -12,7 +12,7 @@ fn slash_run_executes_command_and_persists() {
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.cwd = dir.to_path_buf();
-    state.draft = "/run printf lumen-ok".into();
+    state.draft = "/run echo lumen-ok".into();
     state.submit();
     settle(&mut state);
     let last = state

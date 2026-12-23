@@ -24,6 +24,11 @@ use crate::status::StatusMessage;
 use crate::types::InboxEntry;
 use crate::util::shorten;
 
+/// Whether this machine has a player for notification sounds.
+pub(crate) fn sound_supported() -> bool {
+    os::sound_supported()
+}
+
 /// Toasts kept at once; the oldest auto-dismissing card goes first.
 const TOAST_MAX: usize = 6;
 /// Cards an info toast (turn, agent, job, test) stays before it fades.

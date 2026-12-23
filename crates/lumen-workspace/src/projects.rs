@@ -193,7 +193,7 @@ pub fn add_member(
             project.name
         ));
     }
-    let resolved_path = match fs::canonicalize(path_ref) {
+    let resolved_path = match lumen_common::paths::canonicalize(path_ref) {
         Ok(canonical) => canonical.to_string_lossy().into_owned(),
         Err(_) => path.to_owned(),
     };
@@ -358,9 +358,9 @@ fn git_top_level(path: &str) -> Result<String, WorkspaceError> {
 
 pub fn member_status(member: &RepoMember) -> Result<String, WorkspaceError> {
     let top = git_top_level(&member.path)?;
-    let top_path = fs::canonicalize(top.trim())
+    let top_path = lumen_common::paths::canonicalize(top.trim())
         .map_err(|error| format!("could not resolve repo root: {error}"))?;
-    let member_path = fs::canonicalize(&member.path)
+    let member_path = lumen_common::paths::canonicalize(&member.path)
         .map_err(|error| format!("could not resolve member path: {error}"))?;
     if top_path != member_path {
         return Err(WorkspaceError::Message(

@@ -27,6 +27,9 @@ const MAX_ENTRIES_PER_DIR: usize = 4000;
 const MAX_WATCHED_DIRS: usize = 2000;
 /// Most entries recorded in the baseline (bounds memory on pathological trees).
 const MAX_WATCHED_ENTRIES: usize = 200_000;
+/// A directory mtime this young may still be shared by a later change: file times advance in
+/// steps (about 16 ms on NTFS, 2 s on FAT), so it is not trusted until it has aged.
+const MTIME_SETTLE: Duration = Duration::from_secs(2);
 
 /// What happened to a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,6 +53,16 @@ struct FileStamp {
     modified: Option<SystemTime>,
 }
 
+/// The directory mtime for a listing that starts now, and whether it is old enough that an equal
+/// mtime later proves the listing is still current.
+fn dir_clock(meta: &fs::Metadata) -> (Option<SystemTime>, bool) {
+    let mtime = meta.modified().ok();
+    let settled = mtime
+        .and_then(|time| SystemTime::now().duration_since(time).ok())
+        .is_some_and(|age| age >= MTIME_SETTLE);
+    (mtime, settled)
+}
+
 fn stamp_of(meta: &fs::Metadata) -> FileStamp {
     FileStamp {
         is_dir: meta.is_dir(),
@@ -61,6 +74,8 @@ fn stamp_of(meta: &fs::Metadata) -> FileStamp {
 #[derive(Debug)]
 struct DirRecord {
     mtime: Option<SystemTime>,
+    /// An equal `mtime` means no entry was added or removed since the listing ([`dir_clock`]).
+    settled: bool,
     entries: BTreeMap<String, FileStamp>,
 }
 
@@ -223,6 +238,7 @@ impl PollWatcher {
             let Ok(meta) = fs::metadata(&dir) else {
                 continue;
             };
+            let (mtime, settled) = dir_clock(&meta);
             let mut entries = BTreeMap::new();
             let mut files = Vec::new();
             if let Ok(read) = fs::read_dir(&dir) {
@@ -255,8 +271,14 @@ impl PollWatcher {
                     }
                 }
             }
-            let mtime = meta.modified().ok();
-            self.dirs.insert(dir.clone(), DirRecord { mtime, entries });
+            self.dirs.insert(
+                dir.clone(),
+                DirRecord {
+                    mtime,
+                    settled,
+                    entries,
+                },
+            );
             self.files.extend(files);
             self.dir_order.push(dir);
         }
@@ -301,12 +323,11 @@ impl PollWatcher {
                 removed_dirs.insert(dir);
                 continue;
             };
-            let mtime = meta.modified().ok();
-            let unchanged = self
-                .dirs
-                .get(&dir)
-                .is_some_and(|record| record.mtime == mtime && mtime.is_some());
-            if unchanged {
+            let (mtime, settled) = dir_clock(&meta);
+            let recorded = self.dirs.get(&dir);
+            let same_mtime =
+                mtime.is_some() && recorded.is_some_and(|record| record.mtime == mtime);
+            if same_mtime && recorded.is_some_and(|record| record.settled) {
                 // Directory mtime shortcut: no entry add/remove/rename happened.
                 continue;
             }
@@ -337,7 +358,7 @@ impl PollWatcher {
             }
             let previous = self.dirs.get(&dir).map(|record| record.entries.clone());
             if let Some(previous) = &previous {
-                for (name, stamp) in &current {
+                for (name, stamp) in &mut current {
                     match previous.get(name) {
                         None => {
                             if !stamp.is_dir {
@@ -347,6 +368,11 @@ impl PollWatcher {
                                 path: dir.join(name),
                                 kind: WatchKind::Created,
                             });
+                        }
+                        // Listed again only because the mtime was young: a content edit
+                        // is left to `scan_files`, which reports it within its budget.
+                        Some(old) if same_mtime && !old.is_dir && !stamp.is_dir => {
+                            *stamp = old.clone();
                         }
                         Some(old) if old != stamp => events.push(WatchEvent {
                             path: dir.join(name),
@@ -372,6 +398,7 @@ impl PollWatcher {
                 dir,
                 DirRecord {
                     mtime,
+                    settled,
                     entries: current,
                 },
             );
@@ -397,6 +424,10 @@ impl PollWatcher {
             if self.dirs.len() >= MAX_WATCHED_DIRS || self.dir_order.len() >= MAX_WATCHED_DIRS {
                 break;
             }
+            // Before the listing, so an entry added during it changes what is compared later.
+            let (mtime, settled) = fs::metadata(&dir)
+                .ok()
+                .map_or((None, false), |meta| dir_clock(&meta));
             let mut entries = BTreeMap::new();
             if let Ok(read) = fs::read_dir(&dir) {
                 for entry in read.flatten() {
@@ -422,10 +453,14 @@ impl PollWatcher {
                     entries.insert(name, stamp_of(&meta));
                 }
             }
-            let mtime = fs::metadata(&dir)
-                .ok()
-                .and_then(|meta| meta.modified().ok());
-            self.dirs.insert(dir.clone(), DirRecord { mtime, entries });
+            self.dirs.insert(
+                dir.clone(),
+                DirRecord {
+                    mtime,
+                    settled,
+                    entries,
+                },
+            );
             self.dir_order.push(dir);
         }
     }
@@ -550,7 +585,7 @@ mod tests {
     #[test]
     fn baseline_then_create_modify_delete_events() {
         let dir = lumen_core::testutil::TestDir::new("watch-basic");
-        let root = fs::canonicalize(&*dir).expect("canonical");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         assert!(watcher.scan_now().is_empty());
         assert_eq!(watcher.watched_dirs(), 1);
@@ -583,10 +618,36 @@ mod tests {
         );
     }
 
+    /// Coarse file clocks leave the directory mtime unchanged by a create that follows the
+    /// listing closely. Putting the old mtime back reproduces that on a fine-grained clock
+    /// (Unix only: std cannot open a directory to set its times on Windows).
+    #[cfg(unix)]
+    #[test]
+    fn a_create_that_leaves_the_directory_mtime_unchanged_is_reported() {
+        let dir = lumen_core::testutil::TestDir::new("watch-coarse");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let before = fs::metadata(&root)
+            .and_then(|meta| meta.modified())
+            .expect("mtime");
+        let mut watcher = PollWatcher::new(root.clone());
+        let _ = watcher.scan_now();
+        fs::write(root.join("a.txt"), b"one").expect("write");
+        fs::File::open(&root)
+            .and_then(|handle| handle.set_modified(before))
+            .expect("restore mtime");
+        let events = watcher.scan_now();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == root.join("a.txt") && event.kind == WatchKind::Created),
+            "{events:?}"
+        );
+    }
+
     #[test]
     fn new_nested_directory_is_watched_and_reports_children() {
         let dir = lumen_core::testutil::TestDir::new("watch-nested");
-        let root = fs::canonicalize(&*dir).expect("canonical");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         let _ = watcher.scan_now();
         fs::create_dir(root.join("sub")).expect("mkdir");
@@ -610,7 +671,7 @@ mod tests {
     #[test]
     fn interval_gates_automatic_ticks() {
         let dir = lumen_core::testutil::TestDir::new("watch-interval");
-        let root = fs::canonicalize(&*dir).expect("canonical");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         watcher.set_interval(Duration::from_millis(50));
         let start = Instant::now();
@@ -625,7 +686,7 @@ mod tests {
     #[test]
     fn force_rescan_reports_changes_made_between_ticks() {
         let dir = lumen_core::testutil::TestDir::new("watch-rescan");
-        let root = fs::canonicalize(&*dir).expect("canonical");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         let _ = watcher.scan_now();
         fs::write(root.join("missed.txt"), b"y").expect("write");
@@ -641,7 +702,7 @@ mod tests {
     #[test]
     fn large_folder_work_is_bounded_per_tick() {
         let dir = lumen_core::testutil::TestDir::new("watch-budget");
-        let root = fs::canonicalize(&*dir).expect("canonical");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         for index in 0..(FILE_BUDGET + 50) {
             fs::write(root.join(format!("f{index}")), b"").expect("write");
         }

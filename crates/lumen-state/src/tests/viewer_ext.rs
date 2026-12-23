@@ -1,7 +1,10 @@
 //! PDF, media and Mermaid viewer state with fake renderers on a private tool directory.
 
 // The tests using these run on Unix only.
-#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+#![cfg_attr(
+    not(unix),
+    allow(unused_imports, dead_code, reason = "not used on this platform")
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

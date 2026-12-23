@@ -431,10 +431,12 @@ fn install_staged(
     let mut commit = None;
     match source {
         Source::Path(path) => {
-            let root = fs::canonicalize(path)
+            let root = lumen_common::paths::canonicalize(path)
                 .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
-            if root.starts_with(fs::canonicalize(plugins).unwrap_or_else(|_| plugins.to_path_buf()))
-            {
+            if root.starts_with(
+                lumen_common::paths::canonicalize(plugins)
+                    .unwrap_or_else(|_| plugins.to_path_buf()),
+            ) {
                 return Err("that folder is already inside the plugins folder".into());
             }
             copy_tree(&root, &unpacked, &mut 0, &mut 0)?;

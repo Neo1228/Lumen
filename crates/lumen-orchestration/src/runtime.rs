@@ -135,8 +135,7 @@ impl Orchestrator {
             return Err("a goal is required".to_owned());
         }
         let workspace = match repo {
-            Some(path) => path
-                .canonicalize()
+            Some(path) => lumen_common::paths::canonicalize(path)
                 .map_err(|err| format!("repo {}: {err}", path.display()))?,
             None => std::env::current_dir().map_err(|err| format!("cwd: {err}"))?,
         };
@@ -175,7 +174,7 @@ impl Orchestrator {
         }
         graph::validate_specs(&specs)?;
         let run_id = fresh_id("r");
-        let workspace = workspace.canonicalize().unwrap_or(workspace);
+        let workspace = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
         let meta = RunMeta {
             id: run_id.clone(),
             goal: goal.to_owned(),
