@@ -29,8 +29,47 @@ pub(crate) fn servers_for(request: &ChatRequest) -> Vec<McpServerConfig> {
     }
     #[cfg(not(test))]
     {
-        servers_in(Some(&crate::config::lumen_data_dir()), request)
+        let data_dir = crate::config::lumen_data_dir();
+        let mut servers = servers_in(Some(&data_dir), request);
+        if let Some(own) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| own_tools(&exe, &data_dir, request))
+            && !servers.iter().any(|server| server.name == own.name)
+        {
+            servers.push(own);
+        }
+        servers
     }
+}
+
+/// Lumen's own browser and computer tools, served by the running binary. `None` in Plan mode,
+/// when both switches are off, or when `exe` is not Lumen itself.
+#[cfg_attr(test, allow(dead_code, reason = "tests call it with a fixed path"))]
+fn own_tools(exe: &Path, data_dir: &Path, request: &ChatRequest) -> Option<McpServerConfig> {
+    let settings = lumen_computer::ToolSettings::load(data_dir);
+    let ours = exe.file_stem().is_some_and(|stem| stem == "lumen");
+    if request.mode == HarnessMode::Plan
+        || !ours
+        || !(settings.browser_use || settings.computer_use)
+    {
+        return None;
+    }
+    Some(McpServerConfig {
+        name: "lumen-tools".to_owned(),
+        command: exe.to_string_lossy().into_owned(),
+        args: vec![
+            "mcp".to_owned(),
+            "tools".to_owned(),
+            "--root".to_owned(),
+            request.cwd.to_string_lossy().into_owned(),
+        ],
+        env: BTreeMap::from([(
+            crate::config::LUMEN_HOME_ENV.to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+        )]),
+        url: None,
+        headers: BTreeMap::new(),
+    })
 }
 
 /// [`servers_for`] with an explicit data folder (`None` = no configured servers).
@@ -180,6 +219,18 @@ impl Drop for TempConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_tools_are_offered_only_by_lumen_outside_plan_mode() {
+        let dir = std::env::temp_dir().join("lumen-own-tools-absent");
+        let mut request = crate::agentproto::testkit::request(HarnessMode::Full, None);
+        let exe = Path::new("/opt/lumen");
+        let own = own_tools(exe, &dir, &request).expect("server");
+        assert_eq!(own.args[..2], ["mcp", "tools"]);
+        assert!(own_tools(Path::new("/opt/other"), &dir, &request).is_none());
+        request.mode = HarnessMode::Plan;
+        assert!(own_tools(exe, &dir, &request).is_none());
+    }
 
     fn stdio(name: &str) -> McpServerConfig {
         McpServerConfig {

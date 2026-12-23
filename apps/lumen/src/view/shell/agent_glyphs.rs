@@ -71,7 +71,7 @@ const CROSS: &str = glyph!(
 
 /// The built-in agent: a rounded L with a spark.
 const LUMEN: &str = glyph!(
-    r#"<path d="M7 3v14.5A3.5 3.5 0 0 0 10.5 21H20"/><rect x="13" y="5.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" stroke="none"/>"#
+    r#"<g fill="currentColor" stroke="none"><path d="M3 10.5V9a6 6 0 0 1 6-6h5l-3.5 5.5C9 11 6 12 3 10.5Z"/><path d="M15.5 3A5.5 5.5 0 0 1 21 8.5v6L15.5 11c-2-1.5-2-4 0-8Z"/><path d="M3 13l5.5 2c2 1.5 2 3.5 0 6A5.5 5.5 0 0 1 3 15.5Z"/><path d="M10 21l3.5-5c2-2.5 5-2.5 7.5-1A6 6 0 0 1 15 21Z"/></g>"#
 );
 
 /// The glyph for a catalog icon family (`lumen-agents` `AgentSpec::icon`).

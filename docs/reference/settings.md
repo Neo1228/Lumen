@@ -1,43 +1,17 @@
 # Settings keys and panes
 
-Lumen exposes settings through the **Settings** view: it takes over the whole window below the title bar, with a searchable navigation column grouped into General and Plugins, Agents, Connections, Workspace and App (30 panes). Settings are stored across `sessions.json`, `preferences.json`, `overlay_state.json`, and dedicated files. This page lists keys and where each pane writes.
+The **Settings** view takes over the window below the title bar, with a searchable navigation column of 24 panes in six groups. The [settings guide](../guide/settings.md#panes) lists each pane and what it controls.
 
 ## Settings panes
 
-Sidebar order, with the five groups: General and Plugins (no heading; General, Plugins), Agents, Connections, Workspace and App.
-
-| Pane | Group | Searchable rows and controls |
-| --- | --- | --- |
-| General | General and Plugins | Workspaces (working directory link), Tabs (tab order), Editor (auto save, link to Editor), Confirmations (close running chat or terminal, delete workspace, delete automation), Preferences (Language, Keep computer awake, Menu bar, Show tour again) |
-| Plugins | General and Plugins | Plugins list with trust and enable controls |
-| Chat & agent | Agents | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
-| Bots | Agents | Enable bots, Ask before switching a bot's agent, Queue follow-ups, Delete finished bot workspaces, New bot (templates or blank), one page per bot (identity, home chat session, agent, scope, soul, memory and model tidy, items board, look around and reports, connectors, group rooms, tools and MCP servers, pull request watch, webhooks, schedules, activity); stored in `bots/prefs.json`, `bots/bots.json`, `bots/rooms.json`, `bots/secrets.json` (`0600`) and per-bot `items.json`, `mcp.json`, `reports/` |
-| Voice | Agents | Dictation engine, Dictation language, Stop after silence, Dictation endpoint, Dictation model, Local Whisper model, Detected backends, privacy note |
-| MCP servers | Agents | MCP servers list, Add MCP server, Workspace MCP servers trust |
-| Share skills | Agents | Skills and commands list with enable/disable, Refresh, Open skills; publish gate, Show Skills button, destination picker, import from link/bundle, provenances in `<data dir>/skills-provenance.json` |
-| Automations | Agents | Automations list with enable, run, remove, history |
-| Artifacts | Agents | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
-| Usage & sessions | Agents | External agent session source switches (Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI, Cursor Agent), local-only note, Rescan, Claude/Codex rate-limit polling; stored in `agent-history.json` (`0600`), caches in `usage-cache/` and `agent-index/`; see the Usage & sessions section |
-| Remote hosts | Connections | Saved hosts, Add host (label, address, port), Session status, Remote terminal, SSH forward, Remote workspaces, Remote workspace file tree, Remote agent prompt |
-| Orchestration | Connections | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery; stored in `<data dir>/orchestration/config.json` |
-| Mobile | Connections | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices, Tailscale, Local discovery |
-| Sharing | Connections | Artifact link switch, Show artifacts button, Share destination, Shared links (Copy, Revoke). Saved in `pane_prefs.json` and `<data dir>/shares/index.json` |
-| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
-| Workspaces & input | Workspace | Projects list and active project |
-| Editor | Workspace | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
-| Terminal | Workspace | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
-| Quick commands | Workspace | Saved commands list, Add quick command (label, command, Enter) |
-| Git | Workspace | Repository facts, Git identity, Worktrees, Background fetch, Default base branch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
-| Repository | Workspace | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
-| Task sources | Workspace | Default task source, type and state, Merge method |
-| Browser & computer use | Workspace | Agent browser use, browser defaults and routing, Computer use switch, Ask before each action, permission onboarding links, helper status, kill switch, screenshot warning, search engine, Home page, Clear cookies, Clear cache, Clear everything |
-| Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
-| Notifications | App | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
-| Keyboard shortcuts | App | Keyboard shortcuts editor with recording, per-chord remove, Disable/Enable, reset, find box and filter chips |
-| Privacy & security | App | Telemetry switch and status, local event log (View log, Delete data), Telemetry endpoint, Crash report upload endpoint, Data directory and size, secret storage status and names, Clear session history, Clear notifications, Clear recent files, Forget workspace trust, provider endpoints, key storage |
-| Advanced | App | Diagnostics run, Environment doctor |
-| Experimental | App | Feature flags (native menu bar, translucent window, multiple windows, product tour), Reset flags |
-| About | App | Version, release notes, update check |
+| Group | Panes |
+| --- | --- |
+| App | General, Appearance, Notifications, Keyboard shortcuts, Privacy & security, Account & sharing |
+| Agents & models | Agents, AI Accounts, Bots, Voice |
+| Workspace | Workspaces & input, Repository, Git & source control, Task sources |
+| Editor & terminal | Editor, Terminal |
+| Connections | Integrations, MCP servers, Plugins, Browser & computer use, Remote Lumen servers, Mobile |
+| Advanced | Advanced, About |
 
 Settings search matches titles and keywords across all panes and shows up to 12 hits. Selecting a hit opens its pane and scrolls to the row anchor.
 
@@ -53,10 +27,10 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `inspector_width` | number | 350.0 | Inspector drag seam |
 | `inspector_wide` | bool | false | Appearance → Wide inspector |
 | `inspector_tab` | string | `files` | `files`, `source-control`, `search`, `notes`. Omitted while default |
-| `approval` | string | `ask` | Chat & agent → Approval policy; `/approvals` |
-| `mode` | string | `build` | Chat & agent → Mode; `/mode` |
-| `provider`, `model` | strings | discovered default | Chat & agent → Model; `/provider`, `/model` |
-| `effort` | string | provider default | Chat & agent → Reasoning effort; `/effort` |
+| `approval` | string | `ask` | Agents → Approval policy; `/approvals` |
+| `mode` | string | `build` | Agents → Mode; `/mode` |
+| `provider`, `model` | strings | discovered default | Agents → Model; `/provider`, `/model` |
+| `effort` | string | provider default | Agents → Reasoning effort; `/effort` |
 | `keepawake` | string | `busy` | General → Keep computer awake; `/keepawake` |
 | `notify` | bool | true | Notifications → Desktop notifications; `/notify on\|off` |
 | `muted_workspaces` | array of strings | empty | Repository → Mute this workspace; `/notify mute\|unmute [path]` |
@@ -125,7 +99,6 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `dictation_model` | string | empty | Voice -> Dictation model |
 | `dictation_whisper_model` | string | empty | Voice -> Local Whisper model path |
 | `dictation_silence_stop` | bool | false | Voice -> Stop after silence |
-| `tour_seen` | bool | false | General -> Product tour seen |
 | `tab_order` | string | `most_recent` | General -> Tabs (`most_recent`, `position`) |
 | `preview_tabs` | bool | true | General -> Open files in reusable preview tabs |
 | `open_files_in_side_panel` | bool | false | Editor -> Keep files, previews and diffs in the side panel |
@@ -144,7 +117,14 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `confirm_close_running` | bool | true | General -> Confirm closing a running chat/terminal |
 | `confirm_close_pinned` | bool | true | General -> Confirm closing a pinned tab |
 | `confirm_delete_automation` | bool | true | General -> Confirm deleting an automation |
-| `telemetry_opted_in` | bool | false | Privacy -> Opt-in anonymous telemetry (local until an endpoint is configured) |
+| `notify_hidden_workspaces` | bool | true | Notifications -> notify for hidden workspaces |
+| `dock_unread` | bool | false | Notifications -> unread badge on the Dock icon |
+| `notification_volume` | number (0-100) | 70 | Notifications -> sound volume |
+| `notification_custom_file` | string | empty | Notifications -> custom sound file |
+| `voice_model_location` | number | 0 | Voice -> model location (0 local, 1 cloud) |
+| `voice_vocabulary` | string | empty | Voice -> vocabulary terms |
+| `perf_disk_notice`, `perf_tabs_notice`, `perf_history_notice` | bool | true | Performance notices |
+| `confirm_force_push` | bool | true | Git -> confirm before force push |
 | `agent_status_hooks` | bool | false | Agent status -> Managed hooks enabled |
 | `agent_status_hooks_consented` | bool | false | Agent status -> Hooks consent accepted |
 
@@ -243,7 +223,7 @@ A damaged file is kept aside and the defaults apply.
 
 ## Usage & sessions (`agent-history.json`)
 
-Pane: Settings → **Usage & sessions** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
+Pane: Settings → **Account & sharing** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
 
 | Key | Default | Effect |
 | --- | --- | --- |

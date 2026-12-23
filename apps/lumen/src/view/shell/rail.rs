@@ -10,7 +10,7 @@ use crate::view::prelude::*;
 use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_XXS};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL, RADIUS_XXS};
 use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
@@ -203,6 +203,10 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     let shown = state.rail_shown(height);
     let activity = state.feature_enabled(FeatureFlag::ActivityCenter);
     let current = current_rail_key(state, shown);
+    let rail_hovered = state
+        .input()
+        .hovered
+        .is_some_and(|key| key.starts_with("rail."));
     let handle_y = auto_hide_handle_y(state, shown, height);
     rail = rail
         .child(rail_button(
@@ -338,6 +342,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.reveal_active_workspace(),
             )
         }))
+        .child(account_avatar(state))
         .child(rail_button(
             state,
             "rail.account",
@@ -376,24 +381,62 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                             .radius(RADIUS_LG)
                             .fill(if is_hovered(state, "rail.auto_hide") {
                                 fg_u8(ALPHA_EDGE)
-                            } else {
+                            } else if rail_hovered {
                                 fg_u8(ALPHA_SOFT)
+                            } else {
+                                Color::TRANSPARENT
                             })
                             .center()
-                            .child(El::icon(
-                                icons::svg(if state.pane_prefs().rail_auto_hide {
-                                    AppIcon::Pin
-                                } else {
-                                    AppIcon::ChevronLeft
-                                }),
-                                ICON_XS,
-                                muted(),
-                            )),
+                            .children(rail_hovered.then(|| {
+                                El::icon(
+                                    icons::svg(if state.pane_prefs().rail_auto_hide {
+                                        AppIcon::Pin
+                                    } else {
+                                        AppIcon::ChevronLeft
+                                    }),
+                                    ICON_XS,
+                                    muted(),
+                                )
+                            })),
                     ),
                 |s: &mut State| s.toggle_rail_auto_hide(),
             ),
         );
     rail
+}
+
+/// The active account as a lettered circle; pressing it opens the account switcher.
+fn account_avatar(state: &State) -> El {
+    let name = state.account_active_name();
+    let letter = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect::<String>())
+        .unwrap_or_default();
+    let label = tr_args("shell.status.accounts", &[("name", Arg::Str(&name))]);
+    let hovered = is_hovered(state, "rail.profile");
+    // Wide letters ('W', 'M') outgrow the automatic estimate.
+    let letter_w = text_width_px(&letter, FS_SMALL, true).ceil() + 1.0;
+    crate::view::widgets::press::Pressable::new("rail.profile", label)
+        .rest(Color::TRANSPARENT)
+        .build(
+            row()
+                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .center()
+                .child(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_PILL)
+                        .fill(fg_u8(if hovered { ALPHA_EDGE } else { ALPHA_SOFT }))
+                        .center()
+                        .child(
+                            El::text(letter, FS_SMALL, fg_text())
+                                .semibold()
+                                .size(Size::Fixed(letter_w), Size::Fixed(16.0)),
+                        ),
+                ),
+            |s: &mut State| s.toggle_accounts_panel(),
+        )
 }
 
 /// Top of the auto-hide handle in the rail's content box: centred, but moved into the gap
@@ -413,7 +456,7 @@ fn auto_hide_handle_y(state: &State, shown: [bool; 7], height: f32) -> f32 {
         .into_iter()
         .filter(|visible| *visible)
         .count();
-    let bottom = 1 + usize::from(shown[6]);
+    let bottom = 2 + usize::from(shown[6]);
     let below_top = top as f32 * 42.0 - 10.0;
     // 12px of rail padding, the bottom stack, 4px of air and the 40px handle.
     let above_bottom = height - 12.0 - (bottom as f32 * 42.0 - 14.0) - 44.0;

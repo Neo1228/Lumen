@@ -2,12 +2,14 @@ use super::error::ToolError;
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::native::defs::{LIST_LIMIT, arg_str};
 use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
+use lumen_workspace::search::{SearchBackend, SearchEvent, SearchOptions, run_search};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Largest read_file response (bytes) before truncation.
@@ -836,6 +838,46 @@ pub(super) fn tool_glob(root: &Path, args: &Value, allow_outside: bool) -> ToolO
     ToolOutcome::Done(truncate_bytes(&text, LIST_LIMIT))
 }
 
+/// Search a directory with the workspace search engine (`.gitignore` aware, ripgrep when
+/// installed), the same one the Search panel uses.
+fn search_tree(
+    root: &Path,
+    dir: &Path,
+    query: &str,
+    ignore_case: bool,
+    max_results: usize,
+) -> Vec<String> {
+    let mut options = SearchOptions::new(query);
+    options.case_sensitive = !ignore_case;
+    options.max_results = max_results;
+    options.exclude_pattern = SKIPPED_DIRS.join(",");
+    let prefix = dir.strip_prefix(root).unwrap_or(dir);
+    let mut found = Vec::new();
+    run_search(
+        dir,
+        &options,
+        SearchBackend::Auto,
+        &AtomicBool::new(false),
+        &mut |event| {
+            if let SearchEvent::Matches { path, matches } = event {
+                let shown = prefix.join(&path).to_string_lossy().replace('\\', "/");
+                found.extend(matches.into_iter().map(|hit| {
+                    let text = truncate_chars(hit.line_content.trim(), MAX_SEARCH_LINE_CHARS);
+                    (shown.clone(), hit.line, text)
+                }));
+            }
+        },
+    );
+    found.sort();
+    // One output line per file line, however often the query occurs in it.
+    found.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    found.truncate(max_results);
+    found
+        .into_iter()
+        .map(|(path, line, text)| format!("{path}:{line}: {text}"))
+        .collect()
+}
+
 fn search_file_contents(
     root: &Path,
     path: &Path,
@@ -853,39 +895,6 @@ fn search_file_contents(
         return;
     };
     if meta.file_type().is_symlink() {
-        return;
-    }
-    if meta.is_dir() {
-        let Ok(entries) = fs::read_dir(path) else {
-            return;
-        };
-        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-        children.sort();
-        for child in children {
-            if out.len() >= max_results {
-                return;
-            }
-            let Some(name) = child.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name.starts_with('.')
-                || matches!(
-                    name,
-                    "target" | "node_modules" | "dist" | "build" | "vendor"
-                )
-            {
-                continue;
-            }
-            search_file_contents(
-                root,
-                &child,
-                query,
-                ignore_case,
-                max_results,
-                allow_outside,
-                out,
-            );
-        }
         return;
     }
     if !meta.is_file()
@@ -951,16 +960,21 @@ pub(super) fn tool_search_files(root: &Path, args: &Value, allow_outside: bool) 
         .and_then(Value::as_u64)
         .unwrap_or(50)
         .clamp(1, MAX_SEARCH_RESULTS as u64) as usize;
-    let mut matches = Vec::new();
-    search_file_contents(
-        root,
-        &target,
-        query,
-        ignore_case,
-        max_results,
-        allow_outside,
-        &mut matches,
-    );
+    let matches = if fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_dir()) {
+        search_tree(root, &target, query, ignore_case, max_results)
+    } else {
+        let mut matches = Vec::new();
+        search_file_contents(
+            root,
+            &target,
+            query,
+            ignore_case,
+            max_results,
+            allow_outside,
+            &mut matches,
+        );
+        matches
+    };
     if matches.is_empty() {
         return ToolOutcome::Done("(no matches)".to_string());
     }

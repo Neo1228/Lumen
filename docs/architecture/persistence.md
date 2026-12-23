@@ -96,7 +96,7 @@ Older versions are upgraded by `migrate`. Stores written by a newer build are le
 | Full compaction (snapshot plus journal checkpoint) | — | 107.8 ms |
 | First save (snapshot plus journal checkpoint) | about 108 ms | 153.9 ms |
 
-The before figure is the previous full-rewrite measurement recorded in [performance.md](performance.md); the after figures are from the ignored benchmark above on the reference machine. Incremental saves still fingerprint the changed session and sync the journal; the compaction path keeps the same atomic rewrite cost as the old snapshot write.
+The before figure is the previous full-rewrite measurement; the after figures are from the ignored benchmark above on the reference machine. Incremental saves still fingerprint the changed session and sync the journal; the compaction path keeps the same atomic rewrite cost as the old snapshot write.
 
 ### Typed errors
 

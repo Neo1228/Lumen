@@ -1,5 +1,6 @@
 //! Direct Gemini generateContent provider: streaming SSE, tool/function calling and inline images.
 
+use crate::native::{images_to_drop, split_image_result};
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -204,16 +205,23 @@ fn run_loop(
         }
         contents.push(json!({"role": "model", "parts": outcome.model_parts}));
         let mut response_parts: Vec<Value> = Vec::new();
+        let mut images: Vec<Value> = Vec::new();
         for call in outcome.calls {
             let result = runtime.execute(request, &call.id, &call.name, &call.args, emit);
+            let (text, image) = split_image_result(&result);
             response_parts.push(json!({
                 "functionResponse": {
                     "name": call.name,
-                    "response": {"result": truncate_chars(&result, 200_000)},
+                    "response": {"result": truncate_chars(text, 200_000)},
                 }
             }));
+            if let Some((mime, data)) = image {
+                images.push(json!({"inlineData": {"mimeType": mime, "data": data}}));
+            }
         }
+        response_parts.extend(images);
         contents.push(json!({"role": "user", "parts": response_parts}));
+        prune_tool_images(&mut contents);
         if turn + 1 == max_turns {
             break;
         }
@@ -425,4 +433,23 @@ fn percent_encode_path(text: &str) -> String {
         }
     }
     out
+}
+/// Drop old tool screenshots in batches, so the cached request prefix stays stable (user
+/// attachments stay).
+fn prune_tool_images(contents: &mut [Value]) {
+    let mut images: Vec<&mut Value> = contents
+        .iter_mut()
+        .filter_map(|content| content["parts"].as_array_mut())
+        .filter(|parts| {
+            parts
+                .iter()
+                .any(|part| part.get("functionResponse").is_some())
+        })
+        .flat_map(|parts| parts.iter_mut())
+        .filter(|part| part.get("inlineData").is_some())
+        .collect();
+    let drop = images_to_drop(images.len());
+    for part in images.iter_mut().take(drop) {
+        **part = json!({"text": "[older screenshot removed]"});
+    }
 }

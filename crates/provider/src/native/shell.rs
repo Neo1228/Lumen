@@ -16,8 +16,10 @@ const COMMAND_OUTPUT_LIMIT: usize = 8192;
 /// Most bytes read per stream from a command the user's own tools run (git reads for the
 /// panels); long histories and diffs must not be cut at the model-facing limit.
 const USER_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
-/// Wall-clock limit for one run_command call.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
+/// Wall-clock limit for one run_command call without its own `timeout_secs`.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest limit a model may ask for.
+const COMMAND_TIMEOUT_MAX_SECS: u64 = 600;
 /// Extra bytes read beyond [`COMMAND_OUTPUT_LIMIT`] so truncation can be detected.
 const READ_LIMIT_SLACK: usize = 4096;
 /// Delay before the pump re-checks child exit.
@@ -74,7 +76,13 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         c.arg("-c").arg(command);
         c
     };
-    match run_command_bounded(&mut cmd, root, COMMAND_TIMEOUT) {
+    let timeout = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .map_or(COMMAND_TIMEOUT, |secs| {
+            Duration::from_secs(secs.clamp(1, COMMAND_TIMEOUT_MAX_SECS))
+        });
+    match run_command_bounded(&mut cmd, root, timeout) {
         Ok((code, stdout, stderr)) => {
             let mut combined = String::new();
             if !stdout.is_empty() {
@@ -229,6 +237,7 @@ fn spawn_and_wait_command(
         let _ = err_tx.send(crate::process::read_capped(stderr, read_limit));
     });
     let deadline = Instant::now() + timeout;
+    let cancel = super::cancel::current();
     let mut status = None;
     let mut wait_error = None;
     loop {
@@ -243,7 +252,11 @@ fn spawn_and_wait_command(
                 break;
             }
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline
+            || cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
             break;
         }
         thread::sleep(WAIT_POLL);

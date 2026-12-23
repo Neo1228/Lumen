@@ -85,13 +85,66 @@ const TITLE_WAIT: Duration = Duration::from_secs(3);
 /// whose `Origin` header is not allowed, and a web page in that same browser always sends one, so with `*`
 /// any site the user visits could connect to the debugging port and drive the browser (read cookies,
 /// open `file://`). Lumen's own client sends no `Origin`, which DevTools accepts without any flag.
-const BROWSER_FLAGS: [&str; 5] = [
+const BROWSER_FLAGS: [&str; 8] = [
     "--remote-debugging-port=0",
+    // An agent drives the page while Lumen covers it: keep hidden windows running at full speed.
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-session-crashed-bubble",
     "--disable-features=TranslateUI",
 ];
+
+/// What about this Linux machine changes how a browser has to start.
+#[derive(Clone, Copy, Debug, Default)]
+struct Host {
+    root: bool,
+    container: bool,
+    display: bool,
+}
+
+impl Host {
+    /// The current machine; other systems need no extra flags.
+    fn current() -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        // The second number of the `Uid:` line is the effective user.
+        let root = fs::read_to_string("/proc/self/status").is_ok_and(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("Uid:"))
+                .is_some_and(|ids| ids.split_whitespace().nth(1) == Some("0"))
+        });
+        Some(Self {
+            root,
+            container: Path::new("/.dockerenv").exists()
+                || Path::new("/run/.containerenv").exists(),
+            display: set("DISPLAY") || set("WAYLAND_DISPLAY"),
+        })
+    }
+
+    fn flags(self) -> Vec<&'static str> {
+        let mut flags = Vec::new();
+        // Chrome exits at once as root, and most containers cannot create its sandbox. The
+        // container or the throwaway root account is then the only isolation.
+        if self.root || self.container {
+            flags.push("--no-sandbox");
+        }
+        // Containers mount a tiny /dev/shm that crashes busy tabs.
+        if self.container {
+            flags.push("--disable-dev-shm-usage");
+        }
+        // No X or Wayland session: run without a window, and without a desktop keyring.
+        if !self.display {
+            flags.extend(["--headless=new", "--password-store=basic"]);
+        }
+        flags
+    }
+}
 
 pub fn launch(
     workspace: &Path,
@@ -162,7 +215,8 @@ fn launch_inner(
     let mut command = Command::new(&browser_path);
     command
         .arg(format!("--user-data-dir={}", profile_dir.display()))
-        .args(BROWSER_FLAGS);
+        .args(BROWSER_FLAGS)
+        .args(Host::current().map(Host::flags).unwrap_or_default());
     if let Some(target) = initial_url {
         command.arg(target);
     }
@@ -186,9 +240,15 @@ fn launch_inner(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                return Err(
-                    format!("browser exited before DevTools became ready ({status})").into(),
-                );
+                let hint = if browser_path.starts_with("/snap") {
+                    "; snap browsers cannot keep a profile in a hidden folder, so set LUMEN_BROWSER to another install"
+                } else {
+                    ""
+                };
+                return Err(format!(
+                    "browser exited before DevTools became ready ({status}){hint}"
+                )
+                .into());
             }
             Ok(None) => {}
             Err(err) => {
@@ -262,6 +322,29 @@ mod tests {
         assert!(
             !head.contains("origin:"),
             "the CDP client must not send an Origin header"
+        );
+    }
+
+    #[test]
+    fn headless_servers_and_containers_get_the_flags_chrome_needs() {
+        let desktop = Host {
+            display: true,
+            ..Host::default()
+        };
+        assert!(desktop.flags().is_empty());
+        let server = Host {
+            root: true,
+            container: true,
+            display: false,
+        };
+        assert_eq!(
+            server.flags(),
+            [
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--headless=new",
+                "--password-store=basic"
+            ]
         );
     }
 

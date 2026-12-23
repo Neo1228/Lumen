@@ -1,6 +1,7 @@
 //! Direct Anthropic Messages API provider: streaming SSE, tool use, images, prompt caching
 //! (`cache_control`) and extended thinking.
 
+use crate::native::{images_to_drop, split_image_result};
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -303,10 +304,11 @@ fn run_loop(
             results.push(json!({
                 "type": "tool_result",
                 "tool_use_id": call.id,
-                "content": truncate_chars(&result, 200_000),
+                "content": tool_result_content(&result),
             }));
         }
         messages.push(json!({"role": "user", "content": results}));
+        prune_tool_images(&mut messages);
         if turn + 1 == max_turns {
             break;
         }
@@ -745,4 +747,33 @@ fn emit_piece(emit: &mut dyn FnMut(ChatEvent), piece: &str, first_piece: &mut bo
         *first_piece = false;
     }
     emit(ChatEvent::Delta(piece.to_string()));
+}
+/// A tool result as content blocks, with its screenshot as an image block.
+fn tool_result_content(result: &str) -> Value {
+    let (text, image) = split_image_result(result);
+    let text = truncate_chars(text, 200_000);
+    match image {
+        Some((mime, data)) => json!([
+            {"type": "text", "text": text},
+            {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
+        ]),
+        None => Value::String(text),
+    }
+}
+
+/// Drop old tool screenshots in batches, so the cached request prefix stays stable.
+fn prune_tool_images(messages: &mut [Value]) {
+    let mut images: Vec<&mut Value> = messages
+        .iter_mut()
+        .filter_map(|message| message["content"].as_array_mut())
+        .flat_map(|blocks| blocks.iter_mut())
+        .filter(|block| block["type"] == "tool_result")
+        .filter_map(|block| block["content"].as_array_mut())
+        .flat_map(|parts| parts.iter_mut())
+        .filter(|part| part["type"] == "image")
+        .collect();
+    let drop = images_to_drop(images.len());
+    for part in images.iter_mut().take(drop) {
+        **part = json!({"type": "text", "text": "[older screenshot removed]"});
+    }
 }

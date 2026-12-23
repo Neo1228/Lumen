@@ -201,7 +201,7 @@ pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
-pub use self::bots_ui::{AgentChoice, BotPage, BotPrefs, BotRow, TemplatesUi};
+pub use self::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, TemplatesUi};
 pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
@@ -211,6 +211,7 @@ pub use self::plugin_host::{
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
     UreqNet as PluginNet,
 };
+pub use self::sidebar_plan::{BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H};
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
@@ -872,6 +873,7 @@ impl State {
         // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
         // dialog, no consumed install record.
         if !platform::launched_headless() {
+            state.settings_ui.watch_os();
             state.start_platform_services(true);
             state.agent_updates_arm();
             state.notice_unsaved_backups();

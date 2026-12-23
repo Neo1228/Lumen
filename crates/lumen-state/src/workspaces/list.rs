@@ -742,6 +742,7 @@ impl State {
             None
         };
         let activity = [
+            self.agent_activity(&key, &item.entry.path),
             item.evidence.last_commit,
             session_activity,
             unread_mark.map(|mark| mark.at),
@@ -809,6 +810,53 @@ impl State {
         }
     }
 
+    /// When an agent last did something in a workspace that need not be the open one.
+    fn agent_activity(&self, key: &str, path: &Path) -> Option<u64> {
+        // Scenes seed their ages; "now" would reorder rows across a second boundary.
+        if self.scene_fixed {
+            return None;
+        }
+        if self.agents.iter().any(|run| {
+            run.status == RunState::Running
+                && self
+                    .agent_workspaces
+                    .get(&run.id)
+                    .is_some_and(|at| at == path)
+        }) {
+            return Some(lumen_core::timeutil::now_secs());
+        }
+        self.agent_status_rows_for_workspace(key)
+            .iter()
+            .map(|row| row.evidence_observed_at / 1000)
+            .max()
+            .filter(|at| *at > 0)
+    }
+
+    /// CLIs still printing in the shells set aside with another workspace.
+    fn parked_cli_marks(&self, path: &Path) -> Vec<(String, AgentMarkState)> {
+        let parked = self
+            .parked_terminals
+            .workspaces
+            .get(&crate::persist::ws_key(path));
+        let mut found = Vec::new();
+        for pane in parked.into_iter().flat_map(|panes| panes.values()) {
+            let shown = pane.session.iter().map(|s| (s, pane.agent.as_ref()));
+            let stashed = pane
+                .tabs
+                .iter()
+                .filter_map(|tab| Some((tab.session.as_ref()?, tab.agent.as_ref())));
+            for (session, agent) in shown.chain(stashed) {
+                if let Some(agent) = agent
+                    && session.exit_info().is_none()
+                    && session.quiet_for() < CLI_QUIET
+                {
+                    found.push((agent.agent.to_owned(), AgentMarkState::Working));
+                }
+            }
+        }
+        found
+    }
+
     /// True while a built-in run waits for an approval decision.
     pub(crate) fn agent_run_waiting(&self, id: u32) -> bool {
         self.nav.list.scene_waiting.contains(&id)
@@ -860,6 +908,7 @@ impl State {
                 found.push((cli.to_owned(), state));
             }
         }
+        found.extend(self.parked_cli_marks(path));
         for row in self.agent_status_rows_for_workspace(&path.to_string_lossy()) {
             let Some(dot) = row.dot_state() else {
                 continue;
@@ -1066,7 +1115,7 @@ impl State {
                 height: WORKSPACE_HEADER_H,
             });
         }
-        let budget = Self::workspace_budget(height);
+        let budget = Self::workspace_budget(height).min(self.workspace_room(height));
         let grouped = view.group_by != GroupBy::None;
         let header_items = usize::from(grouped);
         let total_items: usize = view

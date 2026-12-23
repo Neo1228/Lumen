@@ -12,7 +12,7 @@ On first launch Lumen prepares its data directory and opens a three-step onboard
 
 The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar.
 
-The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
+The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. The five-step product tour (**Show product tour** in the command palette) introduces workspaces, agents, approvals, the terminal and the browser.
 
 ## Connect a provider
 

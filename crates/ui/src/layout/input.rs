@@ -194,7 +194,9 @@ pub(super) fn push_input(
             ));
         }
     }
-    let caret = Rect::new(origin + caret_x, top, 1.0, line);
+    // Text advances are fractional; the caret sits on the half-pixel grid.
+    let caret_left = ((origin + caret_x) * 2.0).round() / 2.0;
+    let caret = Rect::new(caret_left, top, 1.0, line);
     if focused && selection.is_none() {
         // Always laid out and marked: the runtime shows and hides it on the blink clock.
         scene.rects.push(solid(caret, spec.color));

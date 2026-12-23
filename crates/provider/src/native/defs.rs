@@ -201,7 +201,8 @@ fn native_tool_definitions() -> Value {
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "command": {"type": "string", "description": "Shell command to execute."}
+                        "command": {"type": "string", "description": "Shell command to execute."},
+                        "timeout_secs": {"type": "integer", "description": "Time limit, 1-600 seconds. Default 120."}
                     },
                     "required": ["command"]
                 }
@@ -495,12 +496,14 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
         | "browser_wait"
         | "browser_tabs"
         | "browser_allow_origin"
+        | "computer_activate"
         | "computer_key" => {
             let detail = arg_str(args, "selector")
                 .or_else(|| arg_str(args, "url"))
                 .or_else(|| arg_str(args, "origin"))
                 .or_else(|| arg_str(args, "expression"))
                 .or_else(|| arg_str(args, "chord"))
+                .or_else(|| arg_str(args, "app"))
                 .or_else(|| arg_str(args, "text"))
                 .or_else(|| arg_str(args, "action"))
                 .unwrap_or_default();

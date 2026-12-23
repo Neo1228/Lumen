@@ -556,3 +556,32 @@ fn plan_parsing_accepts_fences_gate_labels_and_test_commands() {
     .expect("default gates");
     assert_eq!(tasks[0].gates.len(), 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn cancelling_from_another_process_kills_the_running_worker() {
+    let dir = TempDir::new("cancel");
+    let mut orch = Orchestrator::open(&dir.0);
+    let mut config = orch.config().clone();
+    config.worker_agent.program = "/bin/sh".to_owned();
+    // The prompt becomes `$0`; the worker would write `late` after two seconds.
+    config.worker_agent.args = vec!["-c".to_owned(), "sleep 2; : > late".to_owned()];
+    orch.save_config(config).expect("config");
+    let run = orch
+        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.0.clone())
+        .expect("run");
+    let run_id = run.meta.id;
+    orch.tick(&run_id).expect("dispatch");
+    Orchestrator::open(&dir.0)
+        .cancel(&run_id, None)
+        .expect("cancel");
+    let started = std::time::Instant::now();
+    while !orch.live_runs().is_empty() && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+        orch.poll(&run_id).expect("poll");
+    }
+    assert!(started.elapsed() < Duration::from_millis(1_800));
+    assert!(!dir.0.join("late").exists());
+    let task = orch.run(&run_id).expect("run").task("a").cloned();
+    assert_eq!(task.map(|task| task.state), Some(TaskState::Cancelled));
+}

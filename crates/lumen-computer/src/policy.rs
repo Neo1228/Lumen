@@ -29,45 +29,36 @@ pub fn png_size(bytes: &[u8]) -> Result<PngSize, String> {
     Ok(PngSize { width, height })
 }
 
-/// Convert logical screen points to physical pixels for backends that expect pixels.
+/// Maps a pixel of the latest screenshot to screen coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CoordinateScale {
-    /// Physical pixels per logical point on each axis.
+pub struct Mapping {
+    /// Screen position of the image's top-left pixel.
+    pub origin_x: f64,
+    pub origin_y: f64,
+    /// Screen units per image pixel on each axis.
     pub scale_x: f64,
     pub scale_y: f64,
 }
 
-impl Default for CoordinateScale {
+impl Default for Mapping {
     fn default() -> Self {
         Self {
+            origin_x: 0.0,
+            origin_y: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
         }
     }
 }
 
-impl CoordinateScale {
-    /// Derive scale from physical screenshot pixels and the logical desktop size.
-    /// Falls back to `1.0` when either value is zero or implausible.
+impl Mapping {
+    /// Screen position of an image pixel.
     #[must_use]
-    pub fn from_sizes(
-        pixel_width: u32,
-        pixel_height: u32,
-        logical_width: f64,
-        logical_height: f64,
-    ) -> Self {
-        let derive = |pixels: u32, logical: f64| {
-            let ratio = f64::from(pixels) / logical;
-            if logical > 0.0 && (0.5..=4.0).contains(&ratio) {
-                ratio
-            } else {
-                1.0
-            }
-        };
-        Self {
-            scale_x: derive(pixel_width, logical_width),
-            scale_y: derive(pixel_height, logical_height),
-        }
+    pub fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        (
+            self.origin_x + x * self.scale_x,
+            self.origin_y + y * self.scale_y,
+        )
     }
 }
 
@@ -124,7 +115,7 @@ pub fn permission_steps(os: TargetOs) -> Vec<PermissionStep> {
             PermissionStep {
                 id: "accessibility",
                 title: "Accessibility",
-                detail: "Lets the computer-use helper send clicks and keystrokes through System Events and cliclick.".to_owned(),
+                detail: "Lets Lumen send clicks and keystrokes to the target app and listen for the stop hotkey.".to_owned(),
                 deep_link: Some(MACOS_ACCESSIBILITY_LINK.to_owned()),
                 reset_command: Some("tccutil reset Accessibility <bundle-id>".to_owned()),
             },
@@ -136,26 +127,17 @@ pub fn permission_steps(os: TargetOs) -> Vec<PermissionStep> {
                 reset_command: Some("tccutil reset ScreenCapture <bundle-id>".to_owned()),
             },
         ],
-        TargetOs::Linux => vec![
-            PermissionStep {
-                id: "display",
-                title: "Display server",
-                detail: "X11 uses xdotool with import; Wayland uses grim and ydotool with the ydotoold daemon running.".to_owned(),
-                deep_link: None,
-                reset_command: None,
-            },
-            PermissionStep {
-                id: "input_group",
-                title: "Input access",
-                detail: "ydotool needs /dev/uinput access (input group); some Wayland sessions also need a portal grant for screenshots.".to_owned(),
-                deep_link: None,
-                reset_command: None,
-            },
-        ],
+        TargetOs::Linux => vec![PermissionStep {
+            id: "display",
+            title: "Display server",
+            detail: "X11 and wlroots Wayland work out of the box. GNOME and KDE Wayland can only control XWayland apps.".to_owned(),
+            deep_link: None,
+            reset_command: None,
+        }],
         TargetOs::Windows => vec![PermissionStep {
             id: "privacy",
             title: "Desktop capture and input",
-            detail: "PowerShell drives SendKeys and SendInput. Some managed desktops disable screen capture by policy.".to_owned(),
+            detail: "Input and screen capture work without extra setup. Some managed desktops disable screen capture by policy.".to_owned(),
             deep_link: None,
             reset_command: None,
         }],

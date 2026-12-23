@@ -9,7 +9,9 @@ use super::*;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -56,6 +58,13 @@ fn fixture(label: &str) -> Fixture {
     Fixture { dir }
 }
 
+fn assert_near(got: (f64, f64), want: (f64, f64)) {
+    assert!(
+        (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6,
+        "{got:?} != {want:?}"
+    );
+}
+
 fn log(dir: &Path) -> String {
     fs::read_to_string(dir.join("invocations.log")).unwrap_or_default()
 }
@@ -85,8 +94,16 @@ fn add_osascript(dir: &Path) {
     );
 }
 
-fn add_cliclick(dir: &Path) {
-    script(dir, "cliclick", LOG_LINE);
+/// `lsappinfo` reports `front` as frontmost; `open` only logs.
+fn add_front_app(dir: &Path, front: &str) {
+    script(
+        dir,
+        "lsappinfo",
+        &format!(
+            "case \"$1\" in\n  front) echo ASN:0x0-0x1: ;;\n  *) printf '\"{front}\" ASN:0x0-0x1:\\n    bundleID=\"test.app\"\\n' ;;\nesac\n"
+        ),
+    );
+    script(dir, "open", LOG_LINE);
 }
 
 #[test]
@@ -95,12 +112,15 @@ fn mac_screenshot_uses_screencapture_and_retina_scale() {
     add_capture(&fx.dir);
     add_osascript(&fx.dir);
     let out = computer(TargetOs::MacOs, &fx.dir)
-        .execute(&ComputerAction::Screenshot { region: None })
+        .execute(&ComputerAction::Screenshot {
+            region: None,
+            display: None,
+        })
         .expect("screenshot");
     assert_eq!((out.width, out.height), (Some(2880), Some(1800)));
-    assert_eq!(out.scale.scale_x, 2.0);
-    assert_eq!(out.scale.scale_y, 2.0);
-    assert!(out.png.is_some());
+    // Without `sips` the image stays at pixel size and pixels map back to points.
+    assert_eq!(out.mapping.point(2880.0, 1800.0), (1440.0, 900.0));
+    assert!(out.image.is_some());
     let invocations = log(&fx.dir);
     assert!(invocations.contains("screencapture -x "), "{invocations}");
     assert!(
@@ -113,7 +133,7 @@ fn mac_screenshot_uses_screencapture_and_retina_scale() {
 #[test]
 fn kill_switch_blocks_actions_before_helpers_run() {
     let fx = fixture("kill");
-    add_cliclick(&fx.dir);
+    add_front_app(&fx.dir, "Notes");
     let kill = fx.dir.join("kill-sentinel");
     fs::write(&kill, b"1").expect("kill file");
     let pc = computer(TargetOs::MacOs, &fx.dir).with_kill_file(kill);
@@ -146,7 +166,9 @@ fn permissions_report_and_deep_link() {
         vec![
             ("screencapture", false),
             ("osascript", true),
-            ("cliclick", false)
+            ("sips", false),
+            ("lsappinfo", false),
+            ("open", true)
         ]
     );
     assert_eq!(report.steps.len(), 2);
@@ -155,4 +177,121 @@ fn permissions_report_and_deep_link() {
     let args = fs::read_to_string(fx.dir.join("open-args.log")).expect("open args");
     assert!(args.contains("Privacy_Accessibility"), "{args}");
     assert!(pc.open_permission_settings("unknown").is_err());
+}
+
+#[test]
+fn mac_screenshot_is_downscaled_and_region_coordinates_map_back() {
+    let fx = fixture("sips");
+    add_capture(&fx.dir);
+    add_osascript(&fx.dir);
+    script(
+        &fx.dir,
+        "sips",
+        "for arg in \"$@\"; do out=\"$arg\"; done\nprintf jpeg > \"$out\"\n",
+    );
+    let pc = computer(TargetOs::MacOs, &fx.dir);
+    let full = pc
+        .execute(&ComputerAction::Screenshot {
+            region: None,
+            display: None,
+        })
+        .expect("screenshot");
+    assert_eq!((full.width, full.height), (Some(1389), Some(868)));
+    assert_eq!(full.mime, "image/jpeg");
+    assert_near(full.mapping.point(1389.0, 868.0), (1440.0, 900.0));
+
+    let region = Region {
+        x: 100.0,
+        y: 50.0,
+        width: 480.0,
+        height: 300.0,
+    };
+    let zoom = pc
+        .execute(&ComputerAction::Screenshot {
+            region: Some(region),
+            display: None,
+        })
+        .expect("region");
+    assert_eq!((zoom.width, zoom.height), (Some(1389), Some(868)));
+    let middle = zoom.mapping.point(694.5, 434.0);
+    assert_near(middle, (340.0, 200.0));
+}
+
+#[test]
+fn mac_input_needs_the_target_app_in_front() {
+    let fx = fixture("target");
+    add_front_app(&fx.dir, "Notes");
+    let pc = computer(TargetOs::MacOs, &fx.dir).with_timeout(Duration::from_millis(400));
+    let action = ComputerAction::Type {
+        text: "hi".to_owned(),
+    };
+    let err = pc.execute(&action).expect_err("no target");
+    assert!(err.contains("computer_activate"), "{err}");
+    let err = pc
+        .clone()
+        .with_target(Some("Mail".to_owned()))
+        .execute(&action)
+        .expect_err("other app in front");
+    assert!(err.contains("Notes is frontmost"), "{err}");
+    assert!(log(&fx.dir).contains("open -a Mail"));
+    // With the target in front the guard passes; a test PATH still never posts real events.
+    let err = pc
+        .with_target(Some("notes".to_owned()))
+        .execute(&action)
+        .expect_err("native input off");
+    assert!(err.contains("native input is disabled"), "{err}");
+}
+
+#[test]
+fn hung_helpers_time_out_and_cancel_stops_them() {
+    let fx = fixture("hang");
+    script(&fx.dir, "screencapture", "exec /bin/sleep 30\n");
+    let shot = ComputerAction::Screenshot {
+        region: None,
+        display: None,
+    };
+    let pc = computer(TargetOs::MacOs, &fx.dir);
+    let started = Instant::now();
+    let err = pc
+        .clone()
+        .with_timeout(Duration::from_millis(100))
+        .execute(&shot)
+        .expect_err("timeout");
+    assert!(err.contains("timed out"), "{err}");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+    let setter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        flag.store(true, Ordering::Relaxed);
+    });
+    let err = pc.with_cancel(cancel).execute(&shot).expect_err("cancel");
+    assert!(err.contains("cancelled"), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    setter.join().expect("join");
+}
+
+#[test]
+fn only_us_positioned_layouts_use_key_codes() {
+    assert!(backend::is_qwerty("com.apple.keylayout.2SetHangul"));
+    assert!(backend::is_qwerty("com.apple.keylayout.ABC"));
+    assert!(!backend::is_qwerty("com.apple.keylayout.Dvorak"));
+    assert!(!backend::is_qwerty("com.apple.keylayout.French"));
+}
+
+#[test]
+fn front_app_matches_its_file_name_in_any_system_language() {
+    let fx = fixture("localized");
+    script(
+        &fx.dir,
+        "lsappinfo",
+        "case \"$1\" in\n  front) echo ASN:0x0-0x1: ;;\n  *) printf '\"메모\" ASN:0x0-0x1:\\n    bundle path=\"/System/Applications/Notes.app\"\\n' ;;\nesac\n",
+    );
+    script(&fx.dir, "open", LOG_LINE);
+    let err = computer(TargetOs::MacOs, &fx.dir)
+        .with_target(Some("Notes".to_owned()))
+        .execute(&ComputerAction::Type {
+            text: "hi".to_owned(),
+        })
+        .expect_err("test PATH never posts");
+    assert!(err.contains("native input is disabled"), "{err}");
 }
