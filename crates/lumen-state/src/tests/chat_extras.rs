@@ -101,8 +101,10 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     assert_eq!(viewer.selected_line, Some(1));
     let spaced = workspace.join("my file.txt");
     let _ = std::fs::write(&spaced, "hello\n");
+    // The URL path starts with a slash; Windows paths start with a drive letter instead.
+    let slash = if cfg!(windows) { "/" } else { "" };
     let encoded = format!(
-        "file://{}",
+        "file://{slash}{}",
         spaced.display().to_string().replace(' ', "%20")
     );
     state.open_chat_link(&encoded);

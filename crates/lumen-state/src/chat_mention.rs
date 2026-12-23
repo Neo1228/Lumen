@@ -3,7 +3,6 @@
 //! Tab/Enter insert `@path `, Escape dismisses until the token changes.
 
 use std::cell::RefCell;
-use std::fs;
 
 use lumen_input::KeyInput;
 
@@ -105,7 +104,8 @@ impl State {
     }
 
     fn mention_index_ready(&self) -> bool {
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         self.quick_root.as_deref() == Some(root.as_path())
     }
 
@@ -241,7 +241,8 @@ impl State {
             changed = true;
         }
         if !self.mention_index_ready() {
-            let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            let root =
+                lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
             self.start_quick_job(&root, false);
             changed = true;
         }
@@ -251,7 +252,8 @@ impl State {
 
 impl State {
     fn scene_mention_files(&mut self, draft: &str, files: &[&str]) {
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         self.quick_index.tracked = files.iter().map(|file| (*file).to_string()).collect();
         self.quick_index.ignored.clear();
         self.quick_root = Some(root);

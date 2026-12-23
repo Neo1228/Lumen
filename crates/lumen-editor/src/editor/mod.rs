@@ -365,7 +365,8 @@ fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
     {
         return Err("path traversal rejected".to_owned());
     }
-    let root = fs::canonicalize(cwd).map_err(|err| format!("could not resolve cwd: {err}"))?;
+    let root = lumen_core::paths::canonicalize(cwd)
+        .map_err(|err| format!("could not resolve cwd: {err}"))?;
     let raw = Path::new(path);
     let candidate = if raw.is_absolute() {
         raw.to_path_buf()
@@ -373,7 +374,7 @@ fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
         root.join(raw)
     };
 
-    let resolved = match fs::canonicalize(&candidate) {
+    let resolved = match lumen_core::paths::canonicalize(&candidate) {
         Ok(resolved) => resolved,
         Err(err) if err.kind() == ErrorKind::NotFound => {
             if let Ok(meta) = fs::symlink_metadata(&candidate)
@@ -387,7 +388,7 @@ fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
             let Some(name) = candidate.file_name() else {
                 return Err("path has no file name".to_owned());
             };
-            let parent = fs::canonicalize(parent)
+            let parent = lumen_core::paths::canonicalize(parent)
                 .map_err(|err| format!("could not resolve parent: {err}"))?;
             if !parent.starts_with(&root) {
                 return Err("path outside cwd rejected".to_owned());

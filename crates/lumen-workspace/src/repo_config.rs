@@ -258,7 +258,7 @@ pub fn repo_file(root: &Path) -> PathBuf {
 /// into `<main>/.git/worktrees/<name>`. Falls back to `start` when no repository is found.
 #[must_use]
 pub fn main_root(start: &Path) -> PathBuf {
-    let start = fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+    let start = lumen_common::paths::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
     let mut current = start.clone();
     loop {
         let dot_git = current.join(".git");
@@ -278,7 +278,7 @@ pub fn main_root(start: &Path) -> PathBuf {
                 } else {
                     current.join(raw)
                 };
-                let gitdir = fs::canonicalize(&gitdir).unwrap_or(gitdir);
+                let gitdir = lumen_common::paths::canonicalize(&gitdir).unwrap_or(gitdir);
                 if gitdir
                     .parent()
                     .and_then(|parent| parent.file_name())
@@ -407,7 +407,7 @@ fn fingerprint(text: &str) -> String {
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, String> {
-    fs::canonicalize(root)
+    lumen_common::paths::canonicalize(root)
         .map_err(|err| format!("cannot resolve repository {}: {err}", root.display()))
 }
 
@@ -575,7 +575,7 @@ mod tests {
     fn root(dir: &TestDir) -> PathBuf {
         let root = dir.join("repo");
         assert!(fs::create_dir_all(&root).is_ok());
-        fs::canonicalize(&root).unwrap_or(root)
+        lumen_common::paths::canonicalize(&root).unwrap_or(root)
     }
 
     #[test]
@@ -719,7 +719,7 @@ mod tests {
         assert!(fs::write(linked.join(".git"), format!("gitdir: {relative}\r\n")).is_ok());
         assert_eq!(
             main_root(&linked),
-            fs::canonicalize(&main).unwrap_or(main.clone())
+            lumen_common::paths::canonicalize(&main).unwrap_or(main.clone())
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -746,8 +746,14 @@ mod tests {
         let dir = TestDir::new("repo-archive");
         let data = dir.join("data");
         let root = root(&dir);
+        // The script runs in the platform shell: `sh`, or `cmd` on Windows.
+        let script = if cfg!(windows) {
+            "type nul > archived & echo nope >&2 & exit 3"
+        } else {
+            "touch archived; echo nope >&2; exit 3"
+        };
         let settings = RepoSettings {
-            archive_script: "touch archived; echo nope >&2; exit 3".into(),
+            archive_script: script.into(),
             ..RepoSettings::default()
         };
         assert_eq!(save(&root, &settings), Ok(()));

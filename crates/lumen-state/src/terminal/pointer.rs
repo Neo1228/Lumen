@@ -441,11 +441,18 @@ impl State {
                     )],
                 )
             });
+        } else if self.terminal_remote().is_some()
+            && (target.starts_with("file://") || looks_like_path_line(target))
+        {
+            // The path names a file on the other machine; a local one would be a different file.
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.not_opening_a_file_link_to_another_host",
+            ));
         } else if let Some(path) = target.strip_prefix("file://") {
             // `file://host/path` and `file:///path`: only local paths are opened.
             let path = path.strip_prefix("localhost").unwrap_or(path);
             if path.starts_with('/') {
-                self.open_file(&percent_decode(path));
+                self.open_file(crate::util::local_url_path(&percent_decode(path)));
             } else {
                 self.status = StatusMessage::error(crate::i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",

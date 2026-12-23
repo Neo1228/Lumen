@@ -20,6 +20,8 @@ pub struct ServerSpec {
     pub args: &'static [&'static str],
     /// How to get it when it is missing.
     pub install: &'static str,
+    /// The same for Windows, when [`Self::install`] names a tool Windows lacks.
+    pub windows_install: Option<&'static str>,
     /// Run `command --version` before trusting the executable: a `rustup` proxy for a component
     /// that is not installed exists on `PATH` and fails the moment it starts.
     pub probe: bool,
@@ -36,7 +38,19 @@ const fn spec(
         command,
         args,
         install,
+        windows_install: None,
         probe: false,
+    }
+}
+
+impl ServerSpec {
+    /// How to get the server on Windows (`windows`) or elsewhere.
+    #[must_use]
+    pub fn install_hint(&self, windows: bool) -> &'static str {
+        match self.windows_install {
+            Some(hint) if windows => hint,
+            _ => self.install,
+        }
     }
 }
 
@@ -93,12 +107,15 @@ pub const SERVERS: &[ServerSpec] = &[
         &[],
         "go install golang.org/x/tools/gopls@latest",
     ),
-    spec(
-        &["c", "cpp"],
-        "clangd",
-        &[],
-        "brew install llvm   (or your package manager's clangd)",
-    ),
+    ServerSpec {
+        windows_install: Some("download the LLVM installer from https://releases.llvm.org"),
+        ..spec(
+            &["c", "cpp"],
+            "clangd",
+            &[],
+            "brew install llvm   (or your package manager's clangd)",
+        )
+    },
     spec(
         &["json", "jsonc"],
         "vscode-json-language-server",
@@ -129,12 +146,17 @@ pub const SERVERS: &[ServerSpec] = &[
         &["lsp", "stdio"],
         "cargo install taplo-cli --locked --features lsp",
     ),
-    spec(
-        &["markdown"],
-        "marksman",
-        &["server"],
-        "brew install marksman",
-    ),
+    ServerSpec {
+        windows_install: Some(
+            "download marksman.exe from https://github.com/artempyanykh/marksman/releases",
+        ),
+        ..spec(
+            &["markdown"],
+            "marksman",
+            &["server"],
+            "brew install marksman",
+        )
+    },
     spec(
         &["shellscript"],
         "bash-language-server",
@@ -147,20 +169,32 @@ pub const SERVERS: &[ServerSpec] = &[
         &["--stdio"],
         "npm install -g dockerfile-language-server-nodejs",
     ),
-    spec(
-        &["lua"],
-        "lua-language-server",
-        &[],
-        "brew install lua-language-server",
-    ),
-    spec(&["zig"], "zls", &[], "brew install zls"),
-    spec(&["java"], "jdtls", &[], "brew install jdtls"),
-    spec(
-        &["kotlin"],
-        "kotlin-language-server",
-        &[],
-        "brew install kotlin-language-server",
-    ),
+    ServerSpec {
+        windows_install: Some("scoop install lua-language-server"),
+        ..spec(
+            &["lua"],
+            "lua-language-server",
+            &[],
+            "brew install lua-language-server",
+        )
+    },
+    ServerSpec {
+        windows_install: Some("see https://zigtools.org/zls/install/"),
+        ..spec(&["zig"], "zls", &[], "brew install zls")
+    },
+    ServerSpec {
+        windows_install: Some("see https://github.com/eclipse-jdtls/eclipse.jdt.ls"),
+        ..spec(&["java"], "jdtls", &[], "brew install jdtls")
+    },
+    ServerSpec {
+        windows_install: Some("see https://github.com/fwcd/kotlin-language-server"),
+        ..spec(
+            &["kotlin"],
+            "kotlin-language-server",
+            &[],
+            "brew install kotlin-language-server",
+        )
+    },
     spec(
         &["swift"],
         "sourcekit-lsp",
@@ -274,7 +308,8 @@ impl Detection {
             )),
             Self::Missing { spec } => Some(format!(
                 "{} is not installed, so {language} has no language features · {}",
-                spec.command, spec.install
+                spec.command,
+                spec.install_hint(cfg!(windows))
             )),
         }
     }
@@ -417,6 +452,15 @@ fn answers_version(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_hints_never_name_homebrew() {
+        for spec in SERVERS {
+            let hint = spec.install_hint(true);
+            assert!(!hint.contains("brew "), "{}: {hint}", spec.command);
+            assert_eq!(spec.install_hint(false), spec.install, "{}", spec.command);
+        }
+    }
 
     #[test]
     fn every_listed_language_resolves_and_unknown_ones_do_not() {

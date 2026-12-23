@@ -46,14 +46,10 @@ fn is_not_repository(said: &str) -> bool {
 /// that has no terminal), no optional index lock (a read must not block the user's own commands),
 /// and literal paths (a file named `*.rs` is a file, not a pattern).
 pub(crate) fn git_line(args: &[&str]) -> String {
-    let mut line = String::new();
-    if !cfg!(windows) {
-        line.push_str(&lumen_core::git::location_env_unset());
-        line.push_str("; ");
-        line.push_str(lumen_core::git::READ_ENV);
-        line.push(' ');
-    }
-    line.push_str("git ");
+    let mut line = lumen_core::git::location_env_unset();
+    line.push_str("; ");
+    line.push_str(lumen_core::git::READ_ENV);
+    line.push_str(" git ");
     line.push_str(lumen_core::git::SAFE_FLAGS);
     for arg in args {
         line.push(' ');
@@ -65,8 +61,7 @@ pub(crate) fn git_line(args: &[&str]) -> String {
 /// Run `git <args>` in `cwd` and return its standard output; a failure is what git said.
 pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
     let (code, stdout, stderr) =
-        lumen_provider::run_user_shell_bounded(cwd, &git_line(args), timeout)
-            .map_err(GitError::Shell)?;
+        crate::git::run_posix_bounded(cwd, &git_line(args), timeout).map_err(GitError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }
@@ -484,7 +479,7 @@ fi
 "#
     );
     let (code, stdout, stderr) =
-        lumen_provider::run_user_shell_bounded(root, &script, timeout).map_err(GitError::Shell)?;
+        crate::git::run_posix_bounded(root, &script, timeout).map_err(GitError::Shell)?;
     if code != Some(0) && stdout.is_empty() {
         return Err(GitError::Command(if stderr.trim().is_empty() {
             crate::i18n::tr("korean.msg.git_could_not_be_run")

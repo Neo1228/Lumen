@@ -682,7 +682,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
             state.set_workspace(&root);
         }
         let dir = state.notes_dir();
-        let inside = std::fs::canonicalize(&root).is_ok_and(|root| dir.starts_with(root));
+        let inside =
+            lumen_common::paths::canonicalize(&root).is_ok_and(|root| dir.starts_with(root));
         if inside && std::fs::create_dir_all(&dir).is_ok() {
             // A note that cannot be written leaves the scene on the home screen, which the
             // distinct-scenes test reports.

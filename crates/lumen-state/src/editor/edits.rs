@@ -227,7 +227,7 @@ impl State {
         if first && meta.len() == size {
             return false;
         }
-        let Ok(root) = fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return false;
         };
         let result = crate::files::read_file_job(root, full, path.clone(), 0);

@@ -18,10 +18,16 @@ mod pointer;
 mod rename;
 mod search;
 mod tab_menu;
+// The harness runs POSIX shell probes (`stty raw`, `cat -v`, `trap`) on a Unix PTY; `ConPTY`
+// re-encodes the escape sequences they assert on, so Windows runs `tests_portable` only.
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;
 #[cfg(test)]
+#[cfg(unix)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_portable;
 #[cfg(test)]
 mod tests_round25;
 #[cfg(test)]
@@ -39,6 +45,7 @@ use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
+use lumen_terminal::terminal_store::RemoteTerminal;
 
 pub(crate) use self::actions::LINK_MENU_KEY;
 pub use self::actions::TerminalAction;
@@ -143,7 +150,7 @@ impl State {
                 .find(|snapshot| snapshot.tab_id == tab_id);
             if let Some(snapshot) = snapshot {
                 if !self.reattach_restored(&snapshot) {
-                    self.term.restored = Some(snapshot);
+                    self.show_restored(snapshot);
                 }
             } else {
                 let (rows, cols) = self.terminal_grid_size();
@@ -269,6 +276,7 @@ impl State {
         }
         self.term.tab_index = 0;
         self.term.title = None;
+        self.term.remote = None;
         self.term.cwd = Default::default();
         self.term.forget_restored();
         self.term.dirty = false;
@@ -353,12 +361,14 @@ impl State {
         let cwd = self.cwd.to_string_lossy().into_owned();
         let data_dir = self.data_dir.clone();
         let tab_id = self.pane_session_key();
+        let session_key = terminal.persistent_key().map(str::to_owned);
         // A daemon-held shell is marked so the next run joins it.
         let socket = terminal.persistent_key().is_some().then(|| {
             lumen_terminal::daemon::socket_path(&data_dir)
                 .to_string_lossy()
                 .into_owned()
         });
+        let remote = self.terminal_remote();
         let store = {
             let store = self
                 .term
@@ -375,8 +385,12 @@ impl State {
                     cursor,
                     pid: None,
                     now_unix: now,
+                    remote: remote.as_ref(),
                 },
             );
+            if let Some(key) = &session_key {
+                lumen_terminal::terminal_store::set_remote_session(store, key, remote.as_ref());
+            }
             if let Some(socket) = &socket {
                 lumen_terminal::terminal_store::set_daemon_socket(store, &tab_id, socket);
             }
@@ -413,6 +427,15 @@ impl State {
     pub(super) fn spawn_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         if self.term.session.is_some() {
+            return true;
+        }
+        // A stopped remote screen waits for Restart: a local shell must not take its place.
+        if self
+            .term
+            .restored
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.remote.is_some() && snapshot.source != "daemon")
+        {
             return true;
         }
         let (rows, cols) = self.terminal_grid_size();
@@ -515,7 +538,10 @@ impl State {
     /// Open another terminal tab with its own shell, leaving the current tab running.
     pub fn terminal_new_tab(&mut self) -> bool {
         self.sync_terminal_pane();
-        if self.term.session.is_none() && self.term.tabs.iter().all(|tab| tab.session.is_none()) {
+        if self.term.session.is_none()
+            && self.term.remote.is_none()
+            && self.term.tabs.iter().all(|tab| tab.session.is_none())
+        {
             let started = self.spawn_terminal_session();
             if started {
                 self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
@@ -666,6 +692,10 @@ impl State {
 
     pub fn terminal_restart(&mut self) {
         self.sync_terminal_pane();
+        if let Some(remote) = self.terminal_remote() {
+            self.reconnect_remote_terminal(&remote);
+            return;
+        }
         let had_session = match self.term.session.take() {
             Some(mut session) => {
                 session.kill();
@@ -1326,6 +1356,7 @@ pub(crate) struct TerminalTabState {
     pub(crate) session: Option<TerminalSession>,
     grid: (u16, u16),
     pub(crate) title: Option<String>,
+    remote: Option<RemoteTerminal>,
     cwd: cwd::TerminalCwd,
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
@@ -1357,7 +1388,7 @@ pub(crate) struct TerminalState {
     /// Dock group this terminal state belongs to (`PRIMARY_GROUP` for the centre pane).
     pub(crate) group: u32,
     /// The shell being opened should join a detached daemon session when there is one.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg_attr(not(unix), allow(dead_code, reason = "not used on this platform"))]
     pub(super) joining: bool,
     pub(crate) session: Option<TerminalSession>,
     /// Inactive terminal tabs (the active one lives in the fields below so the rest of the
@@ -1385,6 +1416,8 @@ pub(crate) struct TerminalState {
     pub(crate) cwd: cwd::TerminalCwd,
     /// Name the user gave the terminal tab (`/terminal rename`).
     pub(crate) title: Option<String>,
+    /// The SSH host the active tab was started on, `None` for a local shell.
+    pub(crate) remote: Option<RemoteTerminal>,
     /// The link under the pointer where the context menu opened.
     pub(crate) context_link: Option<String>,
     /// The link under the pointer (drawn underlined).
@@ -1440,6 +1473,7 @@ impl Default for TerminalState {
             bell_serial: 0,
             cwd: cwd::TerminalCwd::default(),
             title: None,
+            remote: None,
             context_link: None,
             hover: None,
             focus_reported: None,
@@ -1476,6 +1510,7 @@ impl TerminalState {
         }
         self.tab_index = 0;
         self.title = None;
+        self.remote = None;
         self.cwd = Default::default();
         self.restored = None;
         self.restore_job = None;
@@ -1517,6 +1552,7 @@ impl TerminalState {
             session: self.session.take(),
             grid: self.grid,
             title: self.title.take(),
+            remote: self.remote.take(),
             cwd: std::mem::take(&mut self.cwd),
             restored: self.restored.take(),
             last_save: self.last_save,
@@ -1531,6 +1567,7 @@ impl TerminalState {
         self.session = tab.session;
         self.grid = tab.grid;
         self.title = tab.title;
+        self.remote = tab.remote;
         self.cwd = tab.cwd;
         self.restored = tab.restored;
         self.last_save = tab.last_save;
@@ -1551,6 +1588,40 @@ fn tab_title(custom: Option<String>, shell: Option<String>, index: usize, total:
 }
 
 impl State {
+    /// Show a stopped terminal's saved screen, with the name of the host it ran on.
+    pub(super) fn show_restored(
+        &mut self,
+        snapshot: lumen_terminal::terminal_store::TerminalSnapshot,
+    ) {
+        self.term.remote.clone_from(&snapshot.remote);
+        if let Some(remote) = &snapshot.remote {
+            self.term.title = Some(self.remote_terminal_title(remote));
+        }
+        self.term.restored = Some(snapshot);
+    }
+
+    /// The host behind the active terminal tab. A tab rejoined from the daemon is looked up by
+    /// its session key.
+    pub(crate) fn terminal_remote(&self) -> Option<RemoteTerminal> {
+        self.term.remote.clone().or_else(|| {
+            let key = self.term.session.as_ref()?.persistent_key()?;
+            self.term
+                .store_cache
+                .as_ref()?
+                .remote_sessions
+                .get(key)
+                .cloned()
+        })
+    }
+
+    /// Before text meant for this computer is typed: leave a remote tab for a new local one.
+    pub(crate) fn terminal_leave_remote(&mut self) {
+        self.sync_terminal_pane();
+        if self.terminal_remote().is_some() {
+            self.terminal_new_tab();
+        }
+    }
+
     /// Start restoring the last terminal's scrollback unless a shell, a restored screen or a
     /// restore already exists.
     pub(super) fn start_terminal_restore(&mut self) {
@@ -1589,8 +1660,11 @@ impl State {
                 {
                     return true;
                 }
-                self.term.restored = snapshot;
-                self.term.restored.is_some()
+                let Some(snapshot) = snapshot else {
+                    return false;
+                };
+                self.show_restored(snapshot);
+                true
             }
         }
     }

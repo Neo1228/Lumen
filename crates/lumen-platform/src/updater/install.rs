@@ -205,7 +205,8 @@ pub fn plan(
                         .to_owned(),
                 ));
             }
-            let text = exe.to_string_lossy();
+            // A Cargo build output, in either separator spelling, is never installed over.
+            let text = exe.to_string_lossy().replace('\\', "/");
             if text.contains("/target/debug/") || text.contains("/target/release/") {
                 return Err(Block::NotInstalled);
             }
@@ -534,6 +535,29 @@ mod tests {
             plan(&work, ArtifactKind::Dmg, &work, &version, &dev, MAC),
             Err(Block::NoPayload)
         );
+        let windows = Target {
+            os: Os::Windows,
+            arch: Arch::X86_64,
+        };
+        for (target, exe) in [
+            (LINUX, "/work/target/debug/lumen"),
+            (windows, r"C:\work\target\release\lumen.exe"),
+        ] {
+            let built = Running {
+                exe: PathBuf::from(exe),
+                ..dev.clone()
+            };
+            let kind = if target.os == Os::Windows {
+                ArtifactKind::WinZip
+            } else {
+                ArtifactKind::TarGz
+            };
+            assert_eq!(
+                plan(&work, kind, &work, &version, &built, target),
+                Err(Block::NotInstalled),
+                "{exe}"
+            );
+        }
         let packaged = Running {
             exe: PathBuf::from("/usr/bin/lumen"),
             appimage: None,

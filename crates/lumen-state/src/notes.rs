@@ -408,7 +408,10 @@ impl State {
 }
 
 #[cfg(test)]
-#[cfg_attr(not(unix), allow(unused_imports, dead_code))]
+#[cfg_attr(
+    not(unix),
+    allow(unused_imports, dead_code, reason = "not used on this platform")
+)]
 mod tests {
     use super::*;
     use crate::State;

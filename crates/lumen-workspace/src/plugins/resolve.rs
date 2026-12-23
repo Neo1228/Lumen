@@ -66,7 +66,7 @@ fn inside_plugin_dir(dir: &std::path::Path, token: &str) -> Option<String> {
     if token.is_empty() || token.starts_with('-') || std::path::Path::new(token).is_absolute() {
         return None;
     }
-    let candidate = std::fs::canonicalize(dir.join(token)).ok()?;
+    let candidate = lumen_common::paths::canonicalize(dir.join(token)).ok()?;
     candidate
         .starts_with(dir)
         .then(|| candidate.to_string_lossy().into_owned())
@@ -78,7 +78,7 @@ fn anchor_to_plugin_dir(plugin: &Plugin, server: &mut PluginMcpServer) {
     if server.url.is_some() {
         return;
     }
-    let Ok(dir) = std::fs::canonicalize(&plugin.dir) else {
+    let Ok(dir) = lumen_common::paths::canonicalize(&plugin.dir) else {
         return;
     };
     // A bare program name (`python3`) is looked up on PATH; only `./run.sh`-style paths move.
@@ -201,7 +201,7 @@ mod tests {
         assert!(fs::write(base.join("escape.py"), "").is_ok());
         assert!(trust_current(&cwd, &data, "shipped"));
         let servers = mcp_servers(&discover(&cwd, &data));
-        let dir = fs::canonicalize(&plugin_dir).unwrap_or(plugin_dir);
+        let dir = lumen_common::paths::canonicalize(&plugin_dir).unwrap_or(plugin_dir);
         let [py, rel] = servers.as_slice() else {
             panic!("two servers expected: {servers:?}");
         };
@@ -216,7 +216,7 @@ mod tests {
             py.args[3], "../escape.py",
             "nothing outside the plugin directory"
         );
-        assert_eq!(py.args[4], dir.join("bin/tool").to_string_lossy());
+        assert_eq!(py.args[4], dir.join("bin").join("tool").to_string_lossy());
         assert_eq!(rel.command, dir.join("run.sh").to_string_lossy());
         assert!(
             py.env

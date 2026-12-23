@@ -1,12 +1,8 @@
 use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
-    env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("USERPROFILE").map(PathBuf::from))
+    lumen_common::proc::home_dir()
 }
 
 /// Inputs that decide where Lumen keeps its data; split out so the rules are testable.
@@ -74,41 +70,7 @@ pub(crate) fn omp_agent_dir() -> Option<PathBuf> {
     home_dir().map(|h| h.join(".omp").join("agent"))
 }
 
-pub(crate) fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
-}
-
 /// Search PATH manually for an executable without invoking a shell.
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(name);
-        if is_executable_file(&candidate) {
-            return Some(candidate);
-        }
-        #[cfg(windows)]
-        {
-            for ext in ["exe", "cmd", "bat"] {
-                let candidate = dir.join(format!("{name}.{ext}"));
-                if is_executable_file(&candidate) {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
+    lumen_common::proc::find_on_path(name, &env::var_os("PATH")?)
 }

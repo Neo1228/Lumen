@@ -55,6 +55,7 @@ Lumen reads `.lumen/launch.json` first, then `.vscode/launch.json`. Comments (`/
 - Variable substitution covers `${workspaceFolder}`, `${workspaceFolderBasename}`, `${cwd}`, `${file}`, `${relativeFile}`, `${fileBasename}`, `${fileBasenameNoExtension}`, `${fileExtname}`, and `${env:NAME}`. Unknown names stay as written.
 - `cwd` also applies to the adapter `launch` request.
 - `preLaunchTask` matches `tasks[].label` in `.lumen/tasks.json` (fallback `.vscode/tasks.json`) and runs in the terminal first.
+- Task and `runInTerminal` lines follow the terminal's shell: POSIX quoting for `sh`-like shells, and `cmd` or PowerShell syntax on Windows. In `cmd` and PowerShell, variables from `env` stay set in that terminal.
 - `compounds` start several configurations under one name.
 - Child sessions started by `startDebugging` reverse requests are tracked.
 

@@ -648,7 +648,8 @@ pub(crate) fn filter_disabled_skills(prompt: String, cwd: &Path, disabled: &[Str
     if disabled.is_empty() || !prompt.contains("Available skills") {
         return prompt;
     }
-    let set: HashSet<&str> = disabled.iter().map(String::as_str).collect();
+    // Compared as paths: disabled entries are native spellings, index lines use `/`.
+    let set: HashSet<&Path> = disabled.iter().map(Path::new).collect();
     let mut out = String::with_capacity(prompt.len());
     let mut first = true;
     for line in prompt.split_inclusive('\n') {
@@ -658,9 +659,7 @@ pub(crate) fn filter_disabled_skills(prompt: String, cwd: &Path, disabled: &[Str
             .and_then(|(_, tail)| tail.strip_suffix(']'))
         {
             Some(rel) if rel.ends_with(".md") => {
-                let abs = cwd.join(rel);
-                let abs_text = abs.to_string_lossy();
-                !set.contains(abs_text.as_ref()) && !set.contains(rel)
+                !set.contains(cwd.join(rel).as_path()) && !set.contains(Path::new(rel))
             }
             _ => true,
         };

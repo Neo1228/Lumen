@@ -1,6 +1,5 @@
 //! Workspace identity: canonical key and the per-workspace profile directory.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,7 +20,7 @@ pub fn shared_profile() -> bool {
 }
 
 pub(super) fn canonical_workspace(workspace: &Path) -> PathBuf {
-    if let Ok(canonical) = fs::canonicalize(workspace) {
+    if let Ok(canonical) = lumen_common::paths::canonicalize(workspace) {
         return canonical;
     }
     if workspace.is_absolute() {

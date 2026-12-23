@@ -55,8 +55,13 @@ pub(super) const fn desktop_supported() -> bool {
     ))
 }
 
-pub(super) const fn sound_supported() -> bool {
-    cfg!(target_os = "macos")
+pub(super) fn sound_supported() -> bool {
+    static AVAILABLE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        crate::os_ui::sound_players(crate::os_ui::DesktopOs::current())
+            .iter()
+            .any(|name| crate::os::find_program(name).is_some())
+    });
+    *AVAILABLE
 }
 
 pub(super) fn tool_available() -> bool {
@@ -199,21 +204,8 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> b
     #[cfg(windows)]
     {
         let _ = sound;
-        let script = windows_toast_script(&title, &body);
-        let mut command = Command::new("powershell");
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            script.as_str(),
-        ]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            command.creation_flags(0x0800_0000);
-        }
+        let script = crate::os_ui::windows_toast_script(&title, &body);
+        let mut command = crate::os_ui::powershell(&script);
         run(&mut command).is_ok_and(|status| status.success())
     }
     #[cfg(not(any(target_os = "macos", windows, unix)))]
@@ -311,28 +303,6 @@ pub(super) fn single_line(value: &str) -> String {
 #[cfg(target_os = "macos")]
 fn apple_script_string(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-#[cfg(windows)]
-fn xml_escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-#[cfg(windows)]
-fn windows_toast_script(title: &str, body: &str) -> String {
-    let xml = format!(
-        "<toast><visual><binding template=\"ToastText02\"><text id=\"1\">{}</text><text id=\"2\">{}</text></binding></visual></toast>",
-        xml_escape(title),
-        xml_escape(body)
-    );
-    format!(
-        "$ErrorActionPreference='SilentlyContinue';[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]|Out-Null;[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]|Out-Null;$xml=New-Object Windows.Data.Xml.Dom.XmlDocument;$xml.LoadXml('{xml}');$toast=New-Object Windows.UI.Notifications.ToastNotification $xml;[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Lumen').Show($toast)"
-    )
 }
 
 /// Minutes east of UTC used for the quiet-hours schedule. Tests override the clock minutes

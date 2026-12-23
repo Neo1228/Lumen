@@ -332,9 +332,9 @@ fn read_instructions(root: &Path, name: &str) -> Option<String> {
     if !fs::symlink_metadata(&path).ok()?.file_type().is_file() {
         return None;
     }
-    let inside = fs::canonicalize(&path)
+    let inside = lumen_common::paths::canonicalize(&path)
         .ok()
-        .zip(fs::canonicalize(root).ok())
+        .zip(lumen_common::paths::canonicalize(root).ok())
         .is_some_and(|(file, root)| file.starts_with(root));
     if !inside {
         return None;
@@ -390,7 +390,7 @@ fn memory_dirs(cwd: &Path) -> Vec<PathBuf> {
 /// Bounded project memory files from the repository root down to the workspace (inclusive).
 /// LUMEN.md, AGENTS.md and CLAUDE.md are all read when present; symlinks and escapes are ignored.
 pub(crate) fn load_memory_files(cwd: &Path) -> Vec<MemoryFile> {
-    let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let cwd = lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let root = repo_root_for(&cwd);
     let mut files = Vec::new();
     let mut remaining = MEMORY_TOTAL_CHAR_CAP;
@@ -487,9 +487,9 @@ fn read_agent_file_limited(base: &Path, path: &Path, limit: u64) -> Option<Strin
     if !fs::symlink_metadata(path).ok()?.file_type().is_file() {
         return None;
     }
-    let inside = fs::canonicalize(path)
+    let inside = lumen_common::paths::canonicalize(path)
         .ok()
-        .zip(fs::canonicalize(base).ok())
+        .zip(lumen_common::paths::canonicalize(base).ok())
         .is_some_and(|(file, base)| file.starts_with(base));
     if !inside {
         return None;
@@ -905,7 +905,7 @@ pub(crate) fn expand_mentions(raw: &str, cwd: &Path) -> String {
     let mut expanded = raw.to_owned();
     let mut attached = 0usize;
     let mut seen: HashSet<&str> = HashSet::new();
-    let root_canon = fs::canonicalize(cwd).ok();
+    let root_canon = lumen_common::paths::canonicalize(cwd).ok();
     for token in raw.split_whitespace() {
         if attached >= MAX_MENTION_ATTACHMENTS {
             break;
@@ -929,7 +929,7 @@ pub(crate) fn expand_mentions(raw: &str, cwd: &Path) -> String {
             cwd.join(cleaned)
         };
         // Handles such as `@alice` are plain text: only attach paths that exist.
-        let Ok(path) = fs::canonicalize(&requested) else {
+        let Ok(path) = lumen_common::paths::canonicalize(&requested) else {
             continue;
         };
         if let Some(root_canon) = &root_canon

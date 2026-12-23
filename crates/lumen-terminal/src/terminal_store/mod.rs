@@ -12,7 +12,7 @@ mod tests;
 pub use ansi::strip_ansi;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ use std::time::Duration;
 
 const TERMINALS_FILE: &str = "terminals.json";
 const MAX_SNAPSHOTS: usize = 8;
+const MAX_REMOTE_SESSIONS: usize = 32;
 const MAX_SCROLLBACK_LINES: usize = 500;
 const MAX_LINE_CHARS: usize = 400;
 const MAX_STORE_BYTES: u64 = 8 * 1024 * 1024;
@@ -46,11 +47,53 @@ pub struct TerminalSnapshot {
     pub pid: Option<u32>,
     pub daemon_socket: String,
     pub updated_unix: u64,
+    /// Set when the terminal ran on another machine, so it is never restarted as a local shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteTerminal>,
+}
+
+/// The SSH host a terminal ran on. Only identifies a saved host; no command is stored, so a
+/// restart builds it from the current settings.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RemoteTerminal {
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub jump_host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TerminalStore {
     pub snapshots: Vec<TerminalSnapshot>,
+    /// Daemon session key to the host it runs on, for tabs rejoined after a restart.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub remote_sessions: BTreeMap<String, RemoteTerminal>,
+}
+
+/// Record (or clear) the host behind the daemon session `key`.
+pub fn set_remote_session(store: &mut TerminalStore, key: &str, remote: Option<&RemoteTerminal>) {
+    match remote {
+        Some(remote) => {
+            store.remote_sessions.insert(key.to_owned(), remote.clone());
+            while store.remote_sessions.len() > MAX_REMOTE_SESSIONS {
+                let Some(oldest) = store
+                    .remote_sessions
+                    .keys()
+                    .find(|other| other.as_str() != key)
+                    .cloned()
+                else {
+                    break;
+                };
+                store.remote_sessions.remove(&oldest);
+            }
+        }
+        None => {
+            store.remote_sessions.remove(key);
+        }
+    }
 }
 
 /// Path of the persisted terminal snapshot store.
@@ -146,6 +189,8 @@ pub struct LiveTerminal<'a> {
     pub cursor: (u16, u16),
     pub pid: Option<u32>,
     pub now_unix: u64,
+    /// The host the terminal runs on, `None` for a local one.
+    pub remote: Option<&'a RemoteTerminal>,
 }
 
 /// Record or refresh a live terminal snapshot for `live.tab_id`.
@@ -161,6 +206,7 @@ pub fn upsert_live(store: &mut TerminalStore, live: LiveTerminal<'_>) {
         pid: live.pid,
         daemon_socket: String::new(),
         updated_unix: live.now_unix,
+        remote: live.remote.cloned(),
     };
     store
         .snapshots

@@ -153,18 +153,28 @@ fn git(path: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), Work
     }
 }
 
-/// Stdout of a git call that must exit 0; otherwise the first line git printed on stderr.
+/// Stdout of a git call that must exit 0; otherwise git's reason from stderr.
 fn git_ok(path: &Path, args: &[&str]) -> Result<String, WorkspaceError> {
     let (code, out, err) = git(path, args)?;
     if code == Some(0) {
         return Ok(out);
     }
-    let reason = err
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("git failed");
-    Err(WorkspaceError::Message(reason.to_owned()))
+    Err(WorkspaceError::Message(failure_reason(&err).to_owned()))
+}
+
+/// The line of git's stderr that says why it failed. Progress notes such as
+/// `Preparing worktree` come first, so the first line alone would hide the cause.
+fn failure_reason(stderr: &str) -> &str {
+    let lines = || {
+        stderr
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+    };
+    lines()
+        .find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
+        .or_else(|| lines().next())
+        .unwrap_or("git failed")
 }
 
 /// Parse `git worktree list --porcelain`.
@@ -221,7 +231,7 @@ pub fn parse_porcelain(text: &str) -> Vec<WorktreeEntry> {
 pub fn repo_root(path: &Path) -> Result<PathBuf, WorkspaceError> {
     let text = git_ok(path, lumen_core::git::REV_PARSE_TOPLEVEL)?;
     let root = PathBuf::from(text.trim());
-    Ok(fs::canonicalize(&root).unwrap_or(root))
+    Ok(lumen_common::paths::canonicalize(&root).unwrap_or(root))
 }
 
 /// The main checkout of the repository `path` belongs to (the first worktree git lists), so every
@@ -237,7 +247,7 @@ pub fn main_checkout(path: &Path) -> Result<PathBuf, WorkspaceError> {
         .next()
         .map(|entry| entry.path)
         .ok_or_else(|| "no worktrees listed".to_owned())?;
-    Ok(fs::canonicalize(&first).unwrap_or(first))
+    Ok(lumen_common::paths::canonicalize(&first).unwrap_or(first))
 }
 
 /// Every worktree of the repository containing `path`, main checkout first.
@@ -649,6 +659,8 @@ fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
 ///
 /// Returns the validation message or git's own reason.
 pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError> {
+    // git cannot create a directory from a verbatim `\\?\` path.
+    let root = lumen_common::paths::simplified(root);
     if let Some(problem) = validate_spec(root, spec) {
         return Err(WorkspaceError::Message(problem));
     }
@@ -686,7 +698,7 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
     apply_sparse(&dest, &spec.sparse)?;
     crate::worktree::copy_includes(root, &dest);
     crate::worktree::copy_globs(root, &dest, &spec.include_globs);
-    Ok(fs::canonicalize(&dest).unwrap_or(dest))
+    Ok(lumen_common::paths::canonicalize(&dest).unwrap_or(dest))
 }
 
 /// Keep a worktree folder inside the repository out of `git status` through `.git/info/exclude`.
@@ -845,6 +857,14 @@ pub fn parse_blame(text: &str) -> Option<Blame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_git_call_reports_the_cause_not_the_progress_note() {
+        let stderr = "Preparing worktree (new branch 'x')\nfatal: could not create directory\n";
+        assert_eq!(failure_reason(stderr), "fatal: could not create directory");
+        assert_eq!(failure_reason("\n  usage: git\n"), "usage: git");
+        assert_eq!(failure_reason(""), "git failed");
+    }
 
     #[test]
     fn porcelain_lists_branches_detached_and_flags() {

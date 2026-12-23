@@ -190,8 +190,7 @@ fn repo(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<
                 .and_then(|name| name.to_str())
                 .unwrap_or("repo")
                 .to_owned();
-            let canonical = root
-                .canonicalize()
+            let canonical = lumen_core::paths::canonicalize(&root)
                 .unwrap_or(root)
                 .to_string_lossy()
                 .into_owned();
@@ -519,7 +518,7 @@ fn worktree(
 
 fn resolve_worktree(selector: &str) -> Result<String, CliError> {
     let path = PathBuf::from(selector);
-    path.canonicalize()
+    lumen_core::paths::canonicalize(path)
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|_| CliError::coded("not_found", format!("no worktree matches '{selector}'")))
 }
@@ -1143,23 +1142,44 @@ fn hosts(
             emit(&json!({"name": name}), json_out, || println!("{name}"))
         }
         ("host", "list") => {
-            let connected: Vec<Value> = state
-                .remote_connected()
-                .into_iter()
-                .map(|(name, status)| json!({"name": name, "status": format!("{status:?}")}))
+            let saved: Vec<Value> = state
+                .remote_hosts()
+                .iter()
+                .map(|host| json!({"name": host.label, "host": host.host, "port": host.port}))
                 .collect();
-            emit(&json!({"hosts": connected}), json_out, || {
+            emit(&json!({"hosts": saved}), json_out, || {
                 println!("local  {}", host_label());
-                for host in &connected {
-                    println!("ssh:{}  {}", host["name"], host["status"]);
+                for host in state.remote_hosts() {
+                    println!("ssh:{}  {}", host.label, host.ssh_command());
                 }
             })
         }
         ("host", "rm") => {
             let host = needed(parsed, "--host", "host rm")?;
-            emit(&json!({"removed": host}), json_out, || {
-                println!("removed {host}")
-            })
+            let mut state = state;
+            let matches: Vec<usize> = state
+                .remote_hosts()
+                .iter()
+                .enumerate()
+                .filter(|(_, saved)| saved.label == host || saved.host == host)
+                .map(|(index, _)| index)
+                .collect();
+            match matches.as_slice() {
+                [index] => {
+                    state.settings_remote_remove(*index);
+                    emit(&json!({"removed": host}), json_out, || {
+                        println!("removed {host}")
+                    })
+                }
+                [] => Err(CliError::coded(
+                    "not_found",
+                    format!("no saved host named {host}"),
+                )),
+                _ => Err(CliError::coded(
+                    "ambiguous",
+                    format!("several saved hosts match {host}; remove it in the app"),
+                )),
+            }
         }
         ("environment", "list") => {
             let path = dir.join("environments.json");
@@ -1215,12 +1235,8 @@ fn hosts(
 }
 
 fn program_on_path(name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|paths| {
-        std::env::split_paths(&paths).any(|dir| {
-            let candidate = dir.join(name);
-            candidate.is_file() || (cfg!(windows) && dir.join(format!("{name}.exe")).is_file())
-        })
-    })
+    std::env::var_os("PATH")
+        .is_some_and(|paths| lumen_core::proc::find_on_path(name, &paths).is_some())
 }
 
 fn host_label() -> String {

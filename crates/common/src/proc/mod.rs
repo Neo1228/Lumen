@@ -7,7 +7,9 @@ mod tree;
 pub use tree::kill_groups;
 pub use tree::kill_process_tree;
 
+use std::ffi::OsStr;
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::mpsc;
 use std::thread;
@@ -39,25 +41,116 @@ pub fn read_bounded<R: Read>(mut reader: R, cap: usize) -> (Vec<u8>, bool) {
     (bytes, truncated)
 }
 
+/// The user's home directory: `HOME`, else `USERPROFILE` (Windows sets only the
+/// latter). Empty values count as unset.
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// File names that can start `program`, in lookup order. On Windows the
+/// runnable extensions come before the bare name: npm installs an unrunnable
+/// `sh` script named `claude` beside `claude.cmd`.
+#[must_use]
+pub fn executable_names(program: &str, windows: bool) -> Vec<String> {
+    let has_extension = std::path::Path::new(program)
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| {
+            ["exe", "cmd", "bat", "com"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        });
+    if !windows || has_extension {
+        return vec![program.to_owned()];
+    }
+    let mut names: Vec<String> = ["exe", "cmd", "bat", "com"]
+        .iter()
+        .map(|ext| format!("{program}.{ext}"))
+        .collect();
+    names.push(program.to_owned());
+    names
+}
+
+/// First runnable `program` in the directories of `path_var`, without a shell.
+#[must_use]
+pub fn find_on_path(program: &str, path_var: &OsStr) -> Option<PathBuf> {
+    let names = executable_names(program, cfg!(windows));
+    std::env::split_paths(path_var)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|candidate| {
+            let Ok(meta) = std::fs::metadata(candidate) else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.is_file() && meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                meta.is_file()
+            }
+        })
+}
+
+/// The path to hand `Command::new` for a user-configured `program`. Windows
+/// only appends `.exe` to a bare name, so `npx` and other `.cmd` shims need
+/// the `PATH` lookup here; elsewhere the name is returned unchanged.
+#[must_use]
+pub fn resolve_program(program: &str) -> PathBuf {
+    if cfg!(windows)
+        && !program.contains(['/', '\\'])
+        && let Some(found) = std::env::var_os("PATH").and_then(|dirs| find_on_path(program, &dirs))
+    {
+        return found;
+    }
+    PathBuf::from(program)
+}
+
+/// `/bin/sh <unix_flag> script`, or `cmd /D /S /C "script"` on Windows. The
+/// Windows script is passed verbatim: `cmd` does not parse the backslash
+/// escaping `Command::arg` applies to quotes.
+#[must_use]
+pub fn script_command(unix_flag: &str, script: &str) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = unix_flag;
+        let mut command = Command::new("cmd");
+        // `/S` strips exactly the outer quote pair and keeps the rest.
+        command.raw_arg(format!("/D /S /C \"{script}\""));
+        command
+    }
+    #[cfg(not(windows))]
+    {
+        let mut command = Command::new("/bin/sh");
+        command.arg(unix_flag).arg(script);
+        command
+    }
+}
+
 /// A command that runs `script` through the platform shell (`/bin/sh -lc`, or
 /// `cmd /C` on Windows). On Unix it leads its own process group so
 /// [`kill_tree`] can take the whole tree down. Stdio is left to the caller.
 #[must_use]
 pub fn shell_command(script: &str) -> Command {
-    #[cfg(windows)]
-    {
-        let mut command = Command::new("cmd");
-        command.arg("/C").arg(script);
-        command
-    }
-    #[cfg(not(windows))]
+    #[cfg_attr(
+        not(unix),
+        allow(unused_mut, reason = "only unix adds the process group")
+    )]
+    let mut command = script_command("-lc", script);
+    #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let mut command = Command::new("/bin/sh");
-        command.arg("-lc").arg(script);
         command.process_group(0);
-        command
     }
+    command
 }
 
 /// Spawn `command` as the leader of a new process group (Unix) so
@@ -225,6 +318,36 @@ pub fn capture_until(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_lookup_prefers_runnable_extensions() {
+        assert_eq!(
+            executable_names("claude", true),
+            [
+                "claude.exe",
+                "claude.cmd",
+                "claude.bat",
+                "claude.com",
+                "claude"
+            ]
+        );
+        assert_eq!(executable_names("ssh.EXE", true), ["ssh.EXE"]);
+        assert_eq!(executable_names("claude", false), ["claude"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_receives_quotes_verbatim() {
+        let out = shell_command(r#"echo "a b" & echo c"#)
+            .output()
+            .expect("cmd runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            text.lines().next().map(str::trim),
+            Some(r#""a b""#),
+            "{text}"
+        );
+    }
 
     #[test]
     fn read_bounded_caps_and_flags_truncation() {

@@ -20,7 +20,7 @@ fn workspace(tag: &str) -> PathBuf {
             .map_or(0, |d| d.as_nanos())
     ));
     assert!(fs::create_dir_all(&base).is_ok());
-    fs::canonicalize(&base).unwrap_or(base)
+    lumen_common::paths::canonicalize(&base).unwrap_or(base)
 }
 
 fn run(

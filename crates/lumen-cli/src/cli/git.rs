@@ -69,9 +69,9 @@ pub(super) fn run_git(cwd: &Path, args: &[&str]) -> Result<String, CliError> {
 /// Fail unless `repo` is the top level of a git work tree.
 pub(super) fn ensure_repo_root(repo: &Path) -> Result<(), CliError> {
     let top = run_git(repo, lumen_core::git::REV_PARSE_TOPLEVEL)?;
-    let top_path = std::fs::canonicalize(top.trim())
+    let top_path = lumen_core::paths::canonicalize(top.trim())
         .map_err(|err| git_failed(format!("could not resolve repo root: {err}")))?;
-    let given = std::fs::canonicalize(repo)
+    let given = lumen_core::paths::canonicalize(repo)
         .map_err(|err| git_failed(format!("could not resolve repo path: {err}")))?;
     if top_path != given {
         return Err(git_failed(format!(

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | macOS (aarch64, universal build) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified; the release workflow merges arm64 and x86_64 into one binary |
 | Linux (x86_64, aarch64) | CI lint/test + launch verified | PR CI runs `scripts/check_docs.sh`, workspace clippy, `cargo machete`/`cargo deny`, workspace nextest and doctests, then `lumen --version`/`--help`; the release workflow builds tar.gz, desktop entry, `.deb` and AppImage. Interactive window, input, GPU, and live desktop session are unverified |
-| Windows (x86_64) | CI compile verified | PR CI runs `cargo check --workspace --all-targets`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
+| Windows (x86_64) | CI lint/test + launch verified | PR CI runs workspace clippy, workspace nextest in two slices and `lumen --version`/`--help`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
 
 Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix)]`. Test modules use separate `#[cfg(unix)]` and `#[cfg(test)]` attributes because clippy's test exception does not recognize `cfg(all(test, unix))`.
 
@@ -32,6 +32,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %U`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
 | Desktop instance lock | `desktop.lock` OS advisory lock | same | same |
 | Desktop notification | `osascript` (`display notification`, afplay sound) | `notify-send` | PowerShell toast via Windows Notification Center |
+| Git scripts | `sh` | `sh` | `sh.exe` of Git for Windows |
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
 | Foreground-busy tab close | PTY process group leader | PTY process group leader | not detected (never busy) |
 | Process tree kill | `ps` snapshot + process-group `kill` | same | `taskkill /T /F` |

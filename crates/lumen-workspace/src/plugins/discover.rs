@@ -68,7 +68,7 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
     let locks = v2::lock::load(data_dir);
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
-    let scope = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let scope = lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let bases = [
         (
             lumen_core::paths::workspace_subdir(cwd, PLUGINS_DIR),

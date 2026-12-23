@@ -213,22 +213,7 @@ pub(crate) struct GeneralPagesRuntime {
 
 /// The chooser command for this platform, or `None` when there is no native dialog to run.
 pub(crate) fn folder_chooser() -> Option<Command> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut command = Command::new("osascript");
-        command.args(["-e", "POSIX path of (choose folder)"]);
-        Some(command)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let mut command = Command::new("zenity");
-        command.args(["--file-selection", "--directory"]);
-        Some(command)
-    }
-    #[cfg(not(unix))]
-    {
-        None
-    }
+    crate::os_ui::folder_chooser_for(crate::os_ui::DesktopOs::current(), open_in::on_path)
 }
 
 pub(crate) fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
@@ -281,7 +266,7 @@ impl State {
     /// Whether the system has a native folder chooser to run.
     #[must_use]
     pub fn folder_chooser_available(&self) -> bool {
-        folder_chooser().is_some() && (cfg!(target_os = "macos") || open_in::on_path("zenity"))
+        folder_chooser().is_some()
     }
 
     /// Whether this computer has `app` (its bundle or its terminal command).

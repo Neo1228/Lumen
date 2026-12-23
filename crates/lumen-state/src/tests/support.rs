@@ -20,6 +20,12 @@ use crate::types::*;
 use crate::util::*;
 use crate::*;
 
+/// `path` as it is spelled inside a JSON string: Windows separators are escaped there.
+pub(super) fn json_path(path: &Path) -> String {
+    let quoted = serde_json::Value::from(path.display().to_string()).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
+}
+
 /// In-memory clipboard for tests: the real one is a host service (`lumen_input::Clipboard`)
 /// that unit tests must not touch.
 #[derive(Debug, Default)]

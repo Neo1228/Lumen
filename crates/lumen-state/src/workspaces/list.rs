@@ -430,7 +430,7 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
         if repos.len() >= MAX_REPOS {
             break;
         }
-        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        let canonical = lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.clone());
         if !canonical.is_dir()
             || repos
                 .iter()
@@ -443,7 +443,8 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
             repos.extend(folder_project(canonical, rules));
             continue;
         };
-        let root = std::fs::canonicalize(&first.path).unwrap_or_else(|_| first.path.clone());
+        let root =
+            lumen_common::paths::canonicalize(&first.path).unwrap_or_else(|_| first.path.clone());
         if repos.iter().any(|repo| repo.root == root) {
             continue;
         }
@@ -452,8 +453,8 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
             .into_iter()
             .filter(|entry| !entry.bare)
             .partition(|entry| {
-                let path =
-                    std::fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone());
+                let path = lumen_common::paths::canonicalize(&entry.path)
+                    .unwrap_or_else(|_| entry.path.clone());
                 if path == rules.current {
                     return true;
                 }
@@ -467,7 +468,7 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
         let mut entries: Vec<WorktreeEntry> = entries
             .into_iter()
             .map(|mut entry| {
-                entry.path = std::fs::canonicalize(&entry.path).unwrap_or(entry.path);
+                entry.path = lumen_common::paths::canonicalize(&entry.path).unwrap_or(entry.path);
                 entry
             })
             .collect();
@@ -630,7 +631,8 @@ impl State {
             let rules = ScanRules {
                 visibility: self.worktree_visibility(),
                 managed_base: self.managed_base(),
-                current: std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+                current: lumen_common::paths::canonicalize(&self.cwd)
+                    .unwrap_or_else(|_| self.cwd.clone()),
                 folders: self.nav.list.prefs.folders.clone(),
             };
             self.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
@@ -948,11 +950,12 @@ impl State {
     /// Remember that `glyph`'s agent finished in `cwd` while the user was elsewhere; the card
     /// turns bold until the workspace is opened. Finishing in the open workspace leaves no mark.
     pub(crate) fn mark_workspace_unread(&mut self, cwd: &Path, glyph: &str) {
-        let key = std::fs::canonicalize(cwd)
+        let key = lumen_common::paths::canonicalize(cwd)
             .unwrap_or_else(|_| cwd.to_path_buf())
             .to_string_lossy()
             .into_owned();
-        let here = std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let here =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if here.to_string_lossy() == key {
             return;
         }

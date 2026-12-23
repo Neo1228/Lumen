@@ -67,15 +67,7 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
     let Some(command) = arg_str(args, "command").filter(|c| !c.trim().is_empty()) else {
         return ToolOutcome::Error("run_command requires a non-empty command".to_string());
     };
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
-        let mut c = Command::new("/bin/sh");
-        c.arg("-c").arg(command);
-        c
-    };
+    let mut cmd = lumen_common::proc::script_command("-c", command);
     let timeout = args
         .get("timeout_secs")
         .and_then(Value::as_u64)
@@ -117,16 +109,9 @@ pub fn run_shell_bounded(
     if root.as_os_str().is_empty() {
         return Err("working directory is empty".to_string());
     }
-    let root = fs::canonicalize(root).map_err(|err| format!("could not resolve cwd: {err}"))?;
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
-        let mut c = Command::new("/bin/sh");
-        c.arg("-c").arg(command);
-        c
-    };
+    let root = lumen_common::paths::canonicalize(root)
+        .map_err(|err| format!("could not resolve cwd: {err}"))?;
+    let mut cmd = lumen_common::proc::script_command("-c", command);
     run_command_bounded(&mut cmd, &root, timeout)
 }
 
@@ -141,16 +126,9 @@ pub fn run_user_shell_bounded(
     if root.as_os_str().is_empty() {
         return Err("working directory is empty".to_string());
     }
-    let root = fs::canonicalize(root).map_err(|err| format!("could not resolve cwd: {err}"))?;
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
-        let mut c = Command::new("/bin/sh");
-        c.arg("-c").arg(command);
-        c
-    };
+    let root = lumen_common::paths::canonicalize(root)
+        .map_err(|err| format!("could not resolve cwd: {err}"))?;
+    let mut cmd = lumen_common::proc::script_command("-c", command);
     cmd.current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -201,6 +179,23 @@ fn run_command_bounded(
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("LANG", "C.UTF-8")
         .env("TERM", "dumb");
+    // Windows: `cmd` and most programs fail to start without these.
+    #[cfg(windows)]
+    {
+        for name in [
+            "SystemRoot",
+            "SystemDrive",
+            "ComSpec",
+            "PATHEXT",
+            "TEMP",
+            "TMP",
+        ] {
+            if let Some(value) = std::env::var_os(name) {
+                cmd.env(name, value);
+            }
+        }
+        cmd.env("USERPROFILE", scratch_home());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

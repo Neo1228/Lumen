@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub use lumen_common::paths::{canonicalize, simplified};
+
 /// Session store in the data directory (`sessions.json`).
 pub const SESSIONS_FILE: &str = "sessions.json";
 

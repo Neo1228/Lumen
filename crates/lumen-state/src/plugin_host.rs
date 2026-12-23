@@ -352,8 +352,8 @@ pub(crate) fn plugin_program(plugin: &PluginV2, program: &str) -> Option<String>
 
 /// A file inside the plugin folder, symlinks resolved; `None` when missing or outside.
 fn plugin_file(plugin: &PluginV2, relative: &str) -> Option<PathBuf> {
-    let dir = std::fs::canonicalize(&plugin.dir).ok()?;
-    let path = std::fs::canonicalize(dir.join(relative)).ok()?;
+    let dir = lumen_common::paths::canonicalize(&plugin.dir).ok()?;
+    let path = lumen_common::paths::canonicalize(dir.join(relative)).ok()?;
     path.starts_with(&dir).then_some(path)
 }
 
@@ -518,6 +518,7 @@ impl State {
             "commands.run" => self.handle_command(&text("command")),
             "terminal.sendText" => {
                 if self.term.session.is_some() {
+                    self.terminal_leave_remote();
                     self.terminal_text(&text("text"));
                     if effect
                         .params

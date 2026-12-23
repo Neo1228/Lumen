@@ -24,7 +24,7 @@ The **Settings → Agents** pane (Automations section) lists definitions with en
 [TZ=<zone>] [CATCHUP=skip|once|all] <preset | min hour dom mon dow>
 ```
 
-- Default time zone is UTC. `TZ=` accepts a fixed offset (`+09:00`, `±HHMM`, `±HH`, `UTC`, `Z`, `-12:00` to `+14:00`) or an IANA region such as `America/New_York` read from the system tz database.
+- Default time zone is UTC. `TZ=` accepts a fixed offset (`+09:00`, `±HHMM`, `±HH`, `UTC`, `Z`, `-12:00` to `+14:00`) or an IANA region such as `America/New_York` read from the system tz database (Windows has none, so Lumen carries its own copy).
 - Presets: `@hourly`, `@daily`, `@weekdays`, `@weekends`, `daily@HH:MM`, `weekdays@HH:MM`, `weekends@HH:MM`, `hourly@MM`.
 - Cron fields: `min hour dom mon dow` with `*`, `*/n`, `a-b`, `a-b/n`, comma lists, and single values.
 - `CATCHUP=skip` (default) runs a missed slot only while it is at most 5 minutes late.

@@ -267,7 +267,7 @@ fn folder_trust_is_written_only_when_the_user_opted_in() {
     assert!(state.launch_agent_cli("claude"));
     let text = fs::read_to_string(home.join(".claude.json")).expect("trust file");
     let value: serde_json::Value = serde_json::from_str(&text).expect("json");
-    let key = fs::canonicalize(dir.join("workspace")).expect("workspace");
+    let key = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     assert_eq!(
         value["projects"][key.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
         true
@@ -335,7 +335,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
         fs::read_to_string(&out).is_ok_and(|text| text.contains("END"))
     });
     // The conversation the agent "wrote": found from its own session files.
-    let workspace = fs::canonicalize(dir.join("workspace")).expect("workspace");
+    let workspace = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     let slug_dir = home
         .join(".claude/projects")
         .join(agent_launch_sessions::claude_project_slug(&workspace));

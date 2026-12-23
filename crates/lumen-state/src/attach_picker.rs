@@ -138,10 +138,17 @@ mod tests {
 
     #[test]
     fn chooser_output_lists_absolute_paths_only() {
-        let paths = parse_picked_paths("/a/b.png\n\n  /c/d e.rs  \nrelative.txt\n");
+        // What counts as absolute is the platform's own rule: Windows needs a drive or share.
+        let root = if cfg!(windows) { r"C:\" } else { "/" };
+        let paths = parse_picked_paths(&format!(
+            "{root}a/b.png\n\n  {root}c/d e.rs  \nrelative.txt\n"
+        ));
         assert_eq!(
             paths,
-            vec![PathBuf::from("/a/b.png"), PathBuf::from("/c/d e.rs")]
+            vec![
+                PathBuf::from(format!("{root}a/b.png")),
+                PathBuf::from(format!("{root}c/d e.rs"))
+            ]
         );
         assert!(parse_picked_paths("").is_empty());
     }

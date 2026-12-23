@@ -27,5 +27,10 @@ thiserror.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 
+# Windows ships no tz database: named schedule zones read this embedded copy (Unlicense OR MIT).
+[target.'cfg(windows)'.dependencies]
+jiff-tzdb = "1.0"
+
 [dev-dependencies]
+jiff-tzdb = "1.0"
 lumen-core = { workspace = true, features = ["test-support"] }

@@ -142,7 +142,10 @@ impl State {
             }
             // A pasted path (or file URL) to an image attaches it instead of inserting the path.
             if text.chars().count() > 1 {
-                let candidate = text.trim().strip_prefix("file://").unwrap_or(text.trim());
+                let candidate = text
+                    .trim()
+                    .strip_prefix("file://")
+                    .map_or(text.trim(), crate::util::local_url_path);
                 if self.paste_image_path(candidate) {
                     return;
                 }

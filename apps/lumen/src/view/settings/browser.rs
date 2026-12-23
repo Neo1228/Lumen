@@ -389,7 +389,11 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         rows.push(settings_action_row(
             cols,
             "Use an existing browser session",
-            "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill and grant privacy permissions on macOS.",
+            if cfg!(target_os = "macos") {
+                "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill and grant privacy permissions on macOS."
+            } else {
+                "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill to start."
+            },
             vec![action_button(
                 state,
                 kp,

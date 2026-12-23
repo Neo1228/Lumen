@@ -21,6 +21,15 @@ fn scene(name: &str) -> (TempDir, Runtime<State>) {
     (dir, runtime)
 }
 
+/// [`finish_background_work`] for scenes: the approval scene's gate waits for an answer for good,
+/// so only the jobs that finish by themselves are waited on.
+fn finish_scene_work(state: &mut State) {
+    lumen_core::testutil::wait_for("scene jobs to finish", || {
+        state.tick();
+        !state.settle_for_snapshot(std::time::Duration::from_secs(30))
+    });
+}
+
 fn named(hit: &HitTarget) -> bool {
     hit.label
         .as_deref()
@@ -39,7 +48,7 @@ fn needs_name(hit: &HitTarget) -> bool {
 fn every_announced_control_in_the_tree_has_a_name() {
     let mut failures = Vec::new();
     for name in SCENES {
-        let (_dir, runtime) = scene(name);
+        let (_dir, mut runtime) = scene(name);
         let hits = &runtime.scene().hits;
         assert!(hits.iter().any(needs_name), "{name}: no controls rendered");
         for hit in hits {
@@ -47,6 +56,7 @@ fn every_announced_control_in_the_tree_has_a_name() {
                 failures.push(format!("{name}: {:?} {:?}", hit.role, hit.key));
             }
         }
+        finish_scene_work(runtime.state_mut());
     }
     assert!(
         failures.is_empty(),
@@ -59,12 +69,13 @@ fn every_announced_control_in_the_tree_has_a_name() {
 fn every_focusable_node_has_a_role() {
     let mut failures = Vec::new();
     for name in SCENES {
-        let (_dir, runtime) = scene(name);
+        let (_dir, mut runtime) = scene(name);
         for hit in &runtime.scene().hits {
             if hit.focusable && hit.role.is_none() {
                 failures.push(format!("{name}: {:?}", hit.key));
             }
         }
+        finish_scene_work(runtime.state_mut());
     }
     assert!(
         failures.is_empty(),

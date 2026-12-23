@@ -79,7 +79,7 @@ fn legacy_v4_snapshot_loads_and_migrates_to_the_journal() {
     let workspace = dir.join("workspace");
     let _ = fs::create_dir_all(&workspace);
     let _ = fs::create_dir_all(&data);
-    let fixture = LEGACY_V4.replace("<DIR>", &dir.display().to_string());
+    let fixture = LEGACY_V4.replace("<DIR>", &json_path(&dir));
     fs::write(data.join("sessions.json"), &fixture).unwrap();
     let mut state = State::new_with_data_dir(data.clone());
     state.store.save_debounce = Duration::ZERO;

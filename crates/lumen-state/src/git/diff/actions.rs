@@ -101,7 +101,7 @@ pub(super) fn read_diff(
         path,
     ]);
     let (code, stdout, stderr) =
-        lumen_provider::run_user_shell_bounded(root, &line, timeout).map_err(GitError::Shell)?;
+        crate::git::run_posix_bounded(root, &line, timeout).map_err(GitError::Shell)?;
     match code {
         Some(0 | 1) => Ok(stdout),
         _ => Err(GitError::Command(if stderr.trim().is_empty() {

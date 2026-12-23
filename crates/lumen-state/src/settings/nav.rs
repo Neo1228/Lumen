@@ -1235,6 +1235,45 @@ fn rank_in(text: &str, term: &str) -> Option<u32> {
     None
 }
 
+/// Whether the pane draws the row of `anchor`: sound rows need a sound player, the unread badge
+/// does not exist on Windows, and the permission row needs a system page to open.
+fn row_shown(anchor: &str, sound_ok: bool, os: crate::DesktopOs) -> bool {
+    match anchor {
+        "notify-sound" | "notify-custom-file" => sound_ok,
+        "notify-dock-unread" => os != crate::DesktopOs::Windows,
+        "permissions" => crate::settings_page(os, "notifications").is_some(),
+        _ => true,
+    }
+}
+
+/// Whether this machine shows the settings row of `anchor`.
+#[must_use]
+pub fn settings_row_shown(anchor: &str) -> bool {
+    row_shown(
+        anchor,
+        crate::notify::sound_supported(),
+        crate::DesktopOs::current(),
+    )
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::row_shown;
+    use crate::{DesktopOs, settings_page};
+
+    #[test]
+    fn hidden_rows_are_decided_per_system() {
+        assert!(!row_shown("notify-sound", false, DesktopOs::Linux));
+        assert!(!row_shown("notify-dock-unread", true, DesktopOs::Windows));
+        for os in [DesktopOs::Mac, DesktopOs::Linux, DesktopOs::Windows] {
+            assert_eq!(
+                row_shown("permissions", true, os),
+                settings_page(os, "notifications").is_some()
+            );
+        }
+    }
+}
+
 /// Entries matching every word of `query`, best first. Tiers: title, then section (the pane
 /// name), then the pane description, then keywords; inside a tier an exact word beats a prefix,
 /// a prefix beats a substring, and a small typo ranks last. Hits are grouped by pane, the pane
@@ -1245,8 +1284,13 @@ pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHi
         return Vec::new();
     }
     let mut scored: Vec<(u32, usize, SettingsMatch, &'static SettingsEntry)> = Vec::new();
+    let sound_ok = crate::notify::sound_supported();
     for (index, entry) in SETTINGS_ENTRIES.iter().enumerate() {
         if entry.pane == SettingsPane::Shortcuts && !shortcuts_available {
+            continue;
+        }
+        // A result must lead to a row that this machine shows.
+        if !row_shown(entry.anchor, sound_ok, crate::DesktopOs::current()) {
             continue;
         }
         let title = entry.title.to_lowercase();

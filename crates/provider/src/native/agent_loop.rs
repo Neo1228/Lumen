@@ -15,7 +15,6 @@ use crate::types::{
 use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;
 use serde_json::{Value, json};
-use std::fs;
 
 /// Model round trips (each may run tools) per user message unless `LUMEN_NATIVE_MAX_TURNS` says otherwise.
 pub(crate) const DEFAULT_MAX_TURNS: usize = 50;
@@ -575,7 +574,7 @@ fn send_native_depth(
             ProviderError::Other("working directory is empty".to_string()),
         );
     }
-    let root = match fs::canonicalize(&request.cwd) {
+    let root = match lumen_common::paths::canonicalize(&request.cwd) {
         Ok(p) => p,
         Err(err) => {
             return fail(

@@ -1,6 +1,5 @@
 //! Workspace switching and local shell commands.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -57,7 +56,7 @@ impl State {
             return;
         }
         // Leaving drops every buffer, so ask about any unsaved one first.
-        if fs::canonicalize(path).is_ok_and(|target| target != self.cwd)
+        if lumen_common::paths::canonicalize(path).is_ok_and(|target| target != self.cwd)
             && self.guard_switch_unsaved(path)
         {
             return;
@@ -65,7 +64,7 @@ impl State {
         let previous = self.cwd.clone();
         // The shown pane's state belongs to the workspace being left.
         self.sync_terminal_pane();
-        self.cwd = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.cwd = lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.windows.set_workspace(&self.cwd);
         if previous != self.cwd {
             // Remember the workspace being left; its tabs, split layout and open buffers come

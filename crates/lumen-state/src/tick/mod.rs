@@ -97,6 +97,7 @@ impl State {
         changed |= self.cli_accounts_tick();
         changed |= self.bots_tick();
         changed |= self.plugin_host_tick();
+        changed |= self.remote_poll();
         changed |= self.question_tick();
         changed |= self.goal_tick();
         changed |= self.step_scroll_glides();

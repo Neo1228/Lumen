@@ -128,7 +128,9 @@ fn populated() -> (State, TestDir) {
 }
 
 fn normalised(text: &str, dir: &Path) -> String {
-    text.replace(&dir.display().to_string(), "<DIR>")
+    // The golden spells the workspace with `/`, whatever the host's separator.
+    text.replace(&json_path(&dir.join("workspace")), "<DIR>/workspace")
+        .replace(&json_path(dir), "<DIR>")
 }
 
 #[test]

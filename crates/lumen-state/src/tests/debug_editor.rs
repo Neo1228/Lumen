@@ -321,8 +321,9 @@ fn launch_json_configurations_start_sessions_and_report_mistakes() {
     state.handle_command("/debug run");
     assert!(wait_until(&mut state, stopped), "{}", state.status());
     let launch = requests_named(&log, "launch");
-    let program = dir.join("prog.py").display().to_string();
-    assert_eq!(launch[0]["arguments"]["program"], program.as_str());
+    // Compared as paths: `${workspaceFolder}/prog.py` keeps the `/` written in the file.
+    let program = launch[0]["arguments"]["program"].as_str().map(Path::new);
+    assert_eq!(program, Some(dir.join("prog.py").as_path()));
     assert_eq!(
         launch[0]["arguments"]["args"],
         serde_json::json!(["--fast"])

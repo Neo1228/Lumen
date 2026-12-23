@@ -668,7 +668,7 @@ impl State {
     }
 
     fn workspace_root(&self) -> Result<PathBuf, RpcError> {
-        self.cwd.canonicalize().map_err(|err| {
+        lumen_common::paths::canonicalize(&self.cwd).map_err(|err| {
             RpcError::new("io", format!("workspace directory is unavailable: {err}"))
         })
     }
@@ -695,13 +695,12 @@ impl State {
             root.join(candidate)
         };
         let normalized = if joined.exists() {
-            joined
-                .canonicalize()
+            lumen_common::paths::canonicalize(&joined)
                 .map_err(|err| RpcError::new("io", err.to_string()))?
         } else {
             let parent = joined
                 .parent()
-                .and_then(|parent| parent.canonicalize().ok())
+                .and_then(|parent| lumen_common::paths::canonicalize(parent).ok())
                 .ok_or_else(|| RpcError::invalid("parent directory does not exist"))?;
             let name = joined
                 .file_name()
@@ -842,11 +841,8 @@ impl State {
                 for (number, line) in text.lines().enumerate() {
                     if line.contains(&query) {
                         let path = entry.path();
-                        let relative = path
-                            .strip_prefix(&root)
-                            .unwrap_or(&path)
-                            .display()
-                            .to_string();
+                        let relative =
+                            crate::util::relative_text(path.strip_prefix(&root).unwrap_or(&path));
                         results.push(json!({
                             "path": relative,
                             "line": number + 1,

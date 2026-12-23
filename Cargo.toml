@@ -47,6 +47,7 @@ fn_params_excessive_bools = "warn"
 [workspace.dependencies]
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
+dunce = "1.0"
 lumen-input = { path = "crates/input" }
 lumen-ui = { path = "crates/ui" }
 lumen-render = { path = "crates/render" }

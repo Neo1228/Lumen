@@ -523,7 +523,7 @@ pub(crate) fn quick_scan(
         }
         let relative = path
             .strip_prefix(root)
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(crate::util::relative_text)
             .unwrap_or_else(|_| path.to_string_lossy().into_owned());
         if meta.is_dir() {
             if relative.to_lowercase().contains(query) {
@@ -580,7 +580,8 @@ impl State {
             if let Some(result) = outcome
                 && let Some(done) = self.quick_symbol_job.take()
             {
-                let current_root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+                let current_root = lumen_common::paths::canonicalize(&self.cwd)
+                    .unwrap_or_else(|_| self.cwd.clone());
                 if self.picker == PickerKind::Quick
                     && self.quick_symbol_mode()
                     && done.root == current_root
@@ -613,7 +614,8 @@ impl State {
         let Some(done) = self.quick_job.take() else {
             return false;
         };
-        let current_root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let current_root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let indexing = self.status.kind() == StatusKind::Indexing;
         if current_root != done.root {
             // The workspace changed while indexing: the result describes another tree.
@@ -770,7 +772,8 @@ impl State {
                     self.picker_index = 0;
                     return;
                 }
-                let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+                let root = lumen_common::paths::canonicalize(&self.cwd)
+                    .unwrap_or_else(|_| self.cwd.clone());
                 let current = self
                     .quick_symbol_job
                     .as_ref()
@@ -781,7 +784,8 @@ impl State {
                 self.picker_index = 0;
             }
             PickerKind::Quick => {
-                let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+                let root = lumen_common::paths::canonicalize(&self.cwd)
+                    .unwrap_or_else(|_| self.cwd.clone());
                 if self.quick_root.as_deref() != Some(root.as_path()) {
                     // Index this workspace off the UI thread; results arrive from `tick`.
                     self.quick_results.clear();
@@ -1288,7 +1292,8 @@ impl State {
             return;
         }
         let query = raw.to_lowercase();
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let mut matches = Vec::new();
         quick_scan(&root, &root, &query, 0, &mut matches);
         if matches.is_empty() {

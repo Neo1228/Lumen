@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -739,7 +738,8 @@ impl State {
                 return true;
             }
             if self.editor.as_ref().is_some_and(|editor| editor.dirty)
-                && fs::canonicalize(&path).ok() != fs::canonicalize(&self.cwd).ok()
+                && lumen_common::paths::canonicalize(&path).ok()
+                    != lumen_common::paths::canonicalize(&self.cwd).ok()
             {
                 let notice = crate::i18n::tr(
                     "state.msg.queued_prompt_not_sent_save_or_discard_the_editor_buffer_first",

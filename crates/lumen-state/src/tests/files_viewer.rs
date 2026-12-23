@@ -69,7 +69,7 @@ fn read_file_job_blocks_dotenv_secret() {
     let _ = fs::create_dir_all(&dir);
     let secret = dir.join(".env");
     let _ = fs::write(&secret, "TOKEN=secret\n");
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_file_job(root, secret, ".env".into(), 1));
@@ -112,7 +112,7 @@ fn build_history_keeps_compaction_summary_and_read_file_handles_utf8_truncation(
     let dir = fresh_dir("utf8-trunc");
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::create_dir_all(&dir);
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let boundary = dir.join("boundary.txt");
     // The byte cap splits the two-byte `é`: the valid prefix stays text.
     let cap = VIEW_CAP;
@@ -167,7 +167,7 @@ fn read_file_job_blocks_git_metadata_paths() {
         "[core]
 ",
     );
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let result = read_file_job(
         root.clone(),
         dir.join(".git/config"),
@@ -206,7 +206,7 @@ fn a_twenty_thousand_line_file_opens_whole_and_a_binary_file_says_it_is_cut() {
     let dir = fresh_dir("viewer-20k");
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::create_dir_all(&dir);
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let big = dir.join("big.txt");
     let _ = fs::write(&big, numbered_lines(20_000));
     let result = read_file_job(root.clone(), big, "big.txt".into(), 1);
@@ -246,7 +246,7 @@ fn viewer_decodes_utf16_bom_and_crlf_and_reports_the_format() {
     let dir = fresh_dir("viewer-encodings");
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::create_dir_all(&dir);
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let utf16 = dir.join("utf16.txt");
     let mut bytes = vec![0xFF, 0xFE];
     for unit in "hi\n안녕\n".encode_utf16() {
@@ -282,7 +282,7 @@ fn png_files_open_as_images_and_other_binaries_stay_hex() {
     let dir = fresh_dir("viewer-png");
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::create_dir_all(&dir);
-    let root = fs::canonicalize(&dir).unwrap();
+    let root = lumen_common::paths::canonicalize(&dir).unwrap();
     let image = dir.join("pixel.png");
     let _ = fs::write(&image, PNG);
     let result = read_file_job(root, image, "pixel.png".into(), 1);
