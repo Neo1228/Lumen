@@ -41,12 +41,6 @@ def production(text):
 # 1. Every preference has a reader that is not a settings view.
 # Entries here are stored but change nothing yet. Only remove lines; never add one.
 UNREAD = {
-    "dock_unread": "Dock badge does not consult the switch",
-    "tour_seen": "written by the tour, never consulted",
-    "confirm_delete_chat": "no confirmation consults it",
-    "confirm_delete_artifact": "no confirmation consults it",
-    "confirm_force_push": "no confirmation consults it",
-    "telemetry_opted_in": "there is no telemetry endpoint for this switch",
 }
 PREFS = "crates/lumen-state/src/settings/prefs.rs"
 body = re.search(r"pub struct Prefs \{(.*?)\n\}", sources[PREFS], re.S)
@@ -76,10 +70,8 @@ errors += [f"UNREAD names a missing pref `{f}`" for f in UNREAD if f not in fiel
 # 2. Raw status text in the files the i18n status lint skips (status_lint.rs SKIP_FILES/SKIP_DIRS).
 # Ratchet: counts may only fall.
 RAW_BASELINE = {
-    "crates/lumen-state/src/session.rs": 11,
-    "crates/lumen-state/src/persist/cold.rs": 1,
-    "crates/lumen-state/src/persist/mod.rs": 4,
-    "crates/lumen-state/src/persist/save.rs": 2,
+    "crates/lumen-state/src/session.rs": 3,
+    "crates/lumen-state/src/persist/save.rs": 1,
 }
 RAW = re.compile(
     r'StatusMessage::(?:info|success|error|save_failed|from)\(\s*(?:format!\(\s*)?"[^"{]*[A-Za-z]{2}'

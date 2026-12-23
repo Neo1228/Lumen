@@ -547,45 +547,6 @@ pub fn plain_message(blocks: &[Block]) -> (String, Vec<usize>) {
     (text, starts)
 }
 
-pub fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
-    let limit = max_chars.max(1);
-    let mut lines = Vec::new();
-    for logical in text.lines() {
-        if logical.trim().is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        let mut current = String::new();
-        for word in logical.split_whitespace() {
-            if current.chars().count() + word.chars().count() + 1 > limit && !current.is_empty() {
-                lines.push(std::mem::take(&mut current));
-            }
-            if word.chars().count() > limit {
-                let mut chunk = String::new();
-                for ch in word.chars() {
-                    if chunk.chars().count() >= limit {
-                        lines.push(std::mem::take(&mut chunk));
-                    }
-                    chunk.push(ch);
-                }
-                current = chunk;
-            } else {
-                if !current.is_empty() {
-                    current.push(' ');
-                }
-                current.push_str(word);
-            }
-        }
-        if !current.is_empty() || logical.trim().is_empty() {
-            lines.push(current);
-        }
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -752,10 +713,6 @@ mod tests {
             assert_eq!(starts.len(), blocks.len());
             let _ = inline_spans(&input);
             let _ = inline_plain(&input);
-            for line in input.lines().take(4) {
-                let wrapped = wrap_text(line, 1 + (next() % 12) as usize);
-                assert!(!wrapped.is_empty());
-            }
         }
         // Emphatic delimiter runs with no opener stay bounded.
         let adversarial = "a* ".repeat(500);

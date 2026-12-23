@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 
 use lumen_editor::search::{FindOptions, Finder};
 
-use self::glob::{GlobSet, split_patterns};
+use self::glob::GlobSet;
 
 /// Default cap on matches returned across the workspace.
 pub const DEFAULT_MAX_RESULTS: usize = 2000;
@@ -323,11 +323,6 @@ pub fn run_search(
     let done = walker::run(root, &prepared, cancel, emit);
     emit(SearchEvent::Done(done.clone()));
     done
-}
-
-/// Globs accepted by the include and exclude fields, exposed for tests and previews.
-pub fn pattern_count(raw: &str) -> usize {
-    split_patterns(raw).len()
 }
 
 /// Replace every match in `text` using the same options as a search.

@@ -29,9 +29,9 @@ const INLINE_PATHS: usize = 30;
 fn primary(kind: PrimaryKind, label: &str, disabled: bool, title: &str) -> ScmPrimary {
     ScmPrimary {
         kind,
-        label: label.to_owned(),
+        label: crate::i18n::tr_source(label),
         disabled,
-        title: title.to_owned(),
+        title: crate::i18n::tr_source(title),
         spinning: false,
     }
 }
@@ -43,19 +43,31 @@ fn upstream_primary(snapshot: &super::ScmSnapshot) -> ScmPrimary {
             PrimaryKind::Sync,
             "Sync",
             false,
-            &format!("Pull {b} and push {a} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.pull_and_push_commits",
+                &[
+                    ("b", crate::i18n::Arg::Usize(b as usize)),
+                    ("a", crate::i18n::Arg::Usize(a as usize)),
+                ],
+            ),
         ),
         (0, b) if b > 0 => primary(
             PrimaryKind::Pull,
             "Pull",
             false,
-            &format!("Pull {b} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.pull_commits",
+                &[("b", crate::i18n::Arg::Usize(b as usize))],
+            ),
         ),
         (a, 0) if a > 0 => primary(
             PrimaryKind::Push,
             "Push",
             false,
-            &format!("Push {a} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.push_commits",
+                &[("a", crate::i18n::Arg::Usize(a as usize))],
+            ),
         ),
         _ => primary(
             PrimaryKind::Commit,
@@ -77,6 +89,8 @@ pub(crate) struct Step {
 pub(crate) enum StepKind {
     /// `git <args>`.
     Git(Vec<String>),
+    /// Fast-forward `origin`'s default branch to `upstream`'s.
+    ForkSync,
     /// `git <args> -- <paths>`; many paths go through a pathspec file.
     Paths {
         args: Vec<String>,
@@ -164,6 +178,10 @@ pub enum ScmAction {
     UndoCommit,
     RebaseBase,
     CreatePr,
+    /// Fast-forward the fork on `origin` to `upstream`.
+    ForkSync,
+    /// `submodule update --init --recursive`.
+    UpdateSubmodules,
 }
 
 /// One row of the commit menu.
@@ -245,11 +263,16 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
                 other => other,
             }
         }
+        StepKind::ForkSync => depth_ops::fork_sync(root, timeout),
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
         StepKind::Apply { args, patch } => {
             let file = scratch_path("patch");
-            std::fs::write(&file, patch)
-                .map_err(|e| GitError::Local(format!("cannot write the patch: {e}")))?;
+            std::fs::write(&file, patch).map_err(|e| {
+                GitError::Local(crate::i18n::tr_with(
+                    "korean.msg.cannot_write_the_patch",
+                    &[("e", &e)],
+                ))
+            })?;
             let file_arg = file.to_string_lossy().into_owned();
             let mut full = vec!["apply".to_owned()];
             full.extend(args.iter().cloned());
@@ -280,8 +303,12 @@ fn run_with_paths(
             bytes.extend_from_slice(path.as_bytes());
             bytes.push(0);
         }
-        std::fs::write(&list, bytes)
-            .map_err(|e| GitError::Local(format!("cannot write the path list: {e}")))?;
+        std::fs::write(&list, bytes).map_err(|e| {
+            GitError::Local(crate::i18n::tr_with(
+                "korean.msg.cannot_write_the_path_list",
+                &[("e", &e)],
+            ))
+        })?;
         full.push(format!("--pathspec-from-file={}", list.display()));
         full.push("--pathspec-file-nul".to_owned());
         file = Some(list);
@@ -740,6 +767,14 @@ impl State {
 
     pub fn scm_push(&mut self, force: bool) {
         self.scm.menu = None;
+        // A forced push takes a second press unless Settings turned the question off.
+        if force
+            && self.settings_ui().prefs().confirm_force_push
+            && !self.settings_confirm(crate::settings::Confirm::ForcePush)
+        {
+            self.status = StatusMessage::info(crate::i18n::tr("session.undo.confirm_again"));
+            return;
+        }
         match self.push_steps(force) {
             Ok(steps) => {
                 let published = self
@@ -937,7 +972,7 @@ impl State {
             action,
             label,
             disabled: blocker.is_some(),
-            status: blocker.map(str::to_owned),
+            status: blocker.map(crate::i18n::tr_source),
         };
         let remote_item = |action, label, disabled: bool, status: Option<String>| ScmMenuItem {
             action,
@@ -963,16 +998,26 @@ impl State {
                 ScmAction::Pull,
                 "Pull",
                 no_upstream,
-                (behind > 0).then(|| format!("{behind} behind")),
+                (behind > 0).then(|| {
+                    crate::i18n::tr_args(
+                        "korean.git.behind",
+                        &[("n", crate::i18n::Arg::Usize(behind as usize))],
+                    )
+                }),
             ),
             remote_item(
                 ScmAction::Push,
                 "Push",
                 false,
                 if no_upstream {
-                    Some("publish".to_owned())
+                    Some(crate::i18n::tr("korean.git.publish"))
                 } else {
-                    (ahead > 0).then(|| format!("{ahead} ahead"))
+                    (ahead > 0).then(|| {
+                        crate::i18n::tr_args(
+                            "korean.git.ahead",
+                            &[("n", crate::i18n::Arg::Usize(ahead as usize))],
+                        )
+                    })
                 },
             ),
             remote_item(ScmAction::Sync, "Sync", no_upstream, None),
@@ -1007,7 +1052,27 @@ impl State {
                 !snapshot.is_some_and(|s| s.has_commits && s.branch.is_some()),
                 None,
             ),
+            remote_item(
+                ScmAction::ForkSync,
+                "Sync fork",
+                !snapshot.is_some_and(|s| s.has_commits),
+                None,
+            ),
         ]
+        .into_iter()
+        .chain(
+            snapshot
+                .is_some_and(|s| s.root.join(".gitmodules").is_file())
+                .then(|| {
+                    remote_item(
+                        ScmAction::UpdateSubmodules,
+                        "Update submodules",
+                        false,
+                        None,
+                    )
+                }),
+        )
+        .collect()
     }
 
     /// Run an action of the commit menu.
@@ -1039,6 +1104,8 @@ impl State {
             ScmAction::UndoCommit => self.scm_request_undo_commit(),
             ScmAction::RebaseBase => self.scm_rebase_onto_base(),
             ScmAction::CreatePr => self.scm_pr_open(),
+            ScmAction::ForkSync => self.scm_fork_sync(),
+            ScmAction::UpdateSubmodules => self.scm_submodule_update(None),
         }
     }
 

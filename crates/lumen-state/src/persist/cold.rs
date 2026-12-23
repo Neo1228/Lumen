@@ -87,13 +87,6 @@ impl State {
         self.store.sessions_cache.borrow().spill_of(id).is_some()
     }
 
-    /// Bytes the transcripts hold in memory: messages (structs and text), the serialized blobs
-    /// the save reuses and the assembled array. Capacity based, so it includes slack.
-    pub fn resident_transcript_bytes(&self) -> usize {
-        let messages: usize = self.sessions.iter().map(session_heap_bytes).sum();
-        messages + self.store.sessions_cache.borrow().resident_bytes()
-    }
-
     fn spill_dir(&self) -> PathBuf {
         self.data_dir.join(SPILL_DIR).join(&self.store.spill_subdir)
     }
@@ -386,9 +379,9 @@ impl State {
             None => match messages_from_store(self, id) {
                 Some(messages) => (messages, None),
                 None => {
-                    self.status = StatusMessage::error(format!(
-                        "The transcript of \"{}\" could not be read back; it was not changed on disk",
-                        self.sessions[index].title
+                    self.status = StatusMessage::error(crate::i18n::tr_with(
+                        "korean.msg.the_transcript_of_could_not_be_read_back",
+                        &[("a1", &(self.sessions[index].title))],
                     ));
                     return true;
                 }

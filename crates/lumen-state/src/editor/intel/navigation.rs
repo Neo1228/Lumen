@@ -32,6 +32,7 @@ impl State {
         what: &str,
         supported: impl Fn(&ServerCaps) -> bool,
     ) -> Option<PathBuf> {
+        let what = &crate::i18n::tr_source(what);
         let Some(path) = self.editor_abs_path() else {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));
@@ -197,16 +198,6 @@ impl State {
             }
         }
         self.tools.nav_forward.clear();
-    }
-
-    /// Whether Navigate Back or Forward has a place to go.
-    #[must_use]
-    pub fn can_navigate(&self, forward: bool) -> bool {
-        if forward {
-            !self.tools.nav_forward.is_empty()
-        } else {
-            !self.tools.nav_back.is_empty()
-        }
     }
 
     /// Return to the caret position before the last jump (or step forward again).

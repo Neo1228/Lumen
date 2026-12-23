@@ -244,12 +244,16 @@ fn run(seed: u64, steps: usize) {
         }
         state.tick();
         check(&state, &trail);
-        // The derived centre always agrees with the tab it comes from.
+        // The derived centre agrees with the route, else with the tab it comes from; a
+        // destination is never a tab.
         let expected = match state.tabs().active {
-            TabKind::Settings => CenterTab::Settings,
-            TabKind::Inbox => CenterTab::Inbox,
+            _ if state.page() == Some(PageKind::Settings) => CenterTab::Settings,
+            _ if state.page() == Some(PageKind::Inbox) => CenterTab::Inbox,
+            _ if state.page() == Some(PageKind::Tasks) => CenterTab::Tasks,
+            TabKind::Settings | TabKind::Inbox | TabKind::Tasks => {
+                panic!("a destination became a tab: {trail:#?}")
+            }
             TabKind::Terminal => CenterTab::Terminal,
-            TabKind::Tasks => CenterTab::Tasks,
             TabKind::PullRequest => CenterTab::PullRequest,
             TabKind::Editor(_) => CenterTab::Editor,
             TabKind::Diff => CenterTab::Diff,

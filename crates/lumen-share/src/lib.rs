@@ -21,7 +21,7 @@ pub mod util;
 
 pub use bundle::{
     BundleFile, BundleKind, BundleMeta, Manifest, PackedBundle, UnpackedBundle, artifact_bundle,
-    pack, pack_redacted, session_bundle, skills_bundle, unpack, workspace_bundle,
+    pack, pack_redacted, session_bundle, skills_bundle, unpack,
 };
 pub use destinations::{
     CompanionDestination, FileExport, GistDestination, Published, S3Destination, ShareDestination,
@@ -36,7 +36,7 @@ pub use sigv4::{
 pub use skills::{
     Freshness, GitBackend, HttpFetcher, ImportPreview, ImportSource, PublishPreview, SkillFolder,
     SystemGit, TrustDecision, import_bundle, import_from, install_preview, prepare_skills_bundle,
-    publish_skills, publish_skills_to_git, read_skill_folder,
+    read_skill_folder,
 };
 pub use store::{
     DestinationKind, GistConfig, ProvenanceStore, S3Config, ShareSettings, ShareStore, SharedLink,

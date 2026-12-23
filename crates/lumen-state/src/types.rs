@@ -86,10 +86,6 @@ pub struct JumpEntry {
 }
 
 impl JumpEntry {
-    pub fn target_is_session(&self) -> bool {
-        matches!(self.target, JumpTarget::Session(_))
-    }
-
     pub fn kind(&self) -> JumpKind {
         match self.target {
             JumpTarget::Session(_) => JumpKind::Session,

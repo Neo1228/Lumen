@@ -22,6 +22,7 @@ fn diff_args(
     path: &str,
     old_path: Option<&str>,
     full_file: bool,
+    ignore_ws: bool,
 ) -> Vec<String> {
     let context = if full_file { "-U999999" } else { "-U3" };
     let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", context]
@@ -53,7 +54,13 @@ fn diff_args(
         DiffSource::Range { from, to } => {
             args.extend(["-M".to_owned(), from.clone(), to.clone()]);
         }
-        DiffSource::Untracked | DiffSource::Commit(_) | DiffSource::Compare(_) => {}
+        DiffSource::Untracked
+        | DiffSource::Commit(_)
+        | DiffSource::Compare(_)
+        | DiffSource::All(_) => {}
+    }
+    if ignore_ws {
+        args.push("-w".to_owned());
     }
     args.push("--".to_owned());
     args.extend(old_path.map(str::to_owned));
@@ -63,12 +70,13 @@ fn diff_args(
 
 /// Read one file's diff. `git diff --no-index` exits 1 when the files differ, which is the
 /// normal result for a file git does not track.
-fn read_diff(
+pub(super) fn read_diff(
     root: &Path,
     source: &DiffSource,
     path: &str,
     old_path: Option<&str>,
     full_file: bool,
+    ignore_ws: bool,
     timeout: Duration,
 ) -> Result<String, GitError> {
     if let DiffSource::Compare(text) = source {
@@ -76,7 +84,7 @@ fn read_diff(
         return Ok(super::unified_diff(path, &text.disk, &text.buffer, context));
     }
     if *source != DiffSource::Untracked {
-        let args = diff_args(source, path, old_path, full_file);
+        let args = diff_args(source, path, old_path, full_file, ignore_ws);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         return crate::git::scm::git_text(root, &refs, timeout);
     }
@@ -97,7 +105,7 @@ fn read_diff(
     match code {
         Some(0 | 1) => Ok(stdout),
         _ => Err(GitError::Command(if stderr.trim().is_empty() {
-            "git diff failed".to_owned()
+            crate::i18n::tr("korean.msg.git_diff_failed")
         } else {
             stderr.trim().to_owned()
         })),
@@ -142,11 +150,11 @@ impl State {
         let path = root.join(&view.path);
         view.load = ConflictLoad::Loading;
         view.job = Some(crate::git::conflict::ConflictJob {
-            job: Job::spawn(move || {
+            job: Job::spawn(crate::i18n::inherit(move || {
                 std::fs::read_to_string(&path)
                     .map_err(|e| ConflictError::Read(path.clone(), e.to_string()))
                     .map(|content| super::super::conflict::parse_conflict_markers(&content))
-            }),
+            })),
         });
     }
 
@@ -200,7 +208,7 @@ impl State {
             view.resolving = true;
         }
         self.spawn_task(
-            format!("Resolve conflict in {rel}"),
+            crate::i18n::tr_with("korean.msg.resolve_conflict_in", &[("rel", &rel)]),
             move || ConflictView::resolve(&path, block, choice),
             move |s, result| {
                 if let Some(view) = s.scm.conflict.as_mut() {
@@ -308,9 +316,12 @@ impl State {
             .diff
             .as_ref()
             .map_or_else(|| self.default_diff_layout(), |d| d.layout);
+        let ignore_ws = self.scm.diff.as_ref().is_some_and(|d| d.ignore_ws);
         let mut view = DiffView::new(path, old_path, source, layout);
         view.wrap = self.settings_ui.prefs.diff_wrap_lines;
-        view.full_file = self.settings_ui.prefs.diff_collapse_unchanged;
+        view.full_file = self.settings_ui.prefs.diff_collapse_unchanged
+            && !matches!(view.source, DiffSource::All(_));
+        view.ignore_ws = ignore_ws;
         view.reveal_note = reveal;
         self.scm.conflict = None;
         self.scm.diff = Some(view);
@@ -333,16 +344,29 @@ impl State {
         if self.scm.pinned {
             return;
         }
-        let (source, path, old, full_file) = (
+        let (source, path, old, full_file, ignore_ws) = (
             diff.source.clone(),
             diff.path.clone(),
             diff.old_path.clone(),
             diff.full_file,
+            diff.ignore_ws,
         );
         diff.job = Some(DiffJob {
-            job: Job::spawn(move || {
-                read_diff(&root, &source, &path, old.as_deref(), full_file, timeout).map(parse_diff)
-            }),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                if let DiffSource::All(scope) = &source {
+                    return super::all::read_all(&root, scope, ignore_ws, timeout);
+                }
+                read_diff(
+                    &root,
+                    &source,
+                    &path,
+                    old.as_deref(),
+                    full_file,
+                    ignore_ws,
+                    timeout,
+                )
+                .map(parse_diff)
+            })),
         });
     }
 
@@ -428,7 +452,9 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                diff.load = DiffLoad::Failed("The git read stopped unexpectedly".to_owned());
+                diff.load = DiffLoad::Failed(crate::i18n::tr(
+                    "korean.msg.the_git_read_stopped_unexpectedly",
+                ));
                 true
             }
             JobPoll::Done(result) => {
@@ -451,7 +477,9 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                view.load = ConflictLoad::Failed("The file read stopped unexpectedly".to_owned());
+                view.load = ConflictLoad::Failed(crate::i18n::tr(
+                    "korean.msg.the_file_read_stopped_unexpectedly",
+                ));
                 true
             }
             JobPoll::Done(result) => {
@@ -460,7 +488,10 @@ impl State {
                         view.install(parsed);
                         view.load = ConflictLoad::Ready;
                     }
-                    Err(err) => view.load = ConflictLoad::Failed(err.to_string()),
+                    Err(err) => {
+                        view.load =
+                            ConflictLoad::Failed(crate::error_text::localize(&err.to_string()))
+                    }
                 }
                 true
             }
@@ -482,7 +513,7 @@ impl State {
             return;
         };
         match result {
-            Err(err) => diff.load = DiffLoad::Failed(err.to_string()),
+            Err(err) => diff.load = DiffLoad::Failed(crate::error_text::localize(&err.to_string())),
             Ok(parsed) => {
                 diff.summary = parsed.summary;
                 diff.header = parsed.header;
@@ -490,10 +521,11 @@ impl State {
                 diff.lines = parsed.lines;
                 diff.hunks = parsed.hunks;
                 diff.truncated = parsed.truncated;
+                diff.files = parsed.files;
                 diff.image = if parsed.binary { image_diff } else { None };
                 diff.load = if parsed.binary {
                     DiffLoad::Binary
-                } else if diff.hunks.is_empty() {
+                } else if diff.hunks.is_empty() && diff.files.is_empty() {
                     DiffLoad::Empty
                 } else {
                     DiffLoad::Ready
@@ -527,7 +559,7 @@ impl State {
                 mode: lumen_editor::image_compare::CompareMode::SideBySide,
                 before: None,
                 after: None,
-                error: Some(err.to_string()),
+                error: Some(crate::error_text::localize(&err.to_string())),
             },
         }
     }
@@ -554,14 +586,6 @@ impl State {
             };
             let next = (current + delta).clamp(8, 247) as u8;
             image.mode = lumen_editor::image_compare::CompareMode::Swipe(next);
-            self.mark_dirty();
-        }
-    }
-
-    /// Cycle the image diff mode: side-by-side, onion, swipe.
-    pub fn diff_image_cycle_mode(&mut self) {
-        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
-            image.mode = image.mode.next();
             self.mark_dirty();
         }
     }
@@ -671,6 +695,45 @@ impl State {
         self.reload_diff();
     }
 
+    /// Hide or show changes that only touch whitespace.
+    pub fn diff_toggle_ignore_whitespace(&mut self) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        diff.ignore_ws = !diff.ignore_ws;
+        diff.expanded.clear();
+        diff.selected = None;
+        diff.draft = None;
+        self.reload_diff();
+    }
+
+    /// Replace the open file diff with the diff of every file of the same source.
+    pub fn diff_show_all(&mut self) {
+        let scope = match self.scm.diff.as_ref().map(|d| &d.source) {
+            Some(DiffSource::All(_) | DiffSource::Compare(_)) => return,
+            Some(DiffSource::Untracked) | None => DiffSource::Unstaged,
+            Some(source) => source.clone(),
+        };
+        self.open_diff_for("", None, DiffSource::All(Box::new(scope)), None);
+    }
+
+    /// Open the single-file diff of a heading of the combined diff.
+    pub fn diff_open_file_of_all(&mut self, index: usize) {
+        let Some(diff) = self.scm.diff.as_ref() else {
+            return;
+        };
+        let (DiffSource::All(scope), Some(file)) = (&diff.source, diff.files.get(index)) else {
+            return;
+        };
+        let source = if file.untracked {
+            DiffSource::Untracked
+        } else {
+            (**scope).clone()
+        };
+        let path = file.path.clone();
+        self.open_diff_for(&path, None, source, None);
+    }
+
     /// Expand a folded run of unchanged lines.
     pub fn diff_expand_fold(&mut self, start: usize) {
         let Some(diff) = self.scm.diff.as_mut() else {
@@ -758,7 +821,7 @@ impl State {
             hunk,
             &["--cached", "-R", "--recount", "--whitespace=nowarn"],
             "git apply --cached -R",
-            "Unstaged the hunk",
+            &crate::i18n::tr("korean.msg.unstaged_the_hunk"),
         );
     }
 
@@ -775,7 +838,7 @@ impl State {
             hunk,
             &["-R", "--recount", "--whitespace=nowarn"],
             "git apply -R",
-            "Discarded the hunk",
+            &crate::i18n::tr("korean.msg.discarded_the_hunk"),
         );
     }
 
@@ -795,7 +858,8 @@ impl State {
             DiffSource::Branch(_)
             | DiffSource::Commit(_)
             | DiffSource::Range { .. }
-            | DiffSource::Compare(_) => {}
+            | DiffSource::Compare(_)
+            | DiffSource::All(_) => {}
         }
         self.scm_after_file_op();
     }

@@ -266,8 +266,8 @@ pub(super) fn parse_toggle(rest: &str, current: bool) -> Option<bool> {
 
 pub(crate) fn help_text() -> String {
     let usages: Vec<&str> = SLASH_COMMANDS.iter().map(|cmd| cmd.usage).collect();
-    format!(
-        "Commands: {} · !cmd runs a shell command · @path attaches a file",
-        usages.join(" · ")
+    crate::i18n::tr_with(
+        "korean.msg.commands_cmd_runs_a_shell_command_path_a",
+        &[("a1", &(usages.join(" · ")))],
     )
 }

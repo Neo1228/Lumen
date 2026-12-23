@@ -175,20 +175,6 @@ pub fn evaluate(tab: &TabSnapshot, settings: &Settings, now_ms: u64) -> Verdict 
     Verdict::Sleep { tab: tab.tab }
 }
 
-/// Tabs to put to sleep now, in tab order.
-#[must_use]
-pub fn plan_sleep(tabs: &[TabSnapshot], settings: &Settings, now_ms: u64) -> Vec<u64> {
-    let mut out: Vec<u64> = tabs
-        .iter()
-        .filter_map(|tab| match evaluate(tab, settings, now_ms) {
-            Verdict::Sleep { tab } => Some(tab),
-            Verdict::Keep { .. } => None,
-        })
-        .collect();
-    out.sort_unstable();
-    out
-}
-
 /// What is kept of a sleeping tab: enough to relaunch the same conversation with the same
 /// launch choices. Persisted as JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

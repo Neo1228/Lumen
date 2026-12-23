@@ -304,7 +304,7 @@ pub(in crate::view) fn mini_button(
     };
     crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
-        .size(Size::Fixed(w), Size::Fixed(18.0))
+        .size(Size::Fixed(w), Size::Fixed(PREVIEW_HUNK_H))
         .fill(fill)
         .border(over(t().input, inspector_bg()), 1.0)
         .radius(RADIUS_SM)

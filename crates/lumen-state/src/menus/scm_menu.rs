@@ -28,6 +28,8 @@ pub enum ScmRowOp {
     KeepDeletion,
     /// Append the path to the repository's `.gitignore`.
     AddToGitignore,
+    /// Check out the recorded commit of the submodule.
+    UpdateSubmodule,
 }
 
 /// What a History commit row menu entry does.
@@ -39,6 +41,12 @@ pub enum ScmCommitOp {
     OpenRemote,
     /// Ask the agent to explain the commit.
     Explain,
+    /// Name a new branch that starts at the commit.
+    CreateBranch,
+    /// Merge the commit into the current branch.
+    Merge,
+    /// Rebase the current branch onto the commit.
+    Rebase,
 }
 
 fn area_from_name(name: &str) -> Option<ScmArea> {
@@ -144,6 +152,18 @@ impl State {
                 &crate::i18n::tr("git.history.explain"),
                 commit(ScmCommitOp::Explain),
             )),
+            after_separator(entry(
+                &crate::i18n::tr("git.history.create_branch"),
+                commit(ScmCommitOp::CreateBranch),
+            )),
+            entry(
+                &crate::i18n::tr("git.history.merge"),
+                commit(ScmCommitOp::Merge),
+            ),
+            entry(
+                &crate::i18n::tr("git.history.rebase"),
+                commit(ScmCommitOp::Rebase),
+            ),
         ])
     }
 
@@ -187,6 +207,9 @@ impl State {
                     };
                 });
             }
+            ScmCommitOp::CreateBranch => self.scm_branch_begin_create_at(id),
+            ScmCommitOp::Merge => self.scm_commit_merge(id),
+            ScmCommitOp::Rebase => self.scm_commit_rebase(id),
             ScmCommitOp::Explain => {
                 let subject = self
                     .scm
@@ -287,6 +310,12 @@ impl State {
                 ..entry(label, op(area, &path, ScmRowOp::Discard))
             });
         }
+        if self.scm_submodule_label(&path).is_some() {
+            rows.push(entry(
+                &crate::i18n::tr("git.submodule.update"),
+                op(area, &path, ScmRowOp::UpdateSubmodule),
+            ));
+        }
         rows.extend(path_rows(area, &path, exists, &self.scm_root(), false));
         Some(rows)
     }
@@ -321,6 +350,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             state.scm_unstage(&path, old.as_deref());
         }
         ScmRowOp::Discard => state.scm_request_discard(area, &path),
+        ScmRowOp::UpdateSubmodule => state.scm_submodule_update(Some(&path)),
         ScmRowOp::KeepFile => state.scm_conflict_keep_file(&path),
         ScmRowOp::KeepDeletion => state.scm_conflict_keep_deletion(&path),
         ScmRowOp::AddToGitignore => {

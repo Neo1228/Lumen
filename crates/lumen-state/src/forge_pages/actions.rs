@@ -14,7 +14,7 @@ use super::model::{
 use super::tasks::fetch_tasks;
 use crate::State;
 use crate::status::StatusMessage;
-use crate::types::{CenterTab, PickerKind};
+use crate::types::PickerKind;
 use crate::workspaces::NavOverlay;
 
 /// Detail, checks and host capabilities of one page load.
@@ -39,8 +39,13 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
-        self.bench.show_in_primary(tab);
-        self.sync_open_tabs();
+        if tab == TabKind::Tasks {
+            self.close_context_menu();
+            self.route_to_page(crate::PageKind::Tasks);
+        } else {
+            self.show_tab(tab);
+            self.sync_open_tabs();
+        }
         self.save();
     }
 
@@ -62,77 +67,6 @@ impl State {
         }
     }
 
-    pub fn toggle_tasks(&mut self) {
-        if self.center_tab() == CenterTab::Tasks {
-            self.close_special_tab(TabKind::Tasks);
-            self.save();
-        } else {
-            self.open_tasks();
-        }
-    }
-
-    /// Activate a visible task row: pull requests open the request page; issues report their link.
-    pub fn activate_forge_task(&mut self, index: usize) {
-        let Some(task) = self.forge.tasks.visible_tasks().into_iter().nth(index) else {
-            return;
-        };
-        if task.kind == TaskKind::Issue && is_tracker(&task.source) && !task.id.is_empty() {
-            self.open_forge_tracker_issue(&task.source, &task.id);
-            return;
-        }
-        match task.kind {
-            TaskKind::PullRequest => {
-                if let Some(number) = task.number {
-                    self.open_forge_pr(&number.to_string());
-                } else {
-                    self.open_forge_pr(&task.id);
-                }
-            }
-            TaskKind::Issue if !task.url.is_empty() || task.number.is_some() => {
-                let selector = task
-                    .number
-                    .map(|number| number.to_string())
-                    .unwrap_or_else(|| task.id.clone());
-                self.open_forge_issue(&selector);
-            }
-            TaskKind::Issue => {
-                if task.url.is_empty() {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
-                        "state.msg.arg0_arg1",
-                        &[
-                            (
-                                "arg0",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.id))),
-                            ),
-                            (
-                                "arg1",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.title))),
-                            ),
-                        ],
-                    ));
-                } else {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
-                        "state.msg.arg0_arg1_arg2",
-                        &[
-                            (
-                                "arg0",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.id))),
-                            ),
-                            (
-                                "arg1",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.title))),
-                            ),
-                            (
-                                "arg2",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.url))),
-                            ),
-                        ],
-                    ));
-                }
-            }
-        }
-    }
-
     /// Test hook: populate the Tasks page GitHub slot without invoking a CLI.
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_forge_tasks(&mut self, items: Vec<ForgeTask>) {
@@ -144,52 +78,6 @@ impl State {
         self.forge.tasks.loading = false;
         self.forge.tasks.pending = 0;
         self.forge.tasks.repo_total = 1;
-    }
-
-    /// Test hook: populate per-repository failures on the GitHub source.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn seed_forge_task_failure(&mut self, label: &str, error: &str, total: usize) {
-        let tasks = &mut self.forge.tasks;
-        tasks.repo_total = total;
-        tasks.github.failed_repos = vec![(label.to_owned(), error.to_owned())];
-    }
-
-    /// Test hook: populate the Projects tab with a list, views and an optional loaded table.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn seed_forge_projects(
-        &mut self,
-        list: Vec<lumen_integrations::forge::ProjectSummary>,
-        views: Vec<lumen_integrations::forge::ProjectViewSummary>,
-        table: Option<lumen_integrations::forge::ProjectTable>,
-    ) {
-        self.forge.tasks.loaded_once = true;
-        self.forge.tasks.loading = false;
-        self.forge.tasks.projects_tab = true;
-        let projects = &mut self.forge.tasks.projects;
-        projects.loaded_once = true;
-        projects.loading_list = false;
-        projects.list_error = None;
-        projects.list = list;
-        projects.views = views;
-        projects.table_loading = false;
-        projects.table_error = None;
-        if let Some(table) = table {
-            let summary = lumen_integrations::forge::ProjectSummary {
-                id: table.project_id.clone(),
-                owner: table.owner.clone(),
-                owner_type: table.owner_type,
-                number: table.number,
-                title: table.title.clone(),
-                url: table.url.clone(),
-            };
-            projects.active_view = Some(table.view.id.clone());
-            projects.active = Some(summary);
-            projects.table = Some(table);
-        } else {
-            projects.active = None;
-            projects.active_view = None;
-            projects.table = None;
-        }
     }
 
     /// Test hook: populate the open pull/merge request page.
@@ -205,45 +93,20 @@ impl State {
         self.forge.pr.action = None;
         self.forge.pr.action_error = None;
         self.forge.pr.confirm_merge = false;
-        self.bench.show_in_primary(TabKind::PullRequest);
+        self.show_tab(TabKind::PullRequest);
         self.sync_open_tabs();
-    }
-
-    /// Test hook: open the right-sidebar checks panel with fixed items.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn seed_forge_checks(&mut self, selector: &str, items: Vec<CheckItem>) {
-        self.forge.checks.open = true;
-        self.forge.checks.selector = selector.to_owned();
-        self.forge.checks.items = items;
-        self.forge.checks.loading = false;
-        self.forge.checks.error = None;
-        self.forge.checks.can_log = false;
-        self.forge.checks.log = None;
-        self.inspector_open = true;
     }
 
     pub fn set_tasks_source(&mut self, source: TaskSourceFilter) {
         self.forge.tasks.source = source;
     }
 
-    pub fn cycle_tasks_source(&mut self) {
-        self.forge.tasks.source = self.forge.tasks.source.next();
-    }
-
     pub fn set_tasks_kind(&mut self, kind: TaskKindFilter) {
         self.forge.tasks.kind = kind;
     }
 
-    pub fn cycle_tasks_kind(&mut self) {
-        self.forge.tasks.kind = self.forge.tasks.kind.next();
-    }
-
     pub fn set_tasks_state_filter(&mut self, state: TaskStateFilter) {
         self.forge.tasks.state = state;
-    }
-
-    pub fn cycle_tasks_state(&mut self) {
-        self.set_tasks_state_filter(self.forge.tasks.state.next());
     }
 
     /// Reload every task source off the UI thread. Stale results are ignored by generation.
@@ -340,25 +203,6 @@ impl State {
         self.reload_forge_pr();
     }
 
-    /// Open the page of a Linear or Jira issue (`source` is `linear` or `jira`).
-    pub fn open_forge_tracker_issue(&mut self, source: &str, key: &str) {
-        let key = key.trim();
-        if key.is_empty() || !is_tracker(source) {
-            return;
-        }
-        if self.forge.pr.selector != key || self.forge.pr.source != source {
-            self.forge.pr = PrPage {
-                kind: TaskKind::Issue,
-                selector: key.to_owned(),
-                source: source.to_owned(),
-                generation: self.forge.pr.generation,
-                ..PrPage::default()
-            };
-        }
-        self.open_forge_page(TabKind::PullRequest);
-        self.reload_forge_pr();
-    }
-
     /// Move the open tracker issue to workflow status `index` of its page.
     pub fn forge_tracker_move(&mut self, index: usize) {
         let page = &self.forge.pr;
@@ -389,7 +233,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "git.forge.pr.action_failed",
                             &[(
@@ -507,7 +351,7 @@ impl State {
                         Err(err) => {
                             s.forge.pr.detail = None;
                             s.forge.pr.moves.clear();
-                            s.forge.pr.error = Some(err);
+                            s.forge.pr.error = Some(crate::error_text::localize(&err));
                         }
                     }
                 },
@@ -545,7 +389,7 @@ impl State {
                             }
                             Err(err) => {
                                 s.forge.pr.checks.clear();
-                                s.forge.pr.checks_error = Some(err);
+                                s.forge.pr.checks_error = Some(crate::error_text::localize(&err));
                             }
                         }
                         s.load_pr_reactions();
@@ -559,7 +403,7 @@ impl State {
                     Err(err) => {
                         s.forge.pr.detail = None;
                         s.forge.pr.checks.clear();
-                        s.forge.pr.error = Some(err);
+                        s.forge.pr.error = Some(crate::error_text::localize(&err));
                     }
                 }
             },
@@ -612,7 +456,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.merge_failed_err",
                             &[(
@@ -703,7 +547,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.comment_failed_err",
                             &[(
@@ -780,7 +624,7 @@ impl State {
                     }
                     Err(err) => {
                         s.forge.checks.items.clear();
-                        s.forge.checks.error = Some(err.clone());
+                        s.forge.checks.error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(crate::i18n::tr_args(
                             "state.msg.checks_failed_err",
                             &[(

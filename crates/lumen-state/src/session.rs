@@ -53,10 +53,10 @@ impl State {
 
     pub fn select_session(&mut self, index: usize) {
         if index < self.sessions.len() {
-            let left = self.active_session().map(|session| session.id.clone());
+            let from = self.place();
             let entered = self.sessions[index].id.clone();
             self.hydrate_session(&entered);
-            self.note_session_left(left, &entered);
+            self.drop_page();
             self.active = index;
             self.set_focused_group(PRIMARY_GROUP);
             self.picker = PickerKind::None;
@@ -81,6 +81,7 @@ impl State {
                 }
             }
             self.sync_open_tabs();
+            self.note_navigation(from);
             self.save();
         }
     }
@@ -132,11 +133,12 @@ impl State {
             unread: false,
         };
         let new_id = session.id.clone();
-        let left = self.active_session().map(|session| session.id.clone());
-        self.note_session_left(left, &new_id);
+        let from = self.place();
+        self.drop_page();
         self.sessions.insert(0, session);
         self.active = 0;
         self.bench.show_in_primary(TabKind::Session(new_id.clone()));
+        self.note_navigation(from);
         self.sync_open_tabs();
         self.searching = false;
         self.search.clear();
@@ -186,18 +188,22 @@ impl State {
             updated: now_secs(),
             unread: false,
         };
-        let left = self.active_session().map(|session| session.id.clone());
-        self.note_session_left(left, &fork_id);
+        let from = self.place();
+        self.drop_page();
         self.sessions.insert(0, fork);
         self.active = 0;
         self.bench
             .show_in_primary(TabKind::Session(fork_id.clone()));
+        self.note_navigation(from);
         self.sync_open_tabs();
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
         self.chat_find_session_changed();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(format!("Forked session: {new_title}"));
+        self.status = StatusMessage::success(crate::i18n::tr_with(
+            "korean.msg.forked_session",
+            &[("new_title", &new_title)],
+        ));
         self.save();
         Some(new_title)
     }
@@ -291,7 +297,7 @@ impl State {
             &mut out,
         );
         if out.is_empty() {
-            "Session tree is empty.".into()
+            crate::i18n::tr("korean.msg.session_tree_is_empty")
         } else {
             out.join("\n")
         }
@@ -353,7 +359,7 @@ impl State {
         // in the session that asked for it.
         let shown = path.display().to_string();
         self.spawn_task(
-            format!("Exporting to {shown}"),
+            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -406,12 +412,13 @@ impl State {
             .map(|m| m.text.clone());
         if let Some(text) = text {
             if self.clipboard_set(&text) {
-                self.status = StatusMessage::success("Copied last answer");
+                self.status =
+                    StatusMessage::success(crate::i18n::tr("korean.msg.copied_last_answer"));
             } else {
                 self.status = StatusMessage::error(crate::status::copy_failed());
             }
         } else {
-            self.status = StatusMessage::info("Nothing to copy");
+            self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_copy"));
         }
     }
 
@@ -508,7 +515,7 @@ impl State {
         self.cursor = text.len() - self.draft.len();
         self.draft = text;
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info("Replying to message");
+        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.replying_to_message"));
         true
     }
 
@@ -574,12 +581,15 @@ impl State {
         let file_restore = self.checkpoints.request_message_rewind(&active_id, index);
         match file_restore {
             Ok(count) => {
-                self.status = StatusMessage::info(format!(
-                    "Rewound · confirm restoring {count} file(s) with /rewind confirm · /rewind restore brings the transcript back"
+                self.status = StatusMessage::info(crate::i18n::tr_with(
+                    "korean.msg.rewound_confirm_restoring_file_s_with_re",
+                    &[("count", &count)],
                 ));
             }
             Err(_) => {
-                self.status = StatusMessage::info("Rewound · /rewind restore brings it back");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "korean.msg.rewound_rewind_restore_brings_it_back",
+                ));
             }
         }
         self.save();
@@ -602,7 +612,7 @@ impl State {
         match target {
             Some(index) => self.rewind_to_message(index),
             None => {
-                self.status = StatusMessage::info("Nothing to rewind");
+                self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_rewind"));
                 false
             }
         }
@@ -629,7 +639,7 @@ impl State {
         }
         self.draft.clear();
         self.cursor = 0;
-        self.status = StatusMessage::info("Rewind restored");
+        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true
     }
@@ -661,7 +671,12 @@ impl State {
             let removed = self.sessions.remove(index);
             self.bench.close(&TabKind::Session(removed.id.clone()));
             self.active = index.min(self.sessions.len().saturating_sub(1));
-            self.select_center_chat();
+            // A delete from a page (History) must not pull the user off it.
+            if self.page().is_none() {
+                self.select_center_chat();
+            } else {
+                self.sync_open_tabs();
+            }
             self.keep_deleted(index, removed, batch);
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
             self.picker = PickerKind::None;

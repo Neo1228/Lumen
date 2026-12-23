@@ -137,30 +137,36 @@ impl ThemeFile {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut theme: Self = serde_json::from_str(text).map_err(|err| err.to_string())?;
         if theme.name.trim().is_empty() {
-            return Err("theme needs a name".to_owned());
+            return Err(crate::i18n::tr("korean.msg.theme_needs_a_name"));
         }
         theme.name = theme.name.trim().to_owned();
         for (key, value) in &mut theme.colors {
             let Some(normalized) = normalize_hex(value) else {
-                return Err(format!("invalid colour for {key}: {value}"));
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.invalid_colour_for",
+                    &[("key", &key), ("value", &value)],
+                ));
             };
             *value = normalized;
         }
         if let Some(terminal) = &mut theme.terminal {
             let Some(bg) = normalize_hex(&terminal.background) else {
-                return Err("invalid terminal background".to_owned());
+                return Err(crate::i18n::tr("korean.msg.invalid_terminal_background"));
             };
             let Some(fg) = normalize_hex(&terminal.foreground) else {
-                return Err("invalid terminal foreground".to_owned());
+                return Err(crate::i18n::tr("korean.msg.invalid_terminal_foreground"));
             };
             terminal.background = bg;
             terminal.foreground = fg;
             if !terminal.ansi.is_empty() && terminal.ansi.len() != 16 {
-                return Err("terminal.ansi needs 16 colours".to_owned());
+                return Err(crate::i18n::tr("korean.msg.terminal_ansi_needs_16_colours"));
             }
             for (index, value) in terminal.ansi.iter_mut().enumerate() {
                 let Some(normalized) = normalize_hex(value) else {
-                    return Err(format!("invalid terminal ansi colour {index}: {value}"));
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.invalid_terminal_ansi_colour",
+                        &[("index", &index), ("value", &value)],
+                    ));
                 };
                 *value = normalized;
             }
@@ -495,15 +501,6 @@ impl State {
         self.set_theme_id(&id);
     }
 
-    /// Step through the built-in terminal palettes.
-    pub fn cycle_terminal_palette(&mut self, delta: i32) {
-        let current = self.settings_ui.prefs.terminal_palette();
-        let all = TerminalPalette::ALL;
-        let at = all.iter().position(|p| *p == current).unwrap_or(0) as i32;
-        let next = ((at + delta).rem_euclid(all.len() as i32)) as usize;
-        self.set_terminal_palette(all[next]);
-    }
-
     /// The terminal colour scheme currently in effect: the active custom theme's terminal
     /// section when it has one, else the chosen built-in palette.
     #[must_use]
@@ -682,34 +679,6 @@ impl State {
         self.import_color_scheme(&path.to_string_lossy())
     }
 
-    /// Install one of the bundled terminal schemes as a custom theme and make it active.
-    pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
-        let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {
-            return false;
-        };
-        let parsed = TerminalScheme {
-            name: scheme.label.to_owned(),
-            foreground: scheme.foreground,
-            background: scheme.background,
-            ansi: scheme.ansi(),
-        };
-        let theme = theme_from_terminal_scheme(scheme.label, &parsed);
-        let dir = themes_dir(&self.data_dir);
-        if std::fs::create_dir_all(&dir).is_err() {
-            return false;
-        }
-        let id = scheme.id.to_owned();
-        let Ok(pretty) = serde_json::to_string_pretty(&theme) else {
-            return false;
-        };
-        if lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty).is_err() {
-            return false;
-        }
-        self.settings_ui.themes = ThemesUi::load(&self.data_dir);
-        self.set_theme_id(&id);
-        true
-    }
-
     /// The bundled terminal schemes for the Settings library list.
     #[must_use]
     pub fn bundled_terminal_schemes()
@@ -742,7 +711,9 @@ pub struct TerminalScheme {
 impl TerminalScheme {
     fn complete(mut self) -> Result<Self, String> {
         if self.ansi.iter().all(|c| *c == (0, 0, 0)) {
-            return Err("colour scheme has no ANSI colours".to_owned());
+            return Err(crate::i18n::tr(
+                "korean.msg.colour_scheme_has_no_ansi_colours",
+            ));
         }
         // A missing slot stays black; every real scheme defines (almost) all sixteen.
         if self.foreground == (0, 0, 0) {
@@ -873,7 +844,9 @@ fn parse_color_value(value: &str) -> Option<(u8, u8, u8)> {
 /// Parse an iTerm2 `.itermcolors` XML plist with the small plist reader below.
 pub fn parse_itermcolors(text: &str, name: &str) -> Result<TerminalScheme, String> {
     let root = PlistParser::new(text).parse()?;
-    let dict = root.as_dict().ok_or("expected a plist dict")?;
+    let dict = root
+        .as_dict()
+        .ok_or(crate::i18n::tr("korean.msg.expected_a_plist_dict"))?;
     let color = |key: &str| -> Option<(u8, u8, u8)> {
         let entry = dict.iter().find(|(k, _)| k == key)?;
         let fields = entry.1.as_dict()?;
@@ -900,12 +873,14 @@ pub fn parse_itermcolors(text: &str, name: &str) -> Result<TerminalScheme, Strin
         }
     }
     if found == 0 {
-        return Err("no Ansi colour entries found".to_owned());
+        return Err(crate::i18n::tr("korean.msg.no_ansi_colour_entries_found"));
     }
     TerminalScheme {
         name: name.to_owned(),
-        foreground: color("Foreground Color").ok_or("missing Foreground Color")?,
-        background: color("Background Color").ok_or("missing Background Color")?,
+        foreground: color("Foreground Color")
+            .ok_or(crate::i18n::tr("korean.msg.missing_foreground_color"))?,
+        background: color("Background Color")
+            .ok_or(crate::i18n::tr("korean.msg.missing_background_color"))?,
         ansi,
     }
     .complete()
@@ -955,7 +930,7 @@ impl<'a> PlistParser<'a> {
         self.skip_before("<plist")?;
         let start = self.text[self.at..]
             .find('>')
-            .ok_or("unterminated plist tag")?;
+            .ok_or(crate::i18n::tr("korean.msg.unterminated_plist_tag"))?;
         self.at += start + 1;
         self.skip_ws_and_comments();
         let value = self.value()?;
@@ -978,7 +953,10 @@ impl<'a> PlistParser<'a> {
     }
 
     fn skip_before(&mut self, needle: &str) -> Result<(), String> {
-        let found = self.text.find(needle).ok_or("not a plist file")?;
+        let found = self
+            .text
+            .find(needle)
+            .ok_or(crate::i18n::tr("korean.msg.not_a_plist_file"))?;
         self.at = found;
         Ok(())
     }
@@ -1019,7 +997,9 @@ impl<'a> PlistParser<'a> {
     }
 
     fn value(&mut self) -> Result<PlistValue, String> {
-        let (tag, self_closing) = self.tag().ok_or("expected a plist value")?;
+        let (tag, self_closing) = self
+            .tag()
+            .ok_or(crate::i18n::tr("korean.msg.expected_a_plist_value"))?;
         match tag.as_str() {
             "dict" => {
                 let mut entries = Vec::new();
@@ -1030,7 +1010,9 @@ impl<'a> PlistParser<'a> {
                             self.at += "</dict>".len();
                             break;
                         }
-                        let (key_tag, key_close) = self.tag().ok_or("unterminated dict")?;
+                        let (key_tag, key_close) = self
+                            .tag()
+                            .ok_or(crate::i18n::tr("korean.msg.unterminated_dict"))?;
                         if key_tag == "/dict" {
                             break;
                         }
@@ -1058,7 +1040,9 @@ impl<'a> PlistParser<'a> {
                             break;
                         }
                         if self.text[self.at..].starts_with("</") {
-                            let (name, _) = self.tag().ok_or("unterminated array")?;
+                            let (name, _) = self
+                                .tag()
+                                .ok_or(crate::i18n::tr("korean.msg.unterminated_array"))?;
                             if name == "/array" {
                                 break;
                             }

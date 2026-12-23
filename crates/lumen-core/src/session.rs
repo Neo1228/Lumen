@@ -76,6 +76,9 @@ pub struct Msg {
     /// earlier builds); an unknown time is not written, so old files keep their exact bytes.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub timestamp: u64,
+    /// Set on the rolling context note: how many earlier messages were left out of requests.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub omitted: u64,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -96,6 +99,7 @@ impl Msg {
             cached_tokens: 0,
             cost_usd: 0.0,
             timestamp: 0,
+            omitted: 0,
         }
     }
 

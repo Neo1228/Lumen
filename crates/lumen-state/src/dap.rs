@@ -57,11 +57,11 @@ impl State {
         let worker_slot = Arc::clone(&slot);
         let spawned = std::thread::Builder::new()
             .name("dap-shutdown".into())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 if let Some(shutdown) = worker_slot.lock().ok().and_then(|mut slot| slot.take()) {
                     shutdown.run();
                 }
-            });
+            }));
         match spawned {
             Ok(worker) => self.dap.closing.push(worker),
             Err(_) => {
@@ -142,12 +142,13 @@ impl State {
                 }
             }
             let adapters = if available.is_empty() {
-                "none found on PATH (install lldb-dap / debugpy / dlv)".to_owned()
+                crate::i18n::tr("korean.msg.none_found_on_path_install_lldb_dap_debu")
             } else {
                 available.join(", ")
             };
-            let mut body = format!(
-                "DAP adapters: {adapters}\nUsage: /dap <adapter> <program> [args] · /dap stop"
+            let mut body = crate::i18n::tr_with(
+                "korean.msg.dap_adapters_usage_dap_adapter_program_a",
+                &[("adapters", &adapters)],
             );
             if !self.dap.log.is_empty() {
                 body.push_str("\nRecent:\n");
@@ -189,7 +190,10 @@ impl State {
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
                     )],
                 ));
-                self.push_system(format!("DAP adapter '{adapter}' failed to start: {err}"));
+                self.push_system(crate::i18n::tr_with(
+                    "korean.msg.dap_adapter_failed_to_start",
+                    &[("adapter", &adapter), ("err", &err)],
+                ));
                 return;
             }
         };
@@ -209,7 +213,7 @@ impl State {
         self.dap.rx = Some(rx);
         self.dap.session = Some(DapSession::new());
         self.dap.launch = Some(((*program).to_owned(), args));
-        let reader_thread = std::thread::spawn(move || {
+        let reader_thread = std::thread::spawn(crate::i18n::inherit(move || {
             use std::io::BufReader;
             let mut reader = BufReader::new(stdout);
             let mut buffer: Vec<u8> = Vec::new();
@@ -231,7 +235,7 @@ impl State {
                     Err(_) => break,
                 }
             }
-        });
+        }));
         self.dap.reader = Some(reader_thread);
         if let Some(session) = self.dap.session.as_mut() {
             let init = session.initialize_request();

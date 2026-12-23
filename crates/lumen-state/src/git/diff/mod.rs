@@ -9,12 +9,17 @@ use std::ops::Range;
 
 use lumen_core::jobs::Job;
 
+use crate::editor::{Carry, Syntax};
+
 use super::notes::{NoteSide, ReviewNote};
 
 mod actions;
+mod all;
 mod compare;
+mod intraline;
 mod parse;
 
+pub use all::DiffFile;
 pub use compare::CompareText;
 pub(crate) use compare::unified_diff;
 pub(crate) use parse::{ParsedDiff, parse_diff};
@@ -53,6 +58,8 @@ pub enum DiffSource {
     Range { from: String, to: String },
     /// An unsaved editor buffer against the file as it is on disk.
     Compare(std::sync::Arc<CompareText>),
+    /// Every changed file of the inner source; `Unstaged` means all uncommitted changes.
+    All(Box<DiffSource>),
 }
 
 impl DiffSource {
@@ -61,9 +68,13 @@ impl DiffSource {
             Self::Staged => "Staged".to_owned(),
             Self::Unstaged => "Changes".to_owned(),
             Self::Untracked => "Untracked".to_owned(),
-            Self::Branch(base) => format!("vs {base}"),
+            Self::Branch(base) => crate::i18n::tr_with("korean.labels.vs", &[("base", base)]),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
-            Self::Compare(_) => "Disk vs buffer".to_owned(),
+            Self::Compare(_) => crate::i18n::tr("korean.browser.disk_vs_buffer"),
+            Self::All(scope) => match **scope {
+                Self::Unstaged => crate::i18n::tr("editor_files.diff.all_files"),
+                _ => scope.label(),
+            },
             Self::Range { from, to } => format!(
                 "{}..{}",
                 from.get(..7).unwrap_or(from),
@@ -125,6 +136,8 @@ pub enum DiffRow {
     Note(usize),
     /// The card where a note is being typed.
     Draft,
+    /// The heading of one file of a combined diff: index into [`DiffView::files`].
+    File(usize),
     /// A folded run of unchanged lines: range of indices into [`DiffView::lines`].
     Fold(usize, usize),
 }
@@ -203,8 +216,18 @@ pub struct DiffView {
     pub truncated: bool,
     /// Show the whole file with unchanged regions folded instead of hunks with three lines of context.
     pub full_file: bool,
-    /// Wrap long code lines to the column width instead of cutting them with an ellipsis.
+    /// Wrap long code lines to the column width; unwrapped, the code scrolls sideways.
     pub wrap: bool,
+    /// Ask git to ignore whitespace changes.
+    pub ignore_ws: bool,
+    /// Sections of a combined diff; empty for a single file.
+    pub files: Vec<DiffFile>,
+    /// Changed columns of paired removed and added lines, by line index.
+    pub intra: HashMap<usize, Vec<Range<usize>>>,
+    /// What each line starts inside of (a block comment, a multi-line string).
+    pub carry: Vec<Carry>,
+    /// Columns of the longest line, for the sideways scroll extent.
+    pub max_cols: usize,
     /// Folded runs the user expanded, keyed by their first line index.
     pub expanded: HashSet<usize>,
     /// Column counts of the inline and split layouts as last reported by the view.
@@ -271,6 +294,11 @@ impl DiffView {
             truncated: false,
             full_file: false,
             wrap: false,
+            ignore_ws: false,
+            files: Vec::new(),
+            intra: HashMap::new(),
+            carry: Vec::new(),
+            max_cols: 0,
             expanded: HashSet::new(),
             wrap_metrics: Cell::new((0, 0)),
             layout_cols: 0,
@@ -309,6 +337,7 @@ impl DiffView {
         view.lines = parsed.lines;
         view.hunks = parsed.hunks;
         view.truncated = parsed.truncated;
+        view.files = parsed.files;
         view.load = if parsed.binary {
             DiffLoad::Binary
         } else if view.hunks.is_empty() {
@@ -380,6 +409,7 @@ impl DiffView {
     pub fn hunk_actions_allowed(&self) -> bool {
         !self.truncated
             && !self.full_file
+            && !self.ignore_ws
             && matches!(self.source, DiffSource::Staged | DiffSource::Unstaged)
     }
 
@@ -478,6 +508,46 @@ impl DiffView {
         self.expanded.insert(start);
     }
 
+    /// The path a line belongs to (of a combined diff, its file section).
+    pub fn line_path(&self, line: usize) -> &str {
+        let hunk = self.hunks.partition_point(|h| h.first <= line);
+        self.files
+            .iter()
+            .rev()
+            .find(|f| f.hunk_count > 0 && f.first_hunk < hunk)
+            .map_or(self.path.as_str(), |f| f.path.as_str())
+    }
+
+    /// Lexical state at the start of every line. Each hunk starts outside of any construct;
+    /// the old and new sides advance apart.
+    fn scan_carry(&self) -> Vec<Carry> {
+        let mut out = vec![Carry::None; self.lines.len()];
+        for hunk in &self.hunks {
+            let syntax = Syntax::of(self.line_path(hunk.first));
+            let (mut old, mut new) = (Carry::None, Carry::None);
+            for i in hunk.first..(hunk.first + hunk.len).min(self.lines.len()) {
+                let line = &self.lines[i];
+                match line.kind {
+                    LineKind::Removed => {
+                        out[i] = old;
+                        old = syntax.advance(old, &line.text);
+                    }
+                    LineKind::Added => {
+                        out[i] = new;
+                        new = syntax.advance(new, &line.text);
+                    }
+                    LineKind::Context => {
+                        out[i] = new;
+                        old = syntax.advance(old, &line.text);
+                        new = syntax.advance(new, &line.text);
+                    }
+                    LineKind::Meta => {}
+                }
+            }
+        }
+        out
+    }
+
     /// Lay the rows out again for the current layout, notes and draft.
     pub(crate) fn rebuild(&mut self, notes: &[&ReviewNote]) {
         let largest = self
@@ -524,8 +594,21 @@ impl DiffView {
                 anchored.entry(*line).or_default().push(index);
             }
         }
+        self.carry = self.scan_carry();
+        self.intra = intraline::intraline(&self.lines);
+        self.max_cols = self
+            .lines
+            .iter()
+            .map(|l| l.text.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum())
+            .max()
+            .unwrap_or(0);
         let mut rows = Vec::with_capacity(self.lines.len() + self.hunks.len());
+        let mut files = self.files.iter().enumerate().peekable();
         for (h, hunk) in self.hunks.iter().enumerate() {
+            // Files without hunks (binary, mode only) still get their heading.
+            while let Some((f, _)) = files.next_if(|(_, file)| file.first_hunk <= h) {
+                rows.push(DiffRow::File(f));
+            }
             rows.push(DiffRow::Hunk(h));
             let range = hunk.first..hunk.first + hunk.len;
             match self.shown_layout() {
@@ -538,6 +621,7 @@ impl DiffView {
                 DiffLayout::Split => self.split_hunk(&mut rows, &anchored, range),
             }
         }
+        rows.extend(files.map(|(f, _)| DiffRow::File(f)));
         if self.full_file {
             let blocked: HashSet<usize> = anchored
                 .keys()
@@ -732,7 +816,7 @@ impl DiffView {
         offsets.push(y);
         for row in &self.rows {
             y += match *row {
-                DiffRow::Hunk(_) => HUNK_H,
+                DiffRow::Hunk(_) | DiffRow::File(_) => HUNK_H,
                 DiffRow::Line(i) => self.wrapped_rows(Some(i)) as f32 * LINE_H,
                 DiffRow::Pair(a, b) => {
                     self.wrapped_rows(a).max(self.wrapped_rows(b)) as f32 * LINE_H

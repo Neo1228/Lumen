@@ -13,8 +13,10 @@
 
 use super::*;
 use lumen_core::jobs::set_worker_start_delay;
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 const SIZE: (f32, f32) = (1512.0, 948.0);
@@ -42,12 +44,19 @@ const RUNS: [Disturbance; 2] = [
     },
 ];
 
-static TICK_JITTER_MS: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    /// Per test thread: ticks run on the thread that renders, and shards run side by side.
+    static TICK_JITTER_MS: Cell<u32> = const { Cell::new(0) };
+}
 static TICKS: AtomicU32 = AtomicU32::new(0);
+
+/// The worker delay is process-wide. Under `cargo test` the control takes this alone, so that no
+/// shard resets its delay half way through a render.
+static WORKER_DELAY: RwLock<()> = RwLock::new(());
 
 /// `State::tick` after a pseudo-random pause, so the polling cadence differs between renders.
 fn jittered_tick(state: &mut State) -> bool {
-    let limit = TICK_JITTER_MS.load(Ordering::Relaxed);
+    let limit = TICK_JITTER_MS.get();
     if limit > 0 {
         let ms = TICKS.fetch_add(1, Ordering::Relaxed) % (limit + 1);
         std::thread::sleep(Duration::from_millis(u64::from(ms)));
@@ -123,11 +132,11 @@ fn render_scene(root: &Path, scene_name: &str, disturbance: &Disturbance, settle
         spec.settle = None;
     }
     set_worker_start_delay(disturbance.worker_delay);
-    TICK_JITTER_MS.store(disturbance.tick_jitter_ms, Ordering::Relaxed);
+    TICK_JITTER_MS.set(disturbance.tick_jitter_ms);
     let rendered = lumen_framework::render_scene(&spec, state, Some(scene_name), SIZE, SCALE);
 
     set_worker_start_delay(Duration::ZERO);
-    TICK_JITTER_MS.store(0, Ordering::Relaxed);
+    TICK_JITTER_MS.set(0);
 
     let runtime = rendered.unwrap_or_else(|err| panic!("scene {scene_name}: {err}"));
     let (tree, live_terminal) = normalise_tree(runtime.tree_text());
@@ -303,6 +312,7 @@ fn differences(first: &Render, other: &Render) -> Vec<String> {
 
 /// Render each scene under every disturbance and report the scenes whose output moved.
 fn check_scenes(names: &[&str]) {
+    let _shared = WORKER_DELAY.read().unwrap_or_else(PoisonError::into_inner);
     let root = scratch_dir();
     let mut failures = Vec::new();
     for name in names {
@@ -428,6 +438,7 @@ fn scenes_are_deterministic_15() {
 /// failing, the disturbance above no longer reaches the code it is meant to test.
 #[test]
 fn without_settle_a_slow_worker_changes_the_snapshot() {
+    let _alone = WORKER_DELAY.write().unwrap_or_else(PoisonError::into_inner);
     let root = scratch_dir();
     let slow = Disturbance {
         worker_delay: Duration::from_millis(900),

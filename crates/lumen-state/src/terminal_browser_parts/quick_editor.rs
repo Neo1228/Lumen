@@ -188,7 +188,8 @@ impl State {
                     }
                     _ => commands.push(saved),
                 }
-                self.write_quick_commands().map_err(QuickEditorError::Save)
+                self.write_quick_commands()
+                    .map_err(|err| QuickEditorError::Save(crate::error_text::localize(&err)))
             });
         match result {
             Ok(()) => self.parts.terminal_browser.quick.editor = None,

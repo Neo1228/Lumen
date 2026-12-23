@@ -677,14 +677,6 @@ impl El {
         self
     }
 
-    /// [`El::collapse`] with `curve` for both directions (compact agent expansion:
-    /// `lumen_framework::transitions::COMPACT_EXPANSION`, 180 ms cubic-bezier(0.16, 1, 0.3, 1)).
-    pub fn collapse_eased(mut self, open: bool, curve: crate::runtime::Transition) -> Self {
-        self.style.collapse = Some(open);
-        self.style.collapse_curve = Some(curve);
-        self
-    }
-
     /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
     /// steps, on the clock every spinner shares (so they all show the same angle), by patching
     /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
@@ -857,6 +849,31 @@ impl El {
         self
     }
 
+    /// Move this whole subtree `by` layers up: every explicit layer in it keeps its order,
+    /// so a window-level overlay composites above everything a lower one paints.
+    pub fn raise(mut self, by: u8) -> Self {
+        fn shift(el: &mut El, by: u8) {
+            if el.style.layer > 0 {
+                el.style.layer = el.style.layer.saturating_add(by);
+            }
+            for child in &mut el.children {
+                shift(child, by);
+            }
+        }
+        for child in &mut self.children {
+            shift(child, by);
+        }
+        self.style.layer = self.style.layer.saturating_add(by);
+        self
+    }
+
+    /// Draw the focus ring and hover tint as a pill inset `x`, `y` px from the box: for a
+    /// hit target larger than its visual, such as a thin step bar.
+    pub fn outline_inset(mut self, x: f32, y: f32) -> Self {
+        self.style.outline_inset = Some([x, y]);
+        self
+    }
+
     /// Animate position changes with this spring.
     pub fn motion(mut self, motion: Motion) -> Self {
         self.style.motion = Some(motion);
@@ -902,11 +919,6 @@ impl El {
     /// Round only the top corners (tab strips, header bars, sheet tops).
     pub fn radius_top(self, radius: f32) -> Self {
         self.radius_corners([radius, radius, 0.0, 0.0])
-    }
-
-    /// Round only the bottom corners.
-    pub fn radius_bottom(self, radius: f32) -> Self {
-        self.radius_corners([0.0, 0.0, radius, radius])
     }
 
     /// Round only the left corners (first segment of a segmented control).

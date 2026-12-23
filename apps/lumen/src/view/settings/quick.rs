@@ -37,25 +37,25 @@ pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             format!(
                 "{} · {}",
                 if saved.agent.is_empty() {
-                    "Agent"
+                    tr("Agent")
                 } else {
-                    saved.agent.as_str()
+                    saved.agent.clone()
                 },
-                if saved.new_tab {
+                tr(if saved.new_tab {
                     "New tab"
                 } else {
                     "Current terminal"
-                }
+                })
             )
         } else {
             format!(
                 "{} · {}",
-                saved.scope.label(),
-                if saved.new_tab {
+                tr(saved.scope.label()),
+                tr(if saved.new_tab {
                     "New tab"
                 } else {
                     "Current terminal"
-                }
+                })
             )
         };
         let detail = format!(

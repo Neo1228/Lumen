@@ -270,15 +270,6 @@ impl AgentSpec {
         !self.unsupported.contains(&platform)
     }
 
-    /// True when the agent has any permission preset.
-    #[must_use]
-    pub fn has_permission_presets(&self) -> bool {
-        !self.yolo_args.is_empty()
-            || !self.yolo_env.is_empty()
-            || !self.auto_args.is_empty()
-            || !self.auto_env.is_empty()
-    }
-
     /// The install command for `platform`: a platform-specific one first, then a generic one.
     #[must_use]
     pub fn install_command(&self, platform: Platform) -> Option<&'static str> {

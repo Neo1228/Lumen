@@ -183,6 +183,19 @@ pub struct ScmSnapshot {
     pub entries: Vec<ScmEntry>,
     /// More changes exist than the panel lists.
     pub truncated: bool,
+    /// What differs inside each changed submodule, by path.
+    pub submodules: BTreeMap<String, SubmoduleState>,
+}
+
+/// The `S<c><m><u>` field of a porcelain status line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SubmoduleState {
+    /// The checked-out commit is not the recorded one.
+    pub commit_changed: bool,
+    /// Tracked files inside it are modified.
+    pub modified: bool,
+    /// It holds untracked files.
+    pub untracked: bool,
 }
 
 impl ScmSnapshot {
@@ -589,7 +602,12 @@ impl State {
             return rows;
         };
         let query = self.scm.filter.text().trim().to_lowercase();
-        for area in ScmArea::ALL {
+        let mut areas = ScmArea::ALL;
+        if self.settings_ui().workflow().source_control_group_order == "changes-first" {
+            // Staged, Changes, Untracked becomes Changes, Untracked, Staged.
+            areas[1..4].rotate_left(1);
+        }
+        for area in areas {
             if !scope::scope_area_visible(&self.scm.scope, area) {
                 continue;
             }

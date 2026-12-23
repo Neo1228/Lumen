@@ -143,7 +143,8 @@ fn search_row(state: &State, width: f32) -> El {
     };
     let mut el = row()
         .key("skills.search")
-        .role("text")
+        .role("textbox")
+        .focusable(true)
         .label(placeholder.clone())
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .fill(t().input)
@@ -334,6 +335,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     row()
         .key(format!("skills.item.{index}"))
         .role("listitem")
+        .focusable(true)
         .label(tr_args(
             "skills.row_aria",
             &[
@@ -356,6 +358,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         .align(Align::Center)
         .gap(8.0)
         .on_press(move |s: &mut State| s.skills_select(index))
+        .hover_wash(state)
         .child(
             row()
                 .size(Size::Fixed(56.0), Size::Fixed(20.0))

@@ -31,9 +31,10 @@ const BODY_PAD_Y: f32 = 16.0;
 /// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
 /// card adds its 2 px border and 2 x 20 px padding.
 const TWO_COLUMN_MIN_CONTENT_W: f32 = 630.0;
-/// The "Choose per agent" link row: `mt-3` gap and a 20 px line.
-const PER_AGENT_GAP: f32 = 12.0;
-const PER_AGENT_H: f32 = 20.0;
+/// The "Choose per agent" link row: its gap and a 24 px tall line, the smallest click target.
+const PER_AGENT_GAP: f32 = 10.0;
+const PER_AGENT_H: f32 = 24.0;
+const PER_AGENT_LINE_H: f32 = 20.0;
 
 /// Mini window frame `rounded-lg border`: its content is one layer 1 px inside the border, and
 /// absolute children use that layer's coordinates (absolute offsets count from the border box,
@@ -626,7 +627,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
             .gap(2.0)
             .child(El::text(&per_agent, FS_BODY, fg_text()).medium().size(
                 Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
-                Size::Fixed(PER_AGENT_H),
+                Size::Fixed(PER_AGENT_LINE_H),
             ))
             .child(El::icon(
                 icons::svg(AppIcon::ChevronRight),

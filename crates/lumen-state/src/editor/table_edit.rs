@@ -105,20 +105,4 @@ impl State {
     pub fn viewer_table_remove_row(&mut self, index: usize) -> bool {
         self.mutate_editable_table(|table| table.remove_row(index))
     }
-
-    /// Insert an empty column before `index` in the open CSV/TSV table.
-    pub fn viewer_table_insert_column(&mut self, index: usize, name: &str) -> bool {
-        let name = name.to_owned();
-        self.mutate_editable_table(|table| table.insert_column(index, &name))
-    }
-
-    /// Remove column `index` from the open CSV/TSV table.
-    pub fn viewer_table_remove_column(&mut self, index: usize) -> bool {
-        self.mutate_editable_table(|table| table.remove_column(index))
-    }
-
-    /// Reorder columns in the open CSV/TSV table without changing row order.
-    pub fn viewer_table_move_column(&mut self, from: usize, to: usize) -> bool {
-        self.mutate_editable_table(|table| table.move_column(from, to))
-    }
 }

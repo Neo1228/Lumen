@@ -113,10 +113,12 @@ impl State {
         let (row, column) = (edit.row, edit.column);
         let applied = if row == 0 {
             self.table_mutate(|table| {
-                let cell = table
-                    .columns
-                    .get_mut(column)
-                    .ok_or_else(|| format!("column {column} is out of range"))?;
+                let cell = table.columns.get_mut(column).ok_or_else(|| {
+                    crate::i18n::tr_with(
+                        "korean.msg.column_is_out_of_range",
+                        &[("column", &column)],
+                    )
+                })?;
                 if *cell == value {
                     return Ok(false);
                 }

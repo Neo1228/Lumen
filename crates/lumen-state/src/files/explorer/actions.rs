@@ -80,7 +80,7 @@ impl State {
         let label = if unique.len() == 1 {
             format!("Deleting {}", unique[0])
         } else {
-            format!("Deleting {} items", unique.len())
+            crate::i18n::tr_with("korean.msg.deleting_items", &[("count", &unique.len())])
         };
         self.spawn_task(
             label,
@@ -215,9 +215,15 @@ impl State {
         let work_pairs = pairs.clone();
         let dest = dest.to_owned();
         let label = if pairs.len() == 1 {
-            format!("Moving {} to {}", pairs[0].0, dest)
+            crate::i18n::tr_with(
+                "korean.msg.moving_to",
+                &[("a1", &(pairs[0].0)), ("dest", &dest)],
+            )
         } else {
-            format!("Moving {} items to {dest}", pairs.len())
+            crate::i18n::tr_with(
+                "korean.msg.moving_items_to",
+                &[("count", &pairs.len()), ("dest", &dest)],
+            )
         };
         self.spawn_task(
             label,

@@ -127,7 +127,7 @@ pub(super) fn scan_dir_job(
                 entries: Vec::new(),
                 offset,
                 has_more: false,
-                error: Some(message),
+                error: Some(crate::error_text::localize(&message)),
             }
         }
     }
@@ -177,7 +177,7 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
                                 entries: Vec::new(),
                                 offset: request.offset,
                                 has_more: false,
-                                error: Some(message),
+                                error: Some(crate::error_text::localize(&message)),
                             }
                         }
                     }
@@ -268,12 +268,6 @@ impl State {
             offset,
             side,
         });
-    }
-
-    /// Whether the folder at workspace-relative `rel` (`""` for the root) has more entries
-    /// than the pages loaded so far.
-    pub fn dir_has_more(&self, rel: &str) -> bool {
-        self.tree.dir_more.contains(rel.trim_matches('/'))
     }
 
     /// Scan a folder again after its listing failed.

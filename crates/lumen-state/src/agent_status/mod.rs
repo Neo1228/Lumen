@@ -38,7 +38,7 @@ pub use self::hook_server::{
 };
 pub use self::install::{
     ConfigStyle, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install, install_all,
-    installer_spec, installer_specs, remove, remove_all, status, status_all, user_home,
+    installer_spec, remove, remove_all, status, status_all, user_home,
 };
 pub use self::model::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
@@ -47,12 +47,10 @@ pub use self::model::{
     SubagentRow,
 };
 pub use self::normalize::normalize_hook;
-pub use self::presence::{
-    ForegroundProcess, agent_from_argv, foreground_agent, foreground_process,
-};
+pub use self::presence::{ForegroundProcess, agent_from_argv, foreground_process};
 pub use self::scripts::{
     AGENT_HOOKS_DIR, ENDPOINT_FILE, HookIngress, SCRIPTS_DIR, SPOOL_DIR, agent_hooks_dir,
-    endpoint_path, hook_command, posix_script, script_path, spool_dir, spool_files, windows_script,
+    endpoint_path, hook_command, posix_script, script_path, spool_dir, windows_script,
     write_endpoint_file, write_hook_script,
 };
 pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
@@ -177,19 +175,6 @@ impl State {
         self.settings_ui.prefs.agent_status_hooks_consented
     }
 
-    pub fn agent_status_install_statuses(&self) -> &[InstallStatus] {
-        &self.agent_status.install_statuses
-    }
-
-    /// Re-read install status for every managed agent under the user's home.
-    pub fn agent_status_refresh_statuses(&mut self) {
-        let Some(home) = user_home() else {
-            self.agent_status.install_statuses.clear();
-            return;
-        };
-        self.agent_status.install_statuses = status_all(&home, &self.data_dir);
-    }
-
     /// True while the explicit consent dialog waits for the user.
     pub fn agent_status_consent_pending(&self) -> bool {
         self.agent_status.consent_pending
@@ -247,15 +232,6 @@ impl State {
         }
     }
 
-    /// Open the consent prompt before any third-party config file is written.
-    pub fn agent_status_request_hooks(&mut self) {
-        if self.agent_status_hooks_consented() {
-            let _ = self.agent_status_enable_hooks(None);
-        } else {
-            self.agent_status.consent_pending = true;
-        }
-    }
-
     /// Confirm the consent dialog: install hooks for every managed agent, enable the pref and
     /// start the loopback server. `home` overrides the user's home for tests.
     pub fn agent_status_enable_hooks(
@@ -265,7 +241,7 @@ impl State {
         let home = home
             .map(Path::to_path_buf)
             .or_else(user_home)
-            .ok_or_else(|| "home directory not found".to_owned())?;
+            .ok_or_else(|| crate::i18n::tr("korean.msg.home_directory_not_found"))?;
         let statuses = install_all(&home, &self.data_dir);
         self.agent_status.install_statuses = statuses.clone();
         self.settings_ui.prefs.agent_status_hooks = true;
@@ -474,9 +450,9 @@ impl State {
             let target = crate::dashboard::agent_rows::pane_target(&workspace, &notice.pane_key);
             match notice.transition {
                 StatusTransition::NeedsInput => {
-                    let title = format!("{agent} needs you");
+                    let title = crate::i18n::tr_with("korean.msg.needs_you", &[("agent", &agent)]);
                     let body = if detail.is_empty() {
-                        "Waiting for input".to_owned()
+                        crate::i18n::tr("korean.msg.waiting_for_input")
                     } else {
                         detail
                     };
@@ -494,7 +470,10 @@ impl State {
                     let finished = notice.transition == StatusTransition::TurnFinished;
                     let title = format!("{agent} {}", if finished { "finished" } else { "failed" });
                     let body = if detail.is_empty() {
-                        format!("{agent} stopped in the terminal")
+                        crate::i18n::tr_with(
+                            "korean.msg.stopped_in_the_terminal",
+                            &[("agent", &agent)],
+                        )
                     } else {
                         detail
                     };

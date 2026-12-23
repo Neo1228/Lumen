@@ -23,9 +23,11 @@ mod window_chrome;
 mod workflow;
 
 pub use experimental::{
-    DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
+    DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, RemoteHost, valid_host,
 };
-pub(crate) use experimental::{host_address, host_login, ssh_target};
+pub(crate) use experimental::{host_address, host_login};
+#[cfg(test)]
+pub(crate) use experimental::{valid_identity_file, valid_jump_host};
 pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
@@ -36,8 +38,8 @@ pub use mcp::{
 };
 pub use mobile::MobileUi;
 pub use nav::{
-    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,
-    SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
+    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
+    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
 };
 pub use prefs::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
@@ -64,7 +66,7 @@ pub use workflow::{
 
 use lumen_provider::{Effort, HarnessMode};
 
-use lumen_core::tabs::TabKind;
+use crate::PageKind;
 use lumen_integrations::keepawake::{KeepAwakeGuard, KeepAwakeMode};
 use lumen_terminal::terminal::TerminalSession;
 
@@ -81,22 +83,20 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
-        if self.pages.open.is_some() {
-            self.close_page();
-        }
-        self.bench.show_in_primary(TabKind::Settings);
-        self.sync_open_tabs();
+        self.close_context_menu();
+        self.route_to_page(PageKind::Settings);
         self.save();
     }
 
     pub(crate) fn close_settings(&mut self) {
-        self.close_special_tab(TabKind::Settings);
-        self.save();
+        if self.page() == Some(PageKind::Settings) {
+            self.close_page();
+        }
     }
 
     pub(super) fn toggle_settings(&mut self) {
         if self.center_tab() == CenterTab::Settings {
-            self.close_settings();
+            self.close_page();
         } else {
             self.show_settings();
         }
@@ -104,7 +104,15 @@ impl State {
 
     pub(super) fn ensure_valid_model(&mut self) {
         let found = self.providers.find(&self.provider, &self.model).is_some();
-        if !found {
+        // A saved provider that is not answering right now (a local server that is off, a CLI
+        // that was removed) stays the choice; only an empty one or a retired model id moves.
+        let movable = self.provider.is_empty()
+            || self
+                .providers
+                .models()
+                .iter()
+                .any(|spec| spec.provider == self.provider);
+        if !found && movable {
             let fallback = self
                 .providers
                 .default_model()
@@ -129,6 +137,9 @@ impl State {
     }
 
     pub fn filtered_models(&self) -> Vec<lumen_provider::ModelSpec> {
+        if !self.has_connection() {
+            return Vec::new();
+        }
         let query = self.picker_query.trim().to_lowercase();
         self.providers
             .models()
@@ -205,14 +216,14 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::text_args(
                 self.lang(),
                 "state.settings.effort",
-                &[("value", Arg::Str(effort.label()))],
+                &[("value", Arg::Str(&crate::i18n::tr_source(effort.label())))],
             ));
         } else {
             self.status = StatusMessage::info(crate::i18n::text_args(
                 self.lang(),
                 "state.settings.effort_unsupported",
                 &[
-                    ("value", Arg::Str(effort.label())),
+                    ("value", Arg::Str(&crate::i18n::tr_source(effort.label()))),
                     ("model", Arg::Str(&self.model_label())),
                 ],
             ));
@@ -301,10 +312,12 @@ impl State {
 
     pub(super) fn handle_keepawake_command(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system(format!(
-                "Keep awake: {} (active: {}) · usage: /keepawake off|busy|always",
-                self.keepawake_mode.label(),
-                if self.keepawake_active() { "yes" } else { "no" }
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.keep_awake_active_usage_keepawake_off_bu",
+                &[
+                    ("a1", &self.keepawake_mode.label()),
+                    ("a2", &(if self.keepawake_active() { "yes" } else { "no" })),
+                ],
             ));
             return;
         }
@@ -379,12 +392,20 @@ impl State {
         if rest.is_empty() {
             let usage = {
                 let prefs = &self.settings_ui.prefs;
-                format!(
-                    "Desktop notifications: {} · Do not disturb: {} · Quiet hours: {} ({}) · usage: /notify on|off|dnd [on|off]|quiet [on|off|HH:MM-HH:MM]|mute [path]|unmute [path]",
-                    if self.notifications { "on" } else { "off" },
-                    if prefs.dnd { "on" } else { "off" },
-                    if prefs.quiet_hours { "on" } else { "off" },
-                    crate::notify::format_quiet_window(prefs.quiet_start, prefs.quiet_end),
+                crate::i18n::tr_with(
+                    "korean.msg.desktop_notifications_do_not_disturb_qui",
+                    &[
+                        ("a1", &(if self.notifications { "on" } else { "off" })),
+                        ("a2", &(if prefs.dnd { "on" } else { "off" })),
+                        ("a3", &(if prefs.quiet_hours { "on" } else { "off" })),
+                        (
+                            "a4",
+                            &(crate::notify::format_quiet_window(
+                                prefs.quiet_start,
+                                prefs.quiet_end,
+                            )),
+                        ),
+                    ],
                 )
             };
             self.push_system(usage);
@@ -397,12 +418,18 @@ impl State {
         match head.as_str() {
             "on" | "true" | "1" => {
                 self.notifications = true;
-                self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.notifications_on"));
+                self.status = StatusMessage::info(crate::i18n::text(
+                    self.lang(),
+                    "state.settings.notifications_on",
+                ));
                 self.save();
             }
             "off" | "false" | "0" => {
                 self.notifications = false;
-                self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.notifications_off"));
+                self.status = StatusMessage::info(crate::i18n::text(
+                    self.lang(),
+                    "state.settings.notifications_off",
+                ));
                 self.save();
             }
             "dnd" => {
@@ -411,7 +438,7 @@ impl State {
                     "on" | "true" | "1" => true,
                     "off" | "false" | "0" => false,
                     _ => {
-                        self.push_system("Usage: /notify dnd [on|off]");
+                        self.push_system(crate::i18n::tr("korean.msg.usage_notify_dnd_on_off"));
                         return;
                     }
                 };
@@ -434,7 +461,9 @@ impl State {
                     self.set_quiet_hours_range(start, end);
                     self.set_quiet_hours(true);
                 } else {
-                    self.push_system("Usage: /notify quiet [on|off|HH:MM-HH:MM]");
+                    self.push_system(crate::i18n::tr(
+                        "korean.msg.usage_notify_quiet_on_off_hh_mm_hh_mm",
+                    ));
                 }
             }
             "mute" => {
@@ -443,7 +472,10 @@ impl State {
                     if !self.muted_workspaces.contains(&key) {
                         self.muted_workspaces.push(key);
                     }
-                    self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.workspace_muted"));
+                    self.status = StatusMessage::info(crate::i18n::text(
+                        self.lang(),
+                        "state.settings.workspace_muted",
+                    ));
                     self.save();
                 } else {
                     let path = raw[head_raw.len()..].trim().to_owned();
@@ -454,16 +486,19 @@ impl State {
                 if tail.is_empty() {
                     let key = self.cwd.to_string_lossy().into_owned();
                     self.muted_workspaces.retain(|entry| entry != &key);
-                    self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.workspace_unmuted"));
+                    self.status = StatusMessage::info(crate::i18n::text(
+                        self.lang(),
+                        "state.settings.workspace_unmuted",
+                    ));
                     self.save();
                 } else {
                     let path = raw[head_raw.len()..].trim().to_owned();
                     self.set_workspace_muted_path(&path, false);
                 }
             }
-            _ => self.push_system(
-                "Usage: /notify on|off|dnd [on|off]|quiet [on|off|HH:MM-HH:MM]|mute [path]|unmute [path]",
-            ),
+            _ => self.push_system(crate::i18n::tr(
+                "korean.msg.usage_notify_on_off_dnd_on_off_quiet_on",
+            )),
         }
     }
 
@@ -480,11 +515,6 @@ impl State {
         ));
         self.picker = PickerKind::None;
         self.save();
-    }
-
-    /// Set the UI zoom factor (clamped and snapped to the shortcut steps).
-    pub fn set_ui_zoom(&mut self, zoom: f32) {
-        self.set_zoom(zoom);
     }
 
     /// Step the UI zoom for the Appearance stepper.

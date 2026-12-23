@@ -4,11 +4,11 @@ use std::collections::HashSet;
 
 use lumen_core::jobs::{Job, JobPoll};
 
-use super::super::git_status::{GitMark, read_git_status};
+use super::super::git_status::read_git_status;
 use super::fs_ops::{work_create, work_move};
 use super::model::{
     FILE_DRAG_SLOP, FileDrag, FileFilter, FileOp, FilePress, HISTORY_MAX, InlineEdit,
-    drop_dir_from_key, inline_field, join_rel, new_field, parent_of, sibling_ignored_heuristic,
+    drop_dir_from_key, inline_field, join_rel, new_field, parent_of,
 };
 use super::view::{FileInlineView, InlineMode, SelectMode};
 use crate::State;
@@ -50,14 +50,6 @@ impl State {
         } else {
             crate::i18n::tr("state.msg.hiding_git_ignored_files")
         });
-    }
-
-    pub fn file_git_mark(&self, path: &str) -> Option<GitMark> {
-        self.tree.explorer.git.mark(path)
-    }
-
-    pub fn file_ignored(&self, path: &str) -> bool {
-        self.tree.explorer.git.is_ignored(path) || sibling_ignored_heuristic(path)
     }
 
     // ---- git status job ---------------------------------------------------------------------
@@ -437,7 +429,7 @@ impl State {
         let from = inline.target.clone();
         let (work_from, work_to) = (from.clone(), to.clone());
         self.spawn_task(
-            format!("Renaming {from} to {to}"),
+            crate::i18n::tr_with("korean.msg.renaming_to", &[("from", &from), ("to", &to)]),
             move || work_move(&cwd, &work_from, &work_to),
             move |s, result| match result {
                 Ok(()) => {

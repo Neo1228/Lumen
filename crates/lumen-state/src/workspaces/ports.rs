@@ -103,7 +103,9 @@ impl State {
             let workspaces = self.port_workspaces();
             self.nav.ports.refresh = false;
             self.nav.ports.last = Some(Instant::now());
-            self.nav.ports.job = Some(Job::spawn(move || ports::scan(&workspaces)));
+            self.nav.ports.job = Some(Job::spawn(crate::i18n::inherit(move || {
+                ports::scan(&workspaces)
+            })));
         }
         changed
     }

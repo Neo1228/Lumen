@@ -109,6 +109,12 @@ fi
 
 if [ "$GATE" = 1 ]; then
   step "pixel regression gate"
-  scripts/regression_gate.sh check "${GATE_BASELINE:-$ROOT/tests/pixel-gate-baseline.txt}"
+  baseline="${GATE_BASELINE:-$ROOT/tests/pixel-gate-baseline.txt}"
+  if [ -s "$baseline" ]; then
+    scripts/regression_gate.sh check "$baseline"
+  else
+    echo "no local pixel baseline: run scripts/regression_gate.sh record $baseline on a clean main first"
+    exit 1
+  fi
 fi
 printf '\nall checks passed\n'

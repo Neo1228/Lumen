@@ -240,6 +240,7 @@ fn app_spec() -> AppSpec<State> {
         .on_focus_change(State::on_focus_key)
         .on_window_focus(State::set_window_focused)
         .window_command(State::take_window_command)
+        .dock_badge(State::dock_badge_count)
         .on_close_request(State::allow_close)
         // macOS: the system menu bar is built from the same rows as the in-window bar.
         .native_menu(State::native_menu)

@@ -42,7 +42,7 @@ pub use language::{
 };
 pub use numbers::{
     format_clock, format_date, format_datetime, format_datetime_at, format_float, format_number,
-    format_time, format_time_at, format_time_local, message_time, relative_time,
+    format_time, message_time, relative_time,
 };
 pub use plural::PluralRule;
 
@@ -56,6 +56,60 @@ pub fn id_for_source(source: &str) -> Option<&'static str> {
     catalog().iter().find(|m| m.source == source).map(|m| m.id)
 }
 
+/// The localized `Settings > Pane` of every `{settings_<slug>}` placeholder `template` holds.
+/// A cross-reference is built from the pane's own title, so it cannot name a pane that is gone.
+fn settings_paths(language: Language, template: &str) -> Vec<(String, String)> {
+    if !template.contains("{settings_") {
+        return Vec::new();
+    }
+    crate::settings::SettingsPane::ALL
+        .into_iter()
+        .map(|pane| (format!("settings_{}", pane.slug()), pane))
+        .filter(|(name, _)| template.contains(&format!("{{{name}}}")))
+        .map(|(name, pane)| (name, settings_path(language, pane)))
+        .collect()
+}
+
+/// `Settings > Pane` as `language` writes it.
+fn settings_path(language: Language, pane: crate::settings::SettingsPane) -> String {
+    let title = id_for_source(pane.title())
+        .and_then(lookup)
+        .map_or(pane.title(), |message| message.template(language));
+    let root = lookup("agents.settings").map_or("Settings", |message| message.template(language));
+    format!("{root} > {title}")
+}
+
+/// The pane `text` sends the reader to as `Settings > Pane`, in the interface language or in
+/// English (lower layers write English). The longest path wins; the operating system's own
+/// settings app is not ours.
+pub fn referenced_pane(text: &str) -> Option<crate::settings::SettingsPane> {
+    const SYSTEM: [&str; 5] = ["System ", "system ", "시스템 ", "系统", "系統"];
+    if !text.contains(" > ") {
+        return None;
+    }
+    [current(), Language::En]
+        .into_iter()
+        .flat_map(|language| {
+            crate::settings::SettingsPane::ALL
+                .into_iter()
+                .map(move |pane| (settings_path(language, pane), pane))
+        })
+        .filter(|(path, _)| {
+            text.match_indices(path.as_str()).any(|(at, _)| {
+                let before = &text[..at];
+                !SYSTEM.iter().any(|word| before.ends_with(word)) && !before.ends_with("システム")
+            })
+        })
+        .max_by_key(|(path, _)| path.len())
+        .map(|(_, pane)| pane)
+}
+
+/// The label of the button that opens `pane`.
+pub fn open_pane_label(pane: crate::settings::SettingsPane) -> String {
+    let name = tr_source(pane.title());
+    tr_args("nav_flows.open_pane", &[("name", Arg::Str(&name))])
+}
+
 /// Render one catalog message in `language`.
 pub fn try_text(
     language: Language,
@@ -64,13 +118,43 @@ pub fn try_text(
 ) -> Result<String, FormatError> {
     let message =
         lookup(id).ok_or_else(|| FormatError::Malformed(format!("unknown message id {id}")))?;
+    let causes: Vec<(usize, String)> = args
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (name, value))| match value {
+            Arg::Str(raw)
+                if matches!(
+                    *name,
+                    "err" | "error" | "reason" | "detail" | "why" | "io" | "e" | "said" | "message"
+                ) =>
+            {
+                Some((at, crate::error_text::localize_in(language, raw)))
+            }
+            _ => None,
+        })
+        .collect();
+    let fill = |template: &str| {
+        let paths = settings_paths(language, template);
+        let mut all = args.to_vec();
+        for (at, cause) in &causes {
+            if let Some((_, value)) = all.get_mut(*at) {
+                *value = Arg::Str(cause);
+            }
+        }
+        all.extend(
+            paths
+                .iter()
+                .map(|(name, path)| (name.as_str(), Arg::Str(path))),
+        );
+        render(language, template, &all)
+    };
     // A plugin's language pack overlays the built-in text of its language.
     if let Some(template) = crate::plugin_language::lookup(language.code(), id)
-        && let Ok(text) = render(language, &template, args)
+        && let Ok(text) = fill(&template)
     {
         return Ok(text);
     }
-    render(language, message.template(language), args)
+    fill(message.template(language))
 }
 
 /// Render one catalog message in `language`, falling back to its id if the catalog or the
@@ -94,8 +178,29 @@ pub fn tr(id: &str) -> String {
     tr_args(id, &[])
 }
 
+/// Wrap a thread body so messages it builds use the spawning thread's language.
+pub(crate) fn inherit<T>(body: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let language = current();
+    move || {
+        set_current(language);
+        body()
+    }
+}
+
 /// Render any displayable value as an argument string.
 ///
+/// Render one catalog message in the current language, filling each named placeholder with the
+/// display form of its value, so paths, names and counts read exactly as the caller prints them.
+pub fn tr_with(id: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
+    let values: Vec<String> = args.iter().map(|(_, value)| value.to_string()).collect();
+    let args: Vec<(&str, Arg<'_>)> = args
+        .iter()
+        .zip(&values)
+        .map(|((name, _), value)| (*name, Arg::Str(value)))
+        .collect();
+    tr_args(id, &args)
+}
+
 /// State status messages often format a field, a path or a count for one placeholder; this keeps
 /// that conversion in one place so call sites stay concise and allocation-correct.
 pub fn display_arg(value: &impl std::fmt::Display) -> String {
@@ -107,7 +212,18 @@ pub fn display_arg(value: &impl std::fmt::Display) -> String {
 /// This bridges stable English strings produced by helpers and enums that are not yet keyed by
 /// catalog id; the catalog still owns the translated wording.
 pub fn tr_source(source: &str) -> String {
-    id_for_source(source).map_or_else(|| source.to_owned(), tr)
+    let Some(id) = id_for_source(source) else {
+        return source.to_owned();
+    };
+    // A source that shows braces to the reader (`{user}`) keeps them in every language.
+    let names = argument_names(source).unwrap_or_default();
+    let shown: Vec<String> = names.iter().map(|name| format!("{{{name}}}")).collect();
+    let args: Vec<(&str, Arg<'_>)> = names
+        .iter()
+        .zip(&shown)
+        .map(|(name, text)| (name.as_str(), Arg::Str(text)))
+        .collect();
+    tr_args(id, &args)
 }
 
 /// A short count phrase: `n` plus the plural-named source entry (`one_id` when the language's

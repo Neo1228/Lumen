@@ -20,6 +20,7 @@ use crate::view::theme::{
     FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, edges,
     fg_text, inspector_surface, muted, over,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
 const FIELD_H: f32 = 28.0;
@@ -28,9 +29,9 @@ const GLOB_LABEL_H: f32 = 16.0;
 const GLOB_GAP: f32 = 4.0;
 const FILTERS_GAP: f32 = 6.0;
 const TOGGLE_H: f32 = 24.0;
-const SUMMARY_H: f32 = 18.0;
+const SUMMARY_H: f32 = 24.0;
 const FILE_ROW_H: f32 = 26.0;
-const MATCH_ROW_H: f32 = 22.0;
+const MATCH_ROW_H: f32 = 24.0;
 const PREVIEW_ROW_H: f32 = 18.0;
 const PAD_X: f32 = 8.0;
 const ROW_INSET: f32 = 8.0;
@@ -129,7 +130,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         &match field {
             SearchField::Include => tr("editor_files.search.include_placeholder"),
             SearchField::Exclude => tr("editor_files.search.exclude_placeholder"),
-            _ => field.placeholder().to_owned(),
+            _ => crate::state::i18n::tr_source(field.placeholder()),
         },
         budget,
         FieldLook {
@@ -143,7 +144,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
     row()
         .key(field.key())
         .role("textbox")
-        .label(field.label())
+        .label(crate::state::i18n::tr_source(field.label()))
         .focusable(true)
         .access(
             lumen_framework::AccessInfo::default()
@@ -396,7 +397,7 @@ fn summary_row(state: &State, width: f32) -> El {
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(52.0), Size::Fixed(18.0))
+                    .size(Size::Fixed(52.0), Size::Fixed(SUMMARY_H))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -418,12 +419,13 @@ fn summary_row(state: &State, width: f32) -> El {
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(clear_w), Size::Fixed(18.0))
+                    .size(Size::Fixed(clear_w), Size::Fixed(SUMMARY_H))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text(clear, FS_TINY, muted()).medium().fit_content()),
                 |s: &mut State| s.search_clear(),
-            ),
+            )
+            .hover_wash(state),
         );
     }
     line
@@ -483,6 +485,7 @@ fn replace_row(state: &State, width: f32) -> El {
             all_w,
             None,
         ))
+        .hover_wash(state)
         .focusable(true)
         .on_press(|s: &mut State| s.search_apply_all()),
     );
@@ -624,7 +627,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         .build(
             row()
                 .checked(!collapsed)
-                .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
                 .padding(edges(4.0, 0.0, 4.0, 0.0))
                 .gap(4.0)
@@ -670,7 +673,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(22.0))
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -678,7 +681,8 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                             .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.search_apply_file(&target),
-            ),
+            )
+            .hover_wash(state),
         );
     }
     row_el
@@ -740,7 +744,7 @@ fn match_row(
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -750,7 +754,8 @@ fn match_row(
                 move |s: &mut State| {
                     s.search_apply_match(&replace_path, line, column);
                 },
-            ),
+            )
+            .hover_wash(state),
         );
     }
     let mut body = col()

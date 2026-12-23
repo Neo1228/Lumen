@@ -161,7 +161,7 @@ impl State {
             .get(&session.id)
             .map(|meta| meta.workspace.clone())
             .filter(|workspace| !workspace.is_empty())
-            .unwrap_or_else(|| "Unknown workspace".to_owned())
+            .unwrap_or_else(|| crate::i18n::tr("korean.msg.unknown_workspace"))
     }
 
     /// Workspace recorded for `session_id` by the usage ledger, when known.
@@ -292,9 +292,9 @@ impl State {
                     .find(|msg| !msg.text.trim().is_empty())
                     .map(|msg| {
                         let role = match msg.role {
-                            RoleKind::User => "You",
-                            RoleKind::Assistant => "Agent",
-                            RoleKind::System => "System",
+                            RoleKind::User => crate::i18n::tr("settings_a.bots_ui.you"),
+                            RoleKind::Assistant => crate::i18n::tr("settings.agent"),
+                            RoleKind::System => crate::i18n::tr("settings.system"),
                         };
                         let line = msg.text.lines().next().unwrap_or_default().trim();
                         format!("{role}: {line}")
@@ -372,7 +372,6 @@ impl State {
                 StatusMessage::error(crate::i18n::tr("state.msg.session_no_longer_exists"));
             return;
         };
-        self.close_page();
         self.select_session(index);
     }
 
@@ -522,7 +521,7 @@ impl State {
         let shown = path.display().to_string();
         self.pages.history.last_action = format!("Exported {shown}");
         self.spawn_task(
-            format!("Exporting to {shown}"),
+            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -599,7 +598,7 @@ impl State {
         let count = files.len();
         let dir_owned = dir.clone();
         self.spawn_task(
-            format!("Exporting {count} sessions"),
+            crate::i18n::tr_with("korean.msg.exporting_sessions", &[("count", &count)]),
             move || {
                 fs::create_dir_all(&dir_owned).map_err(|err| err.to_string())?;
                 for (path, body) in &files {
@@ -704,13 +703,6 @@ impl State {
         self.route_to_page(crate::pages::PageKind::History);
         self.set_focus(FocusArea::Chat);
         self.save();
-    }
-
-    /// Test hook: drop the cached ledger/attribution so the next page open reloads from disk.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn history_forget_cache(&mut self) {
-        self.pages.history.meta_loaded = false;
-        self.pages.stats.loaded = false;
     }
 }
 

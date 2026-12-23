@@ -159,11 +159,6 @@ impl State {
         self.term.search.open.then(|| self.term.search.field.text())
     }
 
-    /// Whether the search bar is limited to all terminal tabs in the pane.
-    pub fn terminal_search_all_tabs(&self) -> bool {
-        self.term.search.all_tabs
-    }
-
     /// Step to the next (`forward`) or previous hit, wrapping, and scroll it into view.
     pub fn terminal_search_step(&mut self, forward: bool) {
         if !self.term.search.open {

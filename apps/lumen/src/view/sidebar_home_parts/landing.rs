@@ -1,19 +1,24 @@
-//! The no-project landing: logo, a nudge to add a project, two buttons and the shortcut sheet.
+//! The no-project landing: logo, a nudge to add a project, one primary button and the shortcut
+//! sheet.
 //!
 //! It sits where the empty-chat intro would, so it never blocks the composer: it shows only
 //! while no project exists and the chat has no messages.
 
+use crate::icons::AppIcon;
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
-use crate::view::i18n::tr;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY, RADIUS_2XL};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
 };
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM};
+use crate::view::theme::{ICON_LG, ICON_SM};
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use crate::view::widgets::fixed_label;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
-use crate::view::widgets::{fixed_label, is_hovered};
+use lumen_framework::FontWeight;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -25,14 +30,6 @@ macro_rules! lucide {
     };
 }
 
-/// lucide `folder-plus`.
-const FOLDER_PLUS: &str = lucide!(
-    r#"<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
-);
-/// lucide `git-branch-plus`.
-const GIT_BRANCH_PLUS: &str = lucide!(
-    r#"<path d="M6 3v12"/><path d="M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M15 6a9 9 0 0 0-9 9"/><path d="M18 15v6"/><path d="M21 18h-6"/>"#
-);
 /// lucide `triangle-alert`.
 const TRIANGLE_ALERT: &str = lucide!(
     r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
@@ -44,7 +41,7 @@ const EXTERNAL_LINK: &str = lucide!(
 
 const LOGO: f32 = 80.0;
 const GAP: f32 = 16.0;
-const BUTTON_H: f32 = 38.0;
+const BUTTON_H: f32 = 36.0;
 const KEYCAP_H: f32 = 22.0;
 const SHEET_W: f32 = 320.0;
 
@@ -55,11 +52,13 @@ pub(in crate::view) fn wanted(state: &State) -> bool {
         return false;
     }
     let view = state.workspace_list_view();
-    !view.scanning
-        && view.view == crate::state::ViewFilter::Active
-        && view.groups.is_empty()
-        && view.sleeping == 0
-        && view.archived == 0
+    !view.scanning && view.view == crate::state::ViewFilter::Active && no_project(state)
+}
+
+/// No project at all: none listed, asleep or archived.
+pub(in crate::view) fn no_project(state: &State) -> bool {
+    let view = state.workspace_list_view();
+    view.groups.is_empty() && view.sleeping == 0 && view.archived == 0
 }
 
 /// The landing as a transcript item: its height and the element, `width` wide.
@@ -125,7 +124,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
 /// fit audit does not allow) on a 40 px line.
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
-    let width = text_width_px_weight(&label, 28.0, lumen_framework::FontWeight::Bold) + 1.0;
+    let width = text_width_px_weight(&label, 28.0, FontWeight::Bold) + 1.0;
     El::text(label, FS_DISPLAY, fg_text())
         .bold()
         .key("home.landing.wordmark")
@@ -144,20 +143,11 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
         ))
 }
 
-/// The product mark on its rounded tile (the `assets/lumen-mark.svg` shapes at 80 px).
+/// The product mark (`assets/lumen-logo.svg`) on its light tile, as on the app icon.
 fn logo_tile() -> El {
-    let tile = Color::rgb(0x16, 0x10, 0x30); // token-ignore: logo art
-    let beam_v = Color::rgb(0xf4, 0xfc, 0xff); // token-ignore: logo art
-    let beam_h = Color::rgb(0x8a, 0xe4, 0xff); // token-ignore: logo art
-    let spark = Color::rgb(0x46, 0xcf, 0xff); // token-ignore: logo art
-    // The 64-unit mark scaled by 1.25 and snapped to whole pixels.
-    let bar = |x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Color| {
-        row()
-            .size(Size::Fixed(w), Size::Fixed(h))
-            .radius(radius)
-            .fill(fill)
-            .absolute(x, y)
-    };
+    const MARK: &str = include_str!("../../../../../assets/lumen-logo.svg");
+    let tile = Color::rgb(0xfa, 0xfa, 0xfa); // token-ignore: logo art
+    let ink = Color::rgb(0x30, 0x30, 0x30); // token-ignore: logo art
     row()
         .key("home.landing.logo")
         .role("img")
@@ -166,9 +156,8 @@ fn logo_tile() -> El {
         .radius(RADIUS_2XL)
         .fill(tile)
         .border(divider(), 1.0)
-        .child(bar(16.0, 21.0, 12.0, 38.0, 6.0, beam_v))
-        .child(bar(16.0, 48.0, 33.0, 12.0, 6.0, beam_h))
-        .child(bar(55.0, 50.0, 8.0, 8.0, 2.0, spark))
+        .center()
+        .child(El::icon(MARK, (LOGO * 0.72).round(), ink))
 }
 
 fn git_banner(width: f32) -> (f32, El) {
@@ -193,7 +182,7 @@ fn git_banner(width: f32) -> (f32, El) {
     for line in &desc_lines {
         text = text.child(fixed_label(line, FS_CAPTION, muted(), 16.0));
     }
-    let link_w = text_width_px_weight(&link, FS_CAPTION, lumen_framework::FontWeight::Medium);
+    let link_w = text_width_px_weight(&link, FS_CAPTION, FontWeight::Medium);
     text = text
         .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
         .child(
@@ -235,76 +224,93 @@ fn git_banner(width: f32) -> (f32, El) {
     )
 }
 
-fn landing_button(state: &State, key: &str, label: &str, icon: &'static str, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    let label_w = text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium);
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .fill(if hovered {
-            t().accent
-        } else {
-            wash(t().secondary, 178)
-        })
-        .border(wash(t().border, 204), 1.0)
-        .radius(RADIUS_MD)
-        .gap(6.0)
-        .center()
-        .child(El::icon(icon, ICON_MD, fg_text()))
-        .child(
-            El::text(label.to_owned(), FS_BODY, fg_text())
-                .medium()
-                .size(Size::Fixed(label_w + 1.0), Size::Fixed(20.0)),
-        )
+/// One landing button from the shared kit, and its width.
+fn landing_action(
+    state: &State,
+    (key, label, icon): (&str, &str, AppIcon),
+    variant: ButtonVariant,
+    max_w: f32,
+    press: fn(&mut State),
+) -> (f32, El) {
+    // 24px of padding and an 18px icon slot around the label.
+    let label = fit_text(
+        label,
+        ButtonSize::Lg36.font(),
+        (max_w - 44.0).max(24.0),
+        true,
+    );
+    let width = (text_width_px_weight(&label, ButtonSize::Lg36.font(), FontWeight::Medium) + 43.0)
+        .ceil()
+        .min(max_w);
+    let spec = ButtonSpec::new(key, &label)
+        .variant(variant)
+        .size(ButtonSize::Lg36)
+        .icon(icon)
+        .width(width);
+    (width, Button::new(spec).on_press(press).build(state))
 }
 
+/// The actions of the fresh home, one of them primary: open the launch folder when it can be a
+/// project, else add one.
 fn buttons_row(state: &State, width: f32) -> (f32, El) {
-    let add = tr("sidebar_home.landing.add_project");
-    let create = tr("sidebar_home.landing.create_workspace");
-    let button_w = |label: &str| {
-        let w = (text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium)
-            + 32.0
-            + 14.0
-            + 6.0
-            + 2.0)
-            .ceil();
-        if (w as i32) % 2 == 1 { w + 1.0 } else { w }
+    let mut buttons = Vec::new();
+    if let Some(name) = state.launch_folder_name() {
+        let name = fit_text(
+            &name,
+            ButtonSize::Lg36.font(),
+            (width * 0.4).max(40.0),
+            false,
+        );
+        let open = tr_args(
+            "sidebar_home.landing.open_folder",
+            &[("name", Arg::Str(&name))],
+        );
+        buttons.push(landing_action(
+            state,
+            ("home.landing.open_folder", &open, AppIcon::FolderOpen),
+            ButtonVariant::Primary,
+            width,
+            State::open_launch_folder,
+        ));
+    }
+    let add_variant = if buttons.is_empty() {
+        ButtonVariant::Primary
+    } else {
+        ButtonVariant::Secondary
     };
-    let add = fit_text(&add, FS_BODY, (width - 58.0).max(24.0), true);
-    let create = fit_text(&create, FS_BODY, (width - 58.0).max(24.0), true);
-    let (add_w, create_w) = (button_w(&add), button_w(&create));
-    let add_btn = landing_button(state, "home.landing.add_project", &add, FOLDER_PLUS, add_w)
-        .on_press(|s: &mut State| s.open_add_repo());
-    let create_btn = landing_button(
+    buttons.push(landing_action(
         state,
-        "home.landing.create_workspace",
-        &create,
-        GIT_BRANCH_PLUS,
-        create_w,
-    )
-    .on_press(|s: &mut State| s.open_new_workspace());
-    if add_w + 10.0 + create_w <= width {
         (
+            "home.landing.add_project",
+            &tr("sidebar_home.landing.add_project"),
+            AppIcon::Plus,
+        ),
+        add_variant,
+        width,
+        State::open_add_repo,
+    ));
+    let count = buttons.len() as f32;
+    let row_w = buttons.iter().map(|(w, _)| w).sum::<f32>() + 10.0 * (count - 1.0);
+    let buttons = buttons.into_iter().map(|(_, button)| button);
+    if row_w <= width {
+        return (
             BUTTON_H,
             row()
                 .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
                 .gap(10.0)
                 .justify(Justify::Center)
-                .child(add_btn)
-                .child(create_btn),
-        )
-    } else {
-        let height = 2.0 * BUTTON_H + 10.0;
-        (
-            height,
-            col()
-                .size(Size::Fixed(width), Size::Fixed(height))
-                .gap(10.0)
-                .align(Align::Center)
-                .child(add_btn)
-                .child(create_btn),
-        )
+                .children(buttons),
+        );
     }
+    let height = count * BUTTON_H + 10.0 * (count - 1.0);
+    (
+        height,
+        col()
+            .size(Size::Fixed(width), Size::Fixed(height))
+            .gap(10.0)
+            .align(Align::Center)
+            .children(buttons),
+    )
 }
 
 /// Keycap labels of a chord: one cap per glyph on macOS (`⌘⇧↑`), one per `+` part elsewhere.
@@ -325,12 +331,10 @@ pub(in crate::view) fn chord_keys(label: &str) -> Vec<String> {
 }
 
 fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
+    // Workspace chords mean nothing on the landing: there is no project yet.
     let entries = [
-        ("workspace.create", "sidebar_home.landing.create_workspace"),
         ("session.new", "sidebar_home.landing.new_session"),
         ("palette.commands", "sidebar_home.landing.palette"),
-        ("worktree.navigateUp", "sidebar_home.landing.move_up"), // i18n-ignore
-        ("worktree.navigateDown", "sidebar_home.landing.move_down"), // i18n-ignore
     ];
     let stacked = width < 220.0;
     let row_h = if stacked {
@@ -339,12 +343,7 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
         KEYCAP_H
     };
     let mut rows: Vec<El> = Vec::new();
-    // Moving between workspaces means nothing until there is one.
-    let has_workspaces = !state.workspace_list_view().groups.is_empty();
     for (action, label_id) in entries {
-        if !has_workspaces && action.starts_with("worktree.") {
-            continue;
-        }
         let chord = state.shortcut_label(action);
         if chord.is_empty() {
             continue;

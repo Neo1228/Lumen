@@ -37,6 +37,7 @@ use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_SM,
     RADIUS_XS, accent, dim, divider, edges, fg_text, muted, over, red, sidebar_surface, yellow,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
     ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
 };
@@ -343,7 +344,7 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
     let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .size(Size::Fixed(width), Size::Fixed(24.0))
         .fill(if active {
             fg_u8(ALPHA_PRESSED)
         } else {
@@ -367,7 +368,7 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
 }
 
 /// One row of image tool buttons.
-pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
+pub(super) fn image_tool_row(state: &State, key: &str, buttons: Vec<El>) -> El {
     let mut row = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
@@ -375,7 +376,7 @@ pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
         .gap(4.0)
         .align(Align::Center);
     for button in buttons {
-        row = row.child(button);
+        row = row.child(button.hover_wash(state));
     }
     row
 }
@@ -500,13 +501,13 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
     ];
     let tool_rows = if narrow_tools {
         vec![
-            image_tool_row("viewer.image.tools", zoom_buttons),
-            image_tool_row("viewer.image.tools.actions", action_buttons),
+            image_tool_row(state, "viewer.image.tools", zoom_buttons),
+            image_tool_row(state, "viewer.image.tools.actions", action_buttons),
         ]
     } else {
         let mut all = zoom_buttons;
         all.extend(action_buttons);
-        vec![image_tool_row("viewer.image.tools", all)]
+        vec![image_tool_row(state, "viewer.image.tools", all)]
     };
     let transport = if animated {
         let play_label = if view.playing {
@@ -1346,8 +1347,18 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
             (true, _, _) => state.editor_decor(0..1),
             _ => Default::default(),
         };
+        let syntax = crate::state::Syntax::of(&viewer.path);
+        let guide_unit = crate::state::indent_unit(&viewer.lines);
+        // Comments and strings opened above the window: scanned once, forward only.
+        let mut carry = crate::state::Carry::default();
+        let mut scanned = 0usize;
         for (line_index, _count, row_index) in visible {
             let line = line_at(line_index);
+            while scanned < line_index {
+                carry = syntax.advance(carry, line_at(scanned));
+                scanned += 1;
+            }
+            let mut chunk_carry = carry;
             if let Some(last) = fold_end(line_index) {
                 if row_index < first_visible || row_index > last_visible {
                     continue;
@@ -1399,6 +1410,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 let chunk_range = (chunk_start, chunk_start + chunk_chars);
                 chunk_start += chunk_chars;
                 let global_row = row_index + chunk_index;
+                let row_carry = chunk_carry;
+                chunk_carry = syntax.advance(chunk_carry, &chunk);
                 if global_row < first_visible || global_row > last_visible {
                     continue;
                 }
@@ -1458,6 +1471,20 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                             move |s: &mut State| s.toggle_fold(open),
                         ),
                     );
+                }
+                if chunk_index == 0 {
+                    for col in crate::state::indent_guides(&viewer.lines, line_index, guide_unit) {
+                        // A blank line has no text to measure: space widths stand in.
+                        let mut upto: String = line.chars().take(col).collect();
+                        let short = col - upto.chars().count();
+                        upto.extend(std::iter::repeat_n(' ', short));
+                        line_row = line_row.child(
+                            row()
+                                .size(Size::Fixed(1.0), Size::Fixed(row_h))
+                                .fill(divider())
+                                .absolute(40.0 + mono_width(&upto, font_size), 0.0),
+                        );
+                    }
                 }
                 if editing {
                     // Clicks place the caret: the key carries the row's line and character range.
@@ -1558,7 +1585,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     editing,
                     line_index,
                     (&chunk, chunk_range, last_chunk),
-                    lang,
+                    (lang, row_carry),
                     font_size,
                     row_h,
                 )));
@@ -1708,20 +1735,23 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .children(overlays);
         }
     }
-    // The minimap keeps its own column: rows (and their highlights) stop at the code width.
-    let rows = if minimap_w > 0.0 {
-        vec![
-            col()
-                .size(Size::Fixed(width), Size::Fixed((body_h - 16.0).max(0.0)))
-                .children(children),
-        ]
-    } else {
-        children
-    };
+    // The rows are clipped to the body so a long file cannot paint under the footer (and, with
+    // a minimap, stop at the code width); popups stay outside the clip.
+    let rows = col()
+        .size(
+            if minimap_w > 0.0 {
+                Size::Fixed(width)
+            } else {
+                Size::Grow(1.0)
+            },
+            Size::Fixed((body_h - 16.0).max(0.0)),
+        )
+        .clip()
+        .children(children);
     col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .padding(edges(0.0, 8.0, 0.0, 8.0))
-        .children(rows)
+        .child(rows)
         .children(overlays)
 }
 

@@ -17,7 +17,7 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT};
 use crate::view::theme::{
-    ALPHA_SOFT, FS_BODY, FS_LG, FS_MD, FS_SMALL, FS_TINY, ICON_LG, ICON_XL, RADIUS_MD,
+    ALPHA_SOFT, FS_BODY, FS_LG, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD,
 };
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
 
@@ -232,14 +232,15 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             "mcp-servers",
-            settings_info_row(
-                "overlay.trust.mcp",
-                if ui.entries().is_empty() {
-                    tr("settings.no_mcp_servers_configured").to_string()
-                } else {
-                    summary
-                },
-            ),
+            // One empty state: it says there is nothing and how to add something.
+            if ui.entries().is_empty() && ui.file_error().is_none() {
+                settings_info_row(
+                    "settings.no_mcp_servers_on_this_computer",
+                    tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
+                )
+            } else {
+                settings_info_row("overlay.trust.mcp", summary)
+            },
         ),
     ];
     if let Some(error) = ui.file_error() {
@@ -247,12 +248,6 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     for entry in ui.entries() {
         rows.push(entry_row(state, kp, cols, entry));
-    }
-    if ui.entries().is_empty() && ui.file_error().is_none() {
-        rows.push(settings_info_row(
-            "settings.no_mcp_servers_on_this_computer",
-            tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
-        ));
     }
     rows.push(anchored(
         state,
@@ -499,8 +494,12 @@ fn catalog_entry_row(
                             .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                     )
                     .child(
-                        El::text(fit_text(entry.line, 12.0, text_w, false), FS_SMALL, dim())
-                            .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                        El::text(
+                            fit_text(&tr(entry.line), 12.0, text_w, false),
+                            FS_SMALL,
+                            dim(),
+                        )
+                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
                     ),
             )
             .child(action),
@@ -517,7 +516,6 @@ fn catalog_entry_row(
 
 /// The "Add an MCP server" catalog dialog: search, category chips, catalog rows and custom server.
 pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::settings::fields::text_field;
     use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
     use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     let ui = state.settings_ui().mcp();
@@ -590,33 +588,14 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         .align(Align::Center)
         .padding(Edges::xy(24.0, 0.0))
         .gap(8.0)
-        .child(
-            row()
-                .size(Size::Fixed(search_w), Size::Fixed(38.0))
-                .align(Align::Center)
-                .gap(6.0)
-                .padding(Edges {
-                    left: 8.0,
-                    top: 0.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .fill(crate::view::settings::fields::control_fill())
-                .border(t().border, 1.0)
-                .radius(RADIUS_MD)
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Search),
-                    ICON_LG,
-                    dim(),
-                ))
-                .child(text_field(
-                    state,
-                    kp,
-                    SettingsField::McpCatalogSearch,
-                    "settings_a.mcp.search_servers",
-                    (search_w - 40.0).max(100.0),
-                )),
-        )
+        .child(crate::view::settings::fields::search_field(
+            state,
+            kp,
+            SettingsField::McpCatalogSearch,
+            "settings_a.mcp.search_servers",
+            search_w,
+            36.0,
+        ))
         .child(
             crate::view::settings::fields::outline_button(
                 state,

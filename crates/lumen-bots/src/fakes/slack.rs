@@ -134,22 +134,6 @@ impl FakeSlack {
         }
     }
 
-    /// Make the next `apps.connections.open` answer with this status and body (once).
-    pub fn fail_next_open(&self, status: u16, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.open_failures.push_back((status, body.clone()));
-        }
-    }
-
-    /// Make the next `chat.postMessage` answer with this status, body and `Retry-After` (once).
-    pub fn fail_next_post(&self, status: u16, body: &Value, retry_after: Option<&str>) {
-        if let Ok(mut state) = self.state.lock() {
-            state
-                .post_failures
-                .push_back((status, body.clone(), retry_after.map(str::to_owned)));
-        }
-    }
-
     /// Acknowledgements the client sent, in order.
     #[must_use]
     pub fn acks(&self) -> Vec<Value> {

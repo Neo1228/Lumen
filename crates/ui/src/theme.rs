@@ -57,8 +57,6 @@ pub mod type_ {
     pub const TITLE: f32 = 28.0;
     /// Running text and controls.
     pub const BODY: f32 = 14.0;
-    /// Captions and secondary labels.
-    pub const CAPTION: f32 = 11.0;
 }
 
 /// Design tokens derived from the theme.

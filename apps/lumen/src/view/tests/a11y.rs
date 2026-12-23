@@ -855,3 +855,35 @@ fn narrow_settings_sheet_is_reachable_and_escapable_by_keyboard() {
         "Escape closes the sheet"
     );
 }
+
+/// Edit Details: Tab reaches the emoji and close buttons, and Enter runs them.
+#[test]
+fn edit_details_buttons_work_from_the_keyboard() {
+    use crate::state::ConfirmFocus;
+    let (_dir, mut runtime) = sweep_runtime("edit-details");
+    let tab_to = |runtime: &mut Runtime<State>, focus: ConfirmFocus| {
+        for _ in 0..16 {
+            if runtime.state().confirm_state().map(|c| c.focus) == Some(focus) {
+                return;
+            }
+            runtime
+                .state_mut()
+                .handle_key(lumen_framework::KeyInput::Tab);
+        }
+        panic!("Tab never reached {focus:?}");
+    };
+    tab_to(&mut runtime, ConfirmFocus::Emoji);
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Enter);
+    runtime.frame(0.0);
+    assert!(runtime.tree_text().contains("key=details.emoji."));
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
+    tab_to(&mut runtime, ConfirmFocus::Close);
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Enter);
+    assert!(runtime.state().confirm_state().is_none());
+}

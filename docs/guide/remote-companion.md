@@ -16,10 +16,16 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
 `StrictHostKeyChecking=no` or replaces the known_hosts file).
 
-- Lumen runs `ssh -T -p <port> lumen@<host> -- lumen remote --stdio` and speaks line-delimited JSON
-  on that channel: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`,
-  `quit`. No extra listener or password is involved on the remote side: install Lumen there so the
-  remote `lumen` is on the PATH.
+- Lumen runs `ssh -T <host> -- lumen remote --stdio` and speaks line-delimited JSON on that
+  channel: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`,
+  `quit`. A saved host may set a user (`user@host`), port, identity file (`-i`) and jump host
+  (`-J`). Unset fields are left to `ssh` and `~/.ssh/config`.
+- A standard SSH server works when the remote `lumen` is on the PATH. The server built into
+  `lumen remote` also works: set port 2222 and put your public key in its `authorized_keys`. It
+  runs no shell and forwards no ports, so **Terminal** opens its prompt and **SSH forward** is
+  hidden.
+- **Import** saves every concrete `Host` alias of `~/.ssh/config`, `Include` files too. Only the
+  alias is stored, so later config changes apply. **Edit** changes a saved host.
 - Every command shares one OpenSSH ControlMaster socket under `<data dir>/ssh/cm-%C.sock`
   (`ControlMaster=auto`, `ControlPersist=600`), so the remote terminal tab (`ssh -tt`, opened inside
   the selected workspace), the stdio session and a `-L` port forward reuse one login.

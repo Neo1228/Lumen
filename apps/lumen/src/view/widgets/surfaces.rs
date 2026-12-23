@@ -129,10 +129,12 @@ impl<'a> DialogScaffold<'a> {
         }
         if self.highlight {
             let highlight = Color::rgba(255, 255, 255, if t().dark { 15 } else { 20 });
+            // Absolute offsets start at the content box; the highlight belongs under the border.
+            let padding = panel.style.padding;
             panel = panel.child(
                 row()
                     .size(Size::Fixed(self.panel_w - 2.0), Size::Fixed(1.0))
-                    .absolute(1.0, 1.0)
+                    .absolute(1.0 - padding.left, 1.0 - padding.top)
                     .fill(highlight),
             );
         }

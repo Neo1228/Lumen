@@ -1,0 +1,9 @@
+Lumen Claude Codex Git GitHub GitLab Gitea Bitbucket Linear Jira Slack Telegram Discord Lark Tailscale MagicDNS
+MCP LSP DAP SSH PR MR CI CLI API URL URI HTTP HTTPS OAuth OSC ANSI GPU WebGL DOM CDP JSON TOML YAML Markdown HTML PDF PNG SVG
+macOS Windows Linux Mac Finder Explorer Terminal.app iTerm Ghostty kitty Alacritty Zed Cursor VSCode Xcode
+Cmd Ctrl Alt Shift Esc Backspace PageUp PageDown Fn
+OpenAI Anthropic Google Gemini DeepSeek Kimi Qwen OpenCode Copilot Amp Aider Goose Droid Grok Mistral Ollama OpenRouter OpenGateway
+Amazon Antigravity Qoder Devin Cline Kilo Pi Crush Auggie Hermes Rovo Fable Opus Sonnet Haiku GPT Flash Ultrafast Eco Turbo Ergo
+Rust Python Java Kotlin Swift TypeScript JavaScript Node Cargo npm pnpm yarn Docker Vim Emacs Menlo Monaco JetBrains Fira
+Dracula Nord Solarized Gruvbox Catppuccin Tokyo Monokai Everforest Kanagawa Ayu 
+Blob Wi-Fi Bluetooth osascript notify-send tmux zsh bash fish PowerShell ssh git gh glab lumen

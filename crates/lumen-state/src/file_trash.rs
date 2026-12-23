@@ -106,7 +106,10 @@ fn write_trashinfo(trash_files: &Path, target: &Path, original: &Path) {
 /// Put a trashed path back where it came from. Refuses to overwrite.
 pub(crate) fn restore(trashed: &Trashed) -> Result<(), String> {
     if fs::symlink_metadata(&trashed.original).is_ok() {
-        return Err(format!("{} exists again", trashed.original.display()));
+        return Err(crate::i18n::tr_with(
+            "korean.msg.exists_again",
+            &[("a1", &trashed.original.display())],
+        ));
     }
     if let Some(parent) = trashed.original.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;

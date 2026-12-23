@@ -54,6 +54,7 @@ mod clipboard_image;
 mod clock;
 mod common;
 mod composer_field;
+mod connections;
 mod context_info;
 mod crash;
 mod dap;
@@ -66,6 +67,7 @@ mod drag;
 pub use drag::WorkspaceDropZone;
 mod editor;
 pub mod editor_files_parts;
+mod error_text;
 mod errors;
 mod extents;
 mod file_jobs;
@@ -226,22 +228,23 @@ pub mod bots {
     pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
-        WebhookProvider, avatar_hue, avatar_letter,
+        WebhookProvider,
     };
     pub use lumen_bots::rooms::GroupRoom;
     pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }
 pub use self::automations_ui::{
-    AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
+    AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab,
 };
 pub use self::browser::{
     BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
     FrozenTab, LinkAsk,
 };
-pub use self::chat_extras::{
-    COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
+pub use self::browser::{
+    download_text as browser_download_text, status_text as browser_status_text,
 };
+pub use self::chat_extras::{COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, mention_spans};
 pub use self::chat_mention::{MENTION_ROWS, MentionRow, mention_token_at};
 pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
@@ -294,12 +297,12 @@ pub use self::git::{
 };
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
-    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine,
-    DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab,
-    LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote,
-    ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind,
-    ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState,
-    ScopeFiles,
+    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffFile, DiffLayout,
+    DiffLine, DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff,
+    InspectorTab, LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H,
+    ReviewNote, ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry,
+    ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot,
+    ScmState, ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::history_cli::CliSessionRow;
@@ -323,6 +326,14 @@ pub use self::notify::{
     minutes_in_quiet_window, parse_minutes_of_day,
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
+pub use connections::{Connection, ConnectionStatus};
+pub use editor::{Carry, Syntax, indent_guides, indent_unit};
+/// Lower-crate error or reason text in the UI language, for a field a view shows directly.
+/// The stored text stays English.
+#[must_use]
+pub fn localized_error(raw: &str) -> String {
+    error_text::localize(raw)
+}
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
@@ -337,8 +348,7 @@ pub use self::pages::PageKind;
 pub use self::palette::PaletteCommand;
 pub use self::palette_sources::JumpFilter;
 pub use self::pane_prefs::{
-    AgentPermission, BRANCH_TEMPLATES, PanePrefs, permission_flags, pre_trust_folder,
-    supports_permission, valid_branch_template,
+    AgentPermission, BRANCH_TEMPLATES, PanePrefs, supports_permission, valid_branch_template,
 };
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
@@ -354,8 +364,7 @@ pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scene
 pub use self::selection::{SelectableLine, TextPos};
 pub use self::settings::{
     ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
-    FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, SearchEngine, WorkflowPrefs,
-    valid_host,
+    FeatureFlag, MAX_REMOTE_HOSTS, RemoteHost, SearchEngine, WorkflowPrefs, valid_host,
 };
 pub use self::settings::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
@@ -364,13 +373,14 @@ pub use self::settings::{
     EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
     LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpCatalogEntry, McpEntry, McpForm,
     McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi,
-    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
-    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
-    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
-    TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme,
-    TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
-    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
-    parse_terminal_scheme, quote_word, search_settings, split_words,
+    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry,
+    SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi,
+    TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT,
+    TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES,
+    TerminalFontFamily, TerminalScheme, TerminalSchemeColors, ThemeFile, ToolProbe,
+    WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml, parse_ghostty_conf,
+    parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme, quote_word,
+    search_settings, split_words,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -398,7 +408,7 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
+pub use self::updates::{UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::workspace_info::is_detached_head;
@@ -408,17 +418,17 @@ pub use self::workspace_search::{
 pub use self::workspaces::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, AgentMark, AgentMarkState,
     BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter,
-    CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTag, EvidenceTone, FieldView,
-    GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab, LinkedItem, MAX_QUICK_COMMANDS,
-    NavOverlay, NewTabAction, NewTabRow, NewTabRowKind, NewTabSubRow, NewWorkspaceView, PortView,
-    QuickAction, QuickCommand, QuickField, QuickManageView, QuickScope, SetupAction,
-    SetupGuideView, SetupMilestone, SetupStepView, SidebarSection, SortBy, SourceTab, TabAction,
-    ViewFilter, WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H,
-    WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H,
-    WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine, WorkspaceLink, WorkspaceListView,
-    WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height, fetch_linked_item,
-    hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference, repo_name_from_url,
-    row_height, row_two_line, set_hidden_kind,
+    CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView, CleanupView, CreateField,
+    EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab,
+    LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
+    NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand, QuickField,
+    QuickManageView, QuickScope, SetupAction, SetupGuideView, SetupMilestone, SetupStepView,
+    SidebarSection, SortBy, SourceTab, TabAction, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
+    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
+    WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height,
+    fetch_linked_item, hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference,
+    repo_name_from_url, row_height, row_two_line, set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
@@ -484,11 +494,6 @@ pub const INBOX_TAB: &str = "__inbox__";
 pub const TASKS_TAB: &str = "__tasks__";
 
 pub const PULL_REQUEST_TAB: &str = "__pull_request__";
-
-/// Model the app starts with until the registry says otherwise.
-const DEFAULT_PROVIDER: &str = "opengateway";
-
-const DEFAULT_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
 /// A smooth scroll from `from` to `to` over `duration` seconds (`transition-all`-like glide).
 #[derive(Clone, Copy, Debug)]
@@ -697,6 +702,8 @@ pub struct State {
     pub(crate) plugin_host: plugin_host::PluginHost,
     pub(crate) automations: lumen_workspace::automations::AutomationStore,
     pub(crate) projects: lumen_workspace::projects::ProjectStore,
+    /// The project whose delete button was pressed once and waits for the second press.
+    pub(crate) project_delete_armed: Option<String>,
     data_dir: PathBuf,
     /// Markdown notes in the workspace `.lumen/notes` folder.
     notes: notes::NotesState,
@@ -966,8 +973,8 @@ impl State {
             picker: PickerKind::None,
             picker_index: 0,
             providers,
-            provider: DEFAULT_PROVIDER.into(),
-            model: DEFAULT_MODEL.into(),
+            provider: String::new(),
+            model: String::new(),
             effort: Effort::High,
             mode: HarnessMode::Build,
             status: StatusMessage::ready(),
@@ -1071,6 +1078,7 @@ impl State {
             plugin_host: plugin_host::PluginHost::new(&data_dir),
             automations: lumen_workspace::automations::AutomationStore::default(),
             projects: lumen_workspace::projects::ProjectStore::default(),
+            project_delete_armed: None,
             data_dir: data_dir.clone(),
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
@@ -1166,6 +1174,8 @@ impl State {
                 .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
         if sample_data {
             self.sample_data = true;
+            self.provider = connections::FIXTURE_PROVIDER.into();
+            self.model = connections::FIXTURE_MODEL.into();
         }
         let (sessions, tokens, cost) = if sample_data {
             seed_sample_data()
@@ -1252,6 +1262,17 @@ impl State {
     pub(crate) fn active_session_mut(&mut self) -> Option<&mut Session> {
         let index = self.active_index();
         self.sessions.get_mut(index)
+    }
+
+    /// A session title as the interface shows it: the placeholder title of an empty session is
+    /// stored in English and reads in the interface language.
+    #[must_use]
+    pub fn display_session_title(title: &str) -> String {
+        if title == NEW_SESSION_TITLE {
+            i18n::tr("shell.tabs.new_session")
+        } else {
+            title.to_owned()
+        }
     }
 
     pub(crate) fn session_title(&self) -> &str {

@@ -174,31 +174,34 @@ impl State {
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
-                    self.notices.push(format!(
-                        "The session store is {} MiB, past the {} MiB Lumen will read, so it was not loaded.",
-                        size >> 20,
-                        MAX_STORE_BYTES >> 20
+                    self.notices.push(crate::i18n::tr_with(
+                        "korean.msg.the_session_store_is_mib_past_the_mib_lu",
+                        &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
                     ));
                 }
                 let aside = quarantine(&self.store.path);
                 let shown = aside.as_deref().map_or_else(
-                    || "(it could not be moved)".to_owned(),
+                    || crate::i18n::tr("korean.msg.it_could_not_be_moved"),
                     |p| p.display().to_string(),
                 );
                 if self.load_log_fallback(true) {
-                    self.status = StatusMessage::info(format!(
-                        "Recovered from append-only log after unreadable store: {shown}"
+                    self.status = StatusMessage::info(crate::i18n::tr_with(
+                        "korean.msg.recovered_from_append_only_log_after_unr",
+                        &[("shown", &shown)],
                     ));
-                    self.notices.push(format!(
-                        "The session store could not be read; your sessions were restored from the recovery log. The unreadable file was set aside as {shown}."
+                    self.notices.push(crate::i18n::tr_with(
+                        "korean.msg.the_session_store_could_not_be_read_your",
+                        &[("shown", &shown)],
                     ));
                     return true;
                 }
-                self.status = StatusMessage::info(format!(
-                    "Recovered from unreadable session store: {shown}"
+                self.status = StatusMessage::info(crate::i18n::tr_with(
+                    "korean.msg.recovered_from_unreadable_session_store",
+                    &[("shown", &shown)],
                 ));
-                self.notices.push(format!(
-                    "The session store could not be read and no recovery log was usable, so Lumen started with an empty one. The unreadable file was kept as {shown}."
+                self.notices.push(crate::i18n::tr_with(
+                    "korean.msg.the_session_store_could_not_be_read_and",
+                    &[("shown", &shown)],
                 ));
                 return false;
             }
@@ -212,10 +215,9 @@ impl State {
             if !backup.exists() {
                 let _ = fs::copy(&self.store.path, &backup);
             }
-            self.status = StatusMessage::info(format!(
-                "Store was written by a newer Lumen (v{}); backup kept at {}",
-                persisted.version,
-                backup.display()
+            self.status = StatusMessage::info(crate::i18n::tr_with(
+                "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
+                &[("version", &persisted.version), ("path", &backup.display())],
             ));
         }
         let loaded = self.apply_persisted(persisted);
@@ -442,7 +444,9 @@ impl State {
                 loaded
             }) {
                 if corrupt {
-                    self.status = StatusMessage::info("Recovered from append-only session log");
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "korean.msg.recovered_from_append_only_session_log",
+                    ));
                 }
                 return true;
             }
@@ -510,13 +514,11 @@ impl State {
                 .unwrap_or_default();
             let mut tabs = TabModel::new(active_id);
             for id in &persisted.open_tabs {
-                if id == SETTINGS_TAB {
-                    tabs.open_special(TabKind::Settings);
-                } else if id == INBOX_TAB {
-                    tabs.open_special(TabKind::Inbox);
-                } else if id == crate::TASKS_TAB {
-                    tabs.open_special(TabKind::Tasks);
-                } else if id == crate::PULL_REQUEST_TAB {
+                // Settings, Inbox and Tasks are destinations now, not tabs.
+                if [SETTINGS_TAB, INBOX_TAB, crate::TASKS_TAB].contains(&id.as_str()) {
+                    continue;
+                }
+                if id == crate::PULL_REQUEST_TAB {
                     tabs.open_special(TabKind::PullRequest);
                 } else {
                     tabs.ensure_session(id);
@@ -554,6 +556,7 @@ impl State {
         // dangling panes, unknown sessions and an impossible focus.
         let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
         self.bench = Workbench::restore(primary, dock, area, &session_ids);
+        self.drop_destination_tabs();
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
             self.approval_mode = mode;
         }

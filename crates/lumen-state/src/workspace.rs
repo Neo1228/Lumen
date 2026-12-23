@@ -178,9 +178,9 @@ impl State {
                     .iter()
                     .map(|path| format!("  {path}")),
             );
-            lines.push(format!(
-                "Switch with /workspace <path> or {}+J.",
-                crate::os::mod_name()
+            lines.push(crate::i18n::tr_with(
+                "korean.msg.switch_with_workspace_path_or_j",
+                &[("a1", &crate::os::mod_name())],
             ));
             self.push_system(lines.join("\n"));
             return;
@@ -269,10 +269,14 @@ fn run_local(cwd: &Path, command: &str) -> Result<String, String> {
                 text.push_str(&stderr);
             }
             if text.trim().is_empty() {
-                text = format!(
-                    "(exit {}, no output)",
-                    code.map(|c| c.to_string())
-                        .unwrap_or_else(|| "timeout".into())
+                text = crate::i18n::tr_with(
+                    "korean.msg.exit_no_output",
+                    &[(
+                        "a1",
+                        &(code
+                            .map(|c| c.to_string())
+                            .unwrap_or_else(|| "timeout".into())),
+                    )],
                 );
             }
             let shown = format!("$ {command}\n\n{}", truncate_output(&text, 8000));
@@ -282,6 +286,9 @@ fn run_local(cwd: &Path, command: &str) -> Result<String, String> {
                 Err(shown)
             }
         }
-        Err(err) => Err(format!("$ {command}\n\nFailed to run: {err}")),
+        Err(err) => Err(crate::i18n::tr_with(
+            "korean.msg.failed_to_run",
+            &[("command", &command), ("err", &err)],
+        )),
     }
 }

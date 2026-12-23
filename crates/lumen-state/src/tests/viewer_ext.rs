@@ -71,7 +71,12 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
 
     // The first request queues the render; the page arrives on a later tick.
     assert!(state.pdf_page_png(1, 144).is_none());
-    wait_for(&mut state, |s| s.pdf_page_png(1, 144).is_some());
+    wait_for(&mut state, |s| {
+        // A failed render is never retried: report its cause instead of waiting out the ceiling.
+        let error = s.viewer_pdf().and_then(|p| p.error);
+        assert_eq!(error, None, "pdf render failed");
+        s.pdf_page_png(1, 144).is_some()
+    });
     assert_eq!(state.viewer_pdf().expect("pdf").renderer, Some("pdftoppm"));
 
     state.pdf_next();

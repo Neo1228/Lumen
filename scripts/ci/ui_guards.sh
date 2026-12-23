@@ -91,6 +91,10 @@ bash "$ROOT/scripts/ci/token_guard.sh" || fail "design-token ratchet (scripts/ci
 
 step "pixel/structure baselines present and well-formed"
 for baseline in tests/pixel-gate-baseline.txt tests/pixel-gate-structure-baseline.txt; do
+  # The pixel baseline is local (machine-specific) and optional; the structure one is committed.
+  if [ "$baseline" = tests/pixel-gate-baseline.txt ] && [ ! -e "$ROOT/$baseline" ]; then
+    continue
+  fi
   if [ ! -s "$ROOT/$baseline" ]; then
     fail "missing or empty baseline: $baseline"
     continue

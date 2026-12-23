@@ -181,6 +181,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         true,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(|s: &mut State| s.refresh_ports()),
                 ),
         );
@@ -283,6 +284,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_open_forward_url(id)),
                 )
                 .child(
@@ -293,6 +295,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_edit_forward(id)),
                 )
                 .child(
@@ -303,6 +306,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         red(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_remove_forward(id)),
                 ),
         );
@@ -406,6 +410,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.open_port(port_number)),
                 )
                 .child(
@@ -419,6 +424,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_copy_address(port_number)),
                 )
                 .child(
@@ -429,6 +435,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         muted(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.ports_open_forward(Some(port_number))),
                 )
                 .child(
@@ -439,6 +446,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         reveal,
                         red(),
                     )
+                    .hover_wash(state)
                     .on_press(move |s: &mut State| s.kill_port(port_number)),
                 ),
         );
@@ -1288,6 +1296,49 @@ fn resources_panel(state: &State, width: f32, height: f32) -> El {
                 ),
         );
     }
+    let usage = state.status_resource_usage();
+    let mb = |kib: u64| format!("{:.1} MB", kib as f64 / 1024.0);
+    for terminal in &usage.terminals {
+        let detail = tr_args(
+            "sidebar_home.resources.usage",
+            &[
+                ("size", Arg::Str(&mb(terminal.rss_kib))),
+                ("n", Arg::Usize(terminal.processes)),
+            ],
+        );
+        let pid = terminal.pid;
+        let stop = tr("sidebar_home.resources.stop");
+        let stop_w = text_width_px(&stop, FS_TINY, true) + 12.0;
+        let key = format!("resources.stop.{pid}");
+        children.push(
+            status_text_row(
+                format!("resources.shell.{pid}"),
+                &terminal.title,
+                &detail,
+                inner - stop_w - 8.0,
+                false,
+            )
+            .size(Size::Fixed(inner), Size::Fixed(ROW_H))
+            .child(
+                El::text(stop.clone(), FS_TINY, red())
+                    .key(key)
+                    .role("button")
+                    .label(stop)
+                    .focusable(true)
+                    .on_press(move |s: &mut State| s.stop_terminal_process(pid))
+                    .size(Size::Fixed(stop_w), Size::Fixed(16.0)),
+            ),
+        );
+    }
+    for (name, kib) in usage.disk.iter().take(5) {
+        children.push(status_text_row(
+            format!("resources.disk.{name}"),
+            name,
+            &mb(*kib),
+            inner,
+            false,
+        ));
+    }
     status_popover(
         "resources.panel",
         &tr("shell.status.resources_title"),
@@ -1329,9 +1380,7 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             &tr_args(
                 "shell.popovers.ssh_detail",
                 &[
-                    ("user", Arg::Str(crate::state::REMOTE_USER)),
-                    ("host", Arg::Str(&host.host)),
-                    ("port", Arg::Str(&host.port.to_string())),
+                    ("target", Arg::Str(&host.ssh_command())),
                     ("status", Arg::Str(&status)),
                 ],
             ),

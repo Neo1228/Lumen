@@ -69,18 +69,6 @@ impl CoordinateScale {
             scale_y: derive(pixel_height, logical_height),
         }
     }
-
-    /// Scale a logical point to physical pixels.
-    #[must_use]
-    pub fn to_physical(&self, x: f64, y: f64) -> (f64, f64) {
-        (x * self.scale_x, y * self.scale_y)
-    }
-
-    /// Scale physical pixels back to logical points.
-    #[must_use]
-    pub fn to_logical(&self, x: f64, y: f64) -> (f64, f64) {
-        (x / self.scale_x, y / self.scale_y)
-    }
 }
 
 /// Parse the `0, 0, 1440, 900` bounds printed by a desktop-bounds probe.
@@ -191,18 +179,6 @@ pub fn reset_command(os: TargetOs, step_id: &str, bundle_id: &str) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn retina_scale_round_trip() {
-        let scale = CoordinateScale::from_sizes(2880, 1800, 1440.0, 900.0);
-        assert_eq!(scale.scale_x, 2.0);
-        assert_eq!(scale.scale_y, 2.0);
-        let (px, py) = scale.to_physical(100.0, 50.0);
-        assert_eq!((px, py), (200.0, 100.0));
-        assert_eq!(scale.to_logical(px, py), (100.0, 50.0));
-        let fallback = CoordinateScale::from_sizes(100, 100, 0.0, 0.0);
-        assert_eq!(fallback, CoordinateScale::default());
-    }
 
     #[test]
     fn onboarding_links_and_reset_commands() {

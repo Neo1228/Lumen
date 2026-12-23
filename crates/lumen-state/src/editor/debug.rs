@@ -2005,7 +2005,9 @@ impl State {
         let configuration = arguments
             .get("configuration")
             .filter(|c| c.is_object())
-            .ok_or("startDebugging without a configuration")?;
+            .ok_or(crate::i18n::tr(
+                "korean.msg.startdebugging_without_a_configuration",
+            ))?;
         let name = configuration["name"]
             .as_str()
             .unwrap_or("child session")
@@ -2147,11 +2149,6 @@ impl State {
             .iter()
             .find(|(at, _)| *at == line)
             .map(|(_, text)| text.clone())
-    }
-
-    /// Every inline value of the open file: zero-based line and its `name = value` text.
-    pub fn editor_inline_values(&self) -> Vec<(usize, String)> {
-        self.tools.debug.inline_values.clone()
     }
 
     /// Recompute the inline local values of the stopped frame in the open file. Values come
@@ -2438,11 +2435,11 @@ impl State {
         if !clients.is_empty() {
             let _ = std::thread::Builder::new()
                 .name("debug-shutdown".into())
-                .spawn(move || {
+                .spawn(crate::i18n::inherit(move || {
                     for mut client in clients {
                         client.shutdown();
                     }
-                });
+                }));
         }
         let dbg = &mut self.tools.debug;
         dbg.parked.clear();
@@ -2462,7 +2459,7 @@ impl State {
             client.disconnect(terminate);
             let _ = std::thread::Builder::new()
                 .name("debug-shutdown".into())
-                .spawn(move || client.shutdown());
+                .spawn(crate::i18n::inherit(move || client.shutdown()));
             if !message.is_empty() {
                 self.status = StatusMessage::info(message.to_owned());
             }
@@ -2855,7 +2852,10 @@ impl State {
                         .as_i64()
                         .map(|c| format!(" (exit {c})"))
                         .unwrap_or_default();
-                    dbg.log(format!("program ended{code}"));
+                    dbg.log(crate::i18n::tr_with(
+                        "korean.msg.program_ended",
+                        &[("code", &code)],
+                    ));
                     if name == "terminated" {
                         end = true;
                     }

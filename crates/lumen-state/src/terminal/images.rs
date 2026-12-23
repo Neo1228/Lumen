@@ -38,15 +38,16 @@ pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf
         return Err("empty image".into());
     }
     if bytes.len() > MAX_PASTED_IMAGE_BYTES {
-        return Err("image too large".into());
+        return Err(crate::i18n::tr("korean.msg.image_too_large"));
     }
     let decoded = decode_image(bytes)
         .map_err(|err| err.to_string())?
-        .ok_or_else(|| "unsupported image format".to_owned())?;
+        .ok_or_else(|| crate::i18n::tr("korean.msg.unsupported_image_format"))?;
     let png = encode_png(decoded.width, decoded.height, &decoded.rgba)
-        .ok_or_else(|| "could not encode the image".to_owned())?;
+        .ok_or_else(|| crate::i18n::tr("korean.msg.could_not_encode_the_image"))?;
     let dir = pasted_images_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|err| format!("pasted images folder: {err}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|err| crate::i18n::tr_with("korean.msg.pasted_images_folder", &[("err", &err)]))?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
@@ -67,16 +68,26 @@ pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf
             Ok(mut file) => {
                 if let Err(err) = file.write_all(&png) {
                     let _ = fs::remove_file(&path);
-                    return Err(format!("write pasted image: {err}"));
+                    return Err(crate::i18n::tr_with(
+                        "korean.msg.write_pasted_image",
+                        &[("err", &err)],
+                    ));
                 }
                 let _ = gc_pasted_images(&dir, MAX_PASTED_BYTES);
                 return Ok(path);
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(format!("create pasted image: {err}")),
+            Err(err) => {
+                return Err(crate::i18n::tr_with(
+                    "korean.msg.create_pasted_image",
+                    &[("err", &err)],
+                ));
+            }
         }
     }
-    Err("could not allocate a pasted image name".into())
+    Err(crate::i18n::tr(
+        "korean.msg.could_not_allocate_a_pasted_image_name",
+    ))
 }
 
 /// Remove the oldest files in `dir` until its total size is at most `max_bytes`.

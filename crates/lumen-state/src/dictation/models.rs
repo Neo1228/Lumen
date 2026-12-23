@@ -95,11 +95,6 @@ impl State {
         model_spec(index).map(|spec| self.voice_models_dir().join(spec.file))
     }
 
-    /// Whether the models list shows `index` (the pane skips models this build cannot run).
-    pub fn voice_model_offered(index: u8) -> bool {
-        model_spec(index).is_some()
-    }
-
     /// Whether model `index` is fully downloaded.
     pub fn voice_model_installed(&self, index: u8) -> bool {
         let (Some(spec), Some(path)) = (model_spec(index), self.voice_model_path(index)) else {

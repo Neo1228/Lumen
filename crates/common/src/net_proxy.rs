@@ -193,15 +193,6 @@ pub fn configure(url: &str, bypass: &str) -> Result<(), ProxyUrlError> {
     result
 }
 
-/// Whether a proxy from the settings is active (the environment does not count).
-#[must_use]
-pub fn is_configured() -> bool {
-    CONFIG
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .is_some()
-}
-
 fn build(configured: &Configured) -> Option<Proxy> {
     let parsed = &configured.parsed;
     let mut builder = Proxy::builder(parsed.protocol).host(&parsed.host);
@@ -384,12 +375,10 @@ mod tests {
     fn configure_sets_and_clears() {
         let _turn = serial();
         assert!(configure("http://proxy.local:3128", "").is_ok());
-        assert!(is_configured());
         assert_eq!(
             configure("gopher://x", ""),
             Err(ProxyUrlError::UnsupportedProtocol)
         );
-        assert!(!is_configured());
         assert!(configure("", "").is_ok());
         assert!(current().is_none());
     }

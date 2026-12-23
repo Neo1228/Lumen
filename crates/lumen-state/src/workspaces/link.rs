@@ -64,7 +64,9 @@ fn digits(value: &str) -> Option<u64> {
 pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err("Enter an issue or pull request number or URL".to_owned());
+        return Err(crate::i18n::tr(
+            "korean.msg.enter_an_issue_or_pull_request_number_or",
+        ));
     }
     if raw.contains("://") {
         let path = raw
@@ -91,7 +93,9 @@ pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
                 });
             }
         }
-        return Err("The URL does not name an issue or pull request".to_owned());
+        return Err(crate::i18n::tr(
+            "korean.msg.the_url_does_not_name_an_issue_or_pull_r",
+        ));
     }
     if let Some(number) = raw.strip_prefix('!').and_then(digits) {
         return Ok(LinkQuery {
@@ -123,7 +127,9 @@ pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
             kind: None,
         });
     }
-    Err("Use an issue or pull request number (#42), a URL, or owner/repo#42".to_owned())
+    Err(crate::i18n::tr(
+        "korean.msg.use_an_issue_or_pull_request_number_42_a",
+    ))
 }
 
 fn text_field(value: &Value, key: &str) -> String {
@@ -211,12 +217,14 @@ fn parse_issue_json(
     gitlab: bool,
 ) -> Result<LinkedItem, String> {
     if !value.is_object() {
-        return Err("the forge returned no issue JSON".to_owned());
+        return Err(crate::i18n::tr(
+            "korean.msg.the_forge_returned_no_issue_json",
+        ));
     }
     let number = number_field(value, "number")
         .or_else(|| number_field(value, "iid"))
         .or(fallback_number)
-        .ok_or_else(|| "the issue JSON has no number".to_owned())?;
+        .ok_or_else(|| crate::i18n::tr("korean.msg.the_issue_json_has_no_number"))?;
     let title = text_field(value, "title");
     let url = {
         let web = text_field(value, "url");
@@ -305,8 +313,12 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
     match captured.outcome {
         WaitOutcome::Exited(status) if status.success() => {
             let text = String::from_utf8_lossy(&captured.stdout);
-            serde_json::from_str::<Value>(text.trim())
-                .map_err(|err| format!("invalid {program} JSON: {err}"))
+            serde_json::from_str::<Value>(text.trim()).map_err(|err| {
+                crate::i18n::tr_with(
+                    "korean.msg.invalid_json",
+                    &[("program", &program), ("err", &err)],
+                )
+            })
         }
         WaitOutcome::Exited(status) => {
             let err = String::from_utf8_lossy(&captured.stderr);
@@ -314,18 +326,24 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
                 .lines()
                 .map(str::trim)
                 .find(|line| !line.is_empty())
-                .unwrap_or("the forge CLI failed");
+                .map_or_else(
+                    || crate::i18n::tr_source("the forge CLI failed"),
+                    str::to_owned,
+                );
             Err(format!(
                 "{program} exited {}: {}",
                 status.code().unwrap_or(-1),
                 first
             ))
         }
-        WaitOutcome::TimedOut => Err(format!(
-            "{program} timed out after {}s",
-            LOOKUP_TIMEOUT.as_secs()
+        WaitOutcome::TimedOut => Err(crate::i18n::tr_with(
+            "korean.msg.timed_out_after_s",
+            &[("program", &program), ("a1", &LOOKUP_TIMEOUT.as_secs())],
         )),
-        WaitOutcome::Failed(err) => Err(format!("could not wait for {program}: {err}")),
+        WaitOutcome::Failed(err) => Err(crate::i18n::tr_with(
+            "korean.msg.could_not_wait_for",
+            &[("program", &program), ("err", &err)],
+        )),
     }
 }
 
@@ -358,11 +376,13 @@ fn github_issue(program: &str, query: &LinkQuery, root: &Path) -> Result<Value, 
 }
 
 fn project_endpoint(root: &Path, suffix: &str) -> Result<String, String> {
-    let remote =
-        detect_remote(root).ok_or_else(|| "No remote to identify the forge project".to_owned())?;
+    let remote = detect_remote(root)
+        .ok_or_else(|| crate::i18n::tr("korean.msg.no_remote_to_identify_the_forge_project"))?;
     let project = remote.project_path();
     if project.is_empty() {
-        return Err("The remote does not name a forge project".to_owned());
+        return Err(crate::i18n::tr(
+            "korean.msg.the_remote_does_not_name_a_forge_project",
+        ));
     }
     let encoded = project.replace('/', "%2F");
     Ok(format!("projects/{encoded}/{suffix}"))
@@ -376,7 +396,7 @@ fn gitlab_item(
 ) -> Result<Value, String> {
     let number = query
         .number
-        .ok_or_else(|| "Enter a GitLab merge request or issue number".to_owned())?;
+        .ok_or_else(|| crate::i18n::tr("korean.msg.enter_a_gitlab_merge_request_or_issue_nu"))?;
     let suffix = match kind {
         LinkKind::PullRequest => format!("merge_requests/{number}"),
         LinkKind::Issue => format!("issues/{number}"),
@@ -410,13 +430,15 @@ pub(crate) fn fetch_with_program(
         match parsed.and_then(|value| parse_pr_json(&value, query.number, gitlab)) {
             Ok(item) if query.number.is_none_or(|number| item.number == number) => return Ok(item),
             Ok(item) => {
-                last_error = format!(
-                    "the forge returned #{} for a lookup of #{}",
-                    item.number,
-                    query.number.unwrap_or(item.number)
+                last_error = crate::i18n::tr_with(
+                    "korean.msg.the_forge_returned_for_a_lookup_of",
+                    &[
+                        ("a1", &item.number),
+                        ("a2", &(query.number.unwrap_or(item.number))),
+                    ],
                 );
             }
-            Err(err) => last_error = err,
+            Err(err) => last_error = crate::error_text::localize(&err),
         }
     }
     if wants_issue {
@@ -429,16 +451,18 @@ pub(crate) fn fetch_with_program(
             Ok(item) if query.number.is_none_or(|number| item.number == number) => return Ok(item),
             Ok(item) => {
                 if last_error.is_empty() {
-                    last_error = format!(
-                        "the forge returned #{} for a lookup of #{}",
-                        item.number,
-                        query.number.unwrap_or(item.number)
+                    last_error = crate::i18n::tr_with(
+                        "korean.msg.the_forge_returned_for_a_lookup_of",
+                        &[
+                            ("a1", &item.number),
+                            ("a2", &(query.number.unwrap_or(item.number))),
+                        ],
                     );
                 }
             }
             Err(err) => {
                 if last_error.is_empty() {
-                    last_error = err;
+                    last_error = crate::error_text::localize(&err);
                 }
             }
         }
@@ -461,9 +485,9 @@ pub(crate) fn fetch_link(root: &Path, raw: &str) -> Result<LinkedItem, String> {
         ForgeKind::GitHub => "gh",
         ForgeKind::GitLab => "glab",
         other => {
-            return Err(format!(
-                "{} remotes cannot be linked yet; use a GitHub or GitLab repository",
-                other.label()
+            return Err(crate::i18n::tr_with(
+                "korean.msg.remotes_cannot_be_linked_yet_use_a_githu",
+                &[("a1", &other.label())],
             ));
         }
     };
@@ -525,10 +549,14 @@ impl LinkedItem {
     pub fn prompt_text(&self) -> String {
         let title = str_value(self.title.trim());
         let mut out = match self.kind {
-            LinkKind::Issue => format!("Resolve issue #{}: {title}", self.number),
-            LinkKind::PullRequest => {
-                format!("Review pull request #{}: {title}", self.number)
-            }
+            LinkKind::Issue => crate::i18n::tr_with(
+                "korean.msg.resolve_issue",
+                &[("number", &self.number), ("title", &title)],
+            ),
+            LinkKind::PullRequest => crate::i18n::tr_with(
+                "korean.msg.review_pull_request",
+                &[("number", &self.number), ("title", &title)],
+            ),
         };
         if !self.url.is_empty() {
             out.push('\n');
@@ -554,19 +582,22 @@ impl State {
         }
         let raw = self.nav.create.link.text().trim().to_owned();
         if raw.is_empty() {
-            self.nav.create.link_error =
-                Some("Enter an issue or pull request number or URL".to_owned());
+            self.nav.create.link_error = Some(crate::i18n::tr(
+                "korean.msg.enter_an_issue_or_pull_request_number_or",
+            ));
             return;
         }
         // Reject a malformed selector before spawning a worker.
         if let Err(err) = parse_selector(&raw) {
-            self.nav.create.link_error = Some(err);
+            self.nav.create.link_error = Some(crate::error_text::localize(&err));
             return;
         }
         self.nav.create.link_error = None;
         self.nav.create.linked = None;
         self.nav.create.branch = None;
-        self.nav.create.link_job = Some(Job::spawn(move || fetch_link(&root, &raw)));
+        self.nav.create.link_job = Some(Job::spawn(crate::i18n::inherit(move || {
+            fetch_link(&root, &raw)
+        })));
     }
 
     /// Apply a linked forge item to the open dialog: name, branch, base and prompt.

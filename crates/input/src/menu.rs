@@ -71,12 +71,6 @@ impl MenuRole {
         ];
         ALL.into_iter().find(|role| role.id() == id)
     }
-
-    /// Roles the host builds from the system's own item (fixed shortcut, no app event).
-    #[must_use]
-    pub const fn is_system_item(self) -> bool {
-        matches!(self, Self::Hide | Self::HideOthers | Self::ShowAll)
-    }
 }
 
 /// One row of a native menu.
@@ -155,17 +149,6 @@ impl NativeMenuItem {
             Self::Separator => Self::Separator,
         }
     }
-
-    /// Every action id below this row (including itself).
-    fn collect_action_ids<'a>(&'a self, out: &mut Vec<&'a str>) {
-        match self {
-            Self::Action { id, .. } => out.push(id),
-            Self::Submenu { items, .. } => {
-                items.iter().for_each(|item| item.collect_action_ids(out))
-            }
-            Self::Role { .. } | Self::Separator => {}
-        }
-    }
 }
 
 /// How the host treats a top-level menu.
@@ -205,18 +188,6 @@ impl NativeMenuBar {
                 .iter()
                 .zip(&other.menus)
                 .all(|(a, b)| a.same_shape(b))
-    }
-
-    /// Every action id in the bar, in order.
-    #[must_use]
-    pub fn action_ids(&self) -> Vec<&str> {
-        let mut ids = Vec::new();
-        for menu in &self.menus {
-            for item in &menu.items {
-                item.collect_action_ids(&mut ids);
-            }
-        }
-        ids
     }
 
     /// The bar without any accelerator.
@@ -332,7 +303,6 @@ mod tests {
         };
         assert!(sub(2).same_shape(&sub(2)));
         assert!(!sub(2).same_shape(&sub(3)));
-        assert_eq!(sub(3).action_ids(), vec!["r0", "r1", "r2"]);
     }
 
     #[test]

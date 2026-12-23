@@ -93,8 +93,10 @@ mod a11y_i18n;
 mod automation_dash;
 mod chat_agents;
 mod editor_files;
+mod errors;
 mod fixup;
 mod git;
+mod korean;
 mod motion;
 mod nav_flows;
 mod pixel;
@@ -102,6 +104,7 @@ mod platform_cli;
 mod settings_a;
 mod settings_b;
 mod sidebar_home;
+mod state_fix;
 mod terminal_browser;
 mod visual_fix;
 
@@ -123,6 +126,9 @@ pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
     ("AutomationDash", automation_dash::MESSAGES),
     ("NavAndFlows", nav_flows::MESSAGES),
     ("VisualFix", visual_fix::MESSAGES),
+    ("Korean", korean::MESSAGES),
+    ("ErrorL10n", errors::MESSAGES),
+    ("StateFix", state_fix::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.

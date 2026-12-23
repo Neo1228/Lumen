@@ -4,7 +4,9 @@ use super::fit_path::text_width;
 use super::source_control::{BRANCH_H, glyph_button};
 use super::source_control_field::scm_filter_field_labeled;
 use super::source_control_icons as glyphs;
-use super::source_control_widgets::{PillTone, divider, pill, pill_w, section_label, windowed};
+use super::source_control_widgets::{
+    PILL_H, PillTone, divider, pill, pill_w, section_label, windowed,
+};
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{BranchEdit, BranchInfo, HistoryLoad, ScmField, StashEntry};
@@ -131,7 +133,7 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
     let buttons_w = pill_w(&apply) + pill_w(&pop) + pill_w(&drop_label) + 8.0;
     let meta_w = (inner - buttons_w - 8.0).max(40.0);
     let line2 = row()
-        .size(Size::Fixed(inner), Size::Fixed(22.0))
+        .size(Size::Fixed(inner), Size::Fixed(PILL_H))
         .gap(4.0)
         .align(Align::Center)
         .child(

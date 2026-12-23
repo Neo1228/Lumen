@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use lumen_orchestration::Orchestrator;
-use lumen_orchestration::model::{AgentConfig, GateSpec, OrchestrationConfig, TaskSpec, TaskState};
+use lumen_orchestration::model::{
+    AgentConfig, GateSpec, MessageKind, OrchestrationConfig, TaskSpec, TaskState,
+};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -232,4 +234,54 @@ fn each_task_runs_in_its_own_git_worktree() {
     }
     assert_ne!(paths[0], paths[1], "tasks share a worktree");
     let _ = Duration::from_secs(0);
+}
+
+#[test]
+fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
+    let dir = TempDir::new("mail");
+    let log = dir.0.join("agent.log");
+    let gate = dir.0.join("release");
+    let worker = script(
+        &dir.0,
+        "fake-worker",
+        &format!(
+            "printf 'RUN\\n%s\\n' \"$LUMEN_PROMPT\" >> \"{}\"\nwhile [ ! -f \"{}\" ]; do sleep 0.05; done\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'",
+            log.display(),
+            gate.display()
+        ),
+    );
+    let mut orch = Orchestrator::open(&dir.0);
+    orch.save_config(config(&worker)).expect("config");
+    let run = orch
+        .start_with_specs("goal", None, None, vec![spec("first", &[])], dir.0.clone())
+        .expect("run");
+    let run_id = run.meta.id.clone();
+    let send = |orch: &mut Orchestrator, body: &str| {
+        orch.send(
+            &run_id,
+            "coordinator",
+            "first",
+            MessageKind::Status,
+            "note",
+            body,
+            None,
+        )
+        .expect("send");
+    };
+    send(&mut orch, "before-start");
+    orch.tick(&run_id).expect("dispatch");
+    send(&mut orch, "while-running");
+    let refused = orch
+        .mark_done(&run_id, "first", true, None)
+        .expect_err("unread mail blocks done");
+    assert!(refused.contains("while-running"), "{refused}");
+    send(&mut orch, "after-done-attempt");
+    std::fs::write(&gate, "").expect("release");
+    let done = orch.drive(&run_id, 15, 20, false).expect("drive");
+    assert_eq!(done.tasks[0].state, TaskState::Passed);
+    let prompts = std::fs::read_to_string(&log).expect("log");
+    let runs: Vec<&str> = prompts.split("RUN\n").skip(1).collect();
+    assert_eq!(runs.len(), 2, "{prompts}");
+    assert!(runs[0].contains("before-start"), "{prompts}");
+    assert!(runs[1].contains("after-done-attempt"), "{prompts}");
 }

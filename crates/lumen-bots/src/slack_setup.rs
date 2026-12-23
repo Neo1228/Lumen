@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 
 use crate::connector::net::Http;
 use crate::connector::{ConnectorError, validate_endpoint};
-use crate::model::NAME_MAX;
 
 /// Slack's display-name and description limits.
 const DISPLAY_NAME_MAX: usize = 35;
@@ -183,12 +182,6 @@ pub fn create_app(
 
 fn describe_connector_error(err: ConnectorError) -> String {
     err.message
-}
-
-/// The bot name max is shared with the model; expose a manifest-safe name helper.
-#[must_use]
-pub fn suggested_display_name(name: &str) -> String {
-    clip(name, NAME_MAX.min(DISPLAY_NAME_MAX))
 }
 
 #[cfg(test)]

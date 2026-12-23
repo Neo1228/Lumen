@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
 
@@ -28,11 +28,6 @@ impl PdfTool {
             Self::Mutool => "mutool",
             Self::QuickLook => "qlmanage",
         }
-    }
-
-    /// Whether this tool can render pages other than the first.
-    pub const fn multi_page(self) -> bool {
-        !matches!(self, Self::QuickLook)
     }
 }
 
@@ -294,13 +289,24 @@ pub fn render_plan(
 
 /// Run a plan and return the PNG bytes; the temporary output file is removed.
 pub fn run_plan(plan: &RenderPlan) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(&plan.program)
+    let mut command = Command::new(&plan.program);
+    command
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| format!("cannot start renderer: {err}"))?;
+        .stderr(Stdio::null());
+    // A renderer that was just installed can still be open for writing in another process.
+    let mut spawned = command.spawn();
+    for _ in 0..20 {
+        match &spawned {
+            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(Duration::from_millis(10));
+                spawned = command.spawn();
+            }
+            _ => break,
+        }
+    }
+    let mut child = spawned.map_err(|err| format!("cannot start renderer: {err}"))?;
     match wait_bounded(&mut child, Duration::from_secs(15)) {
         WaitOutcome::Exited(status) if !status.success() => {
             let _ = fs::remove_file(&plan.output);
@@ -407,13 +413,6 @@ impl PdfPageCache {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
-}
-
-/// A minimal valid PDF used by callers that need an empty document in tests.
-#[must_use]
-pub fn now_unix_or_zero(time: Option<SystemTime>) -> u64 {
-    time.and_then(|value| value.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 #[cfg(test)]

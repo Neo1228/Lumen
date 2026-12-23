@@ -43,10 +43,9 @@ pub use lumen_ui::{
     type_,
 };
 pub use lumen_ui::{
-    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, EnterRange,
-    FLASH_STOPS, Flash, FlashStop, SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SKELETON_PERIOD,
-    SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, SWEEP_LAYERS, Shimmer, Transition, loop_phase,
-    transitions,
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, EnterRange, Flash,
+    FlashStop, SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH,
+    SPINNER_PERIOD, SPINNER_STEPS, SWEEP_LAYERS, Shimmer, Transition, loop_phase, transitions,
 };
 pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
 // `RoundedClip` appears in the public fields of the scene primitives.
@@ -71,7 +70,7 @@ pub mod render {
         MeasureStats, RenderError, Renderer, Result, Snapshot, TextMeasureCache, TextureStats,
         WindowShape, cap_center, decode_png, ellipsize_to_width, measure_stats, measure_text,
         measure_text_in_family, measure_text_weight, render_headless, render_headless_shaped,
-        reset_measure_stats, set_ui_locale, write_png,
+        reset_measure_stats, set_system_ui_font, set_ui_locale, write_png,
     };
 }
 

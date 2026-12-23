@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
 use crate::runtime::Orchestrator;
-use crate::store::{ApiEndpoint, Store, secure_token, summarize};
+use crate::store::{ApiEndpoint, Store, secure_token};
 
 const MAX_REQUEST_BYTES: usize = 512 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -644,11 +644,6 @@ fn write_response(stream: &mut TcpStream, response: Response) -> Result<(), Stri
         .and_then(|()| stream.write_all(body.as_bytes()))
         .and_then(|()| stream.flush())
         .map_err(|err| format!("write failed: {err}"))
-}
-
-/// Configured summary helper used by CLI and server.
-pub fn summarize_run(run: &crate::model::Run) -> crate::store::RunSummary {
-    summarize(run)
 }
 
 /// Default config loaded from a data directory.

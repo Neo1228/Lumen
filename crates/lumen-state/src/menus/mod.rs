@@ -48,6 +48,13 @@ pub enum MenuAction {
     ToggleUsagePanel,
     /// Turn the title-bar app name off.
     HideTitlebarAppName,
+    /// Dashboard "Move to…" menu: put the card of the workspace at `path` into `lane`.
+    MoveDashboardCard {
+        path: String,
+        lane: crate::dashboard::DashboardLane,
+    },
+    /// Back to the lane the live agent state derives.
+    ResetDashboardCard(String),
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -150,6 +157,10 @@ pub enum MenuAction {
     RemoveWorkspace(String),
     /// Delete the worktree and every worktree nested below it, children first.
     RemoveWorkspaceNested(String),
+    /// Batch actions on the multi-selected workspaces.
+    SetSelectionStatus(String),
+    RemoveSelection,
+    ClearSelection,
     /// Nest the worktree at `path` under `parent`, or clear its parent with `None`.
     SetWorkspaceParent {
         path: String,
@@ -234,6 +245,7 @@ pub enum EditorMenuAction {
     Format,
     Find,
     GoToDefinition,
+    CopyRemoteUrl,
     CommandPalette,
 }
 
@@ -300,6 +312,7 @@ impl State {
             EditorMenuAction::Format => self.format_editor_buffer(),
             EditorMenuAction::Find => self.open_editor_bar(crate::editor::BarKind::Find),
             EditorMenuAction::GoToDefinition => self.lsp_definition(),
+            EditorMenuAction::CopyRemoteUrl => self.copy_remote_line_url(),
             EditorMenuAction::CommandPalette => self.set_picker(crate::types::PickerKind::Commands),
         }
     }
@@ -376,6 +389,12 @@ impl State {
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
+            MenuAction::MoveDashboardCard { path, lane } => {
+                self.dashboard_move_to(&path, lane);
+            }
+            MenuAction::ResetDashboardCard(path) => {
+                self.dashboard_reset_card(&path);
+            }
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::OpenHelp => self.show_help(),
             MenuAction::ShowTourAgain => self.show_tour_again(),
@@ -554,6 +573,9 @@ impl State {
             MenuAction::RemoveWorkspaceNested(path) => {
                 self.open_confirm_delete_workspace_nested(&path);
             }
+            MenuAction::SetSelectionStatus(status) => self.set_selection_status(&status),
+            MenuAction::RemoveSelection => self.remove_selected_workspaces(),
+            MenuAction::ClearSelection => self.clear_workspace_selection(),
             MenuAction::SetWorkspaceParent { path, parent } => {
                 self.set_workspace_parent(&path, parent.as_deref());
             }

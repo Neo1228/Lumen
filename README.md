@@ -104,7 +104,7 @@ cd lumen
 cargo run -p lumen
 ```
 
-On first launch Lumen creates its data directory and opens onboarding: welcome, provider check, approval policy, and workspace folder. See [First run and onboarding](docs/getting-started/first-run.md) for the full flow.
+On first launch Lumen creates its data directory and opens onboarding: provider check, project folder, and approval policy. See [First run and onboarding](docs/getting-started/first-run.md) for the full flow.
 
 ### Provider setup
 
@@ -168,7 +168,7 @@ The workspace has 27 members with strictly downward dependencies.
 cargo test --workspace
 scripts/check.sh --quick          # fmt + clippy -D warnings
 scripts/check.sh                  # fmt, clippy, nextest, doctest, machete, deny
-scripts/regression_gate.sh check  # pixel gate: all 344 scenes vs tests/pixel-gate-baseline.txt
+scripts/regression_gate.sh check  # local pixel gate (record your own baseline first; not committed)
 scripts/screenshots.sh            # 2x documentation screenshots into docs/screenshots
 scripts/capture.sh                # 2x QA captures
 scripts/check_docs.sh             # links, forbidden names, crate READMEs

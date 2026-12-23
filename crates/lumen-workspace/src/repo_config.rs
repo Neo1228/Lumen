@@ -5,6 +5,7 @@
 //! the user trusts that exact file: the grant is kept in the data directory, keyed by the
 //! canonical repository root and bound to the SHA-256 of the bytes the user reviewed.
 
+use crate::hooks;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -52,6 +53,9 @@ pub struct RepoSettings {
     pub setup_script: String,
     #[serde(default = "default_timeout_seconds")]
     pub setup_timeout_seconds: u32,
+    /// Shell command run inside a worktree before it is removed; a failure keeps
+    /// the worktree. Shares the setup timeout.
+    pub archive_script: String,
     /// Globs of repository files copied into each new worktree.
     pub include_globs: Vec<String>,
     /// Named sparse-checkout path selections offered when creating a worktree.
@@ -64,6 +68,7 @@ impl Default for RepoSettings {
             default_base: String::new(),
             setup_script: String::new(),
             setup_timeout_seconds: DEFAULT_SETUP_TIMEOUT_SECS,
+            archive_script: String::new(),
             include_globs: Vec::new(),
             sparse_presets: Vec::new(),
         }
@@ -92,6 +97,12 @@ impl RepoSettings {
             .collect();
         self.setup_script = self
             .setup_script
+            .trim()
+            .chars()
+            .take(MAX_SCRIPT_CHARS)
+            .collect();
+        self.archive_script = self
+            .archive_script
             .trim()
             .chars()
             .take(MAX_SCRIPT_CHARS)
@@ -155,6 +166,11 @@ pub fn validate(settings: &RepoSettings) -> Result<(), String> {
     if settings.setup_script.chars().count() > MAX_SCRIPT_CHARS {
         return Err(format!(
             "setup script is longer than {MAX_SCRIPT_CHARS} characters"
+        ));
+    }
+    if settings.archive_script.chars().count() > MAX_SCRIPT_CHARS {
+        return Err(format!(
+            "archive script is longer than {MAX_SCRIPT_CHARS} characters"
         ));
     }
     if settings.setup_timeout_seconds == 0
@@ -508,6 +524,49 @@ pub fn load_trusted(data_dir: &Path, root: &Path) -> Option<RepoSettings> {
         })
 }
 
+/// Run the trusted archive script of `root` inside `worktree` before it is removed.
+/// Nothing runs when there is no trusted script or the worktree is already gone.
+///
+/// # Errors
+///
+/// Returns the failing command with its last output line.
+pub fn run_archive(data_dir: &Path, root: &Path, worktree: &Path) -> Result<(), String> {
+    let Some(settings) = load_trusted(data_dir, root) else {
+        return Ok(());
+    };
+    if settings.archive_script.is_empty() || !worktree.is_dir() {
+        return Ok(());
+    }
+    let payload = serde_json::json!({
+        "event": hooks::ARCHIVE_EVENT,
+        "workspace": worktree.to_string_lossy(),
+        "repository": root.to_string_lossy(),
+    })
+    .to_string();
+    let outcome = hooks::run_shell_streaming(
+        worktree,
+        &settings.archive_script,
+        hooks::ARCHIVE_EVENT,
+        &payload,
+        settings.setup_timeout(),
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_, _| {},
+    );
+    if outcome.ok {
+        return Ok(());
+    }
+    let said = outcome
+        .stderr
+        .lines()
+        .chain(outcome.stdout.lines())
+        .rfind(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    Err(format!("archive script failed: {} {said}", outcome.command)
+        .trim_end()
+        .to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,6 +592,7 @@ mod tests {
                 name: "docs".into(),
                 paths: vec!["docs".into()],
             }],
+            archive_script: "  ./stop.sh ".into(),
         };
         settings.normalize();
         assert_eq!(
@@ -679,5 +739,24 @@ mod tests {
         assert!(trust(&data, &pending).is_err());
         assert_eq!(load_trusted(&data, &root), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn archive_script_runs_only_when_trusted_and_reports_failure() {
+        let dir = TestDir::new("repo-archive");
+        let data = dir.join("data");
+        let root = root(&dir);
+        let settings = RepoSettings {
+            archive_script: "touch archived; echo nope >&2; exit 3".into(),
+            ..RepoSettings::default()
+        };
+        assert_eq!(save(&root, &settings), Ok(()));
+        assert_eq!(run_archive(&data, &root, &root), Ok(()));
+        assert!(!root.join("archived").exists());
+        let pending = pending_trust(&data, &root).expect("settings offered for review");
+        assert_eq!(trust(&data, &pending), Ok(()));
+        let failed = run_archive(&data, &root, &root).expect_err("the script fails");
+        assert!(failed.ends_with("nope"), "{failed}");
+        assert!(root.join("archived").exists());
     }
 }

@@ -468,11 +468,21 @@ pub(super) fn audit_runtime(
         if let Some(clip) = text.clip {
             let visible = intersection(text.rect, clip);
             let visible_w = visible.map_or(0.0, |r| r.w);
+            // A line inside a sideways scroller is read by scrolling, not cut off, as long as
+            // the scroll range reaches its end.
+            let scrollable = scene.scrolls.iter().any(|region| {
+                region.overflows()
+                    && region.layer == text.layer
+                    && inside(clip, region.visible(), 0.5)
+                    && text.rect.x + shaped_w
+                        <= region.port.x - region.offset_x + region.content_width + 1.0
+            });
             if !text.wrap
                 && clip.w + 1.0 < text.rect.w
                 && visible_w > 0.5
                 && shaped_w > visible_w + 1.0
                 && !text.ellipsis
+                && !scrollable
             {
                 push(
                     "text-clipped",
@@ -617,6 +627,16 @@ pub(super) fn audit_runtime(
         }
         let pressable_button = hit.role.as_deref() == Some("button") || hit.press;
         if !pressable_button || (hit.rect.w >= 23.5 && hit.rect.h >= 23.5) {
+            continue;
+        }
+        // A full-size control scrolled half under the bottom of its viewport is not small.
+        let scrolled_out = hit.clip.is_some_and(|clip| {
+            hit.shape.w >= 23.5
+                && hit.shape.h >= 23.5
+                && hit.rect.h < hit.shape.h
+                && (hit.rect.y + hit.rect.h - (clip.y + clip.h)).abs() < 0.5
+        });
+        if scrolled_out {
             continue;
         }
         at.set(hit.rect);

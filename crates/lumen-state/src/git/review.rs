@@ -45,9 +45,9 @@ impl State {
                 }
             };
             if !s.task_workspace_is_current() {
-                s.push_system(
-                    "Git diff finished after the workspace changed · run /git diff again there",
-                );
+                s.push_system(crate::i18n::tr(
+                    "korean.msg.git_diff_finished_after_the_workspace_ch",
+                ));
                 return;
             }
             s.show_git_diff(&output, staged);
@@ -56,7 +56,7 @@ impl State {
 
     pub(super) fn show_git_diff(&mut self, output: &str, staged: bool) {
         if output.trim().is_empty() {
-            self.push_system("No diff to show");
+            self.push_system(crate::i18n::tr("korean.msg.no_diff_to_show"));
             return;
         }
         let path = if staged {
@@ -104,19 +104,28 @@ impl State {
     pub(crate) fn handle_review_note(&mut self, rest: &str) {
         let note = rest.trim();
         if note.is_empty() {
-            self.push_system("Usage: /note <text> (select a line in the viewer first)");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.usage_note_text_select_a_line_in_the_vie",
+            ));
             return;
         }
         if self.busy() {
-            self.push_system("Stop the active turn before sending a review note");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.stop_the_active_turn_before_sending_a_re",
+            ));
             return;
         }
         let Some(viewer) = self.viewer.as_ref() else {
-            self.push_system("Open a file or diff and select a line to use /note <text>");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.open_a_file_or_diff_and_select_a_line_to",
+            ));
             return;
         };
         let line = viewer.selected_line.unwrap_or(0) + 1;
-        let message = format!("Review note on {}:{}: {note}", viewer.path, line);
+        let message = crate::i18n::tr_with(
+            "korean.msg.review_note_on",
+            &[("a1", &viewer.path), ("line", &line), ("note", &note)],
+        );
         if self.sessions.is_empty() {
             self.new_session();
         }

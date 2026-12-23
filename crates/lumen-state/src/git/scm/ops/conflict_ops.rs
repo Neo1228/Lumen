@@ -108,7 +108,12 @@ fn append_gitignore(root: &std::path::Path, line: &str) -> Result<bool, String> 
     let existing = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("cannot read .gitignore: {err}")),
+        Err(err) => {
+            return Err(crate::i18n::tr_with(
+                "korean.msg.cannot_read_gitignore",
+                &[("err", &err)],
+            ));
+        }
     };
     let norm = |text: &str| text.trim().trim_matches('/').to_owned();
     let wanted = norm(line);
@@ -121,8 +126,9 @@ fn append_gitignore(root: &std::path::Path, line: &str) -> Result<bool, String> 
     }
     next.push_str(line);
     next.push('\n');
-    lumen_core::fsutil::write_atomic(&file, next)
-        .map_err(|err| format!("cannot write .gitignore: {err}"))?;
+    lumen_core::fsutil::write_atomic(&file, next).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.cannot_write_gitignore", &[("err", &err)])
+    })?;
     Ok(true)
 }
 

@@ -39,7 +39,7 @@ impl State {
             self.tools
                 .lsp_command
                 .clone()
-                .unwrap_or_else(|| "language server".into())
+                .unwrap_or_else(|| crate::i18n::tr("korean.msg.language_server"))
         })
     }
 

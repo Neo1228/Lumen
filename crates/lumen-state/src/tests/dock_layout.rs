@@ -137,7 +137,7 @@ fn nested_split_respects_minimum_pane_dimensions() {
         .into_iter()
         .find(|group| *group != PRIMARY_GROUP)
         .expect("secondary group");
-    state.open_tab_in_split_at(TabKind::Settings, group_one, DockEdge::Bottom);
+    state.open_tab_in_split_at(TabKind::PullRequest, group_one, DockEdge::Bottom);
     let geometry = state.dock_geometry_abs();
     let right = geometry.group(group_one).expect("right group rect");
     assert!(right.w < MIN_SPLIT_PANE_W * 2.0 + lumen_core::layout::PANE_CARD_GAP);
@@ -149,7 +149,8 @@ fn nested_split_respects_minimum_pane_dimensions() {
         Some(SplitAxis::Vertical)
     );
     assert_eq!(state.dock().leaf_groups(), before);
-    state.open_tab_in_split_at(TabKind::Inbox, group_one, DockEdge::Right);
+    let chat = state.tabs().active.clone();
+    state.open_tab_in_split_at(chat, group_one, DockEdge::Right);
     assert!(state.status.contains("too narrow"));
     assert_eq!(state.dock().leaf_groups(), before);
     let _ = fs::remove_dir_all(&dir);

@@ -155,17 +155,22 @@ pub(super) fn humanize_tool(name: &str) -> String {
 pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
     let secs = now.saturating_sub(ts);
     if secs < 60 {
-        return "now".to_owned();
+        return crate::state::i18n::tr_source("now");
     }
     let minutes = secs / 60;
     if minutes < 60 {
-        return format!("{minutes}m");
+        return unit("visual_fix.unit.minutes", minutes);
     }
     let hours = minutes / 60;
     if hours < 24 {
-        return format!("{hours}h");
+        return unit("visual_fix.unit.hours", hours);
     }
-    format!("{}d", hours / 24)
+    unit("visual_fix.unit.days", hours / 24)
+}
+
+/// `5m`, `5분`: a count with its compact time unit in the interface language.
+fn unit(id: &str, n: u64) -> String {
+    crate::view::i18n::tr_args(id, &[("n", crate::state::i18n::Arg::Usize(n as usize))])
 }
 
 pub(super) fn file_lang(path: &str) -> &str {
@@ -529,14 +534,19 @@ pub(super) fn tail_chars(text: &str, max: usize) -> String {
 /// `formatNativeChatDuration` (`shared/native-chat/transcript/turns/native-chat-duration.ts:4-26`):
 /// `45s`, `2m 5s`, `1h 3m 9s`.
 pub(super) fn format_duration(seconds: u64) -> String {
+    let secs = unit("visual_fix.unit.seconds", seconds % 60);
     if seconds < 60 {
-        return format!("{seconds}s");
+        return secs;
     }
-    let (minutes, secs) = (seconds / 60, seconds % 60);
+    let minutes = seconds / 60;
     if minutes < 60 {
-        return format!("{minutes}m {secs}s");
+        return format!("{} {secs}", unit("visual_fix.unit.minutes", minutes)); // i18n-ignore
     }
-    format!("{}h {}m {secs}s", minutes / 60, minutes % 60)
+    format!(
+        "{} {} {secs}", // i18n-ignore
+        unit("visual_fix.unit.hours", minutes / 60),
+        unit("visual_fix.unit.minutes", minutes % 60)
+    )
 }
 
 pub(super) fn format_tokens(tokens: u64) -> String {

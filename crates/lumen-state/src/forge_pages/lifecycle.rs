@@ -116,7 +116,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(err.clone());
+                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
                         s.status = StatusMessage::error(tr_args(
                             "git.forge.pr.action_failed",
                             &[("err", Arg::Str(&display_arg(&err)))],

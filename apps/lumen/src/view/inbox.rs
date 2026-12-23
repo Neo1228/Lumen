@@ -39,17 +39,12 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             dim()
         }
     };
-    let summary_w = text_width(&summary, FS_LABEL, false) + 1.0;
-    let title_text = tr("inbox.title");
-    let title_w = text_width(&title_text, 24.0, true) + 1.0;
     // Visible actions with the widths `small_button` gives them (a longer label grows the pill).
     let mut actions: Vec<El> = Vec::new();
-    let mut actions_w = 0.0_f32;
     if !state.inbox().is_empty() && unread > 0 {
         let label = tr("inbox.mark_all_read");
         let key = format!("{key_prefix}inbox.readall");
         let w = 96.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
-        actions_w += w;
         actions.push(
             small_button(state, &label, &key, w).on_press(|s: &mut State| s.mark_all_inbox_read()),
         );
@@ -58,49 +53,24 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let label = tr("settings_a.inbox.clear_completed");
         let key = format!("{key_prefix}inbox.clearread");
         let w = 108.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
-        actions_w += w;
         actions.push(
             small_button(state, &label, &key, w).on_press(|s: &mut State| {
                 s.clear_read_inbox();
             }),
         );
     }
-    let summary_el = fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0);
-    // One line while the title, the summary and every action fit; otherwise the summary and
-    // the actions drop to their own right-aligned line under the title.
-    let gaps = 10.0 * (actions.len() as f32 + 2.0);
-    let one_line = title_w + summary_w + actions_w + gaps + 8.0 <= content_w;
-    let title_row = |actions_inline: Vec<El>, summary_inline: Option<El>| {
-        let mut row_el = row()
-            .key(format!("{key_prefix}inbox.title"))
-            .heading(1)
-            .label(tr("inbox.title"))
-            .size(Size::Grow(1.0), Size::Fixed(44.0))
+    // The page header carries the title; this row holds the unread summary and the actions.
+    page = page.child(
+        row()
+            .key(format!("{key_prefix}inbox.actions"))
+            .size(Size::Grow(1.0), Size::Fixed(32.0))
             .align(Align::Center)
             .gap(10.0)
             .padding(Edges::xy(4.0, 0.0))
-            .child(fixed_label_semibold(&title_text, 24.0, fg_text(), 32.0))
-            .child(spacer());
-        if let Some(summary_inline) = summary_inline {
-            row_el = row_el.child(summary_inline);
-        }
-        row_el.children(actions_inline)
-    };
-    if one_line {
-        page = page.child(title_row(actions, Some(summary_el)));
-    } else {
-        page = page.child(title_row(Vec::new(), None)).child(
-            row()
-                .key(format!("{key_prefix}inbox.actions"))
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .align(Align::Center)
-                .gap(10.0)
-                .padding(Edges::xy(4.0, 0.0))
-                .child(summary_el)
-                .child(spacer())
-                .children(actions),
-        );
-    }
+            .child(fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0))
+            .child(spacer())
+            .children(actions),
+    );
     page = page.child(hairline(divider(), 1.0));
     if !state.inbox().is_empty() {
         let active = state.inbox_filter();
@@ -182,15 +152,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         row()
             .key(format!("{key_prefix}inbox.search"))
             .size(Size::Grow(1.0), Size::Fixed(36.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()))
-            .child(text_field(
+            .child(crate::view::settings::fields::search_field(
                 state,
                 key_prefix,
                 SettingsField::InboxSearch,
                 "settings_a.inbox.search_placeholder",
-                (content_w - 36.0).max(120.0),
+                content_w.max(120.0),
+                36.0,
             )),
     );
     let entries: Vec<(usize, &crate::state::InboxEntry)> = state
@@ -587,6 +555,21 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
                 )),
         );
         height += 24.0;
+        if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
+            state,
+            "inbox.paired.open_pane",
+            &tr("inbox.paired.empty"),
+            24.0,
+        ) {
+            rows.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .align(Align::Center)
+                    .child(open),
+            );
+            height += 28.0;
+        }
     } else {
         let mut sorted: Vec<_> = devices.iter().collect();
         sorted.sort_by_key(|device| std::cmp::Reverse(device.last_seen_unix));
@@ -661,7 +644,8 @@ pub(super) fn inbox_row(
     let toggle_hovered = is_hovered(state, &toggle_key);
     let clear_hovered = is_hovered(state, &clear_key);
     let is_bot = kind == "bot";
-    let avatar_w = if is_bot { 28.0 } else { 16.0 };
+    // One leading column for every row, so titles line up whether it holds a bot or an icon.
+    let avatar_w = 28.0;
     let inner_w = (content_w - INBOX_PAD * 2.0).max(60.0);
     let text_w = (inner_w - avatar_w - 6.0).max(40.0);
     let (column, column_h) = inbox_text_column(state, entry, kind, text_w, now, row_hovered);
@@ -679,10 +663,13 @@ pub(super) fn inbox_row(
     );
     crate::view::widgets::press::Pressable::new(
         row_key,
-        format!(
-            "{} ({})",
-            shown_title(&entry.title),
-            if entry.read { "read" } else { "unread" }
+        tr_args(
+            if entry.read {
+                "korean.inbox.read"
+            } else {
+                "korean.inbox.unread"
+            },
+            &[("title", Arg::Str(&shown_title(&entry.title)))],
         ),
     )
     .rest(if row_hovered {
@@ -702,8 +689,8 @@ pub(super) fn inbox_row(
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
                 row()
-                    .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                    .padding(edges(0.0, 2.0, 0.0, 0.0))
+                    .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                    .padding(edges(6.0, 2.0, 0.0, 0.0))
                     .child(El::icon(
                         icons::svg(avatar_icon),
                         ICON_LG,

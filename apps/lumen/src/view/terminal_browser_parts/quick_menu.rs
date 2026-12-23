@@ -314,7 +314,7 @@ fn editor_error(error: &QuickEditorError) -> String {
     }
 }
 
-/// A label next to a switch, one 20px line.
+/// A label next to a switch, one 24px line.
 fn switch_line(
     state: &State,
     key: &'static str,
@@ -325,7 +325,7 @@ fn switch_line(
 ) -> El {
     let shown = fit_text(label, FS_SMALL, inner - 44.0, false);
     row()
-        .size(Size::Fixed(inner), Size::Fixed(20.0))
+        .size(Size::Fixed(inner), Size::Fixed(24.0))
         .gap(10.0)
         .align(Align::Center)
         .child(switch_control(state, key, label, on, toggle))
@@ -365,7 +365,7 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
             |s, text| s.quick_editor_set(QuickEditorField::Command, text),
             |s| s.quick_editor_submit(),
         ));
-    let switches_h = 20.0 + 8.0 + 20.0;
+    let switches_h = 24.0 + 8.0 + 24.0;
     let switches = col()
         .gap(8.0)
         .size(Size::Fixed(inner), Size::Fixed(switches_h))

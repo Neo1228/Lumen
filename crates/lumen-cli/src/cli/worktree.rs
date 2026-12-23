@@ -670,6 +670,14 @@ fn worktree_remove(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
             "refusing to remove the main working tree; pass a linked worktree",
         ));
     }
+    if !force {
+        lumen_workspace::repo_config::run_archive(
+            &resolved_data_dir(data_dir),
+            &repo_canon,
+            Path::new(&entry.path),
+        )
+        .map_err(invalid_argument)?;
+    }
     let mut git_args = vec!["worktree", "remove"];
     if force {
         git_args.push("--force");

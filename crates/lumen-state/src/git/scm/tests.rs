@@ -61,6 +61,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap_or_else(|e| panic!("git {args:?} cannot run: {e}"));
     assert!(
@@ -76,6 +77,9 @@ fn init_repo(dir: &Path) {
     git(dir, &["config", "user.email", "t@host.invalid"]);
     git(dir, &["config", "user.name", "Test"]);
     git(dir, &["config", "commit.gpgsign", "false"]);
+    // The panel's own git calls read the user's global config; keep its daemons and signing off.
+    git(dir, &["config", "tag.gpgsign", "false"]);
+    git(dir, &["config", "core.fsmonitor", "false"]);
 }
 
 fn write(dir: &Path, name: &str, text: &str) {
@@ -164,6 +168,14 @@ fn panel_groups_changes_into_sections() {
     let rows = state.scm_rows();
     assert!(matches!(
         rows[0],
+        super::ScmRow::Section {
+            area: ScmArea::Changes,
+            ..
+        }
+    ));
+    state.settings_set_source_control_group_order("staged-first");
+    assert!(matches!(
+        state.scm_rows()[0],
         super::ScmRow::Section {
             area: ScmArea::Staged,
             ..
@@ -748,3 +760,48 @@ fn delete_modify_conflict_keeps_the_file_or_the_deletion() {
 
 mod depth_tests;
 mod scope_tests;
+
+#[test]
+fn porcelain_submodule_field_is_kept_per_path() {
+    let out = "1 .M SC.U 160000 160000 160000 aaaa bbbb vendor/lib\u{0}\
+               1 .M N... 100644 100644 100644 aaaa bbbb plain.txt\u{0}";
+    let snapshot = super::read::parse_status(out);
+    assert_eq!(snapshot.submodules.len(), 1);
+    let state = snapshot.submodules["vendor/lib"];
+    assert!(state.commit_changed && !state.modified && state.untracked);
+}
+
+#[test]
+fn fork_sync_fast_forwards_origin_and_refuses_a_diverged_fork() {
+    let (dir, data, mut state) = seeded();
+    let remotes = data.0.join("remotes");
+    let up = remotes.join("up.git");
+    let fork = remotes.join("fork.git");
+    fs::create_dir_all(&remotes).expect("remotes dir");
+    let branch = git(&dir.0, &["branch", "--show-current"]).trim().to_owned();
+    git(&dir.0, &["clone", "--bare", ".", &up.to_string_lossy()]);
+    git(&dir.0, &["clone", "--bare", ".", &fork.to_string_lossy()]);
+    git(
+        &dir.0,
+        &["remote", "add", "origin", &fork.to_string_lossy()],
+    );
+    git(
+        &dir.0,
+        &["remote", "add", "upstream", &up.to_string_lossy()],
+    );
+    git(&dir.0, &["stash", "-u"]);
+    git(&dir.0, &["commit", "--allow-empty", "-m", "upstream work"]);
+    git(&dir.0, &["push", "upstream", &branch]);
+    let wanted = git(&up, &["rev-parse", &branch]);
+    open_panel(&mut state);
+    state.scm_fork_sync();
+    wait_until(&mut state, "fork sync", idle);
+    assert_eq!(git(&fork, &["rev-parse", &branch]), wanted);
+
+    git(&dir.0, &["commit", "--allow-empty", "-m", "fork work"]);
+    git(&dir.0, &["push", "origin", &branch]);
+    let own = git(&fork, &["rev-parse", &branch]);
+    state.scm_fork_sync();
+    wait_until(&mut state, "diverged fork", idle);
+    assert_eq!(git(&fork, &["rev-parse", &branch]), own);
+}

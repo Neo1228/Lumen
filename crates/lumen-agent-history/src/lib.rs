@@ -35,5 +35,5 @@ pub use scanners::{scan, scan_source};
 pub use transcript::{ImportedSession, load_transcript, transcript_text};
 pub use usage::{
     DayUsage, ModelUsage, ProviderUsage, SessionUsage, UsageEvent, UsageReport, rollup,
-    scan_source_usage, scan_usage, scan_usage_cached,
+    scan_source_usage, scan_usage_cached,
 };

@@ -325,10 +325,6 @@ const SPECS: &[InstallerSpec] = &[
     },
 ];
 
-pub fn installer_specs() -> &'static [InstallerSpec] {
-    SPECS
-}
-
 pub fn installer_spec(agent: &str) -> Option<&'static InstallerSpec> {
     SPECS.iter().find(|spec| spec.id == agent)
 }
@@ -390,7 +386,7 @@ fn write_sidecar(
     let path = sidecar_path(data_dir, agent);
     let parent = path
         .parent()
-        .ok_or_else(|| "sidecar path has no parent".to_owned())?;
+        .ok_or_else(|| crate::i18n::tr("korean.msg.sidecar_path_has_no_parent"))?;
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     let value = json!({
         "config_path": config.to_string_lossy(),
@@ -505,8 +501,12 @@ fn json_status(
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok((0, json!({})));
     };
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|err| format!("Could not parse {}: {err}", config.display()))?;
+    let value: Value = serde_json::from_str(&text).map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.could_not_parse",
+            &[("config", &config.display()), ("err", &err)],
+        )
+    })?;
     let command = hook_command(script);
     let installed = spec
         .events
@@ -562,7 +562,10 @@ pub fn install(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(format!("unknown agent {agent}")),
+            detail: Some(crate::i18n::tr_with(
+                "korean.msg.unknown_agent",
+                &[("agent", &agent)],
+            )),
             installed_events: 0,
             total_events: 0,
         };
@@ -602,14 +605,18 @@ fn install_json(
 ) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut root: Value = match &original {
-        Some(text) => serde_json::from_str(text)
-            .map_err(|err| format!("Could not parse {}: {err}", config.display()))?,
+        Some(text) => serde_json::from_str(text).map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_parse",
+                &[("config", &config.display()), ("err", &err)],
+            )
+        })?,
         None => json!({}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!(
-            "Could not parse {}: not a JSON object",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_not_a_json_object",
+            &[("config", &config.display())],
         ));
     };
     if spec.style == ConfigStyle::CopilotJson && !root_object.contains_key("version") {
@@ -619,9 +626,9 @@ fn install_json(
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(format!(
-            "Could not parse {}: hooks is not an object",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_hooks_is_not_an_object",
+            &[("config", &config.display())],
         ));
     };
     let command = hook_command(script);
@@ -631,9 +638,9 @@ fn install_json(
             .entry((*event).to_owned())
             .or_insert_with(|| json!([]));
         if !entry.is_array() {
-            return Err(format!(
-                "Could not parse {}: hooks.{event} is not an array",
-                config.display()
+            return Err(crate::i18n::tr_with(
+                "korean.msg.could_not_parse_hooks_is_not_an_array",
+                &[("config", &config.display()), ("event", &event)],
             ));
         }
         let Some(definitions) = entry.as_array_mut() else {
@@ -665,14 +672,18 @@ fn install_cursor_json(
 ) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut root: Value = match &original {
-        Some(text) => serde_json::from_str(text)
-            .map_err(|err| format!("Could not parse {}: {err}", config.display()))?,
+        Some(text) => serde_json::from_str(text).map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_parse",
+                &[("config", &config.display()), ("err", &err)],
+            )
+        })?,
         None => json!({"version": 1}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!(
-            "Could not parse {}: not a JSON object",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_not_a_json_object",
+            &[("config", &config.display())],
         ));
     };
     root_object
@@ -682,9 +693,9 @@ fn install_cursor_json(
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(format!(
-            "Could not parse {}: hooks is not an object",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_hooks_is_not_an_object",
+            &[("config", &config.display())],
         ));
     };
     let command = hook_command(script);
@@ -693,9 +704,9 @@ fn install_cursor_json(
             .entry((*event).to_owned())
             .or_insert_with(|| json!([]));
         if !entry.is_array() {
-            return Err(format!(
-                "Could not parse {}: hooks.{event} is not an array",
-                config.display()
+            return Err(crate::i18n::tr_with(
+                "korean.msg.could_not_parse_hooks_is_not_an_array",
+                &[("config", &config.display()), ("event", &event)],
             ));
         }
         let Some(definitions) = entry.as_array_mut() else {
@@ -727,9 +738,12 @@ fn install_codex_toml(
 ) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut doc: DocumentMut = match &original {
-        Some(text) => text
-            .parse()
-            .map_err(|err| format!("Could not parse {}: {err}", config.display()))?,
+        Some(text) => text.parse().map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_parse",
+                &[("config", &config.display()), ("err", &err)],
+            )
+        })?,
         None => DocumentMut::new(),
     };
     let command = hook_command(script);
@@ -756,9 +770,12 @@ fn install_kimi_toml(
 ) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut doc: DocumentMut = match &original {
-        Some(text) => text
-            .parse()
-            .map_err(|err| format!("Could not parse {}: {err}", config.display()))?,
+        Some(text) => text.parse().map_err(|err| {
+            crate::i18n::tr_with(
+                "korean.msg.could_not_parse",
+                &[("config", &config.display()), ("err", &err)],
+            )
+        })?,
         None => DocumentMut::new(),
     };
     let command = hook_command(script);
@@ -766,9 +783,9 @@ fn install_kimi_toml(
         .entry("hooks")
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
     let Some(tables) = hooks.as_array_of_tables_mut() else {
-        return Err(format!(
-            "Could not parse {}: hooks must be [[hooks]] tables",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_hooks_must_be_hooks_tabl",
+            &[("config", &config.display())],
         ));
     };
     let mut kept: Vec<Table> = Vec::new();
@@ -819,7 +836,10 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(format!("unknown agent {agent}")),
+            detail: Some(crate::i18n::tr_with(
+                "korean.msg.unknown_agent",
+                &[("agent", &agent)],
+            )),
             installed_events: 0,
             total_events: 0,
         };
@@ -843,7 +863,9 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     &config,
                     &script,
                     0,
-                    Some("could not restore original config".to_owned()),
+                    Some(crate::i18n::tr(
+                        "korean.msg.could_not_restore_original_config",
+                    )),
                 );
             }
         } else {
@@ -874,12 +896,16 @@ fn strip_json(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok(());
     };
-    let mut root: Value = serde_json::from_str(&text)
-        .map_err(|err| format!("Could not parse {}: {err}", config.display()))?;
+    let mut root: Value = serde_json::from_str(&text).map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.could_not_parse",
+            &[("config", &config.display()), ("err", &err)],
+        )
+    })?;
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!(
-            "Could not parse {}: not a JSON object",
-            config.display()
+        return Err(crate::i18n::tr_with(
+            "korean.msg.could_not_parse_not_a_json_object",
+            &[("config", &config.display())],
         ));
     };
     if let Some(hooks) = root_object.get_mut("hooks").and_then(Value::as_object_mut) {
@@ -907,9 +933,12 @@ fn strip_codex_toml(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok(());
     };
-    let mut doc: DocumentMut = text
-        .parse()
-        .map_err(|err| format!("Could not parse {}: {err}", config.display()))?;
+    let mut doc: DocumentMut = text.parse().map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.could_not_parse",
+            &[("config", &config.display()), ("err", &err)],
+        )
+    })?;
     let owned = doc
         .get("notify")
         .and_then(Item::as_value)
@@ -932,9 +961,12 @@ fn strip_kimi_toml(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok(());
     };
-    let mut doc: DocumentMut = text
-        .parse()
-        .map_err(|err| format!("Could not parse {}: {err}", config.display()))?;
+    let mut doc: DocumentMut = text.parse().map_err(|err| {
+        crate::i18n::tr_with(
+            "korean.msg.could_not_parse",
+            &[("config", &config.display()), ("err", &err)],
+        )
+    })?;
     let mut remove_hooks = false;
     if let Some(tables) = doc.get_mut("hooks").and_then(Item::as_array_of_tables_mut) {
         let mut kept: Vec<Table> = Vec::new();
@@ -968,7 +1000,10 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(format!("unknown agent {agent}")),
+            detail: Some(crate::i18n::tr_with(
+                "korean.msg.unknown_agent",
+                &[("agent", &agent)],
+            )),
             installed_events: 0,
             total_events: 0,
         };
@@ -1009,7 +1044,10 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     &config,
                     &script,
                     0,
-                    Some(format!("Could not parse {}", config.display())),
+                    Some(crate::i18n::tr_with(
+                        "korean.msg.could_not_parse_2",
+                        &[("config", &config.display())],
+                    )),
                 ),
             },
             Err(_) => status_from_counts(spec, &config, &script, 0, None),
@@ -1041,7 +1079,10 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     &config,
                     &script,
                     0,
-                    Some(format!("Could not parse {}", config.display())),
+                    Some(crate::i18n::tr_with(
+                        "korean.msg.could_not_parse_2",
+                        &[("config", &config.display())],
+                    )),
                 ),
             },
             Err(_) => status_from_counts(spec, &config, &script, 0, None),

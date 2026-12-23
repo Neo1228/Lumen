@@ -51,11 +51,6 @@ impl Profile {
             }
         }
     }
-
-    /// True when the plugin runs code of its own (its `main` or an MCP server).
-    pub fn runs_code(self) -> bool {
-        self >= Self::Mcp
-    }
 }
 
 /// Every contribution point and the least profile that may use it.

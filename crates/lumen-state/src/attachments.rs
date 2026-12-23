@@ -302,12 +302,6 @@ impl State {
         }
     }
 
-    /// Drop every staged image.
-    pub fn clear_pending_images(&mut self) {
-        self.pending_images.clear();
-        self.mark_dirty();
-    }
-
     /// True when pasted text is a path to an existing image file (whole paste, not typing).
     pub(crate) fn paste_image_path(&mut self, text: &str) -> bool {
         let trimmed = text.trim();

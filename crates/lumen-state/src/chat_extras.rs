@@ -321,7 +321,7 @@ impl State {
         let summary = if query.is_empty() {
             String::new()
         } else if find.matches.is_empty() {
-            "No results".into()
+            crate::i18n::tr("korean.msg.no_results")
         } else {
             let active = find.current.map_or(0, |index| index + 1);
             let suffix = if find.incomplete { "+" } else { "" };
@@ -589,12 +589,6 @@ impl State {
             }
             _ => None,
         }
-    }
-
-    /// True while a Cmd-click opened the press in progress (chat links open on Cmd-click).
-    #[must_use]
-    pub fn cmd_click_held(&self) -> bool {
-        self.tools.cmd_click
     }
 
     /// Record the scroll position the view resolved for a reveal (find hit or message
@@ -933,7 +927,7 @@ impl State {
         let first = self.turn.queue.front()?;
         let line = first.text.lines().next().unwrap_or("").trim();
         if line.is_empty() {
-            return Some("Queued message".into());
+            return Some(crate::i18n::tr("korean.msg.queued_message"));
         }
         let mut out: String = line.chars().take(QUEUED_PREVIEW_CHARS).collect();
         if line.chars().count() > QUEUED_PREVIEW_CHARS {
@@ -1029,14 +1023,6 @@ impl State {
     }
 }
 
-/// `@path` mention in the active session's draft (test/read helper).
-pub fn draft_mentions(draft: &str) -> Vec<String> {
-    mention_spans(draft)
-        .into_iter()
-        .map(|(start, end)| draft[start + 1..end].to_owned())
-        .collect()
-}
-
 fn percent_decode(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1073,10 +1059,6 @@ mod tests {
         assert_eq!(mention_spans("@a.txt\n@b.rs"), vec![(0, 6), (7, 12)]);
         assert!(mention_spans("mail me at a@b.com").is_empty());
         assert!(mention_spans("just @").is_empty());
-        assert_eq!(
-            draft_mentions("@src/lib.rs please"),
-            vec!["src/lib.rs".to_owned()]
-        );
     }
 
     #[test]

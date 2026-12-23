@@ -6,4 +6,3 @@
 //! lint in `view/i18n.rs` scans this directory automatically.
 
 pub(in crate::view) mod landing;
-pub(in crate::view) mod onboarding_steps;

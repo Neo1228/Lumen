@@ -1,9 +1,11 @@
-//! Full-page overlays opened from slash commands and the palette: Stats, Session history,
-//! Artifacts, Skills, Automations and the agent Dashboard board. One page is open at a time over the main card; each keeps its own scroll
-//! offset and UI state in the modules that own it.
+//! The destination model. The window shows exactly one destination: the chat workbench, or one
+//! page covering it (Inbox, Tasks, Automations, Artifacts, Skills, History, Stats, Dashboard,
+//! Settings, ...). A single `Option<PageKind>` holds it, so two destinations can never stack.
+//! Each page keeps its own scroll offset and UI state in the modules that own it.
 
 use std::cell::Cell;
 
+use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use crate::State;
@@ -13,8 +15,10 @@ use crate::automations_ui::AutomationsUi;
 use crate::cli_accounts::CliAccountsState;
 use crate::dashboard::DashboardState;
 use crate::history::HistoryState;
+use crate::session_nav::Place;
 use crate::skills::SkillsState;
 use crate::stats::StatsState;
+use crate::types::FocusArea;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PageKind {
@@ -28,10 +32,13 @@ pub enum PageKind {
     Mobile,
     /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
     Plugin,
+    Inbox,
+    Tasks,
+    Settings,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Stats,
         Self::History,
         Self::Artifacts,
@@ -40,6 +47,9 @@ impl PageKind {
         Self::Dashboard,
         Self::Orchestration,
         Self::Mobile,
+        Self::Inbox,
+        Self::Tasks,
+        Self::Settings,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -53,6 +63,9 @@ impl PageKind {
             Self::Orchestration => "Orchestration",
             Self::Mobile => "Mobile",
             Self::Plugin => "Plugin",
+            Self::Inbox => "Inbox",
+            Self::Tasks => "Tasks",
+            Self::Settings => "Settings",
         }
     }
 
@@ -69,6 +82,9 @@ impl PageKind {
             Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
             Self::Mobile => "Pair your phone and control Lumen remotely",
             Self::Plugin => "Drawn by a plugin",
+            Self::Inbox => "Turns, approvals and jobs that finished while you were elsewhere",
+            Self::Tasks => "Issues and pull requests from your task sources",
+            Self::Settings => "Preferences for Lumen",
         }
     }
 
@@ -83,7 +99,16 @@ impl PageKind {
             Self::Orchestration => "orchestration",
             Self::Mobile => "mobile",
             Self::Plugin => "plugin",
+            Self::Inbox => "inbox",
+            Self::Tasks => "tasks",
+            Self::Settings => "settings",
         }
+    }
+
+    /// Inbox, Tasks and Settings lay themselves out and keep their own scroll and keys; every
+    /// other page scrolls and takes keys through the page host.
+    pub const fn hosts_itself(self) -> bool {
+        matches!(self, Self::Inbox | Self::Tasks | Self::Settings)
     }
 
     const fn slot(self) -> usize {
@@ -97,6 +122,9 @@ impl PageKind {
             Self::Orchestration => 6,
             Self::Mobile => 7,
             Self::Plugin => 8,
+            Self::Inbox => 9,
+            Self::Tasks => 10,
+            Self::Settings => 11,
         }
     }
 }
@@ -105,7 +133,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 9],
+    scroll: [f32; 12],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -131,30 +159,102 @@ impl Pages {
 }
 
 impl State {
-    /// The page currently covering the main card, if any.
+    /// The route: the page covering the workbench, or `None` for the chat.
     pub fn page(&self) -> Option<PageKind> {
         self.pages.open
     }
 
-    /// Show `kind`. Pages and Settings are peers, so opening one closes the other.
-    pub(crate) fn route_to_page(&mut self, kind: PageKind) {
-        if self.center_tab() == crate::CenterTab::Settings {
-            self.close_settings();
-        }
-        self.pages.open(kind);
+    /// Whether the open page scrolls and takes keys through the page host.
+    pub(crate) fn page_hosted(&self) -> bool {
+        self.pages.open.is_some_and(|kind| !kind.hosts_itself())
     }
 
+    /// Make `kind` the route, replacing whatever page was open.
+    pub(crate) fn route_to_page(&mut self, kind: PageKind) {
+        if self.pages.open == Some(kind) {
+            self.pages.open(kind);
+            return;
+        }
+        let from = self.place();
+        self.drop_page();
+        if self.browser_ui.open {
+            self.browser_hide_panel();
+        }
+        self.pages.open(kind);
+        self.set_focus(FocusArea::Chat);
+        self.note_navigation(from);
+    }
+
+    /// State written by earlier builds carried destinations as tabs; they are routes now, so a
+    /// restored layout drops them.
+    pub(crate) fn drop_destination_tabs(&mut self) {
+        let mut emptied = false;
+        for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
+            emptied |= self.bench.close(&legacy).primary_emptied;
+        }
+        if emptied && let Some(id) = self.active_session().map(|session| session.id.clone()) {
+            self.bench.show_in_primary(TabKind::Session(id));
+        }
+    }
+
+    /// Back to the workbench.
     pub(crate) fn close_page(&mut self) {
-        self.pages.open = None;
-        self.pages.extent.set((0.0, 0.0));
+        let Some(kind) = self.pages.open else {
+            return;
+        };
+        self.drop_page();
+        match self.bench.center() {
+            TabKind::Browser => self.browser_show_panel(),
+            TabKind::Terminal => self.set_focus(FocusArea::Terminal),
+            _ => {}
+        }
+        self.normalize_terminal_focus();
+        self.note_page_closed(kind);
         self.save();
+    }
+
+    /// Close the route without showing anything else; the caller shows a workbench tab next.
+    pub(crate) fn drop_page(&mut self) {
+        if self.pages.open.take() == Some(PageKind::Settings) {
+            self.settings_leave();
+        }
+        self.pages.extent.set((0.0, 0.0));
+    }
+
+    /// Settings, Inbox and Tasks are routes, never tabs: a request for one as a tab shows the
+    /// route. True when `tab` was one of them.
+    pub(crate) fn open_destination(&mut self, tab: &TabKind) -> bool {
+        match tab {
+            TabKind::Settings => self.show_settings(),
+            TabKind::Inbox => self.open_inbox(),
+            TabKind::Tasks => self.open_tasks(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Show a workbench tab in the primary pane, leaving any page that covers it.
+    pub(crate) fn show_tab(&mut self, tab: TabKind) {
+        let from = self.pages.open.map(Place::Page);
+        self.drop_page();
+        self.bench.show_in_primary(tab);
+        if let Some(from) = from {
+            self.note_navigation(from);
+        }
+    }
+
+    /// Run background work that switches workbench tabs (a scheduled run, a queued prompt)
+    /// without pulling the user off their page.
+    pub(crate) fn keeping_route<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let route = self.pages.open.take();
+        let result = work(self);
+        self.pages.open = route;
+        result
     }
 
     /// Close whichever page is open (the page header's close button and Escape).
     pub fn close_open_page(&mut self) {
-        if self.pages.open.is_some() {
-            self.close_page();
-        }
+        self.close_page();
     }
 
     pub fn page_scroll(&self) -> f32 {
@@ -203,8 +303,15 @@ impl State {
             PageKind::Dashboard => self.open_dashboard_page(),
             PageKind::Orchestration => self.open_orchestration_page(),
             PageKind::Mobile => self.open_mobile_page(),
+            PageKind::Inbox => self.open_inbox(),
+            PageKind::Tasks => self.open_tasks(),
+            PageKind::Settings => self.show_settings(),
             // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
-            PageKind::Plugin => {}
+            PageKind::Plugin => {
+                if self.plugin_surface_view().is_some() {
+                    self.route_to_page(PageKind::Plugin);
+                }
+            }
         }
     }
 
@@ -218,6 +325,10 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
+        // These keep their own key handling, keyed on the centre tab they report.
+        if kind.hosts_itself() {
+            return false;
+        }
         if kind == PageKind::Automations && self.automation_page_key(key) {
             return true;
         }

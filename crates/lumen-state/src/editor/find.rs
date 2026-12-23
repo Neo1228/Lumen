@@ -282,7 +282,7 @@ impl State {
                             Err(error) => MatchCache {
                                 key: key.clone(),
                                 rev,
-                                error: Some(error),
+                                error: Some(crate::error_text::localize(&error)),
                                 ..MatchCache::default()
                             },
                         };
@@ -319,7 +319,7 @@ impl State {
     fn refresh_bar_matches(&mut self) {
         let error = self.matches().error.clone();
         if let Some(bar) = self.tools.bar.as_mut() {
-            bar.error = error;
+            bar.error = error.map(|text| crate::error_text::localize(&text));
         }
     }
 

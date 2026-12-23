@@ -327,7 +327,10 @@ fn account_row(
             "Use",
             move |s: &mut State| s.integrations_select(provider, &id),
         )
-        .label(format!("Use {}", account.label))
+        .label(crate::view::i18n::tr_args(
+            "korean.settings.use",
+            &[("account", crate::state::i18n::Arg::Str(&account.label))],
+        ))
     };
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))

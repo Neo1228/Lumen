@@ -1,8 +1,10 @@
 //! Settings navigation, search, text fields, preferences, MCP editor, doctor, privacy and pairing.
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use super::support::*;
+use crate::i18n::{Language, catalog, text};
 use crate::*;
 
 #[test]
@@ -49,9 +51,10 @@ fn search_ranks_title_prefix_before_keyword_and_skips_missing_shortcuts() {
     let hits = search_settings("vim", false);
     assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("vim"));
     let hits = search_settings("korean", false);
-    assert_eq!(
-        hits.first().map(|hit| hit.entry.anchor),
-        Some("dictation-language")
+    assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("language"));
+    assert!(
+        hits.iter()
+            .any(|hit| hit.entry.anchor == "dictation-language")
     );
     assert!(search_settings("   ", false).is_empty());
     assert!(search_settings("no such setting anywhere", false).is_empty());
@@ -345,4 +348,84 @@ fn companion_network_mode_uses_https_with_fingerprint_and_ca() {
         assert!(tls_dir.join(name).exists(), "{name}");
     }
     state.mobile_stop();
+}
+
+/// Every `.rs` file below the workspace's `crates/*/src` and `apps/*/src`.
+fn workspace_sources() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut pending: Vec<PathBuf> = ["crates", "apps"]
+        .iter()
+        .filter_map(|dir| fs::read_dir(root.join(dir)).ok())
+        .flat_map(|members| members.filter_map(Result::ok).map(|m| m.path().join("src")))
+        .collect();
+    let mut files = Vec::new();
+    while let Some(path) = pending.pop() {
+        if path.is_dir() {
+            let entries = fs::read_dir(&path).into_iter().flatten();
+            pending.extend(entries.filter_map(Result::ok).map(|entry| entry.path()));
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            files.push(path);
+        }
+    }
+    files
+}
+
+#[test]
+fn every_settings_cross_reference_names_a_real_pane() {
+    // Text outside the catalog (CLI, agent tools, lower crates) spells the pane out.
+    let mut seen = 0_usize;
+    for file in workspace_sources() {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        for line in text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+        {
+            for arrow in [" > ", " -> ", " → ", " › "] {
+                let marker = format!("Settings{arrow}");
+                for (at, _) in line.match_indices(&marker) {
+                    let before = &line[..at];
+                    // The operating system's own Settings apps.
+                    if before.ends_with("System ") || before.ends_with("Windows ") {
+                        continue;
+                    }
+                    if before.ends_with("Xcode ") {
+                        continue;
+                    }
+                    let rest = line[at + marker.len()..].replace("&amp;", "&");
+                    assert!(
+                        SettingsPane::ALL
+                            .iter()
+                            .any(|pane| rest.starts_with(pane.title())),
+                        "{}: no settings pane matches {marker}{rest}",
+                        file.display()
+                    );
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 0, "the scan found no cross-reference at all");
+}
+
+#[test]
+fn catalog_pane_references_render_the_pane_title_in_every_language() {
+    let mut seen = 0_usize;
+    for message in catalog() {
+        for language in Language::ALL {
+            let template = message.template(language);
+            let Some((_, rest)) = template.split_once("{settings_") else {
+                continue;
+            };
+            let slug = rest.split('}').next().unwrap_or_default();
+            assert!(
+                SettingsPane::ALL.iter().any(|pane| pane.slug() == slug),
+                "{}: {{settings_{slug}}} names no pane",
+                message.id
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+    let text = text(Language::En, "state.tour.off");
+    assert!(text.contains("Settings > Advanced"), "{text}");
 }

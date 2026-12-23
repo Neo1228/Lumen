@@ -180,16 +180,22 @@ impl State {
     /// Label of the SSH host a new forward goes through: a connected one, else the first saved.
     #[must_use]
     pub fn ports_forward_host(&self) -> Option<String> {
-        self.forward_target().map(|(_, label, _)| label)
+        self.forward_target().map(|host| host.label)
     }
 
-    fn forward_target(&self) -> Option<(String, String, u16)> {
-        if let Some(session) = self.settings_ui.remote.connected().next() {
-            return Some((session.host.clone(), session.label.clone(), session.port));
-        }
-        self.remote_hosts()
-            .first()
-            .map(|host| (host.host.clone(), host.label.clone(), host.port))
+    /// The saved host a new forward goes through. A connected built-in server cannot forward.
+    fn forward_target(&self) -> Option<crate::settings::RemoteHost> {
+        let hosts = self.remote_hosts();
+        let ui = &self.settings_ui.remote;
+        let can = |index: &usize| ui.session(*index).is_none_or(|session| session.shell);
+        (0..hosts.len())
+            .filter(can)
+            .find(|index| {
+                ui.session(*index)
+                    .is_some_and(|session| session.status == crate::RemoteStatus::Connected)
+            })
+            .or_else(|| (0..hosts.len()).find(can))
+            .and_then(|index| hosts.get(index).cloned())
     }
 
     /// Open the details dialog of the listening `port`.
@@ -293,7 +299,7 @@ impl State {
         if let Some(err) = bind_error(local) {
             return Err(err);
         }
-        let (host, label, ssh_port) = self.forward_target().ok_or(ForwardError::NoHost)?;
+        let host = self.forward_target().ok_or(ForwardError::NoHost)?;
         let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
         let mut args = crate::remote_hosts::control_options(&control_dir);
@@ -303,10 +309,9 @@ impl State {
             "ExitOnForwardFailure=yes".to_owned(),
             "-L".to_owned(),
             forward_spec(local, &remote_host, remote),
-            "-p".to_owned(),
-            ssh_port.to_string(),
-            crate::settings::ssh_target(&host),
         ]);
+        args.extend(host.ssh_options());
+        args.extend(["--".to_owned(), host.host.clone()]);
         let child = Command::new(&program)
             .args(&args)
             .stdin(Stdio::null())
@@ -319,7 +324,7 @@ impl State {
         let id = ports.next_id;
         ports.forwards.push(PortForward {
             id,
-            host: label,
+            host: host.label,
             remote_host,
             remote_port: remote,
             local_port: local,

@@ -236,7 +236,13 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
         let data_dir = data_dir.clone();
         let workspace = workspace.clone();
         std::thread::spawn(move || {
-            repl_loop(channel, data_dir, workspace);
+            if channel.stdio {
+                if let Err(err) = stdio::serve_channel(channel, &data_dir, workspace) {
+                    eprintln!("lumen remote: {err}");
+                }
+            } else {
+                repl_loop(channel, data_dir, workspace);
+            }
         });
     })
     .map_err(|err| err.to_string())?)

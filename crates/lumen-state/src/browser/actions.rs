@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use lumen_input::{Chord, KeyInput};
 use lumen_integrations::browser::{
-    BrowserLive, FindDirection, FindResult, LiveButton, LiveCommand, PageTarget,
+    BrowserLive, FindDirection, FindResult, LiveButton, LiveCommand,
 };
 
-use super::apply::{apply_browser_result, apply_live_snapshot, valid_active_tab};
+use super::apply::{apply_browser_result, apply_live_snapshot};
 use super::input::{chord_to_live, key_to_live, modifier_bits};
 use super::layout::BrowserLayout;
 use super::model::{
@@ -64,12 +64,22 @@ impl State {
 
     /// Show the browser panel without launching anything.
     pub fn browser_show_panel(&mut self) {
-        self.browser_ui.open = true;
-        self.bench
-            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+        self.browser_reveal_tab();
         self.setup_note_browser_used();
         self.browser_load_bookmarks();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+    }
+
+    /// Put the browser tab on screen, leaving any page that covers the workbench.
+    pub(super) fn browser_reveal_tab(&mut self) {
+        let from = self.page().map(crate::session_nav::Place::Page);
+        self.browser_ui.open = true;
+        self.drop_page();
+        self.bench
+            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+        if let Some(from) = from {
+            self.note_navigation(from);
+        }
     }
 
     /// Hide the browser panel and stop the live stream; the external browser
@@ -352,7 +362,7 @@ impl State {
                 }
             }
             Err(err) => {
-                self.browser_ui.notice = Some(err.clone());
+                self.browser_ui.notice = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.browser_err",
                     &[(
@@ -410,25 +420,33 @@ impl State {
         if self.browser_ui.live.is_some() {
             self.browser_refresh();
             let ui = &self.browser_ui;
-            let mut lines = vec![ui.status.describe()];
+            let mut lines = vec![super::status_text(&ui.status)];
             let page = &ui.page;
             if !page.url.is_empty() || !page.title.is_empty() {
-                lines.push(format!(
-                    "Page: {}{} ({} tab(s), back {}, forward {}, {})",
-                    if page.title.is_empty() {
-                        "(untitled)"
-                    } else {
-                        &page.title
-                    },
-                    if page.url.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" · {}", page.url)
-                    },
-                    ui.tabs.len(),
-                    page.can_back,
-                    page.can_forward,
-                    if page.loading { "loading" } else { "idle" },
+                lines.push(crate::i18n::tr_with(
+                    "korean.msg.page_tab_s_back_forward",
+                    &[
+                        (
+                            "a1",
+                            &(if page.title.is_empty() {
+                                "(untitled)"
+                            } else {
+                                &page.title
+                            }),
+                        ),
+                        (
+                            "a2",
+                            &(if page.url.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", page.url)
+                            }),
+                        ),
+                        ("a3", &ui.tabs.len()),
+                        ("a4", &page.can_back),
+                        ("a5", &page.can_forward),
+                        ("a6", &(if page.loading { "loading" } else { "idle" })),
+                    ],
                 ));
             }
             if let Some(notice) = &ui.notice {
@@ -488,9 +506,7 @@ impl State {
             Ok(url) => {
                 self.note_feature("browser");
                 self.browser_ui.address = url.clone();
-                self.browser_ui.open = true;
-                self.bench
-                    .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+                self.browser_reveal_tab();
                 self.browser_ui.new_tab = false;
                 self.browser_ui.overlay = super::model::BrowserOverlay::None;
                 self.browser_ui.notice = Some(crate::i18n::tr_args(
@@ -509,7 +525,7 @@ impl State {
                 self.browser_run(BrowserOp::Navigate(url.clone()), false, Some(url));
             }
             Err(err) => {
-                self.browser_ui.notice = Some(err.clone());
+                self.browser_ui.notice = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.usage_browser_open_http_s_url_err",
                     &[(
@@ -569,14 +585,6 @@ impl State {
         } else {
             self.browser_reload_soft();
         }
-    }
-
-    /// Replace the known page list and active page, e.g. from an external
-    /// snapshot or when restoring a panel view.
-    pub fn browser_set_pages(&mut self, tabs: Vec<PageTarget>, active: Option<String>) {
-        self.browser_ui.tabs = tabs;
-        self.browser_ui.active_tab = active;
-        self.browser_ui.active_tab = valid_active_tab(&self.browser_ui);
     }
 
     pub fn browser_select_tab(&mut self, id: &str) {
@@ -719,13 +727,6 @@ impl State {
 
     pub fn browser_find_prev(&mut self) {
         self.browser_find_search(FindDirection::Prev);
-    }
-
-    pub fn browser_find_toggle_case(&mut self) {
-        self.browser_ui.find_case_sensitive = !self.browser_ui.find_case_sensitive;
-        if !self.browser_ui.find_query.is_empty() {
-            self.browser_find_search(FindDirection::Initial);
-        }
     }
 
     pub fn browser_find_close(&mut self) {
@@ -1045,19 +1046,6 @@ impl State {
         true
     }
 
-    /// Seed the panel from a live snapshot in view tests without a browser.
-    #[cfg(feature = "test-support")]
-    pub fn browser_seed_live_for_tests(
-        &mut self,
-        snapshot: lumen_integrations::browser::LiveSnapshot,
-    ) {
-        self.browser_ui.open = true;
-        self.bench
-            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
-        self.browser_ui.live_revision = snapshot.revision.saturating_sub(1);
-        apply_live_snapshot(self, snapshot);
-    }
-
     /// Deterministic browser panel scene with a live-looking page, logs and
     /// notices (no browser process is launched).
     pub(crate) fn scene_browser_live(&mut self) {
@@ -1131,7 +1119,9 @@ impl State {
         self.browser_ui.live_notice = None;
         apply_live_snapshot(self, snapshot);
         self.browser_ui.address = "https://docs.lumen.test/guide/browser".into();
-        self.browser_ui.notice = Some("Loading https://docs.lumen.test/guide/browser".into());
+        self.browser_ui.notice = Some(super::text::notice_text(
+            "Loading https://docs.lumen.test/guide/browser",
+        ));
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
     }
 

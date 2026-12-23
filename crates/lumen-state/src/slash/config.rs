@@ -16,7 +16,10 @@ use crate::util::expand_tilde;
 impl State {
     pub(super) fn slash_approvals(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system(format!("Approval mode: {}", self.approval_mode.label()));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.approval_mode",
+                &[("a1", &self.approval_mode.label())],
+            ));
         } else if let Some(mode) = ApprovalMode::parse(rest) {
             self.approval_mode = mode;
             self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -61,7 +64,10 @@ impl State {
         if let Some((provider, model)) = found {
             self.select_model(&provider, &model);
         } else {
-            self.push_system(format!("No model matching '{rest}' · use /models"));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.no_model_matching_use_models",
+                &[("rest", &rest)],
+            ));
         }
     }
 
@@ -88,7 +94,10 @@ impl State {
         if let Some((provider, model)) = found {
             self.select_model(&provider, &model);
         } else {
-            self.push_system(format!("No available provider matching '{rest}'"));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.no_available_provider_matching",
+                &[("rest", &rest)],
+            ));
         }
     }
 
@@ -101,8 +110,9 @@ impl State {
         } else if let Some(effort) = Effort::parse(rest) {
             self.select_effort(effort);
         } else {
-            self.push_system(format!(
-                "Unknown effort '{rest}' · valid: minimal, low, medium, high, xhigh, ultra, persistent, max"
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.unknown_effort_valid_minimal_low_medium",
+                &[("rest", &rest)],
             ));
         }
     }
@@ -200,7 +210,10 @@ impl State {
         if path.is_dir() {
             self.set_workspace(&path);
         } else {
-            self.push_system(format!("Not a directory: {}", path.display()));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.not_a_directory",
+                &[("path", &path.display())],
+            ));
         }
     }
 }

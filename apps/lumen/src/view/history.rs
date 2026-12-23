@@ -11,7 +11,7 @@ use crate::view::text::{fit_text, format_tokens, short_time_ago};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, divider, fg_text, muted, red,
 };
-use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
@@ -162,7 +162,8 @@ fn search_row(state: &State, width: f32) -> El {
     let text_color = if query.is_empty() { dim() } else { fg_text() };
     let mut el = row()
         .key("history.search")
-        .role("text")
+        .role("textbox")
+        .focusable(true)
         .label(placeholder.clone())
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .fill(t().input)
@@ -437,6 +438,49 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         })
 }
 
+/// The row's selection box: a 16px mark inside a 24px checkbox target.
+fn select_box(
+    selected: bool,
+    hovered: bool,
+    id: &str,
+    label: String,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let edge = if selected {
+        t().accent_foreground
+    } else if hovered {
+        fg_text()
+    } else {
+        muted()
+    };
+    let mark = row()
+        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .fill(if selected {
+            t().accent_foreground
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(edge, 1.0)
+        .radius(RADIUS_XS)
+        .center()
+        .child(if selected {
+            El::icon(icons::svg(AppIcon::Check), ICON_SM, t().accent)
+        } else {
+            row().size(Size::Fixed(0.0), Size::Fixed(0.0))
+        });
+    crate::view::widgets::press::Pressable::new(format!("history.select.{id}"), label)
+        .build(
+            row()
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(mark),
+            press,
+        )
+        .role("checkbox")
+        .checked(selected)
+}
+
 fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: u64) -> El {
     let id = item.session_id.clone();
     let toggle_id = id.clone();
@@ -464,9 +508,9 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     let actions_w = row_action_widths().iter().sum::<f32>() + 4.0 * 3.0;
     let stacked = row_stacked(width);
     let text_w = if stacked {
-        width - 44.0
+        width - 52.0
     } else {
-        width - actions_w - 44.0
+        width - actions_w - 52.0
     };
     let mut content = col()
         .size(Size::Grow(1.0), Size::Fixed(52.0))
@@ -535,35 +579,10 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             ("title", Arg::Str(&item.title)),
         ],
     );
-    let checkbox =
-        crate::view::widgets::press::Pressable::new(format!("history.select.{id}"), select_label)
-            .rest(if item.selected {
-                t().accent_foreground
-            } else {
-                Color::TRANSPARENT
-            })
-            .build(
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                    .border(
-                        if item.selected {
-                            t().accent_foreground
-                        } else if is_hovered(state, &format!("history.select.{id}")) {
-                            fg_text()
-                        } else {
-                            muted()
-                        },
-                        1.0,
-                    )
-                    .radius(RADIUS_XS)
-                    .center()
-                    .child(if item.selected {
-                        El::icon(icons::svg(AppIcon::Check), ICON_SM, t().accent)
-                    } else {
-                        row().size(Size::Fixed(0.0), Size::Fixed(0.0))
-                    }),
-                move |s: &mut State| s.history_toggle_select(&toggle_id),
-            );
+    let hovered = is_hovered(state, &format!("history.select.{id}"));
+    let checkbox = select_box(item.selected, hovered, &id, select_label, move |s| {
+        s.history_toggle_select(&toggle_id);
+    });
     let actions = row()
         .size(Size::Fixed(actions_w), Size::Fixed(28.0))
         .align(Align::Center)

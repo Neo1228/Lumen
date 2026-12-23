@@ -149,8 +149,14 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 "forge.checks.item_aria",
                 &[
                     ("name", Arg::Str(&check.name)),
-                    ("status", Arg::Str(&check.status)),
-                    ("conclusion", Arg::Str(&check.conclusion)),
+                    (
+                        "status",
+                        Arg::Str(&crate::state::i18n::tr_source(&check.status)),
+                    ),
+                    (
+                        "conclusion",
+                        Arg::Str(&crate::state::i18n::tr_source(&check.conclusion)),
+                    ),
                 ],
             ))
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))

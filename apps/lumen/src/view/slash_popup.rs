@@ -83,13 +83,13 @@ fn mono_box(text: String, size: f32, color: Color, h: f32) -> El {
     El::mono(text, size, color).size(Size::Fixed(width), Size::Fixed(h))
 }
 
-fn kind_label(kind: SlashSuggestionKind) -> &'static str {
-    match kind {
+fn kind_label(kind: SlashSuggestionKind) -> String {
+    crate::state::i18n::tr_source(match kind {
         SlashSuggestionKind::Builtin => "command",
         SlashSuggestionKind::McpPrompt => "MCP prompt",
         SlashSuggestionKind::CustomCommand => "custom command",
         SlashSuggestionKind::Skill => "skill",
-    }
+    })
 }
 
 /// Built-in rows carry only a usage string (an argument hint); every other kind carries a

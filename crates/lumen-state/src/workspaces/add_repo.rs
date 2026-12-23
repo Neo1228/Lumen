@@ -257,15 +257,16 @@ fn clone_worker(
         .stderr(Stdio::piped());
     // Own process group: cancelling must also stop `git-remote-https` or `ssh`, which would
     // otherwise keep the stderr pipe open and block the reader join below.
-    let mut child = lumen_common::proc::spawn_group(&mut command)
-        .map_err(|error| format!("could not run git: {error}"))?;
+    let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|error| {
+        crate::i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
+    })?;
     let started = std::time::Instant::now();
     let Some(mut stderr) = child.stderr.take() else {
         return Err(crate::i18n::tr("addrepo.err.failed"));
     };
     let (sender, receiver) = mpsc::channel::<String>();
     // Git rewrites its progress line with `\r`: split on both separators.
-    let reader = std::thread::spawn(move || {
+    let reader = std::thread::spawn(crate::i18n::inherit(move || {
         let mut chunk = [0u8; 2048];
         let mut line = Vec::new();
         while let Ok(count) = stderr.read(&mut chunk) {
@@ -286,7 +287,7 @@ fn clone_worker(
         if !line.is_empty() {
             let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
         }
-    });
+    }));
     let mut tail: Vec<String> = Vec::new();
     let status = loop {
         let timed_out = started.elapsed() >= CLONE_TIMEOUT;
@@ -589,7 +590,9 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let (worker_progress, worker_cancel) = (Arc::clone(&progress), Arc::clone(&cancel));
         self.nav.add_repo.run = Some(CloneRun {
-            job: Job::spawn(move || clone_worker(&url, &dest, &worker_progress, &worker_cancel)),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                clone_worker(&url, &dest, &worker_progress, &worker_cancel)
+            })),
             progress,
             cancel,
         });
@@ -638,17 +641,20 @@ impl State {
             }
             Err(error) => {
                 let _ = std::fs::remove_dir(&dest);
-                self.nav.add_repo.error = Some(error.to_string());
+                self.nav.add_repo.error = Some(crate::error_text::localize(&error.to_string()));
             }
         }
     }
 
     /// The project is on disk: switch to it and close the dialog.
     fn add_repo_finish(&mut self, path: &Path) {
+        if !super::lineage::is_project_root(path) && !path.join(".git").exists() {
+            self.nav.add_repo.error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
+            return;
+        }
         self.close_nav_overlay();
         self.set_workspace(path);
-        self.request_workspace_scan();
-        self.setup_note_repo_added();
+        self.remember_folder_project(path);
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "addrepo.added",
             &[(
@@ -669,9 +675,9 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(move || {
+            .spawn(crate::i18n::inherit(move || {
                 let _ = tx.send(crate::settings::run_folder_chooser(command));
-            });
+            }));
         if spawned.is_ok() {
             self.nav.add_repo.picker = Some((field, rx));
         }
@@ -719,7 +725,7 @@ impl State {
                 true
             }
             JobPoll::Done(Err(message)) => {
-                self.nav.add_repo.error = Some(message);
+                self.nav.add_repo.error = Some(crate::error_text::localize(&message));
                 true
             }
             JobPoll::Lost => {

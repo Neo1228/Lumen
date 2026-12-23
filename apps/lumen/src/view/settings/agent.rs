@@ -35,7 +35,11 @@ pub(super) fn agent_rows(_state: &State, _cols: SettingsCols, _kp: &str) -> Vec<
 /// Model, reasoning effort, mode and approval policy for new chats.
 pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
-    let model = format!("{} · {}", state.provider_label(), state.model_label());
+    let model = if state.has_connection() {
+        format!("{} · {}", state.provider_label(), state.model_label())
+    } else {
+        crate::view::i18n::tr("sidebar_home.connect.none")
+    };
     // The efforts the current model accepts (all of them when no model is selected).
     let efforts: Vec<lumen_provider::Effort> = state.selected_model().map_or_else(
         || lumen_provider::Effort::ALL.to_vec(),
@@ -1472,9 +1476,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         )],
     ));
     let gap = 12.0;
-    let card_w = ((cols.content_w - 8.0 - 2.0 * gap) / 3.0)
-        .floor()
-        .max(120.0);
+    let card_w = ((cols.content_w - 8.0 - gap) / 2.0).floor().max(120.0);
     let card_heights = [
         scroll_mini_card(
             state,
@@ -1487,19 +1489,6 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             300,
             5,
             0,
-            card_w,
-        ),
-        scroll_mini_card(
-            state,
-            kp,
-            "fast",
-            "settings.fast",
-            "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
-            prefs.terminal_scroll_fast_x100,
-            100,
-            1000,
-            50,
-            1,
             card_w,
         ),
         scroll_mini_card(
@@ -1676,28 +1665,9 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             ],
         ),
     ));
-    rows.push(settings_info_row(
-        "overlays.sessions",
-        tr("settings.no_sessions_stop_sessions_or_restart_the_desktop_app_to"),
-    ));
     rows.push(settings_group_marker_desc(
         "settings.advanced",
         "settings_a.terminal.advanced_desc",
-    ));
-    rows.push(settings_action_row(
-        cols,
-        "settings.maximum_running_terminals",
-        "settings.limits_your_running_terminals_while_keeping_the_most",
-        vec![
-            action_button(state, kp, "terminal.max.down", "−", |s| {
-                s.step_terminal_max_running(false)
-            }),
-            El::text(prefs.terminal_max_running.to_string(), FS_BODY, fg_text())
-                .size(Size::Fixed(36.0), Size::Fixed(20.0)),
-            action_button(state, kp, "terminal.max.up", "+", |s| {
-                s.step_terminal_max_running(true)
-            }),
-        ],
     ));
     rows.push(settings_switch_row(
         state,

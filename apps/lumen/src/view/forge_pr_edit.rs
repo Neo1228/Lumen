@@ -372,7 +372,8 @@ pub(super) fn reaction_bar(
         .gap(6.0)
         .align(Align::Center);
     for reaction in reactions {
-        let word = reaction_word(&reaction.content);
+        let word = crate::state::i18n::tr_source(reaction_word(&reaction.content));
+        let word = word.as_str();
         let text = format!("{word} {}", reaction.count);
         let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
         let mut chip = if can_react {
@@ -435,7 +436,8 @@ pub(super) fn reaction_bar(
             .align(Align::Center);
         let mut used = 0.0_f32;
         for content in REACTIONS {
-            let word = reaction_word(content);
+            let word = crate::state::i18n::tr_source(reaction_word(content));
+            let word = word.as_str();
             let w = text_width(word, FS_TINY, false).ceil() + 14.0;
             if used + w > width && used > 0.0 {
                 bar = bar.child(line);

@@ -183,22 +183,6 @@ impl EditableTable {
         Ok(())
     }
 
-    /// Move a column to a new index (view reorder without touching cell row order).
-    pub fn move_column(&mut self, from: usize, to: usize) -> Result<(), String> {
-        if from >= self.columns.len() || to >= self.columns.len() {
-            return Err("column index is out of range".into());
-        }
-        let name = self.columns.remove(from);
-        self.columns.insert(to, name);
-        for row in &mut self.rows {
-            if from < row.len() && to < row.len() {
-                let cell = row.remove(from);
-                row.insert(to, cell);
-            }
-        }
-        Ok(())
-    }
-
     /// Serialize with the original delimiter and line endings.
     #[must_use]
     pub fn render(&self) -> String {
@@ -269,11 +253,8 @@ mod tests {
         table.set_cell(1, 0, "3").expect("set");
         table.insert_column(2, "c").expect("col");
         table.set_cell(0, 2, "z").expect("set");
-        table.move_column(2, 0).expect("move");
-        assert_eq!(table.columns, ["c", "a", "b"]);
-        assert_eq!(table.render(), "c\ta\tb\nz\t1\t\"x\ty\"\n\t3\t\n");
         table.remove_column(0).expect("remove");
-        assert_eq!(table.columns, ["a", "b"]);
+        assert_eq!(table.columns, ["b", "c"]);
         table.remove_row(1).expect("remove row");
         assert_eq!(table.rows.len(), 1);
         assert!(table.remove_column(1).is_ok());

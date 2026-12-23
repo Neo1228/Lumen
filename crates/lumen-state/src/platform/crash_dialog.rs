@@ -167,7 +167,7 @@ impl State {
             }
             Err(err) => {
                 if let Some(dialog) = self.platform.crash_dialog.as_mut() {
-                    dialog.last_error = Some(err.to_string());
+                    dialog.last_error = Some(crate::error_text::localize(&err.to_string()));
                 }
                 self.platform_error(
                     "platform.crash.send_failed",
@@ -175,22 +175,6 @@ impl State {
                 );
             }
         }
-    }
-
-    /// Set the optional note attached to the next upload.
-    pub fn set_crash_note(&mut self, note: &str) {
-        if let Some(dialog) = self.platform.crash_dialog.as_mut() {
-            dialog.note = note.chars().take(8000).collect();
-        }
-    }
-
-    /// Copy the report plus diagnostic details for bug reports.
-    pub fn copy_crash_diagnostics(&mut self) {
-        let Some(dialog) = self.platform.crash_dialog.as_ref() else {
-            return;
-        };
-        let text = format!("{}\n{}", dialog.text(), crash::upload::diagnostics_bundle());
-        self.copy_text(&text, "crash diagnostics");
     }
 
     /// Dismiss the dialog; the report stays in the store.

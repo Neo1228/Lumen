@@ -375,11 +375,6 @@ impl State {
         self.set_editor_tab_pinned(index, true);
     }
 
-    /// Unpin the tab at `index`: it moves to the start of the unpinned group.
-    pub fn unpin_editor_tab(&mut self, index: usize) {
-        self.set_editor_tab_pinned(index, false);
-    }
-
     /// Pin or unpin the tab at `index`.
     pub fn toggle_pin_editor_tab(&mut self, index: usize) {
         let pinned = self.editor_tab_pinned(index);
@@ -1199,34 +1194,6 @@ impl State {
         self.tools.tabs.tab_drag = None;
     }
 
-    /// History walk: focus the previous (`-1`) or next (`+1`) open buffer, wrapping around.
-    pub fn step_editor_tab(&mut self, step: i32) {
-        let count = self
-            .tools
-            .tabs
-            .slots
-            .iter()
-            .filter(|slot| slot.id != 0)
-            .count();
-        if count < 2 {
-            return;
-        }
-        let len = self.tools.tabs.slots.len();
-        let active = self.tools.tabs.active % len;
-        let mut index = active;
-        for _ in 0..len {
-            index = if step < 0 {
-                if index == 0 { len - 1 } else { index - 1 }
-            } else {
-                (index + 1) % len
-            };
-            if self.tools.tabs.slots[index].id != 0 {
-                self.switch_editor_tab(index);
-                return;
-            }
-        }
-    }
-
     /// Drop every tab and buffer; used when leaving the viewer for the file list.
     pub(crate) fn reset_editor_tabs(&mut self) {
         self.reset_editor_tabs_inner();
@@ -1397,30 +1364,6 @@ impl State {
         true
     }
 
-    /// Cycle the split pane through the open buffers (next buffer in tab strip order).
-    pub fn cycle_split_buffer(&mut self) {
-        if self.tools.tabs.split.is_none() {
-            return;
-        }
-        let paths: Vec<String> = self
-            .editor_tabs()
-            .into_iter()
-            .map(|tab| tab.path)
-            .filter(|path| path != "git diff")
-            .collect();
-        if paths.len() < 2 {
-            return;
-        }
-        let current = self
-            .split_editor_view()
-            .map(|split| split.path.to_owned())
-            .unwrap_or_default();
-        if let Some(pos) = paths.iter().position(|path| *path == current) {
-            let next = &paths[(pos + 1) % paths.len()];
-            self.split_show_path(next);
-        }
-    }
-
     /// Give the split pane keyboard scrolling.
     pub fn focus_split_pane(&mut self) {
         if let Some(split) = self.tools.tabs.split.as_mut() {
@@ -1463,25 +1406,6 @@ impl State {
     /// Row height used by the split pane's plain rows.
     pub fn split_row_height(&self) -> f32 {
         self.editor_row_height()
-    }
-
-    /// Scroll the split pane by `delta` pixels (positive scrolls down).
-    pub fn scroll_split_by(&mut self, delta: f32) -> bool {
-        if !self
-            .tools
-            .tabs
-            .split
-            .as_ref()
-            .is_some_and(|split| split.focused)
-        {
-            return false;
-        }
-        let max = self.max_split_scroll();
-        if let Some(split) = self.tools.tabs.split.as_mut() {
-            split.scroll = (split.scroll + delta).clamp(0.0, max);
-        }
-        self.mark_dirty();
-        true
     }
 
     /// Keys that scroll the split pane when it owns the keyboard.

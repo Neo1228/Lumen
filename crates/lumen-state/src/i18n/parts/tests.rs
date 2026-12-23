@@ -38,7 +38,7 @@ fn part_owners_are_unique_and_each_part_is_sorted() {
             previous = entry.id;
         }
     }
-    assert_eq!(PARTS.len(), 15, "the owner list is fixed");
+    assert_eq!(PARTS.len(), 18, "the owner list is fixed");
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn part_messages_resolve_through_the_merged_catalog() {
 /// bring back the merge conflicts the parts exist to avoid.
 #[test]
 fn the_base_catalog_and_overlays_stay_frozen() {
-    const FROZEN: usize = 5008;
+    const FROZEN: usize = 4873;
     assert_eq!(
         BASE.len(),
         FROZEN,

@@ -25,7 +25,7 @@ pub mod server;
 pub mod store;
 
 pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
-pub use graph::{Outcome, plan_waves, validate_specs};
+pub use graph::{Outcome, validate_specs};
 pub use model::{
     AgentConfig, AgentRole, Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec,
     Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run,

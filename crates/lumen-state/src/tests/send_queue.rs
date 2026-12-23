@@ -52,7 +52,12 @@ fn queued_text_is_a_prompt_never_a_command() {
             session
                 .messages
                 .iter()
-                .filter(|msg| msg.text.contains("No model selected"))
+                // Refused for want of a connection (CI) or of a selected model (a developer
+                // machine with a key).
+                .filter(|msg| {
+                    msg.text.contains("No model selected")
+                        || msg.text == i18n::tr("sidebar_home.connect.send_blocked")
+                })
                 .count()
         })
         .unwrap_or(0);

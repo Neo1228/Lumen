@@ -151,7 +151,7 @@ fn delivery_policy_honours_events_focus_mute_dnd_and_quiet_hours() {
     assert!(!status.backend.is_empty());
     assert!(status.desktop_supported);
     if cfg!(any(target_os = "macos", target_os = "windows")) {
-        assert!(!status.badge_supported);
+        assert_eq!(status.badge_supported, cfg!(target_os = "macos"));
     }
     assert!(!status.badge_note.is_empty());
     assert!(!status.permission_note.is_empty());

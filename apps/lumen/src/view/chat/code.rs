@@ -1,5 +1,6 @@
 //! Code-line helpers shared by chat code blocks, the viewer and approvals: language labels, syntax highlighting runs, stable element keys.
 
+use crate::state::Carry;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
@@ -122,11 +123,40 @@ pub(in crate::view) fn stable_key_of<'a>(
 }
 
 pub(in crate::view) fn code_line_el_sized(line: &str, lang: &str, size: f32, height: f32) -> El {
+    code_line_el_carried(line, lang, Carry::None, size, height)
+}
+
+/// Highlight a line that starts inside `carry` (a comment or string opened on an earlier line).
+pub(in crate::view) fn highlight_with_carry(
+    line: &str,
+    lang: &str,
+    carry: Carry,
+) -> Vec<(String, Color)> {
+    let Some((closer, comment)) = carry.closer() else {
+        return highlight_code_line(line, lang);
+    };
+    let color = if comment { code_cmt() } else { code_str() };
+    let Some(end) = line.find(closer).map(|at| at + closer.len()) else {
+        return vec![(line.to_owned(), color)];
+    };
+    let mut out = vec![(line[..end].to_owned(), color)];
+    out.extend(highlight_code_line(&line[end..], lang));
+    out
+}
+
+/// [`code_line_el_sized`] for a line that starts inside `carry`.
+pub(in crate::view) fn code_line_el_carried(
+    line: &str,
+    lang: &str,
+    carry: Carry,
+    size: f32,
+    height: f32,
+) -> El {
     let mut out = row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .gap(0.0)
         .align(Align::Start);
-    for (text, color) in highlight_code_line(line, lang) {
+    for (text, color) in highlight_with_carry(line, lang, carry) {
         if text.is_empty() {
             continue;
         }

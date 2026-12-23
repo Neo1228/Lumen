@@ -12,7 +12,7 @@ use lumen_core::tabs::TabKind;
 use crate::State;
 use crate::files::is_ignored_entry;
 use crate::keymap::ACTIONS;
-use crate::settings::SettingsPane;
+use crate::settings::{SETTINGS_ALIASES, SettingsPane};
 use crate::status::StatusKind;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, FocusArea, PickerKind};
@@ -22,6 +22,26 @@ pub struct PaletteCommand {
     pub id: &'static str,
     pub label: &'static str,
     pub shortcut: &'static str,
+}
+
+/// Command ids of `SETTINGS_ALIASES`, in the same order.
+const ALIAS_COMMANDS: [&str; SETTINGS_ALIASES.len()] = [
+    "settings.alias.usage",
+    "settings.alias.sharing",
+    "settings.alias.skills",
+    "settings.alias.artifacts",
+    "settings.alias.automations",
+    "settings.alias.orchestration",
+    "settings.alias.computer-use",
+    "settings.alias.quick-commands",
+    "settings.alias.experimental",
+];
+
+fn alias_command(
+    id: &str,
+) -> Option<&'static (&'static str, &'static str, SettingsPane, &'static str)> {
+    let at = ALIAS_COMMANDS.iter().position(|command| *command == id)?;
+    SETTINGS_ALIASES.get(at)
 }
 
 pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
@@ -554,7 +574,7 @@ impl State {
                 JobPoll::Pending => None,
                 JobPoll::Done(result) => Some(result),
                 JobPoll::Lost => Some(Err(lumen_workspace::quick::SymbolSearchError::Failed(
-                    "symbol search failed".to_owned(),
+                    crate::i18n::tr("korean.palette.symbol_search_failed"),
                 ))),
             };
             if let Some(result) = outcome
@@ -627,7 +647,7 @@ impl State {
 
     pub(crate) fn open_quick_picker_query(&mut self, query: &str) {
         self.remember_picker_invoker();
-        if self.center_tab() != CenterTab::Chat {
+        if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
         self.picker = PickerKind::Quick;
@@ -644,7 +664,7 @@ impl State {
 
     pub(crate) fn open_jump_picker(&mut self) {
         self.remember_picker_invoker();
-        if self.center_tab() != CenterTab::Chat {
+        if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
         self.picker = PickerKind::Jump;
@@ -698,9 +718,11 @@ impl State {
     pub fn quick_symbol_error_message(&self) -> Option<String> {
         self.quick_symbol_error.as_ref().map(|error| match error {
             lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
-                "ripgrep is not installed".to_owned()
+                crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
             }
-            lumen_workspace::quick::SymbolSearchError::Failed(message) => message.clone(),
+            lumen_workspace::quick::SymbolSearchError::Failed(message) => {
+                crate::error_text::localize(message)
+            }
         })
     }
 
@@ -823,7 +845,7 @@ impl State {
                 if self.worker_sheet.is_some() {
                     self.close_worker_sheet();
                 }
-                if self.center_tab() != CenterTab::Chat {
+                if self.page().is_some() || self.center_tab() != CenterTab::Chat {
                     self.select_center_chat();
                 }
                 self.searching = false;
@@ -857,19 +879,20 @@ impl State {
 
     /// Localized title of one palette command (catalog source lookup for static labels).
     pub fn palette_command_label(&self, command: &PaletteCommand) -> String {
-        if let Some(rest) = command.id.strip_prefix("settings.pane.")
-            && let Some(pane) = SettingsPane::ALL
-                .iter()
-                .copied()
-                .find(|pane| pane.slug() == rest)
-        {
+        let pane_title = command
+            .id
+            .strip_prefix("settings.pane.")
+            .and_then(|slug| SettingsPane::ALL.into_iter().find(|p| p.slug() == slug))
+            .map(SettingsPane::title)
+            .or_else(|| alias_command(command.id).map(|&(_, title, _, _)| title));
+        if let Some(title) = pane_title {
             return crate::i18n::text_args(
                 self.lang(),
                 "fixup.palette.settings_pane",
                 &[(
                     "pane",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
-                        pane.title(),
+                        title,
                     ))),
                 )],
             );
@@ -929,43 +952,17 @@ impl State {
     pub fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
         let mut all: Vec<PaletteCommand> = PALETTE_COMMANDS.to_vec();
         for pane in SettingsPane::ALL {
-            let id = match pane {
-                SettingsPane::General => "settings.pane.general",
-                SettingsPane::Appearance => "settings.pane.appearance",
-                SettingsPane::Agent => "settings.pane.agent",
-                SettingsPane::Accounts => "settings.pane.accounts",
-                SettingsPane::Bots => "settings.pane.bots",
-                SettingsPane::Mcp => "settings.pane.mcp",
-                SettingsPane::Plugins => "settings.pane.plugins",
-                SettingsPane::Automations => "settings.pane.automations",
-                SettingsPane::Editor => "settings.pane.editor",
-                SettingsPane::Terminal => "settings.pane.terminal",
-                SettingsPane::Git => "settings.pane.git",
-                SettingsPane::Projects => "settings.pane.projects",
-                SettingsPane::Repository => "settings.pane.repository",
-                SettingsPane::Notifications => "settings.pane.notifications",
-                SettingsPane::Shortcuts => "settings.pane.shortcuts",
-                SettingsPane::Mobile => "settings.pane.mobile",
-                SettingsPane::Privacy => "settings.pane.privacy",
-                SettingsPane::Advanced => "settings.pane.advanced",
-                SettingsPane::About => "settings.pane.about",
-                SettingsPane::Skills => "settings.pane.skills",
-                SettingsPane::Artifacts => "settings.pane.artifacts",
-                SettingsPane::Usage => "settings.pane.usage",
-                SettingsPane::QuickCommands => "settings.pane.quick-commands",
-                SettingsPane::Tasks => "settings.pane.tasks",
-                SettingsPane::Browser => "settings.pane.browser",
-                SettingsPane::ComputerUse => "settings_a.computer.use",
-                SettingsPane::Voice => "settings.pane.voice",
-                SettingsPane::Remote => "settings.pane.remote",
-                SettingsPane::Orchestration => "settings.pane.orchestration",
-                SettingsPane::Sharing => "settings.pane.sharing",
-                SettingsPane::Experimental => "settings.pane.experimental",
-                SettingsPane::Integrations => "settings.pane.integrations",
-            };
+            all.push(PaletteCommand {
+                id: pane.command_id(),
+                label: pane.title(),
+                shortcut: "",
+            });
+        }
+        // Panes that merged into another are still found by their old names.
+        for (&id, &(_, title, _, _)) in ALIAS_COMMANDS.iter().zip(SETTINGS_ALIASES) {
             all.push(PaletteCommand {
                 id,
-                label: pane.title(),
+                label: title,
                 shortcut: "",
             });
         }
@@ -1158,6 +1155,8 @@ impl State {
                 .find(|pane| pane.slug() == slug)
         {
             self.show_settings_pane(pane);
+        } else if let Some(&(_, _, pane, anchor)) = alias_command(id) {
+            self.show_settings_anchor(pane, anchor);
         } else if ACTIONS
             .iter()
             .any(|def| def.id == id && def.palette.is_empty())
@@ -1293,10 +1292,19 @@ impl State {
         let mut matches = Vec::new();
         quick_scan(&root, &root, &query, 0, &mut matches);
         if matches.is_empty() {
-            self.push_system(format!("No files matching '{rest}'"));
+            self.push_system(crate::i18n::tr_args(
+                "korean.palette.no_files_matching",
+                &[(
+                    "rest",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rest)),
+                )],
+            ));
         } else {
             matches.truncate(25);
-            self.push_system(format!("Matches:\n{}", matches.join("\n")));
+            self.push_system(crate::i18n::tr_args(
+                "korean.palette.matches_n",
+                &[("list", crate::i18n::Arg::Str(&matches.join("\n")))],
+            ));
         }
     }
 }

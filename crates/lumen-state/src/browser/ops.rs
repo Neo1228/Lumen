@@ -322,16 +322,16 @@ pub(super) fn pick_selector_at(
     y: f32,
 ) -> Result<(BrowserProfile, String), String> {
     let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
-        .map_err(|err| format!("Browser unavailable: {err}"))?;
+        .map_err(|err| crate::i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
     let mut client = match target_id {
         Some(id) => CdpClient::connect_target(profile.port, id)
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| format!("CDP connect failed: {err}"))?;
-    let value = client
-        .evaluate(&selector_at_script(x, y))
-        .map_err(|err| format!("Element lookup failed: {err}"))?;
+    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
+    let value = client.evaluate(&selector_at_script(x, y)).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.element_lookup_failed", &[("err", &err)])
+    })?;
     let selector = value
         .as_str()
         .map(str::to_owned)
@@ -344,7 +344,7 @@ pub(super) fn pick_selector_at(
         })
         .unwrap_or_default();
     if selector.is_empty() {
-        return Err("No element at that point".to_owned());
+        return Err(crate::i18n::tr("korean.msg.no_element_at_that_point"));
     }
     Ok((profile, selector))
 }
@@ -363,10 +363,10 @@ pub(super) fn grab_element(
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| format!("CDP connect failed: {err}"))?;
-    let (html, css, _) = client
-        .capture_element(&selector)
-        .map_err(|err| format!("Element capture failed: {err}"))?;
+    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
+    let (html, css, _) = client.capture_element(&selector).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
+    })?;
     Ok((profile, format!("{selector}\n\n{html}\n\n{css}")))
 }
 
@@ -380,17 +380,17 @@ pub(super) fn capture_design(
     note: &str,
 ) -> Design {
     let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
-        .map_err(|err| format!("Browser unavailable: {err}"))?;
+        .map_err(|err| crate::i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
     let mut client = match target_id {
         Some(id) => CdpClient::connect_target(profile.port, id)
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| format!("CDP connect failed: {err}"))?;
+    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
     let _ = client.wait_until_idle(SCREENSHOT_IDLE_WAIT);
-    let (html, css, _selector) = client
-        .capture_element(selector)
-        .map_err(|err| format!("Element capture failed: {err}"))?;
+    let (html, css, _selector) = client.capture_element(selector).map_err(|err| {
+        crate::i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
+    })?;
     let url = client
         .evaluate("location.href")
         .ok()
@@ -404,8 +404,10 @@ pub(super) fn capture_design(
             })
         })
         .unwrap_or_default();
-    let annotation = add_annotation(cwd, data_dir, &url, selector, &html, &css, note)
-        .map_err(|err| format!("Design annotation failed: {err}"))?;
+    let annotation =
+        add_annotation(cwd, data_dir, &url, selector, &html, &css, note).map_err(|err| {
+            crate::i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
+        })?;
     let text = format_annotation_for_chat(&annotation);
     Ok((profile, text, annotation.id))
 }

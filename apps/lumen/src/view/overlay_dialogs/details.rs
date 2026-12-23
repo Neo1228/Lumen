@@ -7,6 +7,7 @@ use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::control_border;
 use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
 
@@ -41,6 +42,15 @@ fn box_border(focused: bool) -> Color {
         if focused { t().ring } else { t().input },
         t().dialog_surface,
     )
+}
+
+/// The border of a button the dialog's Tab order has focused.
+fn focus_ring(focused: bool) -> Color {
+    if focused {
+        box_border(true)
+    } else {
+        Color::TRANSPARENT
+    }
 }
 
 /// Vertical stack of fixed-height blocks.
@@ -122,7 +132,7 @@ fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool,
     }
 }
 
-fn close_button(state: &State) -> El {
+fn close_button(state: &State, focused: bool) -> El {
     let hovered = is_hovered(state, "details.close");
     crate::view::widgets::controls::icon_button(
         state,
@@ -136,10 +146,11 @@ fn close_button(state: &State) -> El {
         .radius(RADIUS_NONE),
         |s: &mut State| s.confirm_cancel(),
     )
+    .border(focus_ring(focused), 1.0)
     .focusable(false)
 }
 
-fn emoji_button(state: &State, open: bool) -> El {
+fn emoji_button(state: &State, open: bool, focused: bool) -> El {
     let hovered = is_hovered(state, "details.emoji");
     crate::view::widgets::controls::icon_button(
         state,
@@ -154,6 +165,7 @@ fn emoji_button(state: &State, open: bool) -> El {
             .radius(RADIUS_MD),
         |s: &mut State| s.confirm_toggle_emoji(),
     )
+    .border(focus_ring(focused), 1.0)
     .focusable(false)
 }
 
@@ -190,7 +202,11 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
         .child(body)
         .child(spacer())
-        .child(emoji_button(state, open))
+        .child(emoji_button(
+            state,
+            open,
+            confirm.focus == ConfirmFocus::Emoji,
+        ))
 }
 
 /// One source tab: a 14px glyph over a 2px underline.
@@ -318,7 +334,7 @@ fn search_field(
         .child(body)
 }
 
-fn unlink_button(state: &State, index: usize, label: &str) -> El {
+fn unlink_button(state: &State, index: usize, label: &str, focused: bool) -> El {
     let key = format!("details.unlink.{index}");
     let hovered = is_hovered(state, &key);
     crate::view::widgets::controls::icon_button(
@@ -341,10 +357,18 @@ fn unlink_button(state: &State, index: usize, label: &str) -> El {
         .radius(RADIUS_MD),
         move |s: &mut State| s.confirm_link_remove(index),
     )
+    .border(focus_ring(focused), 1.0)
     .focusable(false)
 }
 
-fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, first: bool) -> El {
+fn link_row(
+    state: &State,
+    index: usize,
+    link: &WorkspaceLink,
+    inner_w: f32,
+    first: bool,
+    focus: ConfirmFocus,
+) -> El {
     let label = link.label();
     let provider = link.provider();
     let icon = if link.is_review() {
@@ -377,9 +401,12 @@ fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, fir
             ),
         );
     }
-    line = line
-        .child(spacer())
-        .child(unlink_button(state, index, &label));
+    line = line.child(spacer()).child(unlink_button(
+        state,
+        index,
+        &label,
+        focus == ConfirmFocus::Unlink(index),
+    ));
     col()
         .size(Size::Fixed(inner_w), Size::Fixed(33.0))
         .child(if first {
@@ -391,7 +418,12 @@ fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, fir
 }
 
 /// The attached references grouped as `Reviews · n` and `Issues & tasks · n`.
-fn linked_groups(state: &State, links: &[WorkspaceLink], inner_w: f32) -> (El, f32) {
+fn linked_groups(
+    state: &State,
+    links: &[WorkspaceLink],
+    inner_w: f32,
+    focus: ConfirmFocus,
+) -> (El, f32) {
     let mut out = col().size(Size::Fixed(inner_w), Size::Grow(1.0)).gap(0.0);
     let mut total = 0.0;
     let mut first_group = true;
@@ -422,7 +454,7 @@ fn linked_groups(state: &State, links: &[WorkspaceLink], inner_w: f32) -> (El, f
         out = out.child(fixed_label_semibold(&title, FS_TINY, muted(), 16.0));
         total += 16.0;
         for (at, (index, link)) in members.iter().enumerate() {
-            out = out.child(link_row(state, *index, link, inner_w, at == 0));
+            out = out.child(link_row(state, *index, link, inner_w, at == 0, focus));
             total += 33.0;
         }
     }
@@ -451,7 +483,11 @@ fn empty_hint(inner_w: f32) -> El {
 }
 
 /// The `Add PR #12` row under the search field, or the reason a typed reference is refused.
-fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, f32) {
+fn query_result(
+    state: &State,
+    details: &crate::state::WorkspaceDetails,
+    inner_w: f32,
+) -> (El, f32) {
     let parsed = crate::state::parse_reference(&details.link_query, details.link_tab);
     match (&details.link_error, parsed) {
         (Some(message), _) => (
@@ -478,6 +514,7 @@ fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, 
                     .gap(8.0)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.confirm_link_add())
+                    .hover_wash(state)
                     .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
                     .child(
                         El::text(
@@ -772,17 +809,17 @@ pub(super) fn workspace_details_overlay(
             flow.add(empty_hint(inner_w), 32.0);
             dynamic = 32.0;
         } else {
-            let (groups, h) = linked_groups(state, &details.links, inner_w);
+            let (groups, h) = linked_groups(state, &details.links, inner_w, confirm.focus);
             flow.add(groups, h);
             dynamic = h;
         }
     } else {
-        let (result, h) = query_result(details, inner_w);
+        let (result, h) = query_result(state, details, inner_w);
         flow.add(result, h);
         dynamic = h;
         if !details.links.is_empty() {
             flow.gap(12.0);
-            let (groups, h) = linked_groups(state, &details.links, inner_w);
+            let (groups, h) = linked_groups(state, &details.links, inner_w, confirm.focus);
             flow.add(groups, h);
             dynamic += 12.0 + h;
         }
@@ -908,7 +945,9 @@ pub(super) fn workspace_details_overlay(
         .padding(Edges::all(pad))
         .child(fitted.panel);
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 62.0, -14.0));
+    panel = panel.child(
+        close_button(state, confirm.focus == ConfirmFocus::Close).absolute(panel_w - 62.0, -14.0),
+    );
     if details.emoji_open {
         let left = inner_w - 252.0 + 4.0;
         panel = panel.child(

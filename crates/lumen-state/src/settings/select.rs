@@ -54,11 +54,6 @@ impl super::SettingsUi {
             .iter()
             .position(|choice| choice.selected)
     }
-
-    /// Move the highlight to choice `index` (hover keeps the keyboard cursor in step).
-    pub fn set_select_cursor(&mut self, index: usize) {
-        self.select_cursor = Some(index);
-    }
 }
 
 impl super::SettingsUi {
@@ -98,7 +93,7 @@ impl State {
 
     /// Keyboard handling of the open Settings dropdown. `true` = the key was consumed.
     pub(crate) fn settings_select_key(&mut self, key: &KeyInput) -> bool {
-        if self.settings_ui.open_select().is_none() || !self.settings_visible() {
+        if self.settings_ui.open_select().is_none() || !self.settings_fullscreen() {
             return false;
         }
         let count = self.settings_ui.select_choices.borrow().len();

@@ -68,7 +68,10 @@ impl State {
 
     pub(super) fn slash_fork(&mut self, rest: &str) {
         if let Some(title) = self.fork_session(if rest.is_empty() { None } else { Some(rest) }) {
-            self.push_system(format!("Forked session: {}", title));
+            self.push_system(crate::i18n::tr_with(
+                "state.msg.forked_session_title",
+                &[("title", &title)],
+            ));
         }
     }
 
@@ -106,7 +109,9 @@ impl State {
             .active_session()
             .and_then(|session| crate::chat_compact::manual_plan(&session.messages))
         else {
-            self.push_system("Nothing to compact (needs more than 6 messages)");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.nothing_to_compact_needs_more_than_6_mes",
+            ));
             return;
         };
         let spec = self
@@ -122,7 +127,9 @@ impl State {
                     "Compacted session context: {before} → {after} messages"
                 ));
             } else {
-                self.push_system("Nothing to compact (needs more than 6 messages)");
+                self.push_system(crate::i18n::tr(
+                    "korean.msg.nothing_to_compact_needs_more_than_6_mes",
+                ));
             }
             return;
         };
@@ -199,7 +206,7 @@ impl State {
         } else if arg == "clear read" {
             let removed = self.clear_read_inbox();
             if removed == 0 {
-                self.push_system("No read notifications to clear");
+                self.push_system(crate::i18n::tr("korean.msg.no_read_notifications_to_clear"));
             }
         } else if arg == "read" || arg == "all" {
             self.mark_all_inbox_read();
@@ -216,8 +223,9 @@ impl State {
                         )],
                     ));
                 }
-                None => self
-                    .push_system("Inbox filters: all, unread, turn, agent, approval, job, error"),
+                None => self.push_system(crate::i18n::tr(
+                    "korean.msg.inbox_filters_all_unread_turn_agent_appr",
+                )),
             }
         } else if let Some(index) = arg
             .strip_prefix("unread ")
@@ -226,16 +234,18 @@ impl State {
             if index >= 1 && index <= self.inbox.len() {
                 self.toggle_inbox_unread(index - 1);
             } else {
-                self.push_system("Inbox index out of range");
+                self.push_system(crate::i18n::tr("korean.msg.inbox_index_out_of_range"));
             }
         } else if let Ok(index) = arg.parse::<usize>() {
             if index >= 1 && index <= self.inbox.len() {
                 self.select_inbox_entry(index - 1);
             } else {
-                self.push_system("Inbox index out of range");
+                self.push_system(crate::i18n::tr("korean.msg.inbox_index_out_of_range"));
             }
         } else {
-            self.push_system("Usage: /inbox [read|unread <n>|clear|clear read|filter <name>|<n>]");
+            self.push_system(crate::i18n::tr(
+                "korean.msg.usage_inbox_read_unread_n_clear_clear_re",
+            ));
         }
     }
 
@@ -252,7 +262,10 @@ impl State {
             "" => {
                 let cwd = self.cwd.clone();
                 let summary = lumen_provider::mcp_config_summary(&cwd);
-                self.push_system(format!("MCP servers: {summary}"));
+                self.push_system(crate::i18n::tr_with(
+                    "korean.msg.mcp_servers",
+                    &[("summary", &summary)],
+                ));
             }
             other => self.slash_mcp_trust(other),
         }
@@ -263,20 +276,25 @@ impl State {
         if prompt.trim().is_empty() {
             self.push_system("Usage: /spawn <scout|reviewer|worker|tester> <prompt>");
         } else if let Some(id) = self.spawn_agent(role, &prompt) {
-            self.push_system(format!(
-                "Spawned {} agent #{}: {}",
-                role.label(),
-                id,
-                shorten(&prompt, 80)
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.spawned_agent",
+                &[
+                    ("a1", &role.label()),
+                    ("id", &id),
+                    ("a3", &(shorten(&prompt, 80))),
+                ],
             ));
         } else {
-            self.push_system(format!("Could not spawn agent: {}", self.status));
+            self.push_system(crate::i18n::tr_with(
+                "korean.msg.could_not_spawn_agent",
+                &[("status", &self.status)],
+            ));
         }
     }
 
     pub(super) fn slash_run(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system("Usage: /run <shell command>");
+            self.push_system(crate::i18n::tr("korean.msg.usage_run_shell_command"));
             return;
         }
         self.run_local_command(rest);

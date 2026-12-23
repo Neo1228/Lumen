@@ -28,22 +28,28 @@ pub(super) fn resolve_target_dir(root: &Path, dir_rel: &str) -> Result<PathBuf, 
         match component {
             Component::Normal(_) | Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err("target folder leaves the workspace".into());
+                return Err(crate::i18n::tr(
+                    "korean.msg.target_folder_leaves_the_workspace",
+                ));
             }
         }
     }
-    let root = fs::canonicalize(root).map_err(|err| format!("workspace root: {err}"))?;
+    let root = fs::canonicalize(root)
+        .map_err(|err| crate::i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
     let target = if rel.is_empty() {
         root.clone()
     } else {
         let joined = root.join(rel);
-        fs::canonicalize(&joined).map_err(|err| format!("target folder: {err}"))?
+        fs::canonicalize(&joined)
+            .map_err(|err| crate::i18n::tr_with("korean.msg.target_folder", &[("err", &err)]))?
     };
     if !target.starts_with(&root) {
-        return Err("target folder leaves the workspace".into());
+        return Err(crate::i18n::tr(
+            "korean.msg.target_folder_leaves_the_workspace",
+        ));
     }
     if !target.is_dir() {
-        return Err("target is not a folder".into());
+        return Err(crate::i18n::tr("korean.msg.target_is_not_a_folder"));
     }
     Ok(target)
 }
@@ -86,7 +92,8 @@ pub(super) fn import_paths(
     sources: &[PathBuf],
 ) -> Result<ImportReport, String> {
     let target = resolve_target_dir(root, dir_rel)?;
-    let root = fs::canonicalize(root).map_err(|err| format!("workspace root: {err}"))?;
+    let root = fs::canonicalize(root)
+        .map_err(|err| crate::i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
     let mut report = ImportReport::default();
     let mut budget = Budget { files: 0, bytes: 0 };
     for source in sources {
@@ -211,8 +218,10 @@ fn copy_dir(
 pub(super) fn describe(report: &ImportReport) -> String {
     match (report.imported.len(), report.skipped.len()) {
         (1, 0) => format!("Imported {}", report.imported[0]),
-        (n, 0) => format!("Imported {n} items"),
-        (n, s) => format!("Imported {n} items, skipped {s}"),
+        (n, 0) => crate::i18n::tr_with("korean.msg.imported_items", &[("n", &n)]),
+        (n, s) => {
+            crate::i18n::tr_with("korean.msg.imported_items_skipped", &[("n", &n), ("s", &s)])
+        }
     }
 }
 

@@ -1,15 +1,1 @@
 # Token ratchet baseline: path<TAB>rule<TAB>count. Counts may only fall; see token_guard.rs.
-about_dialog.rs	dup-component	1
-app_menu.rs	dup-component	2
-app_menu.rs	raw-colour	1
-artifacts.rs	dup-component	1
-context_menu.rs	dup-component	2
-floating_terminal.rs	dup-component	1
-floating_terminal.rs	raw-colour	1
-inspector/source_control.rs	dup-component	1
-inspector/source_control_menus.rs	raw-colour	1
-inspector/viewer_tabs.rs	alpha-literal	1
-settings/shortcuts_pane.rs	dup-component	1
-shell/dialogs.rs	dup-component	1
-shell/new_tab.rs	dup-component	2
-sidebar_home_parts/landing.rs	dup-component	1

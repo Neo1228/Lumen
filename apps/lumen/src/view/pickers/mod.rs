@@ -1047,7 +1047,7 @@ fn picker_query_row(
             })
             .build(
                 row()
-                    .size(Size::Fixed(150.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(150.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(6.0, 0.0))
                     .align(Align::Center)

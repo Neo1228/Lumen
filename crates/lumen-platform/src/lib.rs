@@ -16,6 +16,9 @@ pub mod http;
 pub mod ipc;
 pub mod logging;
 pub mod mcp;
+#[cfg(target_os = "macos")]
+pub mod notifier;
+pub mod process;
 pub mod telemetry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

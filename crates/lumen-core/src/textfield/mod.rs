@@ -209,12 +209,6 @@ impl TextField {
         self.goal_col = None;
     }
 
-    /// Like [`Self::move_to`] with a grapheme index.
-    pub fn set_caret_index(&mut self, index: usize, extend: bool) {
-        let offset = boundary::offset_of_index(&self.text, index);
-        self.move_to(offset, extend);
-    }
-
     fn set_caret(&mut self, offset: usize, extend: bool) {
         if extend {
             if self.anchor.is_none() {

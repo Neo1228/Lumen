@@ -41,23 +41,13 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::Mobile => Some("settings-mobile"),
             SettingsPane::Privacy => Some("settings-privacy"),
             SettingsPane::About => Some("about"),
-            SettingsPane::Skills => Some("settings-skills"),
-            SettingsPane::Artifacts => Some("settings-artifacts"),
-            SettingsPane::QuickCommands => Some("settings-quick-commands"),
             SettingsPane::Tasks => Some("settings-tasks"),
             SettingsPane::Browser => Some("settings-browser"),
-            SettingsPane::ComputerUse => Some("settings-computer-use"),
             SettingsPane::Voice => Some("settings-dictation"),
             SettingsPane::Remote => Some("settings-remote"),
-            SettingsPane::Orchestration => Some("settings-orchestration"),
-            SettingsPane::Sharing => Some("settings-sharing"),
-            SettingsPane::Experimental => Some("settings-experimental"),
             SettingsPane::Integrations => Some("settings-integrations"),
-            SettingsPane::Automations
-            | SettingsPane::Accounts
-            | SettingsPane::Projects
-            | SettingsPane::Advanced
-            | SettingsPane::Usage => None,
+            SettingsPane::Account => Some("settings-usage"),
+            SettingsPane::Accounts | SettingsPane::Projects | SettingsPane::Advanced => None,
         };
         out.push(SceneCase {
             name: pane.slug(),
@@ -79,6 +69,14 @@ fn cases() -> Vec<SceneCase> {
         ("select-general-language", "settings-select"),
         ("select-appearance-theme", "light-settings-select"),
         ("search-results", "settings-search"),
+        ("account-sharing", "settings-sharing"),
+        ("account-skills", "settings-skills"),
+        ("account-artifacts", "settings-artifacts"),
+        ("agent-automations", "settings-automations"),
+        ("agent-orchestration", "settings-orchestration"),
+        ("terminal-quick-commands", "settings-quick-commands"),
+        ("browser-computer-use", "settings-computer-use"),
+        ("advanced-experimental", "settings-experimental"),
     ] {
         out.push(SceneCase {
             name,
@@ -495,7 +493,16 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
         // (3) Control label wider than its control box.
         let text_overlay = node.and_then(|_| overlay_of(&nodes, Some(node_idx)));
         for (hi, hit) in hits.iter().enumerate() {
-            if hit.key.as_deref() == Some(key.as_str()) && is_control_hit(hi) {
+            // Content scrolled out under a header or the status bar is clipped away: it paints
+            // over no control.
+            let shown = text.clip.is_none_or(|clip| {
+                let (x, y) = (
+                    text.rect.x + text.rect.w * 0.5,
+                    text.rect.y + text.rect.h * 0.5,
+                );
+                x >= clip.x && x < clip.x + clip.w && y >= clip.y && y < clip.y + clip.h
+            });
+            if shown && hit.key.as_deref() == Some(key.as_str()) && is_control_hit(hi) {
                 let hit_overlay =
                     hit_nodes[hi].and_then(|hi_node| overlay_of(&nodes, Some(hi_node)));
                 if hit_overlay != text_overlay {

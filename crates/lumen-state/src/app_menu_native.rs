@@ -22,12 +22,6 @@ const APP_NAME: &str = "Lumen";
 const APP_PREFIX: &str = "app";
 
 impl State {
-    /// Whether the window host installed the system menu bar (reported once at start).
-    #[must_use]
-    pub fn native_menu_active(&self) -> bool {
-        self.menu.app_menu.native_active
-    }
-
     /// The window host reports whether the system menu bar is in use; when it is, the in-window
     /// bar is not drawn (unless the setting asks for it).
     pub fn set_native_menu_active(&mut self, active: bool) {
@@ -82,7 +76,10 @@ impl State {
         let mut items = Vec::new();
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&AppMenuAction::About)),
-            label: format!("About {APP_NAME}"),
+            label: crate::i18n::tr_args(
+                "korean.menu.about",
+                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+            ),
             accelerator: None,
             enabled: true,
         });
@@ -91,7 +88,7 @@ impl State {
                 "{APP_PREFIX}/{}",
                 action_token(&AppMenuAction::CheckUpdates)
             ),
-            label: "Check for Updates…".to_owned(),
+            label: crate::i18n::tr("korean.menu.check_for_updates"),
             accelerator: None,
             enabled: !suspended,
         });
@@ -100,33 +97,39 @@ impl State {
         let chord = self.keymap_chord_for(&settings);
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&settings)),
-            label: "Settings…".to_owned(),
+            label: crate::i18n::tr("korean.menu.settings"),
             accelerator: claim(seen, chord),
             enabled: !suspended,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Hide,
-            label: format!("Hide {APP_NAME}"),
+            label: crate::i18n::tr_args(
+                "korean.menu.hide",
+                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+            ),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::HideOthers,
-            label: "Hide Others".to_owned(),
+            label: crate::i18n::tr("korean.menu.hide_others"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::ShowAll,
-            label: "Show All".to_owned(),
+            label: crate::i18n::tr("korean.menu.show_all"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Quit,
-            label: format!("Quit {APP_NAME}"),
+            label: crate::i18n::tr_args(
+                "korean.menu.quit",
+                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+            ),
             accelerator: claim(
                 seen,
                 self.keys
@@ -200,7 +203,7 @@ impl State {
             // A row without an action (such as "No recent items"): shown, never enabled.
             return NativeMenuItem::Action {
                 id: format!("{prefix}/inert:{}", item.label),
-                label: item.label.clone(),
+                label: crate::i18n::tr_source(&item.label),
                 accelerator: None,
                 enabled: false,
             };

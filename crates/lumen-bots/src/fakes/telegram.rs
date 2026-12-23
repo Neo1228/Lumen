@@ -86,20 +86,6 @@ impl FakeTelegram {
         }
     }
 
-    /// Make the next `getUpdates` answer with this status and body (once).
-    pub fn fail_next_poll(&self, status: u16, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.failures.push_back((status, body.clone()));
-        }
-    }
-
-    /// Make the next `sendMessage` answer with this status and body (once).
-    pub fn fail_next_send(&self, status: u16, body: &Value) {
-        if let Ok(mut state) = self.state.lock() {
-            state.send_failures.push_back((status, body.clone()));
-        }
-    }
-
     /// Messages the bot sent, in order.
     #[must_use]
     pub fn sent(&self) -> Vec<SentMessage> {

@@ -3,8 +3,13 @@
 //! actions on the selected files.
 
 use super::{Effect, Step, StepKind, git_step, paths_step, strings};
+use std::path::Path;
+use std::time::Duration;
+
 use crate::State;
+use crate::git::GitError;
 use crate::git::scm::depth::{BranchEdit, DepthConfirm, ScmView};
+use crate::git::scm::read::git_text;
 use crate::git::scm::{NoticeKind, ScmArea, ScmBusy, ScmNotice};
 use crate::i18n::tr;
 use crate::status::StatusMessage;
@@ -45,6 +50,49 @@ pub enum OperationStep {
     Continue,
     Skip,
     Abort,
+}
+
+/// Fast-forward `origin`'s copy of `upstream`'s default branch without touching the
+/// working tree. Refused when the fork has commits of its own on that branch.
+pub(super) fn fork_sync(root: &Path, timeout: Duration) -> Result<String, GitError> {
+    let remotes = git_text(root, &["remote"], timeout)?;
+    let has = |name: &str| remotes.lines().any(|line| line.trim() == name);
+    if !has("origin") || !has("upstream") {
+        return Err(GitError::Local(tr("git.depth.fork_remotes_missing")));
+    }
+    let head = git_text(
+        root,
+        &["ls-remote", "--symref", "upstream", "HEAD"],
+        timeout,
+    )?;
+    let Some(branch) = head.lines().find_map(|line| {
+        line.strip_prefix("ref: refs/heads/")?
+            .split_whitespace()
+            .next()
+    }) else {
+        return Err(GitError::Local(tr("git.depth.fork_no_default")));
+    };
+    let fetch = |remote: &str| {
+        let spec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        git_text(root, &["fetch", "--no-tags", remote, &spec], timeout)
+    };
+    fetch("upstream")?;
+    fetch("origin")?;
+    let range = format!("refs/remotes/origin/{branch}...refs/remotes/upstream/{branch}");
+    let counts = git_text(
+        root,
+        &["rev-list", "--left-right", "--count", &range],
+        timeout,
+    )?;
+    let mut counts = counts.split_whitespace();
+    if counts.next() != Some("0") {
+        return Err(GitError::Local(tr("git.depth.fork_diverged")));
+    }
+    if counts.next() == Some("0") {
+        return Ok(String::new());
+    }
+    let spec = format!("refs/remotes/upstream/{branch}:refs/heads/{branch}");
+    git_text(root, &["push", "origin", &spec], timeout)
 }
 
 /// A branch name git accepts, or why not.
@@ -256,10 +304,97 @@ impl State {
 
     /// Open the name field to create a branch from `HEAD`.
     pub fn scm_branch_begin_create(&mut self) {
+        self.scm.depth.branch_start = None;
         self.scm.depth.view = ScmView::Branches;
         self.scm.depth.branch_edit = Some(BranchEdit::Create);
         self.scm.filter.set_text("");
         self.scm_focus_field(crate::git::scm::ScmField::Filter);
+    }
+
+    /// Open the name field to create a branch that starts at commit `id`.
+    pub(crate) fn scm_branch_begin_create_at(&mut self, id: &str) {
+        self.scm_branch_begin_create();
+        self.scm.depth.branch_start = Some(id.to_owned());
+    }
+
+    /// Merge commit `id` into the current branch. Refused on a dirty worktree.
+    pub(crate) fn scm_commit_merge(&mut self, id: &str) {
+        if self.scm_branch_dirty() {
+            self.depth_notice(NoticeKind::Error, tr("git.depth.dirty_blocker"));
+            return;
+        }
+        let steps = vec![git_step("Merge commit", &["merge", "--no-edit", id])];
+        self.depth_run(
+            "git merge",
+            steps,
+            tr("git.depth.commit_merged"),
+            Effect::None,
+        );
+    }
+
+    /// Rebase the current branch onto commit `id`, stashing tracked changes around it.
+    pub(crate) fn scm_commit_rebase(&mut self, id: &str) {
+        let steps = vec![git_step("Rebase", &["rebase", "--autostash", id])];
+        self.depth_run(
+            "git rebase",
+            steps,
+            tr("git.depth.commit_rebased"),
+            Effect::None,
+        );
+    }
+
+    /// What differs inside the changed submodule at `path`; `None` for ordinary files.
+    #[must_use]
+    pub fn scm_submodule_label(&self, path: &str) -> Option<String> {
+        let state = self.scm.snapshot.as_ref()?.submodules.get(path)?;
+        let parts: Vec<String> = [
+            (state.commit_changed, "git.submodule.commits"),
+            (state.modified, "git.submodule.modified"),
+            (state.untracked, "git.submodule.untracked"),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, id)| tr(id))
+        .collect();
+        let mut label = tr("git.submodule.name");
+        if !parts.is_empty() {
+            label = format!("{label} · {}", parts.join(", "));
+        }
+        Some(label)
+    }
+
+    /// Check out the recorded commit of one submodule, or of all of them.
+    pub fn scm_submodule_update(&mut self, path: Option<&str>) {
+        self.scm.menu = None;
+        let mut args = vec!["submodule", "update", "--init", "--recursive"];
+        if let Some(path) = path {
+            args.extend(["--", path]);
+        }
+        let steps = vec![git_step("Update submodules", &args)];
+        self.depth_run(
+            "git submodule update",
+            steps,
+            tr("git.depth.submodules_updated"),
+            Effect::ReloadDiff,
+        );
+    }
+
+    /// Fast-forward the fork's default branch on `origin` to `upstream`'s.
+    pub fn scm_fork_sync(&mut self) {
+        self.scm.menu = None;
+        let steps = vec![Step {
+            label: "Sync fork",
+            kind: StepKind::ForkSync,
+        }];
+        let mut op = self.scm_op(
+            ScmBusy::Stage,
+            "git fork sync",
+            steps,
+            &tr("git.depth.fork_synced"),
+            Effect::None,
+        );
+        op.timeout = Duration::from_secs(300);
+        self.scm_queue(op);
     }
 
     /// Open the name field to rename `name`.
@@ -296,9 +431,16 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.name_taken"));
             return;
         }
+        let start = self.scm.depth.branch_start.take();
         let (steps, done, label) = match &edit {
             BranchEdit::Create => (
-                vec![git_step("Create branch", &["switch", "-c", &name])],
+                vec![git_step(
+                    "Create branch",
+                    &["switch", "-c", &name]
+                        .into_iter()
+                        .chain(start.as_deref())
+                        .collect::<Vec<_>>(),
+                )],
                 tr("git.depth.branch_created"),
                 "git switch -c",
             ),
@@ -509,7 +651,7 @@ impl State {
             .depth
             .press_mods
             .take()
-            .filter(|(_, _, at)| at.elapsed() < std::time::Duration::from_secs(3))
+            .filter(|(_, _, at)| at.elapsed() < Duration::from_secs(3))
             .map_or((false, false), |(s, c, _)| (s, c));
         if cmd {
             self.scm_select_toggle(entry.area, &entry.path);
@@ -584,19 +726,6 @@ impl State {
                 self.scm.depth.anchor = Some(key);
             }
         }
-    }
-
-    /// Select every file of a section.
-    pub fn scm_select_area(&mut self, area: ScmArea) {
-        let keys: Vec<String> = self
-            .scm
-            .snapshot
-            .iter()
-            .flat_map(|s| s.entries.iter())
-            .filter(|e| e.area == area)
-            .map(|e| Self::selection_key(e.area, &e.path))
-            .collect();
-        self.scm.depth.selection.extend(keys);
     }
 
     pub fn scm_select_clear(&mut self) {

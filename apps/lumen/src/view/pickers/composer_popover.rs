@@ -144,7 +144,11 @@ fn items(models: &[ModelSpec]) -> Vec<Item> {
             let header = if model.available || model.note.is_empty() {
                 model.provider_label.clone()
             } else {
-                format!("{} · {}", model.provider_label, model.note)
+                format!(
+                    "{} · {}",
+                    model.provider_label,
+                    crate::state::localized_error(&model.note)
+                )
             };
             out.push(Item::Header(header));
         }
@@ -277,12 +281,19 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     let models = state.filtered_models();
     let list = items(&models);
     let active = state.picker().index.min(models.len().saturating_sub(1));
-    let (start, end, rows_h) = if models.is_empty() {
+    let connected = state.has_connection();
+    let (start, end, rows_h) = if !connected {
+        (0, 0, super::rows::CONNECT_EMPTY_H)
+    } else if models.is_empty() {
         (0, 0, 56.0)
     } else {
         window(&list, active, LIST_MAX_H - 2.0 * LIST_PAD)
     };
-    let providers = state.model_providers().len();
+    let providers = if connected {
+        state.model_providers().len()
+    } else {
+        0
+    };
     let rail_need = if providers > 1 {
         providers as f32 * (TILE + TILE_GAP) + (RAIL_W - TILE) - TILE_GAP
     } else {
@@ -311,7 +322,9 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(list_w), Size::Fixed(list_h))
         .padding(Edges::all(LIST_PAD))
         .gap(0.0);
-    if models.is_empty() {
+    if !connected {
+        listbox = listbox.child(super::rows::connect_empty(state, list_w - 2.0 * LIST_PAD));
+    } else if models.is_empty() {
         listbox = listbox.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(rows_h))
@@ -459,7 +472,7 @@ fn account_chip(state: &State) -> Option<El> {
         })
         .build(
             row()
-                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(20.0))
+                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(6.0, 0.0))
                 .align(Align::Center)
@@ -514,7 +527,11 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
         .label(if model.available {
             model.label.clone()
         } else {
-            format!("{} ({})", model.label, model.note)
+            format!(
+                "{} ({})",
+                model.label,
+                crate::state::localized_error(&model.note)
+            )
         })
         .checked(selected)
         .focusable(active)
@@ -550,7 +567,13 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     let current = state.settings().effort;
     let label_w = stops
         .iter()
-        .map(|e| text_width_px(e.label(), FS_BODY + 1.0, true))
+        .map(|e| {
+            text_width_px(
+                &crate::state::i18n::tr_source(e.label()),
+                FS_BODY + 1.0,
+                true,
+            )
+        })
         .fold(0.0_f32, f32::max)
         .ceil()
         + 1.0;
@@ -564,9 +587,13 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
         .gap(8.0)
         .align(Align::Center)
         .child(
-            El::text(current.label(), FS_BODY + 1.0, fg_text())
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+            El::text(
+                crate::state::i18n::tr_source(current.label()),
+                FS_BODY + 1.0,
+                fg_text(),
+            )
+            .medium()
+            .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         )
         .child(slider(state, stops, current, track_w, spacing))
 }
@@ -648,7 +675,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
             row()
                 .key(format!("effort.{effort:?}"))
                 .role("radio")
-                .label(effort.label())
+                .label(crate::state::i18n::tr_source(effort.label()))
                 .checked(effort == current)
                 .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))
                 .absolute(left, 0.0)

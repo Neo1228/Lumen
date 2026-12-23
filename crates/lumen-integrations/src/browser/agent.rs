@@ -374,13 +374,6 @@ pub fn current_agent_cursor() -> Option<AgentCursor> {
         .clone()
 }
 
-/// Forget the agent cursor overlay.
-pub fn clear_agent_cursor() {
-    *AGENT_CURSOR
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-}
-
 /// In-page agent cursor overlay: an arrow rect, label pill, CSS transition and a click ripple.
 pub const AGENT_CURSOR_INSTALL_JS: &str = r#"(() => {
   if (window.__lumenAgentCursor) return true;
@@ -532,10 +525,6 @@ impl AgentBrowser {
 
     pub fn policy(&self) -> &BrowserPolicy {
         &self.policy
-    }
-
-    pub fn snapshot_cache(&self) -> &SnapshotCache {
-        &self.snapshot
     }
 
     /// Replace the cached snapshot (hosts keep it between stateless tool calls).

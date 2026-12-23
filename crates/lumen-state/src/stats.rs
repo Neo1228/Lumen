@@ -254,8 +254,10 @@ pub(crate) fn day_label(date: &str) -> String {
     let mut parts = date.split('-');
     let month: usize = parts.nth(1).and_then(|m| m.parse().ok()).unwrap_or(0);
     let day: u32 = parts.next().and_then(|d| d.parse().ok()).unwrap_or(0);
-    let name = MONTHS.get(month.wrapping_sub(1)).copied().unwrap_or("—");
-    format!("{name} {day}")
+    let name = MONTHS
+        .get(month.wrapping_sub(1))
+        .map_or_else(|| "—".to_owned(), |name| crate::i18n::tr_source(name));
+    crate::i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
 }
 
 /// Route of the ledger file under `data_dir`.
@@ -328,6 +330,9 @@ impl State {
         cached_tokens: u64,
         cost_usd: f64,
     ) {
+        if !self.pane_prefs().usage_analytics {
+            return;
+        }
         if input_tokens == 0
             && output_tokens == 0
             && cached_tokens == 0
@@ -357,17 +362,15 @@ impl State {
             self.pages.stats.entries.drain(..cut);
         }
         if let Err(err) = append_ledger(&self.data_dir, &entry, &self.pages.stats.entries) {
-            self.notices
-                .push(format!("Could not write the usage ledger: {err}"));
+            self.notices.push(crate::i18n::tr_with(
+                "korean.msg.could_not_write_the_usage_ledger",
+                &[("err", &err)],
+            ));
         }
     }
 
     pub fn stats_range(&self) -> StatsRange {
         self.pages.stats.range
-    }
-
-    pub fn cycle_stats_range(&mut self) {
-        self.pages.stats.range = self.pages.stats.range.next();
     }
 
     pub fn set_stats_range(&mut self, range: StatsRange) {
@@ -671,9 +674,9 @@ impl State {
                 Msg::assistant(format!("Updated module {index} and checked its tests.")),
             ];
             if error {
-                messages.push(Msg::assistant(
-                    "OpenGateway is rate-limited. Wait a little and send your message again.",
-                ));
+                messages.push(Msg::assistant(crate::i18n::tr(
+                    "korean.msg.opengateway_is_rate_limited_wait_a_littl",
+                )));
                 if let Some(last) = messages.last_mut() {
                     last.error = true;
                 }

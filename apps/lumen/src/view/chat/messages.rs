@@ -526,6 +526,7 @@ pub(in crate::view) fn user_actions_item(
         row()
             .key(format!("msg.hit.{index}.{session_id}.actions"))
             .role("presentation")
+            .label(tr("chat.composer.aria"))
             .size(Size::Fixed(chat_w), Size::Fixed(height))
             .padding(edges(0.0, 4.0, 0.0, 0.0))
             .on_press(|s: &mut State| s.focus_composer())
@@ -612,11 +613,14 @@ pub(in crate::view) fn assistant_actions_item(
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(28.0));
     // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
     // icon actions with `gap-2`.
+    let mut x = buttons_w + 8.0;
+    let mut setup_shown = false;
     if latest && msg.error && state.can_retry_last_turn() {
-        item = item.child(retry_button(state).absolute(buttons_w + 8.0, 6.0));
+        item = item.child(retry_button(state).absolute(x, 6.0));
+        let retry_w = 32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0;
+        x += retry_w + 8.0;
         if provider_needs_setup(&msg.text) {
-            let retry_w = 32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0;
-            let mut x = buttons_w + 8.0 + retry_w + 8.0;
+            setup_shown = true;
             let (setup, setup_w) = recovery_button(
                 state,
                 "msg.provider.setup",
@@ -625,14 +629,27 @@ pub(in crate::view) fn assistant_actions_item(
             );
             item = item.child(setup.absolute(x, 6.0));
             x += setup_w + 8.0;
-            let (switch, _) = recovery_button(
+            let (switch, switch_w) = recovery_button(
                 state,
                 "msg.provider.switch",
                 &tr("nav_flows.provider.switch"),
                 |s: &mut State| s.execute_palette_command("models"),
             );
             item = item.child(switch.absolute(x, 6.0));
+            x += switch_w + 8.0;
         }
+    }
+    let accounts = Some(crate::state::SettingsPane::Accounts);
+    if msg.error
+        && !(setup_shown && crate::state::i18n::referenced_pane(&msg.text) == accounts)
+        && let Some((open, _)) = crate::view::settings::fields::open_pane_button(
+            state,
+            &format!("msg.pane.{index}"),
+            &msg.text,
+            24.0,
+        )
+    {
+        item = item.child(open.absolute(x, 6.0));
     }
     (28.0, item.child(buttons.absolute(0.0, 6.0)))
 }

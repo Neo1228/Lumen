@@ -207,9 +207,17 @@ pub(crate) enum ConflictError {
 impl std::fmt::Display for ConflictError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Read(path, err) => write!(f, "cannot read {}: {err}", path.display()),
-            Self::Gone => f.write_str("That conflict block is no longer in the file"),
-            Self::Write(path, err) => write!(f, "cannot write {}: {err}", path.display()),
+            Self::Read(path, err) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.cannot_read",
+                &[("path", &path.display()), ("err", &err)],
+            )),
+            Self::Gone => f.write_str(&crate::i18n::tr(
+                "korean.msg.that_conflict_block_is_no_longer_in_the",
+            )),
+            Self::Write(path, err) => f.write_str(&crate::i18n::tr_with(
+                "korean.msg.cannot_write_3",
+                &[("path", &path.display()), ("err", &err)],
+            )),
         }
     }
 }

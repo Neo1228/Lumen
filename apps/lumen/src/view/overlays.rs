@@ -205,13 +205,20 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "workspaces.cleanup" => Some(tr("overlays.cleanup_workspaces")),
         "workspaces.sort" => Some(tr_args(
             "sidebar_home.tip.sort",
-            &[("value", Arg::Str(state.workspace_list_view().sort.label()))],
+            &[(
+                "value",
+                Arg::Str(&crate::state::i18n::tr_source(
+                    state.workspace_list_view().sort.label(),
+                )),
+            )],
         )),
         "workspaces.group" => Some(tr_args(
             "sidebar_home.tip.group",
             &[(
                 "value",
-                Arg::Str(state.workspace_list_view().group_by.label()),
+                Arg::Str(&crate::state::i18n::tr_source(
+                    state.workspace_list_view().group_by.label(),
+                )),
             )],
         )),
         key if key.ends_with("terminal.quick") => Some(tr("overlays.quick_commands")),
@@ -340,7 +347,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             let address = state.browser().address.clone();
             (!address.is_empty()).then_some(address)
         }
-        "browser.header.status" => Some(state.browser().status.describe()),
+        "browser.header.status" => Some(crate::state::browser_status_text(&state.browser().status)),
         key if key.starts_with("browser.tab.") => {
             let index: usize = key.strip_prefix("browser.tab.")?.parse().ok()?;
             let target = state.browser().tabs.get(index)?.clone();
@@ -358,7 +365,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "browser.download" => state
             .browser()
             .download_notice()
-            .map(|download| download.label()),
+            .map(crate::state::browser_download_text),
         "browser.notice" => state
             .browser()
             .notice
