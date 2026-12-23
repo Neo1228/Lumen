@@ -354,7 +354,9 @@ fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             settings_action_row(
                 cols,
                 &title_text,
-                if no_whisper {
+                if no_whisper && cfg!(windows) {
+                    "nav_flows.voice.needs_whisper_windows"
+                } else if no_whisper {
                     "nav_flows.voice.needs_whisper"
                 } else {
                     desc

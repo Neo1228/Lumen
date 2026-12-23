@@ -1,4 +1,5 @@
-//! Neutral shared leaf: tool-call status, bounded child-process helpers, trust and URL policy.
+//! Neutral shared leaf: tool-call status, bounded child-process helpers, trust and URL policy,
+//! canonical paths.
 //!
 //! Depends on no other first-party crate. See the [crate layout](../../../docs/architecture/crates.md).
 
@@ -16,6 +17,7 @@
 
 pub mod hash;
 pub mod net_proxy;
+pub mod paths;
 pub mod proc;
 pub mod secrets;
 mod tool_status;

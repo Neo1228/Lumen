@@ -35,7 +35,7 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("lumen-nav-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
-        Self(std::fs::canonicalize(&dir).unwrap_or(dir))
+        Self(lumen_common::paths::canonicalize(&dir).unwrap_or(dir))
     }
 
     fn path(&self) -> &Path {
@@ -83,7 +83,7 @@ fn repo(scratch: &Scratch) -> PathBuf {
     assert!(std::fs::write(root.join("a.txt"), "one\ntwo\nthree\n").is_ok());
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "first commit"]);
-    std::fs::canonicalize(&root).unwrap_or(root)
+    lumen_common::paths::canonicalize(&root).unwrap_or(root)
 }
 
 fn worktree(root: &Path, name: &str) -> PathBuf {
@@ -102,7 +102,7 @@ fn worktree(root: &Path, name: &str) -> PathBuf {
             &dest.to_string_lossy(),
         ],
     );
-    std::fs::canonicalize(&dest).unwrap_or(dest)
+    lumen_common::paths::canonicalize(&dest).unwrap_or(dest)
 }
 
 fn live_state(scratch: &Scratch, cwd: &Path) -> State {
@@ -354,7 +354,7 @@ fn dragging_a_project_header_reorders_the_projects() {
     assert!(std::fs::write(second.join("b.txt"), "x\n").is_ok());
     git(&second, &["add", "."]);
     git(&second, &["commit", "-q", "-m", "init"]);
-    let second = std::fs::canonicalize(&second).unwrap_or(second);
+    let second = lumen_common::paths::canonicalize(&second).unwrap_or(second);
     let mut state = live_state(&scratch, &first);
     state
         .recent_workspaces
@@ -446,7 +446,7 @@ fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
         .unwrap_or_default();
     assert_eq!(
         state.cwd,
-        std::fs::canonicalize(&created).unwrap_or(created.clone())
+        lumen_common::paths::canonicalize(&created).unwrap_or(created.clone())
     );
     assert_eq!(
         std::fs::read_to_string(created.join(".env"))

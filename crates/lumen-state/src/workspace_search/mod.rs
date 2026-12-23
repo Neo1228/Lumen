@@ -10,7 +10,6 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::fmt;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -559,7 +558,8 @@ impl State {
     /// Start the scan for the current fields on a worker thread.
     fn start_search_scan(&mut self) {
         let options = self.search_options();
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
@@ -709,7 +709,8 @@ impl State {
     }
 
     fn finish_search(&mut self, done: SearchDone, job_root: &std::path::Path) -> bool {
-        let current = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let current =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if current != job_root {
             self.search_panel.results.clear();
             self.search_panel.collapsed.clear();

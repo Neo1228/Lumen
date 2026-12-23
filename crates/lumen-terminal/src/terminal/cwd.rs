@@ -266,8 +266,8 @@ mod tests {
             return;
         };
         assert_eq!(
-            std::fs::canonicalize(found).ok(),
-            std::fs::canonicalize(here).ok()
+            lumen_core::paths::canonicalize(found).ok(),
+            lumen_core::paths::canonicalize(here).ok()
         );
     }
 }

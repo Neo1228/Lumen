@@ -7,6 +7,20 @@ use std::time::Duration;
 use super::support::*;
 use crate::*;
 
+/// `/run` uses the platform shell (`sh`, or `cmd` on Windows). Both wait for a `release` file.
+const PARKED_RUN: &str = if cfg!(windows) {
+    "/run for /l %i in (0,0,1) do @if exist release (echo slow-done& exit 0)"
+} else {
+    "/run while [ ! -e release ]; do sleep 0.01; done; echo slow-done"
+};
+
+/// A command that is still running when the caller has moved on.
+const DELAYED_RUN: &str = if cfg!(windows) {
+    "/run ping -n 2 127.0.0.1 >nul & echo for-origin"
+} else {
+    "/run sleep 0.3; echo for-origin"
+};
+
 fn last_text(state: &State) -> String {
     state
         .active_session()
@@ -22,7 +36,7 @@ fn run_returns_immediately_and_reports_on_tick() {
     let before = state.active_session().map_or(0, |s| s.messages.len());
     // The command parks until the test releases it: the call returning while it is parked proves it
     // does not wait for the command, with no latency bound that a scheduler stall could break.
-    state.handle_command("/run while [ ! -e release ]; do sleep 0.01; done; echo slow-done");
+    state.handle_command(PARKED_RUN);
     assert!(
         state.status.starts_with("Working…"),
         "status={}",
@@ -58,7 +72,7 @@ fn result_lands_in_the_session_that_issued_the_command() {
         .active_session()
         .map(|s| s.id.clone())
         .unwrap_or_default();
-    state.handle_command("/run sleep 0.3; echo for-origin");
+    state.handle_command(DELAYED_RUN);
     state.new_session();
     let other = state
         .active_session()

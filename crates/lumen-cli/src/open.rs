@@ -364,7 +364,7 @@ fn resolve_path(path: &Path, line: Option<usize>) -> Result<OpenTarget, OpenErro
             .map(|cwd| cwd.join(&path))
             .unwrap_or(path)
     };
-    let canonical = std::fs::canonicalize(&absolute).map_err(|err| {
+    let canonical = lumen_core::paths::canonicalize(&absolute).map_err(|err| {
         OpenError::runtime(format!("path not found: {}: {err}", absolute.display()))
     })?;
     if canonical.is_dir() {
@@ -501,8 +501,8 @@ mod tests {
             url(&file.to_string_lossy(), Some(7)),
         ])
         .expect("targets");
-        let canonical_folder = std::fs::canonicalize(&folder).expect("canonical folder");
-        let canonical_file = std::fs::canonicalize(&file).expect("canonical file");
+        let canonical_folder = lumen_core::paths::canonicalize(&folder).expect("canonical folder");
+        let canonical_file = lumen_core::paths::canonicalize(&file).expect("canonical file");
         assert_eq!(
             targets,
             vec![
@@ -551,8 +551,8 @@ mod tests {
         std::fs::create_dir_all(root.join("src/nested")).expect("nested");
         let file = root.join("src/nested/main.rs");
         std::fs::write(&file, "fn main() {}\n").expect("file");
-        let canonical_root = std::fs::canonicalize(&root).expect("canonical root");
-        let canonical_file = std::fs::canonicalize(&file).expect("canonical file");
+        let canonical_root = lumen_core::paths::canonicalize(&root).expect("canonical root");
+        let canonical_file = lumen_core::paths::canonicalize(&file).expect("canonical file");
         let requests = open_target_requests(&[
             OpenTarget::Workspace(canonical_root.clone()),
             OpenTarget::File {

@@ -96,6 +96,16 @@ fn temp_dir(name: &str) -> TempDir {
     TempDir::with_prefix("lumen-view", name)
 }
 
+/// Wait out the background work a test's `State` started. Windows hands every child process the
+/// test's own stdout and stderr, so a `git` or PowerShell child still running when the test
+/// returns is reported as a leak.
+fn finish_background_work(state: &mut State) {
+    lumen_core::testutil::wait_for("background jobs to finish", || {
+        state.tick();
+        !state.has_pending_io()
+    });
+}
+
 fn tree(state: State, width: f32, height: f32) -> String {
     lumen_framework::install_renderer_measure();
     let mut runtime = Runtime::new(state, view, (width, height), Env::default());

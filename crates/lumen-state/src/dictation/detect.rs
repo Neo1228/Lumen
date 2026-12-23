@@ -319,6 +319,12 @@ fn ffmpeg_args(_recorder: &Recorder, wav: &str, secs: &str) -> Result<Vec<String
 #[cfg(target_os = "windows")]
 fn ffmpeg_args(recorder: &Recorder, wav: &str, secs: &str) -> Result<Vec<String>, String> {
     let device = windows_audio_device(&recorder.program)?;
+    Ok(dshow_args(&device, wav, secs))
+}
+
+/// The `DirectShow` capture command for one named microphone.
+#[cfg(any(target_os = "windows", test))]
+fn dshow_args(device: &str, wav: &str, secs: &str) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
@@ -329,7 +335,7 @@ fn ffmpeg_args(recorder: &Recorder, wav: &str, secs: &str) -> Result<Vec<String>
         format!("audio={device}"),
     ];
     args.extend(common_wav_tail(wav, secs));
-    Ok(args)
+    args
 }
 
 #[cfg(target_os = "windows")]
@@ -385,13 +391,14 @@ fn parse_dshow_audio_device(output: &str) -> Option<String> {
             in_audio = false;
             continue;
         }
-        if !in_audio {
+        // ffmpeg 5 and later prints no section headings and tags each device instead.
+        if !in_audio && !lower.trim_end().ends_with("(audio)") {
             continue;
         }
-        let start = line.find('"')?;
-        let rest = &line[start + 1..];
-        let end = rest.find('"')?;
-        let name = rest[..end].trim();
+        let Some(name) = line.split('"').nth(1) else {
+            continue;
+        };
+        let name = name.trim();
         if !name.is_empty() {
             return Some(name.to_owned());
         }
@@ -418,6 +425,19 @@ mod tests {
             Some("Microphone (USB Audio)")
         );
         assert_eq!(parse_dshow_audio_device("no devices"), None);
+    }
+
+    #[test]
+    fn parses_tagged_dshow_list_without_section_headings() {
+        let output = r#"
+[dshow @ 0x1] "Integrated Camera" (video)
+[dshow @ 0x1]   Alternative name "@device_pnp_usb"
+[dshow @ 0x1] "Microphone (Realtek Audio)" (audio)
+"#;
+        assert_eq!(
+            parse_dshow_audio_device(output).as_deref(),
+            Some("Microphone (Realtek Audio)")
+        );
     }
 
     #[test]
@@ -454,12 +474,26 @@ mod tests {
             kind: RecorderKind::Ffmpeg,
             program: PathBuf::from("/usr/bin/ffmpeg"),
         };
-        let plan = recorder_plan(&ffmpeg, &wav, 120).expect("ffmpeg plan");
+        // Windows asks the program for a microphone before it can build the command, so a
+        // missing ffmpeg is an error there; `dshow_args` below covers the command itself.
+        #[cfg(target_os = "windows")]
+        assert!(recorder_plan(&ffmpeg, &wav, 120).is_err());
+        #[cfg(not(target_os = "windows"))]
+        {
+            let plan = recorder_plan(&ffmpeg, &wav, 120).expect("ffmpeg plan");
+            assert_eq!(
+                plan.args.last().map(String::as_str),
+                Some(wav.to_string_lossy().as_ref())
+            );
+            assert!(plan.args.contains(&"120".to_owned()));
+        }
+        let args = dshow_args("Mic (USB)", &wav.to_string_lossy(), "120");
         assert_eq!(
-            plan.args.last().map(String::as_str),
+            args.last().map(String::as_str),
             Some(wav.to_string_lossy().as_ref())
         );
-        assert!(plan.args.contains(&"120".to_owned()));
+        assert!(args.contains(&"audio=Mic (USB)".to_owned()));
+        assert!(args.windows(2).any(|pair| pair == ["-t", "120"]));
         let sox = Recorder {
             kind: RecorderKind::Sox,
             program: PathBuf::from("/usr/bin/sox"),

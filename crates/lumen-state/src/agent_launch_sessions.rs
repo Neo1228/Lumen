@@ -60,7 +60,7 @@ impl AgentSessionEntry {
 /// Folder name Claude uses for `workspace`: every non-alphanumeric character becomes `-`.
 pub(crate) fn claude_project_slug(workspace: &Path) -> String {
     let text = workspace.to_string_lossy();
-    let trimmed = text.trim_end_matches('/');
+    let trimmed = text.trim_end_matches(std::path::is_separator);
     trimmed
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
@@ -207,7 +207,7 @@ fn claude_sessions(home: &Path, workspace: &Path) -> Vec<AgentSessionEntry> {
     let mut slugs = Vec::new();
     for candidate in [
         workspace.to_path_buf(),
-        fs::canonicalize(workspace).unwrap_or_default(),
+        lumen_common::paths::canonicalize(workspace).unwrap_or_default(),
     ] {
         if candidate.as_os_str().is_empty() {
             continue;
@@ -286,7 +286,15 @@ fn collect_codex_files(
 }
 
 fn same_workspace(session_cwd: &str, workspace: &str, canonical: Option<&str>) -> bool {
-    let normalize = |value: &str| value.trim_end_matches('/').to_owned();
+    // Windows paths ignore ASCII case and take either separator; agents record what they got.
+    let normalize = |value: &str| {
+        let value = value.trim_end_matches(std::path::is_separator);
+        if cfg!(windows) {
+            value.replace('/', "\\").to_ascii_lowercase()
+        } else {
+            value.to_owned()
+        }
+    };
     let session = normalize(session_cwd);
     if session.is_empty() {
         return false;
@@ -438,7 +446,7 @@ fn codex_sessions(home: &Path, workspace: &Path) -> Vec<AgentSessionEntry> {
     }
     files.sort_by_key(|(updated, ..)| std::cmp::Reverse(*updated));
     let workspace_text = workspace.to_string_lossy();
-    let canonical = fs::canonicalize(workspace)
+    let canonical = lumen_common::paths::canonicalize(workspace)
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
     let mut entries = Vec::new();
@@ -474,6 +482,11 @@ mod tests {
 
     fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
         lumen_core::testutil::TestDir::with_prefix("lumen-agent-sessions", tag)
+    }
+
+    /// `path` as a JSON string, the way Codex writes it: Windows separators need escaping.
+    fn json_path(path: &Path) -> String {
+        serde_json::Value::from(path.to_string_lossy()).to_string()
     }
 
     #[test]
@@ -524,8 +537,8 @@ mod tests {
         let codex_day = home.join(".codex/sessions/2026/12/18");
         fs::create_dir_all(&codex_day).expect("codex dir");
         let meta = format!(
-            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"sess-codex-1\",\"cwd\":\"{}\"}}}}\n",
-            workspace.display()
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"sess-codex-1\",\"cwd\":{}}}}}\n",
+            json_path(&workspace)
         );
         fs::write(
             codex_day.join("rollout-2026-12-18T10-00-00-sess-codex-1.jsonl"),
@@ -539,8 +552,8 @@ mod tests {
         .expect("write codex");
         // A rollout for another directory must be skipped.
         let foreign_meta = format!(
-            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"sess-other\",\"cwd\":\"{}\"}}}}\n",
-            other.display()
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"sess-other\",\"cwd\":{}}}}}\n",
+            json_path(&other)
         );
         fs::write(
             codex_day.join("rollout-2026-12-18T11-00-00-sess-other.jsonl"),

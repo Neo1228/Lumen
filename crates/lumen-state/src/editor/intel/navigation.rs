@@ -140,10 +140,10 @@ impl State {
             self.status = StatusMessage::from(status);
             return;
         }
-        let Ok(root) = std::fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return;
         };
-        let Ok(real) = std::fs::canonicalize(path) else {
+        let Ok(real) = lumen_common::paths::canonicalize(path) else {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.not_found_on_disk_arg0",
                 &[(
@@ -169,7 +169,7 @@ impl State {
             ));
             return;
         };
-        let relative = relative.to_string_lossy().into_owned();
+        let relative = crate::util::relative_text(relative);
         self.tools.reenter_edit = self.edit_mode;
         self.tools.goto_after_open = Some((line, character));
         self.open_file(&format!("{relative}#L{}", line + 1));

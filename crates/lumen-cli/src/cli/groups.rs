@@ -190,8 +190,7 @@ fn repo(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<
                 .and_then(|name| name.to_str())
                 .unwrap_or("repo")
                 .to_owned();
-            let canonical = root
-                .canonicalize()
+            let canonical = lumen_core::paths::canonicalize(&root)
                 .unwrap_or(root)
                 .to_string_lossy()
                 .into_owned();
@@ -519,7 +518,7 @@ fn worktree(
 
 fn resolve_worktree(selector: &str) -> Result<String, CliError> {
     let path = PathBuf::from(selector);
-    path.canonicalize()
+    lumen_core::paths::canonicalize(path)
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|_| CliError::coded("not_found", format!("no worktree matches '{selector}'")))
 }

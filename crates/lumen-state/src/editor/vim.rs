@@ -203,10 +203,10 @@ fn confine(cwd: &Path, path: &str) -> Result<PathBuf, &'static str> {
     } else {
         cwd.join(given)
     };
-    let root = cwd.canonicalize().or(Err("state.msg.no_workspace"))?;
+    let root = lumen_common::paths::canonicalize(cwd).or(Err("state.msg.no_workspace"))?;
     // The folder must exist and sit inside the workspace; the file itself may be new.
     let folder = target.parent().unwrap_or(cwd);
-    let folder = folder.canonicalize().or(Err("state.msg.no_such_folder"))?;
+    let folder = lumen_common::paths::canonicalize(folder).or(Err("state.msg.no_such_folder"))?;
     if folder.starts_with(&root) {
         Ok(target)
     } else {

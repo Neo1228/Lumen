@@ -99,7 +99,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
     }
     Ok(ServeOptions {
         bind,
-        workspace: fs::canonicalize(&workspace).unwrap_or(workspace),
+        workspace: lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace),
         insecure_http,
         tls_proxy,
         approvals,

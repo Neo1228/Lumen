@@ -40,13 +40,12 @@ pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String
             other => normal.push(other.as_os_str()),
         }
     }
-    let canonical_root = root
-        .canonicalize()
+    let canonical_root = lumen_common::paths::canonicalize(root)
         .map_err(|err| format!("workspace root unavailable: {err}"))?;
     let mut probe = normal.clone();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let resolved = loop {
-        match probe.canonicalize() {
+        match lumen_common::paths::canonicalize(&probe) {
             Ok(real) => break real,
             Err(_) => {
                 let Some(name) = probe.file_name().map(ToOwned::to_owned) else {
@@ -71,8 +70,7 @@ pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String
 
 /// Path components that must never be written by an agent through the client.
 pub(crate) fn is_protected_write(root: &Path, full: &Path) -> bool {
-    let relative = root
-        .canonicalize()
+    let relative = lumen_common::paths::canonicalize(root)
         .ok()
         .and_then(|root| full.strip_prefix(root).ok().map(Path::to_path_buf))
         .unwrap_or_else(|| full.to_path_buf());

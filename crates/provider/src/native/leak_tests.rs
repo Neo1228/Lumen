@@ -20,7 +20,7 @@ fn temp_root(tag: &str) -> PathBuf {
             .unwrap_or(0)
     ));
     let _ = fs::create_dir_all(&base);
-    fs::canonicalize(&base).unwrap_or(base)
+    lumen_common::paths::canonicalize(&base).unwrap_or(base)
 }
 
 #[cfg(unix)]

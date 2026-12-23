@@ -41,12 +41,30 @@ pub(crate) struct Launch {
     pub(crate) compounds: Vec<Compound>,
 }
 
+use super::shell_line::Dialect;
+
 /// A task from `tasks.json`, ready to run in a shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Task {
     pub(crate) label: String,
-    /// `cd <cwd> && command args…`, quoted for a POSIX-style shell or fish.
-    pub(crate) line: String,
+    folder: String,
+    command: String,
+    /// A `process` task names a program; a `shell` task's command is already shell text.
+    process: bool,
+    args: Vec<String>,
+}
+
+impl Task {
+    /// The command line that runs the task in its folder, for the shell that reads it.
+    pub(crate) fn line(&self, dialect: Dialect) -> String {
+        let mut words = vec![if self.process {
+            dialect.quote(&self.command)
+        } else {
+            self.command.clone()
+        }];
+        words.extend(self.args.iter().map(|arg| dialect.quote(arg)));
+        format!("{}{}", dialect.enter(&self.folder), dialect.invoke(&words))
+    }
 }
 
 /// Quote one word for a POSIX-style shell (fish and zsh read it the same way).
@@ -380,17 +398,13 @@ fn parse_task(raw: &Value, workspace: &Path) -> Option<Task> {
                 .collect()
         })
         .unwrap_or_default();
-    let mut line = format!("cd {} && ", quote(&folder.to_string_lossy()));
-    if kind == "process" {
-        line.push_str(&quote(&command));
-    } else {
-        line.push_str(&command);
-    }
-    for arg in &args {
-        line.push(' ');
-        line.push_str(&quote(arg));
-    }
-    Some(Task { label, line })
+    Some(Task {
+        label,
+        folder: folder.to_string_lossy().into_owned(),
+        command,
+        process: kind == "process",
+        args,
+    })
 }
 
 fn parse_tasks(text: &str, vars: &Variables) -> Result<Vec<Task>, String> {
@@ -510,10 +524,19 @@ mod tests {
         .expect("tasks");
         assert_eq!(tasks.len(), 2);
         assert_eq!(
-            tasks[0].line,
+            tasks[0].line(Dialect::Posix),
             "cd '/work/my app' && cargo build 'two words'"
         );
-        assert_eq!(tasks[1].line, "cd '/work/my app/sub' && /bin/echo hi");
+        // A relative `cwd` is joined with the platform's separator.
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            tasks[1].line(Dialect::Posix),
+            format!("cd '/work/my app{sep}sub' && /bin/echo hi")
+        );
+        assert_eq!(
+            tasks[0].line(Dialect::Cmd),
+            "cd /d \"/work/my app\" && cargo build \"two words\""
+        );
     }
 
     #[test]

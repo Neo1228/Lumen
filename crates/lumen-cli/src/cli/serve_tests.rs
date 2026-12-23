@@ -54,7 +54,7 @@ fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
     assert_eq!(given.approvals, ApprovalMode::Deny);
     assert_eq!(
         given.workspace,
-        std::fs::canonicalize(&ws).map_err(|err| err.to_string())?
+        lumen_core::paths::canonicalize(&ws).map_err(|err| err.to_string())?
     );
     Ok(())
 }

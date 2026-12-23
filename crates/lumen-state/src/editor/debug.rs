@@ -4,7 +4,10 @@
 
 mod config;
 mod reverse;
+mod shell_line;
 mod store;
+
+pub(crate) use shell_line::Dialect;
 
 use crate::os::find_program;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -847,8 +850,9 @@ impl State {
         );
         // Adapters report real paths (debugpy: `/private/var/...`), the editor may hold a link.
         let same = open == stopped
-            || std::fs::canonicalize(&open)
-                .is_ok_and(|open| std::fs::canonicalize(&stopped).is_ok_and(|s| s == open));
+            || lumen_common::paths::canonicalize(&open).is_ok_and(|open| {
+                lumen_common::paths::canonicalize(&stopped).is_ok_and(|s| s == open)
+            });
         same.then_some(frame.line.saturating_sub(1))
     }
 
@@ -1680,13 +1684,14 @@ impl State {
             self.toggle_split_terminal();
         }
         self.terminal_leave_remote();
+        let dialect = self.terminal_dialect();
         let dbg = &mut self.tools.debug;
         dbg.open = true;
         dbg.next_task += 1;
         let marker = format!("__LUMEN_TASK_DONE_{}__", dbg.next_task);
-        let inner = format!("( {} ); printf '\\n{}:%s\\n' \"$?\"", task.line, marker);
-        let line = format!("sh -c {}", config::quote(&inner));
-        dbg.log(format!("running pre-launch task {name}: {}", task.line));
+        let command = task.line(dialect);
+        let line = dialect.with_exit_marker(&command, &marker);
+        dbg.log(format!("running pre-launch task {name}: {command}"));
         dbg.prelaunch = Some(Prelaunch {
             name: name.to_owned(),
             marker,
@@ -2174,8 +2179,9 @@ impl State {
             self.absolute_of(&frame.path),
         );
         let same = open == stopped
-            || std::fs::canonicalize(&open)
-                .is_ok_and(|open| std::fs::canonicalize(&stopped).is_ok_and(|s| s == open));
+            || lumen_common::paths::canonicalize(&open).is_ok_and(|open| {
+                lumen_common::paths::canonicalize(&stopped).is_ok_and(|s| s == open)
+            });
         if !same {
             self.tools.debug.inline_values.clear();
             return;
@@ -2968,18 +2974,18 @@ impl State {
             return;
         }
         let path = self.absolute_of(&frame.path);
-        let Ok(root) = std::fs::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return;
         };
-        let real = std::fs::canonicalize(&path).unwrap_or(path);
+        let real = lumen_common::paths::canonicalize(&path).unwrap_or(path);
         let Ok(relative) = real.strip_prefix(&root) else {
             return;
         };
-        let relative = relative.to_string_lossy().into_owned();
+        let relative = crate::util::relative_text(relative);
         let current = self.editor.as_ref().map(|e| self.absolute_of(&e.path));
         let same = current
             .as_deref()
-            .is_some_and(|c| std::fs::canonicalize(c).is_ok_and(|c| c == real));
+            .is_some_and(|c| lumen_common::paths::canonicalize(c).is_ok_and(|c| c == real));
         if same {
             self.set_caret_line(frame.line.saturating_sub(1));
         } else {

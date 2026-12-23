@@ -61,6 +61,10 @@ pub struct TurnChange {
     pub removed: u32,
 }
 
+fn saved_workspace<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    String::deserialize(source).map(crate::util::plain_path_text)
+}
+
 /// All files changed by one agent turn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckpointTurn {
@@ -68,6 +72,7 @@ pub struct CheckpointTurn {
     pub session_id: String,
     pub message_index: usize,
     /// Canonical workspace root at the time of the turn.
+    #[serde(deserialize_with = "saved_workspace")]
     pub workspace: String,
     pub created: u64,
     pub files: Vec<TurnChange>,
@@ -327,7 +332,8 @@ impl CheckpointState {
         if self.pending.is_some() {
             self.commit_turn();
         }
-        let canonical = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+        let canonical = lumen_common::paths::canonicalize(workspace)
+            .unwrap_or_else(|_| workspace.to_path_buf());
         self.pending = Some(PendingTurn {
             session_id: session_id.to_owned(),
             message_index,
@@ -605,7 +611,7 @@ impl CheckpointState {
                     .to_string(),
             );
         };
-        let canonical = fs::canonicalize(&rewind.workspace).map_err(|err| {
+        let canonical = lumen_common::paths::canonicalize(&rewind.workspace).map_err(|err| {
             crate::i18n::tr_args(
                 "state.msg.workspace_is_unavailable_err",
                 &[(

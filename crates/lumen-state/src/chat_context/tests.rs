@@ -33,7 +33,23 @@ fn fresh_dir(tag: &str) -> Scratch {
     ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    Scratch(fs::canonicalize(&dir).unwrap())
+    Scratch(lumen_common::paths::canonicalize(&dir).unwrap())
+}
+
+/// A real link on every platform, so the link rules are exercised on Windows too (CI runs
+/// elevated; an unprivileged Windows account needs Developer Mode to create symlinks).
+fn link_file(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(target, link).unwrap();
+}
+
+fn link_dir(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(target, link).unwrap();
 }
 
 fn long(n: usize) -> String {
@@ -45,8 +61,7 @@ fn a_symlinked_instructions_file_is_not_read() {
     let dir = fresh_dir("ctx-symlink");
     let outside = fresh_dir("ctx-outside");
     fs::write(outside.join("stolen.txt"), "TOP-SECRET-TOKEN").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(outside.join("stolen.txt"), dir.join("AGENTS.md")).unwrap();
+    link_file(&outside.join("stolen.txt"), &dir.join("AGENTS.md"));
     let prompt = compose_system_prompt("base", &dir);
     assert_eq!(
         prompt, "base",
@@ -56,8 +71,7 @@ fn a_symlinked_instructions_file_is_not_read() {
     // A link that stays inside the workspace is still not a regular file: refused as well.
     fs::write(dir.join("real.md"), "inside").unwrap();
     fs::remove_file(dir.join("AGENTS.md")).ok();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(dir.join("real.md"), dir.join("LUMEN.md")).unwrap();
+    link_file(&dir.join("real.md"), &dir.join("LUMEN.md"));
     assert_eq!(compose_system_prompt("base", &dir), "base");
 
     // A real file is used, and the next name takes over when the first is not usable.
@@ -100,11 +114,8 @@ fn attachments_never_expose_credentials_even_through_a_link() {
     fs::write(dir.join("server.pem"), "PEM-BYTES").unwrap();
     fs::write(dir.join("credentials.json"), "CRED-BYTES").unwrap();
     fs::write(dir.join("notes.txt"), "harmless").unwrap();
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(dir.join(".env"), dir.join("innocent.txt")).unwrap();
-        std::os::unix::fs::symlink(dir.join(".ssh"), dir.join("keys")).unwrap();
-    }
+    link_file(&dir.join(".env"), &dir.join("innocent.txt"));
+    link_dir(&dir.join(".ssh"), &dir.join("keys"));
     let prompt = "read @.env @innocent.txt @keys/id_rsa @.ssh/id_rsa @server.pem @credentials.json @./notes.txt";
     let expanded = expand_mentions(prompt, &dir);
     for leak in ["hunter2", "PRIVATE-KEY-BYTES", "PEM-BYTES", "CRED-BYTES"] {
@@ -197,10 +208,7 @@ fn workspace_skills_are_listed_in_the_system_prompt_but_links_are_not_followed()
     )
     .unwrap();
     let linked = dir.join(".agents/skills/linked");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, &linked).unwrap();
-    #[cfg(not(unix))]
-    let _ = &linked;
+    link_dir(&outside, &linked);
     let prompt = compose_system_prompt("base", &dir);
     assert!(prompt.starts_with("base"), "{prompt}");
     assert!(
@@ -271,17 +279,15 @@ fn custom_commands_expand_frontmatter_and_arguments() {
     assert!(expand_custom_command(&dir, "/missing", "x").is_none());
 }
 
-#[cfg(unix)]
 #[test]
 fn custom_commands_do_not_follow_links_outside_the_workspace() {
     let dir = fresh_dir("ctx-commands-link");
     let outside = fresh_dir("ctx-commands-outside");
     fs::write(outside.join("leak.md"), "LEAKED-INSTRUCTIONS $ARGUMENTS").unwrap();
     fs::create_dir_all(dir.join(".claude/commands")).unwrap();
-    std::os::unix::fs::symlink(
-        outside.join("leak.md"),
-        dir.join(".claude/commands/leak.md"),
-    )
-    .unwrap();
+    link_file(
+        &outside.join("leak.md"),
+        &dir.join(".claude/commands/leak.md"),
+    );
     assert!(expand_custom_command(&dir, "/leak", "x").is_none());
 }

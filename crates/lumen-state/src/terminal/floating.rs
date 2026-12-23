@@ -127,7 +127,7 @@ impl FloatingTerminalState {
 impl State {
     /// Canonical workspace key for per-workspace floating state.
     pub fn floating_workspace_key(&self) -> String {
-        std::fs::canonicalize(&self.cwd)
+        lumen_common::paths::canonicalize(&self.cwd)
             .unwrap_or_else(|_| self.cwd.clone())
             .to_string_lossy()
             .into_owned()

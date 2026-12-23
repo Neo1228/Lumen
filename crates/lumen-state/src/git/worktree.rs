@@ -1,6 +1,5 @@
 //! Worktree creation and `/worktree` commands.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -186,7 +185,7 @@ impl State {
             "board" | "dashboard" => self.open_board(),
             "new" | "create" | "add" => self.worktree_new(&parts),
             other => {
-                if let Ok(path) = fs::canonicalize(expand_tilde(other))
+                if let Ok(path) = lumen_common::paths::canonicalize(expand_tilde(other))
                     && path.is_dir()
                 {
                     self.set_workspace(&path);
@@ -232,7 +231,7 @@ impl State {
             return;
         }
         let target = self.worktree_target(raw_path);
-        match fs::canonicalize(&target) {
+        match lumen_common::paths::canonicalize(&target) {
             Ok(path) if path.is_dir() => {
                 self.set_workspace(&path);
             }
@@ -253,7 +252,7 @@ impl State {
             self.push_system("Usage: /worktree rename <name>");
             return;
         }
-        let key = fs::canonicalize(&self.cwd)
+        let key = lumen_common::paths::canonicalize(&self.cwd)
             .unwrap_or_else(|_| self.cwd.clone())
             .to_string_lossy()
             .into_owned();
@@ -278,8 +277,11 @@ impl State {
             return;
         }
         let target = self.worktree_target(path_text);
-        let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
-        if canonical.starts_with(fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone())) {
+        let canonical =
+            lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        if canonical.starts_with(
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+        ) {
             self.push_system(crate::i18n::tr(
                 "korean.msg.cannot_remove_the_active_workspace_switc",
             ));
@@ -292,9 +294,11 @@ impl State {
             move || -> Result<String, String> {
                 let root = worktree_scan::main_checkout(&cwd).unwrap_or(cwd);
                 let entries = worktree_scan::list(&root).map_err(|err| err.to_string())?;
-                let canonical_target = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+                let canonical_target =
+                    lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
                 let entry = entries.iter().find(|entry| {
-                    fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone())
+                    lumen_common::paths::canonicalize(&entry.path)
+                        .unwrap_or_else(|_| entry.path.clone())
                         == canonical_target
                 });
                 let branch = entry.and_then(|entry| entry.branch.clone());
@@ -427,7 +431,7 @@ impl State {
                 Ok((dest, log)) => {
                     s.new_session();
                     let dest = PathBuf::from(dest);
-                    let path = fs::canonicalize(&dest).unwrap_or(dest);
+                    let path = lumen_common::paths::canonicalize(&dest).unwrap_or(dest);
                     s.set_workspace(&path);
                     if let Some(session) = s.active_session_mut() {
                         session.title = format!("Worktree {name}");

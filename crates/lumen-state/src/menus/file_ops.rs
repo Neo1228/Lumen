@@ -39,7 +39,7 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         ));
     }
     let full = cwd.join(path);
-    let root = fs::canonicalize(cwd).map_err(|err| {
+    let root = lumen_common::paths::canonicalize(cwd).map_err(|err| {
         crate::i18n::tr_args(
             "state.msg.could_not_read_the_workspace_err",
             &[(
@@ -54,7 +54,7 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         .parent()
         .into_iter()
         .flat_map(Path::ancestors)
-        .find_map(|dir| fs::canonicalize(dir).ok());
+        .find_map(|dir| lumen_common::paths::canonicalize(dir).ok());
     match landing {
         Some(dir) if dir.starts_with(&root) => Ok(full),
         _ => Err(crate::i18n::tr_args(

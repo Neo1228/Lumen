@@ -125,7 +125,7 @@ impl State {
                         if !dir.is_empty() {
                             state.tree.expanded_dirs.insert(dir.clone());
                         }
-                        if let Ok(root) = std::fs::canonicalize(&state.cwd) {
+                        if let Ok(root) = lumen_common::paths::canonicalize(&state.cwd) {
                             state.request_dir_scan(root.clone(), String::new());
                             if !dir.is_empty() {
                                 state.tree.dir_more.remove(&dir);

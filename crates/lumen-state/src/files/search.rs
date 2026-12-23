@@ -228,7 +228,8 @@ impl State {
         if needle.is_empty() {
             return;
         }
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let display = query.trim().to_owned();
         if self
             .grep_job
@@ -288,7 +289,8 @@ impl State {
             return false;
         };
         let done_root = std::mem::take(&mut done.root);
-        let current_root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let current_root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if current_root != done_root {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.search_discarded_workspace_changed",

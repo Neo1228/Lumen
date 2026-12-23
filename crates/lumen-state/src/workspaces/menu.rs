@@ -2,7 +2,6 @@
 //! terminal, sleep, archive and remove. These live on the card's context menu instead of
 //! hover-only buttons.
 
-use std::fs;
 use std::path::PathBuf;
 
 use crate::State;
@@ -147,8 +146,9 @@ impl State {
             self.open_workspace_row(path);
         }
         let target = PathBuf::from(path);
-        let active = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        if active != fs::canonicalize(&target).unwrap_or_else(|_| target.clone()) {
+        let active =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        if active != lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone()) {
             return;
         }
         let name = self
@@ -181,9 +181,11 @@ impl State {
             return;
         }
         self.nav.list.prefs.sleeping.remove(path);
-        let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        let canonical =
+            lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
         self.set_workspace(&target);
-        let active = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let active =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if active != canonical {
             return;
         }
@@ -217,7 +219,8 @@ impl State {
     /// message key that says why it cannot be removed.
     fn removal_target(&self, path: &str) -> Result<RemovalTarget, RemovalRefusal> {
         let target = PathBuf::from(path);
-        let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        let canonical =
+            lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if self.cwd.starts_with(&canonical) {
             return Err(RemovalRefusal::Active);
         }

@@ -32,6 +32,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %U`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
 | Desktop instance lock | `desktop.lock` OS advisory lock | same | same |
 | Desktop notification | `osascript` (`display notification`, afplay sound) | `notify-send` | PowerShell toast via Windows Notification Center |
+| Git scripts | `sh` | `sh` | `sh.exe` of Git for Windows |
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
 | Foreground-busy tab close | PTY process group leader | PTY process group leader | not detected (never busy) |
 | Process tree kill | `ps` snapshot + process-group `kill` | same | `taskkill /T /F` |

@@ -84,7 +84,7 @@ impl JumpFilter {
 }
 
 fn workspace_key(path: &str) -> String {
-    std::fs::canonicalize(path)
+    lumen_common::paths::canonicalize(path)
         .unwrap_or_else(|_| std::path::PathBuf::from(path))
         .to_string_lossy()
         .into_owned()

@@ -95,7 +95,7 @@ impl TestDir {
     /// root comparison sees one spelling. The guard still removes the directory.
     #[must_use]
     pub fn canonical(mut self) -> Self {
-        if let Ok(path) = std::fs::canonicalize(&self.0) {
+        if let Ok(path) = lumen_common::paths::canonicalize(&self.0) {
             self.0 = path;
         }
         self

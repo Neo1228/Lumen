@@ -868,7 +868,7 @@ impl State {
         if let Some(path) = target.strip_prefix("file://") {
             let path = path.strip_prefix("localhost").unwrap_or(path);
             if path.starts_with('/') {
-                self.open_file(&percent_decode(path));
+                self.open_file(crate::util::local_url_path(&percent_decode(path)));
             } else {
                 self.status = StatusMessage::error(crate::i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",

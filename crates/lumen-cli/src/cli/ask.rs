@@ -39,7 +39,7 @@ pub(super) fn ask_once(
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());
         }
         state.set_headless_workspace(
-            std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf()),
+            lumen_core::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf()),
         );
     }
     if new_session {

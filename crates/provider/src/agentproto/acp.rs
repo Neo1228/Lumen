@@ -955,10 +955,7 @@ impl Turn<'_> {
     }
 
     fn rel_path(&self, path: &std::path::Path) -> String {
-        let root = self
-            .request
-            .cwd
-            .canonicalize()
+        let root = lumen_common::paths::canonicalize(&self.request.cwd)
             .unwrap_or_else(|_| self.request.cwd.clone());
         path.strip_prefix(&root)
             .or_else(|_| path.strip_prefix(&self.request.cwd))

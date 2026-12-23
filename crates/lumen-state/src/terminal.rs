@@ -18,10 +18,16 @@ mod pointer;
 mod rename;
 mod search;
 mod tab_menu;
+// The harness runs POSIX shell probes (`stty raw`, `cat -v`, `trap`) on a Unix PTY; `ConPTY`
+// re-encodes the escape sequences they assert on, so Windows runs `tests_portable` only.
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;
 #[cfg(test)]
+#[cfg(unix)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_portable;
 #[cfg(test)]
 mod tests_round25;
 #[cfg(test)]

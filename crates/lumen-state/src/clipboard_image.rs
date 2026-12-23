@@ -372,10 +372,11 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         let tool = bin.join("wl-paste");
         fs::write(&tool, b"#!/bin/sh\nexit 0\n").unwrap();
-        let path = format!("{}:{}", dir.join("missing").display(), bin.display());
-        let found = find_program_in(Some(std::ffi::OsStr::new(&path)), "wl-paste");
+        // `;` separates entries on Windows, where `:` belongs to the drive letter.
+        let path = std::env::join_paths([dir.join("missing"), bin.clone()]).unwrap();
+        let found = find_program_in(Some(&path), "wl-paste");
         assert_eq!(found.as_deref(), Some(tool.as_path()));
-        assert!(find_program_in(Some(std::ffi::OsStr::new(&path)), "xclip").is_none());
+        assert!(find_program_in(Some(&path), "xclip").is_none());
         assert!(find_program_in(None, "osascript").is_none());
     }
 
