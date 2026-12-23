@@ -40,6 +40,7 @@ pub use mobile::MobileUi;
 pub use nav::{
     Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
     SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
+    settings_row_shown,
 };
 pub use prefs::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,

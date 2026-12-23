@@ -1,7 +1,7 @@
 //! Settings sidebar, panes, search, narrow layout, fields and translation.
 
 use super::*;
-use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane};
+use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane, settings_row_shown};
 use crate::view::settings::i18n::ko;
 
 fn fresh(name: &str) -> (TempDir, State) {
@@ -27,7 +27,10 @@ fn every_catalogue_anchor_is_a_row_of_its_pane() {
         // Tall enough that no row is cut off by the scroll viewport.
         state.handle_resize(1512.0, 3000.0);
         let runtime = runtime_at(state, 1512.0, 3000.0);
-        for entry in SETTINGS_ENTRIES.iter().filter(|entry| entry.pane == pane) {
+        for entry in SETTINGS_ENTRIES
+            .iter()
+            .filter(|entry| entry.pane == pane && settings_row_shown(entry.anchor))
+        {
             assert!(
                 has_key(&runtime, &format!("settings.row.{}", entry.anchor)),
                 "{pane:?}: no row for anchor {}",
