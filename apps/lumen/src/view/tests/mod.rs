@@ -180,6 +180,8 @@ fn texts_of(el: &El, out: &mut Vec<String>) {
 
 fn note(name: &str, detail: &str, status: &str) -> crate::state::ToolNote {
     crate::state::ToolNote {
+        id: String::new(),
+        parent: String::new(),
         name: name.into(),
         detail: detail.into(),
         status: status.into(),

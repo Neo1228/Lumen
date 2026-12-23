@@ -15,9 +15,11 @@ use lumen_framework::Image;
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{BrowserClearKind, BrowserLogTab, BrowserOverlay};
+use crate::state::{BrowserClearKind, BrowserLogTab, BrowserOverlay, PickMode};
 use crate::theme_tokens::fg_u8;
+use crate::view::browser_design::{clear_confirm, design_card};
 use crate::view::i18n::{tr, tr_args};
+use crate::view::lift;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
@@ -28,12 +30,11 @@ use crate::view::theme::{
 use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
 
+/// Width of the open-pages list (the state layout reserves the same).
+const TABS_W: f32 = 216.0;
 const HEADER_H: f32 = 0.0;
 const ADDRESS_H: f32 = 41.0;
 const FIND_H: f32 = 38.0;
-const FOOTER_H: f32 = 68.0;
-const TABS_W: f32 = 216.0;
-const LOGS_H: f32 = 178.0;
 const LOG_ROW_H: f32 = 18.0;
 
 /// Cached decode: buffer pointer, length, the PNG bytes and the decoded image.
@@ -202,8 +203,10 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
         } else {
             browser_main_row(state, width, height, &page_label)
         })
-        .child(hairline(divider(), 1.0))
-        .child(browser_footer(state, panel_w))
+        .then_if(state.pane_prefs().browser_devtools, |el| {
+            el.child(hairline(divider(), 1.0))
+                .child(browser_footer(state, panel_w))
+        })
         // The menus are children of the clipped panel so they paint above its text.
         .then_if(state.browser_reload_menu_open(), |el| {
             el.child(browser_reload_menu(state, panel_w, panel_h))
@@ -225,6 +228,12 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
     }
     if ui.menu_open {
         root = root.child(browser_menu(state, x, y, panel_w));
+    }
+    if let Some(pick) = ui.design.as_ref() {
+        root = root.child(design_card(state, pick, (x, y, panel_w, panel_h)).raise(lift::PANEL));
+    }
+    if let Some(kind) = ui.clear_confirm {
+        root = root.child(clear_confirm(state, kind, width, height).raise(lift::DIALOG));
     }
     Some(root)
 }
@@ -392,6 +401,14 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
+        .child(toolbar_toggle(
+            state,
+            AppIcon::SidebarToggle,
+            "browser.pages.toggle",
+            &tr("shell_ux.browser.pages"),
+            !state.pane_prefs().browser_pages_hidden,
+            State::browser_toggle_pages,
+        ))
         .child(
             toolbar_button(
                 state,
@@ -472,23 +489,60 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
             .radius(RADIUS_MD),
             |s: &mut State| s.browser_toggle_menu(),
         ))
-        .child(
-            row()
-                .key("browser.header.status")
-                .size(Size::Fixed(16.0), Size::Fixed(24.0))
-                .center()
-                .child(dot(status_color(state))),
+        .child(toolbar_toggle(
+            state,
+            AppIcon::Pencil,
+            "browser.design",
+            &tr("shell_ux.design.button"),
+            ui.pick == Some(PickMode::Annotate) || ui.design.is_some(),
+            |s: &mut State| s.browser_toggle_design(),
+        ))
+        .child(toolbar_toggle(
+            state,
+            AppIcon::CodeXml,
+            "browser.devtools.toggle",
+            &tr("shell_ux.browser.devtools"),
+            state.pane_prefs().browser_devtools,
+            State::browser_toggle_devtools,
+        ))
+        // A dot only when there is something to say: not connected.
+        .then_if(
+            !matches!(
+                ui.status,
+                lumen_integrations::browser::BrowserStatus::Connected { .. }
+            ),
+            |el| {
+                el.child(
+                    row()
+                        .key("browser.header.status")
+                        .role("status")
+                        .label(crate::state::browser_status_text(&ui.status))
+                        .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                        .center()
+                        .child(dot(status_color(state))),
+                )
+            },
         )
-        .child(
-            toolbar_button(
-                state,
-                AppIcon::Close,
-                "browser.close",
-                &tr("browser.close_panel"),
-                muted(),
-            )
-            .on_press(|s: &mut State| s.browser_close_panel()),
-        )
+}
+
+/// A toolbar button that stays filled while what it controls is on.
+fn toolbar_toggle(
+    state: &State,
+    icon: AppIcon,
+    key: &str,
+    label: &str,
+    on: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let color = if on { fg_text() } else { muted() };
+    let button = toolbar_button(state, icon, key, label, color)
+        .checked(on)
+        .on_press(press);
+    if on {
+        button.fill(fg_u8(ALPHA_HOVER_STRONG))
+    } else {
+        button
+    }
 }
 
 /// Toolbar icon: `icon-xs` 24x24, radius md, 14px glyph; muted at rest, 8% foreground wash
@@ -575,7 +629,7 @@ fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
         .key("browser.menu")
         .role("menu")
         .label(tr("browser.menu.title"))
-        .size(Size::Fixed(menu_w), Size::Fixed(298.0))
+        .size(Size::Fixed(menu_w), Size::Fixed(431.0))
         .absolute(
             panel_x + (panel_w - menu_w - 10.0).max(8.0),
             panel_y + HEADER_H + ADDRESS_H + 3.0,
@@ -740,13 +794,71 @@ fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
         &mut menu,
         menu_w,
         "browser.menu.devtools",
-        &tr("browser.menu.devtools"),
+        &tr("shell_ux.browser.devtools"),
         "",
         |s| {
             s.browser_close_menu();
-            s.browser_show_logs(BrowserLogTab::Console);
+            s.browser_toggle_devtools();
         },
     );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.menu.shot",
+        &tr("browser.screenshot"),
+        "",
+        |s| {
+            s.browser_close_menu();
+            s.browser_screenshot();
+        },
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.menu.copy_png",
+        &tr("browser.copy_png"),
+        "",
+        |s| {
+            s.browser_close_menu();
+            s.browser_screenshot_clipboard();
+        },
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.clear.cookies",
+        &tr("browser.clear_cookies"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Cookies);
+        },
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.clear.storage",
+        &tr("browser.clear_storage"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Storage);
+        },
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.clear.cache",
+        &tr("browser.clear_cache"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Cache);
+        },
+    );
+    menu = menu.child(hairline(divider(), 1.0));
     browser_menu_item(
         state,
         &mut menu,
@@ -1337,24 +1449,30 @@ fn browser_main_row(state: &State, width: f32, height: f32, page_label: &str) ->
     } else {
         0.0
     };
-    let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 2.0 - find_extra).max(160.0);
-    let page_w = (panel_w - TABS_W).max(240.0);
+    let chrome = state.browser_chrome(width, height);
+    let body_h = (panel_h - HEADER_H - ADDRESS_H - chrome.footer_h - 2.0 - find_extra).max(160.0);
+    let page_w = (panel_w - chrome.tabs_w).max(240.0);
     let (_, _, viewport_w, viewport_h) = state.browser_viewport_rect(width, height);
-    row()
+    let mut page = col()
+        .size(Size::Fixed(page_w), Size::Fixed(body_h))
+        .clip()
+        .child(browser_viewport(state, viewport_w, viewport_h, page_label));
+    if chrome.logs_h > 0.0 {
+        page =
+            page.child(hairline(divider(), 1.0))
+                .child(browser_logs(state, page_w, chrome.logs_h));
+    }
+    let mut main = row()
         .key("browser.main")
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .fill(canvas())
-        .gap(0.0)
-        .child(browser_tabs(state, body_h))
-        .child(hairline_vertical(body_h))
-        .child(
-            col()
-                .size(Size::Fixed(page_w), Size::Fixed(body_h))
-                .clip()
-                .child(browser_viewport(state, viewport_w, viewport_h, page_label))
-                .child(hairline(divider(), 1.0))
-                .child(browser_logs(state, page_w, LOGS_H)),
-        )
+        .gap(0.0);
+    if chrome.tabs_w > 0.0 {
+        main = main
+            .child(browser_tabs(state, body_h))
+            .child(hairline_vertical(body_h));
+    }
+    main.child(page)
 }
 
 fn hairline_vertical(height: f32) -> El {
@@ -1410,18 +1528,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
             AppIcon::ArrowDown,
             &tr("browser.menu.downloads"),
             ui.overlay == BrowserOverlay::Downloads,
-        ))
-        .child(
-            icon_button(
-                state,
-                AppIcon::Refresh,
-                "browser.tabs.refresh",
-                &tr("browser.refresh_pages"),
-                12.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.browser_refresh()),
-        );
+        ));
     tabs = tabs.child(header);
     if ui.tabs.is_empty() {
         return tabs.child(
@@ -2532,70 +2639,13 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
             ),
         );
     }
-    let mut actions = row()
-        .key("browser.actions")
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
-        .gap(4.0)
-        .align(Align::Center);
-    for (label, key, width_floor, action) in [
-        (
-            tr("browser.clear_cookies"),
-            "browser.clear.cookies",
-            56.0,
-            BrowserClearKind::Cookies,
-        ),
-        (
-            tr("browser.clear_storage"),
-            "browser.clear.storage",
-            56.0,
-            BrowserClearKind::Storage,
-        ),
-        (
-            tr("browser.clear_cache"),
-            "browser.clear.cache",
-            56.0,
-            BrowserClearKind::Cache,
-        ),
-    ] {
-        let width = (text_width_px(&label, FS_SMALL, false) + 16.0)
-            .max(width_floor)
-            .ceil();
-        actions = actions.child(
-            small_button(state, &label, key, width)
-                .on_press(move |s: &mut State| s.browser_clear_data(action)),
-        );
-    }
-    for (label, key, press) in [
-        (
-            tr("browser.screenshot"),
-            "browser.shot.save",
-            State::browser_screenshot as fn(&mut State),
-        ),
-        (
-            tr("browser.copy_png"),
-            "browser.shot.clip",
-            State::browser_screenshot_clipboard as fn(&mut State),
-        ),
-        (
-            tr("browser.refresh"),
-            "browser.refresh",
-            State::browser_refresh as fn(&mut State),
-        ),
-    ] {
-        let width = (text_width_px(&label, FS_SMALL, false) + 16.0)
-            .max(56.0)
-            .ceil();
-        actions = actions
-            .child(small_button(state, &label, key, width).on_press(move |s: &mut State| press(s)));
-    }
     col()
         .key("browser.footer")
-        .size(Size::Grow(1.0), Size::Fixed(FOOTER_H))
+        .size(Size::Grow(1.0), Size::Fixed(36.0))
         .fill(canvas())
         .padding(edges(12.0, 4.0, 12.0, 4.0))
         .gap(4.0)
         .child(presets)
-        .child(actions)
 }
 
 #[cfg(test)]

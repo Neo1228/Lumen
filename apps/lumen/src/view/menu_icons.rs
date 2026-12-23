@@ -45,6 +45,7 @@ glyphs! {
     CIRCLE_CHECK => lucide!("circle-check"),
     GIT_PULL_REQUEST => lucide!("git-pull-request"),
     PIN => lucide!("pin"),
+    PLAY => lucide!("play"),
     PENCIL => lucide!("pencil"),
     COPY => lucide!("copy"),
     FILES => lucide!("files"),
@@ -153,6 +154,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::RenameWorkspace(_)
         | MenuAction::EditWorkspaceDetails(_) => &PENCIL,
         MenuAction::ToggleWorkspacePin(_) => &PIN,
+        MenuAction::ToggleWorkspaceRun(_) => &PLAY,
         MenuAction::ToggleWorkspaceUnread(_) => &BELL,
         MenuAction::ToggleWorkspaceMute(_) => &BELL_OFF,
         MenuAction::SetWorkspaceStatus { status, .. } => match status.as_str() {
@@ -276,7 +278,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::OpenSetupGuide => &LIST_CHECKS,
         MenuAction::MoveDashboardCard { .. } => &ARROW_RIGHT,
         MenuAction::ResetDashboardCard(_) => &UNDO,
-        MenuAction::ShowTourAgain => &LIST_CHECKS,
+        MenuAction::ShowOnboarding => &LIST_CHECKS,
         MenuAction::OpenShortcutsSheet => &SETTINGS,
         MenuAction::OpenHelp => &FOLDER_OPEN,
         MenuAction::ToggleRailTasks

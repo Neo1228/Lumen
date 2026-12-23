@@ -571,7 +571,7 @@ impl State {
 
     /// Show a tab of the right inspector (opening it when it is closed).
     pub fn set_inspector_tab(&mut self, tab: InspectorTab) {
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.scm.menu = None;
         self.scm.confirm = None;
         if self.scm.tab != tab {
@@ -586,7 +586,7 @@ impl State {
 
     /// Cmd+Shift+G: show Source Control, or go back to the files when it already shows.
     pub fn toggle_source_control(&mut self) {
-        let open = self.inspector_open && self.scm.tab == InspectorTab::SourceControl;
+        let open = self.inspector_shown() && self.scm.tab == InspectorTab::SourceControl;
         if open {
             self.set_inspector_tab(InspectorTab::Files);
         } else {

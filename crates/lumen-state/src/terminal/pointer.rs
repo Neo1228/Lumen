@@ -419,6 +419,11 @@ impl State {
     pub(crate) fn terminal_open_link_with(&mut self, target: &str, shift_held: bool) {
         let lower = target.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
+            // `localhost` printed by a remote shell means that machine, not this one.
+            let origin = self
+                .terminal_remote()
+                .map(|remote| crate::remote_hosts::HostKey::of_terminal(&remote));
+            self.set_remote_link_origin(origin);
             let opened = self.open_web_link(target, self.term.link_opener, shift_held);
             if self.browser_ui.link_ask.is_some() {
                 // The "Ask each time" dialog is open; its answer reports the result.

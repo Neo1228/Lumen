@@ -43,7 +43,10 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 /usage                    token and cost summary
 ```
 
-- Providers: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
+- The Claude Code and Codex model lists are the ones the installed CLI reports (refreshed in the background, at most daily or after the CLI updates); ACP agents list theirs after their first turn. Type any other model id in the model picker and pick **Use model id** to keep it. The context meter uses the window the agent reports.
+- `openai` is any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, LM Studio): base URL and key from **Settings → AI Accounts**, or `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Its models come from `GET /models`, and turns run through Lumen's own agent loop.
+- Ollama is at `OLLAMA_HOST`, the address saved in AI Accounts, or this computer.
+- Providers: `opengateway`, `openai`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
 - Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
 - Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
@@ -60,6 +63,8 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 | `codex-cli` | `codex app-server` (JSON-RPC): `thread/start` or `thread/resume`, `turn/start`, `turn/interrupt`; command, file-change, permission, user-input and MCP-elicitation requests are answered from Lumen. Without an approval channel it still runs `codex exec`. |
 | `acp-<agent>` | Agent Client Protocol (JSON-RPC 2.0 over stdio): `initialize`, `session/new` (or `session/resume` / `session/load` for a stored session), `session/prompt`, `session/update`, `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file` and `terminal/*`. Built in: OMP, OpenCode, Gemini CLI, Goose, Kimi, Qwen Code, Copilot, Cursor Agent, Auggie, Cline, CodeBuddy, Kilo, MiMo, Hermes, Devin, Droid, Grok and Qoder CN; only installed ones appear in the model picker. |
 
+- **Subagents** (Claude Code's Task/Agent tool): their messages and tool calls are listed under the call that runs them, never mixed into the reply. A collapsed running task shows its latest step; **Stop this subagent** ends that task and the turn goes on.
+- **Slash commands** that are not Lumen's go to the agent as typed (`/review`, your `~/.claude/commands`, plugin commands), and the suggestion list includes the commands the agent reports.
 - **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you.
 - **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
 - **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
@@ -117,7 +122,7 @@ Press a staged image chip in the composer, or an attachment chip above a sent me
 
 ## Slash suggestions
 
-While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, workspace custom commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; clicking a row accepts it, the hovered row is tinted, and a thin scroll thumb shows the window position when more than six rows match; typing a non-slash draft hides the popover with no layout change.
+While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, custom commands (workspace and `~/.claude/commands`), the agent's own commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; clicking a row accepts it, the hovered row is tinted, and a thin scroll thumb shows the window position when more than six rows match; typing a non-slash draft hides the popover with no layout change.
 
 ## MCP resources and prompts
 
@@ -146,7 +151,7 @@ Open the **Usage & cost** page with `/stats` or the command palette (`Open usage
 
 ## Account profiles
 
-Profiles keep named API key sets, base URLs, default models and optional `models` entries for OpenGateway. They live in the private provider config JSON (`LUMEN_PROVIDER_CONFIG`, or `<data dir>/provider.json` when that variable is unset), mode 0600; API keys are never written to `sessions.json` and the UI shows only a key count.
+Profiles keep named API key sets, base URLs, default models and optional `models` entries for one provider each (OpenGateway, OpenAI-compatible, Anthropic, Gemini or Ollama). Saving a profile writes that provider's section. They live in the private provider config JSON (`LUMEN_PROVIDER_CONFIG`, or `<data dir>/provider.json` when that variable is unset), mode 0600; API keys are never written to `sessions.json` and the UI shows only a key count.
 
 - **Settings → AI Accounts** lists every profile with **Use**, **Edit** and **Remove**, plus a form for name, base URL, API keys (comma or newline separated), default model and optional `id=Name` model entries.
 - The model picker header shows an **Account: <name>** chip that cycles to the next profile.

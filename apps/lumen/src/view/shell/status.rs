@@ -68,7 +68,10 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
         return Some(percent(used.round() as i64));
     }
     if state.total_tokens() > 0 {
-        return Some(format_tokens(state.total_tokens()));
+        return Some(tr_args(
+            "shell_ux.header.session",
+            &[("usage", Arg::Str(&format_tokens(state.total_tokens())))],
+        ));
     }
     None
 }

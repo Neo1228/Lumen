@@ -93,11 +93,16 @@ impl McpHttpClient {
         {
             secrets.push(userinfo.to_string());
         }
-        let headers = config
+        let mut headers: Vec<(String, String)> = config
             .headers
             .iter()
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
+        // A server the user signed in to gets its token, unless a key is configured.
+        if let Some(token) = super::auth::bearer_for(config) {
+            headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+            secrets.push(token);
+        }
         Ok(Self {
             agent: crate::http::new_agent(|config| {
                 config

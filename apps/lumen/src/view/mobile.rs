@@ -8,12 +8,12 @@ use std::rc::Rc;
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::settings::qr;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, divider, fg_text, green, muted,
 };
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use lumen_core::qr;
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -153,9 +153,15 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                     .semibold()
                     .size(Size::Fixed(body_w), Size::Fixed(32.0)),
                 )
-                .children(lead.into_iter().map(|line| {
-                    El::text(line, FS_BODY, muted()).size(Size::Fixed(body_w), Size::Fixed(20.0))
-                }))
+                .child(
+                    col()
+                        .size(Size::Fixed(body_w), Size::Fixed(20.0 * lead.len() as f32))
+                        .gap(0.0)
+                        .children(lead.into_iter().map(|line| {
+                            El::text(line, FS_BODY, muted())
+                                .size(Size::Fixed(body_w), Size::Fixed(20.0))
+                        })),
+                )
                 .child(
                     row()
                         .size(Size::Fixed(body_w), Size::Fixed(26.0))
@@ -201,7 +207,8 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
     let content_w = (width - 64.0).clamp(260.0, 680.0);
     let mobile = state.settings_ui().mobile();
     let running = mobile.running();
-    let qr_url = mobile.qr_url();
+    // Never a QR code a phone cannot open.
+    let qr_url = mobile.phone_url();
     let code = mobile.code().map(|code| {
         let mut out = String::new();
         for (index, c) in code.chars().enumerate() {
@@ -276,13 +283,30 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                 }),
         );
     } else {
+        let armed = state
+            .settings_ui()
+            .confirm_armed(&crate::state::Confirm::MobileNetwork);
         copy = copy.child(button(
             state,
             "mobile.page.generate",
-            &tr("settings_a.mobile_page.generate"),
+            &tr(if armed {
+                "phone.allow_network"
+            } else {
+                "settings_a.mobile_page.generate"
+            }),
             186.0,
             true,
-            |s| s.mobile_start(true),
+            State::mobile_pair_phone,
+        ));
+    }
+    if running && qr_url.is_none() {
+        copy = copy.child(button(
+            state,
+            "mobile.page.allow_network",
+            &tr("phone.allow_network"),
+            186.0,
+            true,
+            |s| s.mobile_set_network(true),
         ));
     }
     if !devices.is_empty() {

@@ -6,6 +6,7 @@
 //! canonical repository root and bound to the SHA-256 of the bytes the user reviewed.
 
 use crate::hooks;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -60,6 +61,11 @@ pub struct RepoSettings {
     pub include_globs: Vec<String>,
     /// Named sparse-checkout path selections offered when creating a worktree.
     pub sparse_presets: Vec<SparsePreset>,
+    /// Variables for terminals, agents and scripts of this repository. The file is committed, so
+    /// these are not for secrets.
+    pub env: BTreeMap<String, String>,
+    /// Command the Run button of a worktree starts, for example a dev server on `$LUMEN_PORT`.
+    pub run_script: String,
 }
 
 impl Default for RepoSettings {
@@ -71,6 +77,8 @@ impl Default for RepoSettings {
             archive_script: String::new(),
             include_globs: Vec::new(),
             sparse_presets: Vec::new(),
+            env: BTreeMap::new(),
+            run_script: String::new(),
         }
     }
 }
@@ -145,6 +153,20 @@ impl RepoSettings {
             .take(MAX_PRESETS)
             .collect();
         self.sparse_presets = presets;
+        self.run_script = self
+            .run_script
+            .trim()
+            .chars()
+            .take(MAX_SCRIPT_CHARS)
+            .collect();
+        self.env = std::mem::take(&mut self.env)
+            .into_iter()
+            .filter(|(name, value)| {
+                crate::worktree_env::valid_name(name)
+                    && value.chars().count() <= crate::worktree_env::MAX_VALUE_CHARS
+            })
+            .take(crate::worktree_env::MAX_VARS)
+            .collect();
     }
 }
 
@@ -172,6 +194,19 @@ pub fn validate(settings: &RepoSettings) -> Result<(), String> {
         return Err(format!(
             "archive script is longer than {MAX_SCRIPT_CHARS} characters"
         ));
+    }
+    if settings.run_script.chars().count() > MAX_SCRIPT_CHARS {
+        return Err(format!(
+            "run script is longer than {MAX_SCRIPT_CHARS} characters"
+        ));
+    }
+    if settings.env.len() > crate::worktree_env::MAX_VARS
+        || settings
+            .env
+            .keys()
+            .any(|name| !crate::worktree_env::valid_name(name))
+    {
+        return Err("environment variables have an invalid name or are too many".to_owned());
     }
     if settings.setup_timeout_seconds == 0
         || settings.setup_timeout_seconds > MAX_SETUP_TIMEOUT_SECS
@@ -366,12 +401,12 @@ fn trust_path(data_dir: &Path) -> PathBuf {
     data_dir.join(TRUST_FILE)
 }
 
-fn load_grants(data_dir: &Path) -> std::collections::BTreeMap<String, String> {
+fn load_grants(data_dir: &Path) -> BTreeMap<String, String> {
     let Ok(meta) = fs::metadata(trust_path(data_dir)) else {
-        return std::collections::BTreeMap::new();
+        return BTreeMap::new();
     };
     if meta.len() > MAX_TRUST_BYTES {
-        return std::collections::BTreeMap::new();
+        return BTreeMap::new();
     }
     fs::read_to_string(trust_path(data_dir))
         .ok()
@@ -379,10 +414,7 @@ fn load_grants(data_dir: &Path) -> std::collections::BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn save_grants(
-    data_dir: &Path,
-    grants: &std::collections::BTreeMap<String, String>,
-) -> Result<(), String> {
+fn save_grants(data_dir: &Path, grants: &BTreeMap<String, String>) -> Result<(), String> {
     lumen_core::fsutil::ensure_private_dir(data_dir)
         .map_err(|err| format!("cannot create {}: {err}", data_dir.display()))?;
     let text = serde_json::to_string_pretty(grants).map_err(|err| err.to_string())?;
@@ -543,9 +575,13 @@ pub fn run_archive(data_dir: &Path, root: &Path, worktree: &Path) -> Result<(), 
         "repository": root.to_string_lossy(),
     })
     .to_string();
+    let env = crate::worktree_env::env_for(data_dir, worktree);
     let outcome = hooks::run_shell_streaming(
-        worktree,
-        &settings.archive_script,
+        &hooks::Script {
+            cwd: worktree,
+            command: &settings.archive_script,
+            env: &env,
+        },
         hooks::ARCHIVE_EVENT,
         &payload,
         settings.setup_timeout(),
@@ -592,7 +628,13 @@ mod tests {
                 name: "docs".into(),
                 paths: vec!["docs".into()],
             }],
-            archive_script: "  ./stop.sh ".into(),
+            archive_script: " ./stop.sh ".into(),
+            env: [
+                ("GOOD".to_owned(), "1".to_owned()),
+                ("bad name".to_owned(), "2".to_owned()),
+            ]
+            .into(),
+            run_script: " npm run dev ".into(),
         };
         settings.normalize();
         assert_eq!(

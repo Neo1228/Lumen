@@ -217,7 +217,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                     .ink(fg_text())
                     .radius(RADIUS_MD),
                     |s: &mut State| {
-                        s.show_settings_anchor(crate::state::SettingsPane::Account, "share-allow");
+                        s.show_settings_anchor(crate::state::SettingsPane::Sharing, "share-allow");
                     },
                 )
                 .border(divider(), 1.0),

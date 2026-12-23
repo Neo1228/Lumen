@@ -97,8 +97,8 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry
 ### macOS (Finder Open With and URL scheme)
 
 - `Info.plist` declares `CFBundleDocumentTypes` with role `Editor` and rank `Alternate` for Markdown/tabular extensions (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`) and UTIs `net.daringfireball.markdown`, CSV and TSV, plus `CFBundleURLTypes` for scheme `lumen` (`CFBundleTypeRole` `Viewer`). `LSMinimumSystemVersion` is 13.4. The OS association path filters documents to those declared types; plain `lumen <path>` opens any file.
-- Finder and LaunchServices pass files and URLs to the app as process arguments on launch. `winit 0.30` does not deliver them through an event, so the app reads them from `std::env::args` in `apps/lumen/src/main.rs` after CLI subcommand dispatch. `open -a Lumen.app /path/to/file.rs` and `open 'lumen://open?path=%2Fpath%2Ffile.rs&line=12'` both reach the parser.
-- When Lumen is already running, Finder may launch a second process briefly or the URL open reaches the first instance through LaunchServices argument delivery. If a second process starts while the window lock is held, it forwards the target through `cli-queue.json` as above; the running window opens it. This is the only cross-process path used for an already running app.
+- Finder, the Dock and LaunchServices hand files and `lumen://` links to the app as Apple events, at launch and while it runs, not as arguments. `winit 0.30` drops them, so `crates/framework/src/window/os_open.rs` receives them through `fmv-macos-events` (a safe wrapper, pinned exactly) and `apps/lumen/src/main.rs` parses them like launch arguments. The same handler receives the Dock's and logout's quit request and closes the window the normal way.
+- Command-line paths and URLs (`lumen <path>`, `lumen "lumen://..."`) still arrive as arguments. If a second process starts while the window lock is held, it forwards the target through `cli-queue.json` as above; the running window opens it.
 - The default `lumen` scheme handler is registered by bundle installation; no notarization or Developer ID is required for local ad-hoc bundles.
 
 ### Linux desktop entry

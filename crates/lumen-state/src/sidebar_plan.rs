@@ -194,14 +194,22 @@ impl State {
         };
         // The workspace section is one block of the column (header, groups and notes inside).
         let workspace_children = usize::from(workspaces.is_some() || workspace_scanning);
-        let remote_children = if self.remote_connected().is_empty() {
-            0
+        let remote = self.remote_sidebar_rows();
+        // Header and list; the list's rows are 4px apart.
+        let remote_h = if remote.is_empty() {
+            0.0
         } else {
-            2
+            SESSIONS_HEAD_H
+                + remote
+                    .iter()
+                    .map(crate::RemoteSidebarRow::height)
+                    .sum::<f32>()
+                + 4.0 * (remote.len() - 1) as f32
         };
+        let remote_children = if remote.is_empty() { 0 } else { 2 };
         let bots_h = self.bots_section_h(height);
         let bots_children = if bots_h > 0.0 { 3 } else { 0 };
-        let fixed_h = self.sidebar_top_h() + workspace_h + SESSIONS_HEAD_H + bots_h;
+        let fixed_h = self.sidebar_top_h() + workspace_h + SESSIONS_HEAD_H + bots_h + remote_h;
         // Search block, Sessions header and the trailing spacer.
         let base_children = 3 + remote_children + bots_children + workspace_children;
         let (row_h, overflow_h) = if compact_density {

@@ -16,7 +16,16 @@ const MAX_QUERY_CHARS: usize = 200;
 
 /// A short workspace name from a task: `id-title-words`, lowercase, dash separated.
 pub(crate) fn workspace_seed(task: &ForgeTask) -> String {
-    let words: String = format!("{} {}", task.id.trim_start_matches('#'), task.title)
+    seed_name(&format!(
+        "{} {}",
+        task.id.trim_start_matches('#'),
+        task.title
+    ))
+}
+
+/// The first six words of `text`, lowercase and dash separated.
+pub(crate) fn seed_name(text: &str) -> String {
+    let words: String = text
         .chars()
         .map(|ch| {
             if ch.is_alphanumeric() {
@@ -416,15 +425,12 @@ impl State {
             }
             _ => {
                 let seed = workspace_seed(&task);
-                self.nav.create.name.set_text(&seed);
-                self.nav.create.name.move_doc_end(false);
                 let prompt = if task.url.is_empty() {
                     format!("{} {}", task.id, task.title)
                 } else {
                     format!("{} {}\n{}", task.id, task.title, task.url)
                 };
-                self.nav.create.prompt.set_text(&prompt);
-                self.nav.create.prompt.move_doc_end(false);
+                self.seed_tracker_workspace(&task.source, &task.id, &seed, &task.url, prompt, true);
             }
         }
     }
@@ -458,8 +464,7 @@ impl State {
             .map(|n| n.to_string())
             .unwrap_or_else(|| task.id.clone());
         if matches!(task.source.as_str(), "linear" | "jira") {
-            // Their detail lives on the tracker: the link opens there.
-            self.open_task_in_browser(index);
+            self.open_tracker_issue(&task.source, &selector);
             return;
         }
         match task.kind {

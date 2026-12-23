@@ -430,7 +430,7 @@ impl ThemeTokens {
         let sidebar = Color::rgb(0x17, 0x17, 0x17);
         let border = Color::rgba(255, 255, 255, 18);
         let note = Color::rgb(0x44, 0x93, 0xf8);
-        let dialog_surface = Color::rgba(sidebar.r, sidebar.g, sidebar.b, 245);
+        let dialog_surface = Color::rgb(sidebar.r, sidebar.g, sidebar.b);
         let diff_added = Color::rgb(0x81, 0xb8, 0x8b);
         let diff_removed = Color::rgb(0xc7, 0x4e, 0x39);
         Self {
@@ -548,7 +548,7 @@ impl ThemeTokens {
         let sidebar = Color::rgb(0xfa, 0xfa, 0xfa);
         let border = Color::rgb(0xe5, 0xe5, 0xe5);
         let note = Color::rgb(0x09, 0x69, 0xda);
-        let dialog_surface = Color::rgba(background.r, background.g, background.b, 245);
+        let dialog_surface = Color::rgb(background.r, background.g, background.b);
         let diff_added = Color::rgb(0x58, 0x7c, 0x0c);
         let diff_removed = Color::rgb(0xad, 0x07, 0x07);
         Self {

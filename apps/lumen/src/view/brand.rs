@@ -107,7 +107,6 @@ pub(in crate::view) const TERMINAL_MATCH: Color = Color::rgba(0xe7, 0xc5, 0x47, 
 pub(in crate::view) const TERMINAL_MATCH_ACTIVE: Color = Color::rgba(0xf0, 0x8a, 0x24, 200);
 pub(in crate::view) const TERMINAL_MATCH_INK: Color = Color::rgb(0x10, 0x10, 0x10);
 pub(in crate::view) const TERMINAL_BELL_WASH: Color = Color::rgba(0xf0, 0xc8, 0x40, 36);
-pub(in crate::view) const SUCCESS_DOT: Color = Color::rgb(0x10, 0xb9, 0x81);
 pub(in crate::view) const USAGE_INPUT: Color = Color::rgb(0x3b, 0x82, 0xf6);
 pub(in crate::view) const USAGE_OUTPUT: Color = Color::rgb(0x10, 0xb9, 0x81);
 pub(in crate::view) const USAGE_CACHE: Color = Color::rgb(0xd9, 0x77, 0x06);

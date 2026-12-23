@@ -290,7 +290,18 @@ impl State {
             self.close_floating_terminal();
             return;
         }
-        match self.escape_target() {
+        let target = self.escape_target();
+        // The narrow-window drawer covers the chat, so it closes before Escape stops a run.
+        if self.layout_widths().inspector_overlay
+            && matches!(
+                target,
+                EscapeTarget::StopRun | EscapeTarget::ClearFilter | EscapeTarget::Nothing
+            )
+        {
+            self.toggle_inspector();
+            return;
+        }
+        match target {
             EscapeTarget::Dictation => self.cancel_dictation(),
             EscapeTarget::WorkerSheet => self.close_worker_sheet(),
             EscapeTarget::Browser => self.browser_escape(),

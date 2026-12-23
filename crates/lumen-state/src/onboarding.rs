@@ -95,11 +95,13 @@ struct Saved {
 pub struct OnboardingState {
     seen: bool,
     active: bool,
+    /// The card is out of the way so a sign-in terminal or the key form can be used.
+    away: bool,
     step: OnboardingStep,
     pub(crate) folder: TextField,
     folder_error: Option<String>,
-    /// Claude and Codex logins found when the card opened.
-    signed_in: [bool; 2],
+    /// Claude and Codex logins found by the last probe; `None` before it ran.
+    signed_in: [Option<bool>; 2],
     /// The "Skip onboarding?" confirmation is showing in the footer.
     skip_confirm: bool,
     /// Data directory the `seen` marker was loaded from.
@@ -119,10 +121,11 @@ impl OnboardingState {
         Self {
             seen: saved.seen,
             active: false,
+            away: false,
             step: OnboardingStep::Provider,
             folder: folder_field(""),
             folder_error: None,
-            signed_in: [false; 2],
+            signed_in: [None; 2],
             skip_confirm: false,
             dir: data_dir.to_path_buf(),
         }
@@ -135,12 +138,12 @@ impl OnboardingState {
         let _ = lumen_core::fsutil::write_atomic(&self.dir.join(FILE), text);
     }
 
-    pub(crate) const fn cli_signed_in(&self, kind: CliKind) -> bool {
+    pub(crate) const fn cli_signed_in(&self, kind: CliKind) -> Option<bool> {
         self.signed_in[kind as usize]
     }
 
     pub(crate) const fn set_cli_signed_in(&mut self, kind: CliKind, signed_in: bool) {
-        self.signed_in[kind as usize] = signed_in;
+        self.signed_in[kind as usize] = Some(signed_in);
     }
 
     #[must_use]
@@ -214,7 +217,30 @@ impl State {
     /// True while the first-run card covers the workspace.
     #[must_use]
     pub fn onboarding_visible(&self) -> bool {
-        self.onboarding.active && self.crash_report.is_none()
+        self.onboarding.active && !self.onboarding.away && self.crash_report.is_none()
+    }
+
+    /// True while the flow is open but aside, offering the way back.
+    #[must_use]
+    pub fn onboarding_away(&self) -> bool {
+        self.onboarding.active && self.onboarding.away && self.crash_report.is_none()
+    }
+
+    /// Put the card aside without ending the flow.
+    pub(crate) fn onboarding_step_aside(&mut self) {
+        if self.onboarding.active {
+            self.onboarding.away = true;
+        }
+    }
+
+    /// Back from the terminal or the key form: look again and show the card.
+    pub fn onboarding_return(&mut self) {
+        if !self.onboarding.active {
+            return;
+        }
+        self.onboarding.away = false;
+        self.pending_focus_key = Some("onboarding.next".to_owned());
+        self.connections_check_again();
     }
 
     /// Arm the card on first run: the marker is absent, this is the desktop app, and the
@@ -238,6 +264,7 @@ impl State {
         self.onboarding.folder = folder_field(&project_prefill(&self.cwd));
         self.onboarding.folder_error = None;
         self.onboarding.active = true;
+        self.onboarding.away = false;
         self.onboarding.skip_confirm = false;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();
@@ -379,9 +406,9 @@ impl State {
         self.onboarding_next();
     }
 
-    /// Close the flow and open the accounts pane, where keys and sign-ins are added.
+    /// Open the accounts pane, where keys and sign-ins are added; the flow waits beside it.
     pub fn onboarding_open_settings(&mut self) {
-        self.onboarding_finish();
+        self.onboarding_step_aside();
         self.show_settings_pane(SettingsPane::Accounts);
     }
 
@@ -398,7 +425,7 @@ impl State {
     /// skipping (the same confirmation as the Skip button). Tab and Shift+Tab stay with the
     /// focus system for normal traversal; every key is consumed while the card is modal.
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
-        if !self.onboarding.active {
+        if !self.onboarding.active || self.onboarding.away {
             return false;
         }
         if self.onboarding.skip_confirm {
@@ -436,8 +463,7 @@ impl State {
     pub fn modal_open(&self) -> bool {
         self.crash_report.is_some()
             || self.platform_modal_open()
-            || self.onboarding.active
-            || self.tour.open
+            || (self.onboarding.active && !self.onboarding.away)
             || self.overlay_dialogs.any_open()
             || self.agent_status_consent_pending()
             || self.agent_command_prompt().is_some()
@@ -463,9 +489,6 @@ impl State {
         }
         if self.overlay_dialogs.any_open() {
             return self.overlay_modal_key(key);
-        }
-        if self.tour.open {
-            return self.tour_key(key);
         }
         if self.crash_report.is_some() {
             return self.crash_key(key);

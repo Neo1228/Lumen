@@ -10,7 +10,7 @@ use lumen_integrations::browser::{
 
 use super::apply::{apply_browser_result, apply_live_snapshot};
 use super::input::{chord_to_live, key_to_live, modifier_bits};
-use super::layout::BrowserLayout;
+use super::layout::{BrowserChrome, BrowserLayout};
 use super::model::{
     BrowserClearKind, BrowserLogTab, BrowserOp, BrowserUi, DEFAULT_SCREENSHOT_FILE,
     normalize_address,
@@ -150,7 +150,19 @@ impl State {
         } else {
             (x, w)
         };
-        BrowserLayout::for_pane(x, y, w, h, self.browser_ui.find_open)
+        let prefs = self.pane_prefs();
+        let chrome = BrowserChrome::new(w, prefs.browser_pages_hidden, prefs.browser_devtools);
+        BrowserLayout::for_pane(x, y, w, h, self.browser_ui.find_open, chrome)
+    }
+
+    /// The pane's optional parts and their sizes for a `width` x `height` window.
+    pub fn browser_chrome(&self, width: f32, height: f32) -> BrowserChrome {
+        let layout = self.browser_layout_for(width, height);
+        BrowserChrome {
+            tabs_w: layout.tabs_w,
+            logs_h: layout.logs_h,
+            footer_h: BrowserChrome::new(layout.panel_w, false, layout.logs_h > 0.0).footer_h,
+        }
     }
 
     /// Start the persistent live CDP bridge if the panel is open and none runs.
@@ -665,18 +677,15 @@ impl State {
             super::PickMode::Annotate => self.spawn_task(
                 "browser annotate",
                 move || {
+                    let target = target_id.as_deref();
                     let (_, selector) =
-                        super::ops::pick_selector_at(&cwd, &data_dir, target_id.as_deref(), x, y)?;
-                    super::ops::capture_design(&cwd, &data_dir, target_id.as_deref(), &selector, "")
+                        super::ops::pick_selector_at(&cwd, &data_dir, target, x, y)?;
+                    super::ops::capture_design(&cwd, &data_dir, target, &selector)
                 },
                 |s, result| match result {
-                    Ok((profile, text, id)) => {
+                    Ok((profile, pick)) => {
                         let attached = s.attach_browser_profile(profile);
-                        s.push_system(&text);
-                        s.status = StatusMessage::info(crate::i18n::tr_args(
-                            "state.msg.captured_design_annotation_id",
-                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                        ));
+                        s.browser_design_show(pick);
                         s.note_detached(attached);
                     }
                     Err(status) => s.status = StatusMessage::info(status),
@@ -739,6 +748,32 @@ impl State {
             self.browser_send(LiveCommand::ClearFind);
         } else if self.browser_profile.is_some() {
             self.browser_run(BrowserOp::ClearFind, false, None);
+        }
+    }
+
+    /// Show or hide device presets and the console/network log.
+    pub fn browser_toggle_devtools(&mut self) {
+        self.edit_pane_prefs(|prefs| prefs.browser_devtools = !prefs.browser_devtools);
+    }
+
+    /// Fold or unfold the open-pages list.
+    pub fn browser_toggle_pages(&mut self) {
+        self.edit_pane_prefs(|prefs| prefs.browser_pages_hidden = !prefs.browser_pages_hidden);
+    }
+
+    /// Ask before deleting cookies, storage or cache.
+    pub fn browser_ask_clear(&mut self, kind: BrowserClearKind) {
+        self.browser_ui.menu_open = false;
+        self.browser_ui.clear_confirm = Some(kind);
+    }
+
+    pub fn browser_cancel_clear(&mut self) {
+        self.browser_ui.clear_confirm = None;
+    }
+
+    pub fn browser_confirm_clear(&mut self) {
+        if let Some(kind) = self.browser_ui.clear_confirm.take() {
+            self.browser_clear_data(kind);
         }
     }
 

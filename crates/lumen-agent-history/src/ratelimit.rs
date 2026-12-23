@@ -71,6 +71,12 @@ pub struct ProviderLimits {
 }
 
 impl ProviderLimits {
+    /// A reading that says why there are no figures.
+    #[must_use]
+    pub fn unavailable(provider: &str, kind: &str, message: &str, now: u64) -> Self {
+        Self::error(provider, kind, message, "local", now)
+    }
+
     fn error(provider: &str, kind: &str, message: &str, source: &str, now: u64) -> Self {
         Self {
             provider: provider.to_owned(),
@@ -240,9 +246,83 @@ impl HttpGet for ProductionHttp {
 
 /// Read `~/.claude/.credentials.json` without modifying it.
 pub fn read_claude_credentials(home: &Path) -> Result<OAuthCredentials, String> {
-    let path = home.join(".claude").join(".credentials.json");
-    let text = fs::read_to_string(&path).map_err(|_| "no Claude credentials file".to_owned())?;
-    let value: Value = serde_json::from_str(&text)
+    read_claude_login(home, None, &|_| None)
+}
+
+/// The Keychain service Claude Code stores its login under: the default one, or one per
+/// `CLAUDE_CONFIG_DIR` (suffixed with the start of the folder's SHA-256).
+#[must_use]
+pub fn claude_keychain_service(config_dir: Option<&Path>) -> String {
+    const SERVICE: &str = "Claude Code-credentials";
+    match config_dir {
+        None => SERVICE.to_owned(),
+        Some(dir) => {
+            let hash = lumen_common::hash::sha256_hex(dir.to_string_lossy().as_bytes());
+            format!("{SERVICE}-{}", hash.get(..8).unwrap_or(&hash))
+        }
+    }
+}
+
+/// The login of the account in `config_dir` (the system default when `None`). `keychain` looks a
+/// service up ([`keychain_password`]); it comes first because on macOS Claude Code keeps the
+/// login there and any file is a leftover.
+pub fn read_claude_login(
+    home: &Path,
+    config_dir: Option<&Path>,
+    keychain: &dyn Fn(&str) -> Option<String>,
+) -> Result<OAuthCredentials, String> {
+    if let Some(text) = keychain(&claude_keychain_service(config_dir))
+        && let Ok(credentials) = parse_claude_credentials(&text)
+    {
+        return Ok(credentials);
+    }
+    let folder = config_dir.map_or_else(|| home.join(".claude"), Path::to_path_buf);
+    let text = fs::read_to_string(folder.join(".credentials.json"))
+        .map_err(|_| "no Claude credentials file".to_owned())?;
+    parse_claude_credentials(&text)
+}
+
+/// A generic password from the macOS Keychain; `None` elsewhere, when absent or when the user
+/// declines the system prompt. The value is never logged or stored by Lumen.
+#[must_use]
+pub fn keychain_password(service: &str) -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let user = std::env::var("USER")
+        .ok()
+        .filter(|user| {
+            !user.is_empty()
+                && user
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || "._-".contains(ch))
+        })
+        .unwrap_or_else(|| "claude-code-user".to_owned());
+    let mut command = std::process::Command::new("/usr/bin/security");
+    command
+        .args(["find-generic-password", "-s", service, "-a", &user, "-w"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = lumen_common::proc::spawn_group(&mut command).ok()?;
+    let captured = lumen_common::proc::capture(
+        &mut child,
+        lumen_common::proc::CaptureLimits {
+            timeout: Duration::from_secs(20),
+            max_bytes: 64 * 1024,
+            grace: Duration::from_millis(200),
+            timeout_grace: Duration::from_millis(200),
+        },
+    );
+    matches!(
+        captured.outcome,
+        lumen_common::proc::WaitOutcome::Exited(status) if status.success()
+    )
+    .then(|| String::from_utf8_lossy(&captured.stdout).trim().to_owned())
+}
+
+fn parse_claude_credentials(text: &str) -> Result<OAuthCredentials, String> {
+    let value: Value = serde_json::from_str(text)
         .map_err(|_| "Claude credentials file is unreadable".to_owned())?;
     let oauth = value.get("claudeAiOauth").unwrap_or(&value);
     let token = oauth
@@ -273,7 +353,12 @@ pub fn read_claude_credentials(home: &Path) -> Result<OAuthCredentials, String> 
 
 /// Read `~/.codex/auth.json` without modifying it.
 pub fn read_codex_credentials(home: &Path) -> Result<OAuthCredentials, String> {
-    let path = home.join(".codex").join("auth.json");
+    read_codex_login(&home.join(".codex"))
+}
+
+/// Read `auth.json` of the Codex home `folder` (`CODEX_HOME`).
+pub fn read_codex_login(folder: &Path) -> Result<OAuthCredentials, String> {
+    let path = folder.join("auth.json");
     let text = fs::read_to_string(&path).map_err(|_| "no Codex credentials file".to_owned())?;
     let value: Value = serde_json::from_str(&text)
         .map_err(|_| "Codex credentials file is unreadable".to_owned())?;

@@ -115,6 +115,15 @@ const BASE_JOBS: &[JobSlot] = &[
     slot("view_jobs", &[], &[], None, view_jobs, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
+    // The Enter that follows a message pasted into a terminal agent.
+    slot(
+        "agent_handoff",
+        &[],
+        &["poll_agent_handoff"],
+        Some(handoff_pending),
+        poll_handoff,
+        false,
+    ),
     slot(
         "workspace_reveal",
         &[],
@@ -443,6 +452,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "CreateState.branches_job",
             "CreateState.link_job",
             "CreateState.run",
+            "CreateState.tracker_job",
             "CreateRun.job",
             "ListState.job",
             "PortsState.job",
@@ -471,7 +481,7 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "settings_ui",
-        &["EmulatorUi.pending"],
+        &["EmulatorUi.pending", "MobileUi.tailscale_rx"],
         &[
             "poll_settings_ui",
             "poll_settings_mobile",
@@ -508,9 +518,16 @@ const BASE_JOBS: &[JobSlot] = &[
             "RemoteJob.rx",
             "RemoteState.inflight",
             "VocabState.inflight",
-            "StdioTransport.lines",
+            "RemoteLink.lines",
+            "AskpassServer.questions",
         ],
-        &["poll_background", "poll_remote", "poll_vocab"],
+        &[
+            "poll_background",
+            "poll_remote",
+            "poll_vocab",
+            "poll_askpass",
+            "poll_remote_turns",
+        ],
         Some(context_pending),
         poll_context,
         false,
@@ -730,6 +747,10 @@ fn poll_diff(state: &mut State) -> bool {
     state.poll_diff()
 }
 
+fn poll_handoff(state: &mut State) -> bool {
+    state.poll_agent_handoff()
+}
+
 fn poll_notes_save(state: &mut State) -> bool {
     state.poll_notes_save()
 }
@@ -743,7 +764,7 @@ fn poll_settings_ui(state: &mut State) -> bool {
 }
 
 fn emulator_pending(state: &State) -> bool {
-    state.emulator_probe_pending()
+    state.emulator_probe_pending() || state.mobile_probe_pending()
 }
 
 fn poll_dictation(state: &mut State) -> bool {
@@ -873,6 +894,10 @@ fn diff_pending(state: &State) -> bool {
             .conflict
             .as_ref()
             .is_some_and(|view| view.job.is_some())
+}
+
+fn handoff_pending(state: &State) -> bool {
+    state.handoff_pending()
 }
 
 fn notes_save_pending(state: &State) -> bool {

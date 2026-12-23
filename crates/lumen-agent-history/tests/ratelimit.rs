@@ -181,3 +181,30 @@ fn errors_are_classified_without_leaking_tokens() {
     let limits = fetch_codex_limits(&http, &codex, 10);
     assert_eq!(limits.failure_kind.as_deref(), Some("server"));
 }
+
+#[test]
+fn claude_login_comes_from_the_keychain_of_the_active_account() {
+    let dir = std::env::temp_dir().join(format!("lumen-claude-login-{}", std::process::id()));
+    let managed = dir.join("managed");
+    std::fs::create_dir_all(&managed).unwrap();
+    let json = |token: &str| format!("{{\"claudeAiOauth\":{{\"accessToken\":\"{token}\"}}}}");
+    let asked = std::cell::RefCell::new(Vec::new());
+    let keychain = |service: &str| {
+        asked.borrow_mut().push(service.to_owned());
+        service
+            .ends_with("Claude Code-credentials")
+            .then(|| json("from-keychain"))
+    };
+    let login = lumen_agent_history::read_claude_login(&dir, None, &keychain).unwrap();
+    assert!(login.has_token());
+    // A managed account has its own item and never falls back to the default login.
+    assert!(lumen_agent_history::read_claude_login(&dir, Some(&managed), &keychain).is_err());
+    let service = lumen_agent_history::claude_keychain_service(Some(&managed));
+    assert!(service.starts_with("Claude Code-credentials-"));
+    assert_eq!(service.len(), "Claude Code-credentials-".len() + 8);
+    assert_eq!(asked.borrow()[1], service);
+    // Without a Keychain item the folder's own file is read.
+    std::fs::write(managed.join(".credentials.json"), json("from-file")).unwrap();
+    assert!(lumen_agent_history::read_claude_login(&dir, Some(&managed), &|_| None).is_ok());
+    std::fs::remove_dir_all(&dir).ok();
+}

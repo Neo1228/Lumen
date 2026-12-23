@@ -147,6 +147,18 @@ pub struct GitFacts {
     pub(crate) repo_trust: Option<WorkspaceMcpTrust>,
     /// Repository root the repository settings belong to.
     pub(crate) repo_root: String,
+    /// Project variables: the shared ones, then the ones kept on this computer.
+    pub(crate) repo_env: Vec<RepoEnvRow>,
+}
+
+/// One project variable as the Repository pane lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoEnvRow {
+    pub name: String,
+    /// The value of a shared variable; private values are not shown.
+    pub value: String,
+    /// Stored in `.lumen/repo.json` (committed), not only on this computer.
+    pub shared: bool,
 }
 
 impl GitFacts {
@@ -194,6 +206,11 @@ impl GitFacts {
     /// Trust state of `.lumen/repo.json` in the repository.
     pub fn repo_trust(&self) -> WorkspaceMcpTrust {
         self.repo_trust.unwrap_or(WorkspaceMcpTrust::NoFile)
+    }
+
+    /// Project variables of the repository.
+    pub fn repo_env(&self) -> &[RepoEnvRow] {
+        &self.repo_env
     }
 
     /// Main checkout of the repository whose settings are shown.

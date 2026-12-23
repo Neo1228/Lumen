@@ -92,6 +92,26 @@ impl AgentSessions {
         slot
     }
 
+    fn claude_slot(&self, session_id: &str) -> Option<&Arc<AgentSession>> {
+        self.live
+            .get(&key(session_id, "claude-cli"))
+            .map(|(slot, _)| slot)
+    }
+
+    /// Whether a live turn of `session_id` can stop single subagents.
+    pub(crate) fn stoppable(&self, session_id: &str) -> bool {
+        self.claude_slot(session_id).is_some()
+    }
+
+    /// Ask the live turn of `session_id` to stop the subagent call `call`.
+    pub(crate) fn request_stop(&self, session_id: &str, call: &str) -> bool {
+        let Some(slot) = self.claude_slot(session_id) else {
+            return false;
+        };
+        slot.request_stop(call);
+        true
+    }
+
     /// Persist the ids the finished turns reported. Returns true when the file changed.
     pub(crate) fn flush(&mut self, now: u64) -> bool {
         let live = std::mem::take(&mut self.live);

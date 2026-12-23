@@ -15,10 +15,12 @@ categories = ["command-line-utilities"]
 workspace = true
 
 [dependencies]
+lumen-common.workspace = true
 lumen-core.workspace = true
 lumen-state.workspace = true
 lumen-companion.workspace = true
 lumen-workspace.workspace = true
+lumen-integrations.workspace = true
 lumen-orchestration.workspace = true
 lumen-provider.workspace = true
 lumen-platform.workspace = true
@@ -27,6 +29,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+lumen-state = { workspace = true, features = ["test-support"] }
 
 [features]
 default = ["ssh"]

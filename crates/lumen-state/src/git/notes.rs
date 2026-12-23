@@ -521,32 +521,19 @@ impl State {
         ))
     }
 
-    /// Send the unsent notes to the agent as a prompt.
+    /// Send the unsent notes to the owning agent as a prompt; a busy chat queues them.
     pub fn notes_send(&mut self) {
         let Some(prompt) = self.notes_prompt() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
-        if self.busy() {
-            self.status = StatusMessage::error(crate::i18n::tr(
-                "state.msg.stop_the_active_turn_before_sending_review_notes",
-            ));
-            return;
-        }
-        if self.sessions.is_empty() {
-            self.new_session();
-        }
-        let index = self.active_index();
-        if !self.start_chat(index, prompt) {
+        if self.hand_to_agent(prompt) == crate::agent_handoff::Handoff::NotSent {
             return;
         }
         for note in &mut self.scm.notes.items {
             note.sent = true;
         }
         self.notes_save();
-        self.status = StatusMessage::success(crate::i18n::tr(
-            "state.msg.sent_the_review_notes_to_the_agent",
-        ));
     }
 
     /// Copy the unsent notes to the clipboard.

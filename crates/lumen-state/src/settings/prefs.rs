@@ -1583,6 +1583,7 @@ impl State {
         if self.pane_prefs().terminal_save_history {
             hook_env.extend(workspace_history_env(&self.data_dir, cwd));
         }
+        hook_env.extend(lumen_workspace::worktree_env::env_for(&self.data_dir, cwd));
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))

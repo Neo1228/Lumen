@@ -390,6 +390,9 @@ fn chart_days(snapshot: &StatsSnapshot) -> &[DayStat] {
     }
 }
 
+/// Widest a day's bar is drawn inside its column.
+const CHART_BAR_MAX_W: f32 = 44.0;
+
 fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let inner_w = width - CARD_PAD * 2.0;
     let days = chart_days(snapshot);
@@ -397,7 +400,8 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let gap = if count > 14 { 2.0 } else { 6.0 };
     let bar_w = ((inner_w - 8.0 - gap * count.saturating_sub(1) as f32) / count as f32)
         .floor()
-        .clamp(6.0, 44.0);
+        .max(3.0);
+    let fill_w = bar_w.min(CHART_BAR_MAX_W);
     let max = snapshot.max_day_tokens().max(1) as f32;
     let input_color = crate::view::brand::USAGE_INPUT;
     let output_color = crate::view::brand::USAGE_OUTPUT;
@@ -432,7 +436,6 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
             .justify(Justify::End)
             .align(Align::Center)
-            .fill(t().card)
             .radius(RADIUS_XS)
             .clip();
         if total > 0 {
@@ -442,21 +445,21 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             if cache_h > 0.0 {
                 stack = stack.child(
                     row()
-                        .size(Size::Fixed(bar_w), Size::Fixed(cache_h))
+                        .size(Size::Fixed(fill_w), Size::Fixed(cache_h))
                         .fill(cache_color),
                 );
             }
             if output_h > 0.0 {
                 stack = stack.child(
                     row()
-                        .size(Size::Fixed(bar_w), Size::Fixed(output_h))
+                        .size(Size::Fixed(fill_w), Size::Fixed(output_h))
                         .fill(output_color),
                 );
             }
             if input_h > 0.0 {
                 stack = stack.child(
                     row()
-                        .size(Size::Fixed(bar_w), Size::Fixed(input_h))
+                        .size(Size::Fixed(fill_w), Size::Fixed(input_h))
                         .fill(input_color),
                 );
             }
@@ -556,7 +559,23 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Fixed(CHART_H))
         .align(Align::End)
         .gap(gap);
+    let mut values = row()
+        .key("stats.chart.cost.values")
+        .size(Size::Fixed(inner_w), Size::Fixed(18.0))
+        .align(Align::End)
+        .gap(gap);
     for day in days {
+        let value = if day.cost > 0.0 {
+            fit_text(&format_cost(day.cost), FS_TINY, bar_w.max(38.0), false)
+        } else {
+            String::new()
+        };
+        values = values.child(
+            row()
+                .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+                .justify(Justify::Center)
+                .child(line(value, FS_TINY, muted(), 16.0)),
+        );
         let frac = (day.cost as f32 / max).clamp(0.0, 1.0);
         let h = (frac * (CHART_H - 8.0))
             .round()
@@ -567,7 +586,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
                 .justify(Justify::End)
                 .align(Align::Center)
-                .child(bar(bar_w.min(28.0), h, color)),
+                .child(bar(bar_w.min(CHART_BAR_MAX_W), h, color)),
         );
     }
     let peak = tr_args(
@@ -591,6 +610,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 ))
                 .child(spacer())
                 .child(fixed_label(&peak, FS_TINY, muted(), 16.0)),
+            values,
             chart,
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(CHART_LABEL_H))

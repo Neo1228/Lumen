@@ -163,7 +163,7 @@ impl State {
             selected_line,
         });
         if !self.editor_in_centre() {
-            self.inspector_open = true;
+            self.reveal_inspector();
         }
         self.viewer_preview = want_preview;
         self.viewer_split_preview = want_split;

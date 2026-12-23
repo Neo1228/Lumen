@@ -8,6 +8,7 @@ pub(crate) use general_pages::{folder_chooser, run_folder_chooser};
 mod general_prefs;
 mod integrations;
 mod mcp;
+mod mcp_auth;
 mod mobile;
 mod nav;
 mod prefs;
@@ -36,7 +37,10 @@ pub use mcp::{
     MCP_CATALOG, McpCatalogEntry, McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust,
     quote_word, split_words,
 };
+pub use mcp_auth::McpAuth;
+pub(crate) use mcp_auth::install_token_source;
 pub use mobile::MobileUi;
+pub(crate) use mobile::is_loopback_url;
 pub use nav::{
     Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
     SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
@@ -53,7 +57,7 @@ pub use prefs::{
 };
 #[cfg(test)]
 pub(crate) use system::parse_doctor;
-pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, ToolProbe};
+pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, RepoEnvRow, ToolProbe};
 pub use themes::{
     LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
@@ -142,7 +146,8 @@ impl State {
             return Vec::new();
         }
         let query = self.picker_query.trim().to_lowercase();
-        self.providers
+        let mut shown: Vec<lumen_provider::ModelSpec> = self
+            .providers
             .models()
             .iter()
             .filter(|model| {
@@ -162,10 +167,34 @@ impl State {
                 query.split_whitespace().all(|term| haystack.contains(term))
             })
             .cloned()
-            .collect()
+            .collect();
+        // A typed id the lists do not have can still be used.
+        let typed = self.picker_query.trim();
+        if !typed.is_empty() && !shown.iter().any(|model| model.id == typed) {
+            let only = self.chat_extras.provider_filter.as_deref();
+            shown.extend(
+                self.providers
+                    .custom_model_targets(typed)
+                    .into_iter()
+                    .filter(|model| only.is_none_or(|only| model.provider == only))
+                    .map(|mut model| {
+                        model.label = crate::i18n::tr_args(
+                            "chat_agents.model.custom",
+                            &[("id", Arg::Str(typed))],
+                        );
+                        model
+                    }),
+            );
+        }
+        shown
     }
 
     pub fn select_model(&mut self, provider: &str, model: &str) {
+        if self.providers.find(provider, model).is_none()
+            && let Some(registry) = self.providers.with_custom_model(provider, model)
+        {
+            self.providers = std::sync::Arc::new(registry);
+        }
         let Some(spec) = self.providers.find(provider, model) else {
             self.status = StatusMessage::error(crate::i18n::text_args(
                 self.lang(),

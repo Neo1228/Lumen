@@ -11,7 +11,11 @@
 //! - `LUMEN_PROVIDER_RETRY_BASE_MS`: retry backoff base override for tests.
 //! - `ANTHROPIC_API_KEYS` / `ANTHROPIC_API_KEY` and `LUMEN_ANTHROPIC_BASE_URL`: Anthropic Messages provider.
 //! - `GEMINI_API_KEYS` / `GEMINI_API_KEY` and `LUMEN_GEMINI_BASE_URL`: Gemini generateContent provider.
-//! - Provider config file sections `anthropic` and `gemini` (`base_url`, `api_key(s)`, `models`).
+//! - `OPENAI_API_KEYS` / `OPENAI_API_KEY` and `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL`:
+//!   OpenAI-compatible provider.
+//! - `OLLAMA_HOST`: the Ollama server.
+//! - Provider config file (`LUMEN_PROVIDER_CONFIG`, else `<data dir>/provider.json`) sections
+//!   `anthropic`, `gemini`, `openai` and `ollama` (`base_url`, `api_key(s)`, `models`).
 
 /// Environment variable overriding Lumen's data directory.
 pub(crate) const LUMEN_HOME_ENV: &str = "LUMEN_HOME";
@@ -28,16 +32,20 @@ mod text;
 mod tests;
 
 pub(crate) use gateway::{
-    direct_api_base, direct_api_keys, direct_api_models, openai_keys, opengateway_bases,
-    opengateway_keys,
+    direct_api_base, direct_api_keys, direct_api_models, ollama_base, openai_base,
+    openai_chat_keys, openai_keys, openai_models, opengateway_bases, opengateway_keys,
 };
 pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
 pub(crate) use text::{
-    DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, truncate_bytes,
-    truncate_chars,
+    DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, slash_command,
+    truncate_bytes, truncate_chars,
 };
 
 #[cfg(test)]
+pub(crate) use gateway::normalize_ollama_host;
+#[cfg(test)]
 pub(crate) use models_yml::parse_models_yml;
+#[cfg(test)]
+pub(crate) use provider_config::provider_config_path_for;

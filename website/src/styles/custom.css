@@ -1,0 +1,54 @@
+/* Neutral accent, matching the app and its mark. */
+:root {
+	--sl-color-accent-low: #2a2a2d;
+	--sl-color-accent: #8f8f96;
+	--sl-color-accent-high: #ededf0;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #e9e9ec;
+	--sl-color-accent: #3c3c42;
+	--sl-color-accent-high: #1f1f23;
+}
+
+/* Current sidebar entry and primary buttons: readable on both neutral accents. */
+[aria-current='page'],
+[aria-current='page']:hover,
+[aria-current='page']:focus {
+	color: var(--sl-color-black) !important;
+	background-color: var(--sl-color-text-accent) !important;
+}
+
+starlight-lang-select [aria-current],
+starlight-tabs [aria-current='page'] {
+	background-color: transparent !important;
+	color: var(--sl-color-text) !important;
+}
+
+/* The landing pages need room for full-window screenshots. */
+[data-has-hero] {
+	--sl-content-width: 68rem;
+}
+
+[data-has-hero] .hero {
+	grid-template-columns: 1fr;
+	padding-block: clamp(2rem, 7vmin, 5rem) 2rem;
+	text-align: center;
+}
+
+[data-has-hero] .hero .copy,
+[data-has-hero] .hero .actions {
+	align-items: center;
+	justify-content: center;
+}
+
+[data-has-hero] .hero .tagline {
+	max-width: 44rem;
+	margin-inline: auto;
+	text-align: center;
+}
+
+:lang(ko) {
+	word-break: keep-all;
+	overflow-wrap: break-word;
+}

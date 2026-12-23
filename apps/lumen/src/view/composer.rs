@@ -150,7 +150,10 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         controls = controls
             .child(left)
             .child(spacer())
-            .child(if state.has_connection() {
+            .child(if state.active_remote_chat().is_some() {
+                // The host answers with its own model: the local choice would mislead.
+                row().size(Size::Fixed(0.0), Size::Fixed(CONTROL_ROW_H_PX))
+            } else if state.has_connection() {
                 composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
             } else {
                 composer_chrome::connect_pill(state, pill_room)
@@ -282,13 +285,37 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         .max(40.0);
     // Chips `(icon, label, key, mono)`; folder, then branch (host chip only for remote hosts).
     let mut chips: Vec<FooterChip> = Vec::new();
+    // A remote chat shows the host and its folder there; the local ones do not apply.
+    let remote = state.active_remote_chat();
+    let (folder, folder_value) = match remote {
+        Some(chat) => (
+            chat.workspace
+                .rsplit(['/', '\\'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(&chat.workspace)
+                .to_owned(),
+            chat.workspace.clone(),
+        ),
+        None => (folder.clone(), folder),
+    };
+    if let Some(chat) = remote {
+        chips.push((
+            AppIcon::Server,
+            tr_args(
+                "terminal_browser.remote.footer",
+                &[("host", Arg::Str(&chat.label))],
+            ),
+            Some(("composer.footer.host", chat.host.host.clone())),
+            false,
+        ));
+    }
     chips.push((
         AppIcon::Folder,
-        folder.clone(),
-        Some(("composer.footer.folder", folder)),
+        folder,
+        Some(("composer.footer.folder", folder_value)),
         false,
     ));
-    if let Some(label) = branch {
+    if let Some(label) = branch.filter(|_| remote.is_none()) {
         let detached = crate::state::is_detached_head(&label);
         let shown = if detached {
             tr_args(

@@ -225,7 +225,7 @@ impl State {
             search_index: 0,
             selected_line: None,
         });
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
         self.status = StatusMessage::info(crate::i18n::tr_args(

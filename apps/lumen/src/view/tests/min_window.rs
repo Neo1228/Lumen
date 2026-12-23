@@ -21,7 +21,6 @@ const DIALOG_SCENES: &[&str] = &[
     "edit-details-links",
     "ko-edit-details-links",
     "edit-details",
-    "feature-wall",
     "automations-editor",
     "automations-editor-ko",
     "shortcuts-sheet",

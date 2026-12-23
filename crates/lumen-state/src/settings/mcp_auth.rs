@@ -1,0 +1,322 @@
+//! Sign-in for HTTP MCP servers: which ones ask for it, the browser round trip, and the token
+//! every agent then sends. The flow is OAuth 2.1 with discovery and dynamic registration
+//! ([`lumen_bots::tool_oauth`]); tokens stay in an owner-only file in the data directory.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
+
+use lumen_bots::tool_oauth;
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_core::timeutil::now_secs;
+use lumen_integrations::oauth::{Loopback, Pkce};
+
+use crate::State;
+use crate::i18n::Arg;
+use crate::status::StatusMessage;
+
+/// How long the browser sign-in may take.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Where one server stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum McpAuth {
+    /// Nothing to sign in to, or not asked yet.
+    #[default]
+    NotNeeded,
+    /// The server refused the handshake and offers a browser sign-in.
+    NeedsSignIn,
+    /// The server refused the handshake and only takes a key in a header.
+    NeedsKey,
+    /// Waiting for the browser.
+    SigningIn,
+    SignedIn,
+    /// The last sign-in failed, with the reason.
+    Failed(String),
+}
+
+enum Event {
+    Open(String),
+    Done(Result<(), String>),
+}
+
+#[derive(Debug)]
+struct McpSignIn {
+    name: String,
+    cancel: Arc<AtomicBool>,
+    events: Receiver<Event>,
+}
+
+impl std::fmt::Debug for Event {
+    /// The authorization URL carries the state token.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Open(_) => "Open",
+            Self::Done(_) => "Done",
+        })
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct McpAuthState {
+    status: BTreeMap<String, McpAuth>,
+    probe: Option<Job<Vec<(String, McpAuth)>>>,
+    sign_in: Option<McpSignIn>,
+    /// Authorization pages opened this run (tests read them).
+    opened: Vec<String>,
+}
+
+/// Make every MCP connection send the stored token of its server, refreshed when due. Called on
+/// provider worker threads only.
+pub(crate) fn install_token_source(data_dir: PathBuf) {
+    lumen_provider::set_mcp_bearer_source(Arc::new(move |url: &str| {
+        let now = now_secs();
+        tool_oauth::usable_token(&data_dir, url, now)
+            .or_else(|| {
+                tool_oauth::load_records(&data_dir)
+                    .contains_key(url)
+                    .then(|| tool_oauth::refresh_record(&data_dir, url, now, false).ok())
+                    .flatten()
+            })
+            .map(|record| record.access_token)
+            .filter(|token| !token.is_empty())
+    }));
+}
+
+fn probe(url: &str) -> McpAuth {
+    match tool_oauth::requires_sign_in(url) {
+        Ok(false) | Err(_) => McpAuth::NotNeeded,
+        Ok(true) if tool_oauth::discover(url).is_ok() => McpAuth::NeedsSignIn,
+        Ok(true) => McpAuth::NeedsKey,
+    }
+}
+
+impl State {
+    /// The sign-in state of server `name`.
+    #[must_use]
+    pub fn mcp_auth(&self, name: &str) -> McpAuth {
+        self.settings_ui
+            .mcp
+            .auth
+            .status
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Re-read stored sign-ins and ask the other HTTP servers whether they want one.
+    pub(crate) fn mcp_auth_refresh(&mut self) {
+        // Test builds must not call whatever address a test typed.
+        // Scenes are fixed pictures: they ask no server.
+        if cfg!(not(any(test, feature = "test-support"))) && !self.scene_fixed {
+            self.mcp_auth_probe();
+        }
+    }
+
+    pub(crate) fn mcp_auth_probe(&mut self) {
+        let records = tool_oauth::load_records(&self.data_dir);
+        let mut ask = Vec::new();
+        let auth = &mut self.settings_ui.mcp.auth;
+        let signing = auth.sign_in.as_ref().map(|sign_in| sign_in.name.clone());
+        for (name, url, has_key) in self.mcp_http_servers() {
+            let status = &mut self.settings_ui.mcp.auth.status;
+            if signing.as_deref() == Some(name.as_str()) {
+                continue;
+            }
+            if records.contains_key(&url) {
+                status.insert(name, McpAuth::SignedIn);
+            } else if has_key {
+                status.insert(name, McpAuth::NotNeeded);
+            } else {
+                ask.push((name, url));
+            }
+        }
+        if !ask.is_empty() && self.settings_ui.mcp.auth.probe.is_none() {
+            self.settings_ui.mcp.auth.probe = Some(Job::spawn(move || {
+                ask.into_iter()
+                    .map(|(name, url)| {
+                        let status = probe(&url);
+                        (name, status)
+                    })
+                    .collect()
+            }));
+        }
+    }
+
+    /// Open the browser sign-in of server `name`; the answer arrives on a later tick.
+    pub fn mcp_sign_in(&mut self, name: &str) {
+        let Some((_, url, _)) = self
+            .mcp_http_servers()
+            .into_iter()
+            .find(|(server, ..)| server == name)
+        else {
+            return;
+        };
+        self.mcp_sign_in_cancel();
+        let listener = match Loopback::bind() {
+            Ok(listener) => listener,
+            Err(err) => return self.mcp_auth_failed(name, &err.to_string()),
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::clone(&cancel);
+        let (send, events) = std::sync::mpsc::channel();
+        let data_dir = self.data_dir.clone();
+        std::thread::spawn(move || {
+            let redirect = listener.redirect_uri();
+            let token = Pkce::generate().challenge;
+            let result = tool_oauth::begin(&url, &redirect, &token).and_then(|session| {
+                let _ = send.send(Event::Open(session.authorize_url.clone()));
+                let callback = listener
+                    .wait(&token, SIGN_IN_TIMEOUT, &|| {
+                        cancelled.load(Ordering::SeqCst)
+                    })
+                    .map_err(|err| err.to_string())?;
+                let record = tool_oauth::finish(&session, &url, &callback.code, now_secs())?;
+                tool_oauth::save_record(&data_dir, &record).map(|_| ())
+            });
+            let _ = send.send(Event::Done(result));
+        });
+        let auth = &mut self.settings_ui.mcp.auth;
+        auth.status.insert(name.to_owned(), McpAuth::SigningIn);
+        auth.sign_in = Some(McpSignIn {
+            name: name.to_owned(),
+            cancel,
+            events,
+        });
+    }
+
+    /// Stop waiting for the browser.
+    pub fn mcp_sign_in_cancel(&mut self) {
+        if let Some(sign_in) = self.settings_ui.mcp.auth.sign_in.take() {
+            sign_in.cancel.store(true, Ordering::SeqCst);
+            self.settings_ui
+                .mcp
+                .auth
+                .status
+                .insert(sign_in.name, McpAuth::NeedsSignIn);
+        }
+    }
+
+    /// Forget the stored token of server `name`.
+    pub fn mcp_sign_out(&mut self, name: &str) {
+        let Some((_, url, _)) = self
+            .mcp_http_servers()
+            .into_iter()
+            .find(|(server, ..)| server == name)
+        else {
+            return;
+        };
+        match tool_oauth::forget(&self.data_dir, &url) {
+            Ok(()) => {
+                self.settings_ui
+                    .mcp
+                    .auth
+                    .status
+                    .insert(name.to_owned(), McpAuth::NeedsSignIn);
+            }
+            Err(err) => self.mcp_auth_failed(name, &err),
+        }
+    }
+
+    fn mcp_auth_failed(&mut self, name: &str, reason: &str) {
+        let reason = crate::error_text::localize(reason);
+        self.status = StatusMessage::error(crate::i18n::tr_args(
+            "chat_agents.mcp.sign_in_failed",
+            &[("name", Arg::Str(name)), ("reason", Arg::Str(&reason))],
+        ));
+        self.settings_ui
+            .mcp
+            .auth
+            .status
+            .insert(name.to_owned(), McpAuth::Failed(reason));
+    }
+
+    pub(crate) fn mcp_auth_pending(&self) -> bool {
+        let auth = &self.settings_ui.mcp.auth;
+        auth.probe.is_some() || auth.sign_in.is_some()
+    }
+
+    /// Collect probe answers and the browser round trip. `true` when the screen changed.
+    pub(crate) fn poll_mcp_auth(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(job) = &self.settings_ui.mcp.auth.probe {
+            match job.poll() {
+                JobPoll::Pending => {}
+                JobPoll::Done(answers) => {
+                    let auth = &mut self.settings_ui.mcp.auth;
+                    auth.probe = None;
+                    for (name, status) in answers {
+                        if auth.sign_in.as_ref().is_none_or(|s| s.name != name) {
+                            auth.status.insert(name, status);
+                        }
+                    }
+                    changed = true;
+                }
+                JobPoll::Lost => self.settings_ui.mcp.auth.probe = None,
+            }
+        }
+        while let Some(sign_in) = &self.settings_ui.mcp.auth.sign_in {
+            let name = sign_in.name.clone();
+            match sign_in.events.try_recv() {
+                Ok(Event::Open(url)) => {
+                    self.settings_ui.mcp.auth.opened.push(url.clone());
+                    if cfg!(not(any(test, feature = "test-support"))) {
+                        let _ = crate::os::open_in_browser(&url);
+                    }
+                    changed = true;
+                }
+                Ok(Event::Done(Ok(()))) => {
+                    let auth = &mut self.settings_ui.mcp.auth;
+                    auth.sign_in = None;
+                    auth.status.insert(name.clone(), McpAuth::SignedIn);
+                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                        "chat_agents.mcp.signed_in_to",
+                        &[("name", Arg::Str(&name))],
+                    ));
+                    changed = true;
+                }
+                Ok(Event::Done(Err(reason))) => {
+                    self.settings_ui.mcp.auth.sign_in = None;
+                    self.mcp_auth_failed(&name, &reason);
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.settings_ui.mcp.auth.sign_in = None;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Fixed sign-in states for the listed servers, one of each kind.
+    pub(crate) fn mcp_auth_scene(&mut self) {
+        let states = [
+            McpAuth::NeedsSignIn,
+            McpAuth::SignedIn,
+            McpAuth::NeedsKey,
+            McpAuth::SigningIn,
+        ];
+        let names: Vec<String> = self
+            .settings_ui
+            .mcp
+            .entries
+            .iter()
+            .filter(|entry| entry.enabled)
+            .map(|entry| entry.name.clone())
+            .collect();
+        for (name, state) in names.into_iter().zip(states) {
+            self.settings_ui.mcp.auth.status.insert(name, state);
+        }
+    }
+
+    /// Authorization pages opened so far.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn mcp_opened_pages(&self) -> &[String] {
+        &self.settings_ui.mcp.auth.opened
+    }
+}

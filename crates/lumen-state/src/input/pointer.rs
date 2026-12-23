@@ -26,6 +26,7 @@ impl State {
     /// tooltip. A pointer drifting over one target returns false and costs no rebuild.
     #[allow(clippy::too_many_lines, reason = "one ordered hit-test cascade")]
     pub fn handle_pointer_move(&mut self, x: f32, y: f32) -> bool {
+        self.note_user_input();
         if let Some(changed) = self.browser_pointer_move(x, y) {
             return changed;
         }
@@ -313,6 +314,7 @@ impl State {
     /// extends the selection in the composer, editor and transcript; double and triple clicks
     /// select a word / line or paragraph. Register this instead of `handle_pointer_down`.
     pub fn handle_pointer_down_ext(&mut self, down: lumen_input::PointerDown) {
+        self.note_user_input();
         if self.browser_pointer_down(&down) {
             return;
         }
@@ -686,6 +688,7 @@ impl State {
 
     #[allow(clippy::too_many_lines, reason = "one case per scrollable region")]
     pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
+        self.note_user_input();
         if !delta.is_finite() || self.scroll_dialog(delta) {
             return;
         }

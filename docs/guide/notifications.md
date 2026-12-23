@@ -24,7 +24,7 @@ Toasts appear in the bottom-right corner, above the status bar and below any ope
 
 ## Phones and clicks
 
-Paired phones that turned notifications on receive the same notices through [Web Push](remote-companion.md#companion-pwa-lumen-companion). The desktop switches apply, except that an approval also reaches the phone while Lumen is in front.
+Paired phones that turned notifications on receive the same notices through [Web Push](remote-companion.md#companion-pwa-lumen-companion). The desktop switches apply, except that being in front does not drop a phone notice: an approval goes at once, and anything else goes once the window has had no input for a minute. Input in Lumen before then means you saw it, and nothing is sent. Tapping a phone notification opens its session.
 
 On macOS, clicking a banner brings Lumen forward and opens what the notice is about. **Settings → Notifications** can also show the number of unread workspaces on the Dock icon.
 

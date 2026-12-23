@@ -137,6 +137,10 @@ pub struct AppSpec<S: 'static> {
     pub on_focus_change: Option<fn(&mut S, Option<&str>)>,
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
+    /// macOS: the system handed the running app files ("Open With", a Dock drop) or a link of a
+    /// scheme it registers. The window is raised afterwards. Other platforms pass them as
+    /// command-line arguments instead.
+    pub on_open_request: Option<fn(&mut S, OpenRequest)>,
     pub window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
     /// The count on the application's Dock icon; see [`AppSpec::dock_badge`].
     pub dock_badge: Option<fn(&S) -> usize>,
@@ -172,6 +176,16 @@ pub struct AppSpec<S: 'static> {
     pub before_scene: Option<fn(&mut S)>,
     /// Headless scenes only: run after the scene modifier so transient UI state can be reset.
     pub after_scene: Option<fn(&mut S)>,
+}
+
+/// Something the system asked a running app to open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenRequest {
+    /// Files or folders.
+    Files(Vec<std::path::PathBuf>),
+    /// A link of a scheme the app's bundle registers. Unchecked input: the app decides what it
+    /// accepts.
+    Url(String),
 }
 
 impl<S: 'static> std::fmt::Debug for AppSpec<S> {
@@ -250,6 +264,7 @@ impl<S: 'static> AppSpec<S> {
             on_file_hover: None,
             on_focus_change: None,
             on_window_focus: None,
+            on_open_request: None,
             window_command: None,
             dock_badge: None,
             on_close_request: None,
@@ -548,6 +563,12 @@ impl<S: 'static> AppSpec<S> {
     /// Poll for a window command the app wants (see [`WindowCommand`]).
     pub const fn window_command(mut self, callback: fn(&mut S) -> Option<WindowCommand>) -> Self {
         self.window_command = Some(callback);
+        self
+    }
+
+    /// Receive the files and links the system hands the app; see [`AppSpec::on_open_request`].
+    pub const fn on_open_request(mut self, callback: fn(&mut S, OpenRequest)) -> Self {
+        self.on_open_request = Some(callback);
         self
     }
 

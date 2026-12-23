@@ -1,0 +1,32 @@
+---
+// One stop of the feature tour: heading, short text, screenshot.
+import Shot from './Shot.astro';
+
+interface Props {
+	title: string;
+	shot: string;
+	alt: string;
+}
+
+const { title, shot, alt } = Astro.props;
+---
+
+<section class="feature">
+	<h3>{title}</h3>
+	<div class="text"><slot /></div>
+	<Shot name={shot} alt={alt} />
+</section>
+
+<style>
+	.feature {
+		margin-top: 3.5rem;
+	}
+	h3 {
+		margin: 0 0 0.5rem;
+	}
+	.text {
+		max-width: 44rem;
+		margin-bottom: 1.25rem;
+		color: var(--sl-color-gray-2);
+	}
+</style>

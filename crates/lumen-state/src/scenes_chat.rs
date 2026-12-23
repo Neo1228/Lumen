@@ -13,6 +13,8 @@ const SCENE_NOW: u64 = 1_797_781_320;
 
 fn tool(name: &str, detail: &str, status: &str) -> ToolNote {
     ToolNote {
+        id: String::new(),
+        parent: String::new(),
         name: name.into(),
         detail: detail.into(),
         status: status.into(),
@@ -166,6 +168,7 @@ impl State {
                 text: text.into(),
                 workspace: None,
                 session: None,
+                remote: None,
             });
         }
         for name in ["error.png", "trace.png"] {

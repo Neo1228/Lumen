@@ -182,6 +182,33 @@ impl State {
 }
 
 impl State {
+    /// List `model` of `provider` as one that cannot be used (no key, not installed).
+    pub fn add_unavailable_model(&mut self, provider: &str, model: &str) -> bool {
+        if !self.add_fake_model(provider, model, |_, _| {}) {
+            return false;
+        }
+        std::sync::Arc::get_mut(&mut self.providers).is_some_and(|registry| {
+            registry.retain_models(|spec| spec.provider != provider || spec.id != model);
+            registry.add_fake_model(
+                lumen_provider::ModelSpec {
+                    provider: provider.to_owned(),
+                    provider_label: provider.to_owned(),
+                    id: model.to_owned(),
+                    label: model.to_owned(),
+                    efforts: lumen_provider::Effort::ALL.to_vec(),
+                    available: false,
+                    note: String::new(),
+                    agentic: false,
+                },
+                std::sync::Arc::new(
+                    |_: &lumen_provider::ChatRequest,
+                     _: &mut dyn FnMut(lumen_provider::ChatEvent)| {},
+                ),
+            );
+            true
+        })
+    }
+
     /// Register an in-process fake provider for tests (no sockets or network).
     pub fn add_fake_model(
         &mut self,

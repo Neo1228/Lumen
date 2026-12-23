@@ -25,6 +25,7 @@ pub mod layout;
 pub mod markdown;
 pub mod natural;
 pub mod paths;
+pub mod qr;
 pub mod session;
 pub mod shutdown;
 pub mod tabs;

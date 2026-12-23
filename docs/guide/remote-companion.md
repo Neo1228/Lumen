@@ -12,15 +12,20 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 
 ## SSH remote workspaces
 
-**Settings → Remote Lumen servers → Connect** opens a real remote session with the user's own `ssh`
+**Settings → SSH hosts → Connect** opens a real remote session with the user's own `ssh`
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
-`StrictHostKeyChecking=no` or replaces the known_hosts file).
+`StrictHostKeyChecking=no` or replaces the known_hosts file). Saved hosts also have a row under
+**Remote hosts** in the sidebar, with **Connect**, **New chat**, **Changes**, **Terminal** and
+**Files**. Hosts that were connected when Lumen closed are connected again at the next launch.
 
 - Lumen runs `ssh -T <host> -- lumen remote --stdio` and speaks line-delimited JSON on that
-  channel: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`,
-  `quit`. A saved host may set a user (`user@host`), port, identity file (`-i`) and jump host
+  channel. A saved host may set a user (`user@host`), port, identity file (`-i`) and jump host
   (`-J`). Unset fields are left to `ssh` and `~/.ssh/config`.
-- A standard SSH server works when the remote `lumen` is on the PATH. The server built into
+- When `ssh` needs a passphrase, a password or a yes/no on a new host key, the window asks. The
+  answer goes to `ssh` over a loopback socket and is not stored. An `SSH_ASKPASS` you set yourself
+  takes precedence.
+- A standard SSH server works when `lumen` is installed on it. It is found on the PATH, then in
+  `~/.cargo/bin`, `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin`. The server built into
   `lumen remote` also works: set port 2222 and put your public key in its `authorized_keys`. It
   runs no shell and forwards no ports, so **Terminal** opens its prompt and **SSH forward** is
   hidden.
@@ -29,15 +34,42 @@ client; ssh_config, keys and host key verification stay in charge (Lumen never p
 - Every command shares one OpenSSH ControlMaster socket under `<data dir>/ssh/cm-%C.sock`
   (`ControlMaster=auto`, `ControlPersist=600`), so the remote terminal tab (`ssh -tt`, opened inside
   the selected workspace), the stdio session and a `-L` port forward reuse one login.
-- The pane shows the session status, the remote host's workspaces with **Open**, the remote file
-  tree with expandable directories and **Reload**, and a **Prompt** row that runs `/new`,
-  `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals` and `/keepalive` or a
-  plain agent turn on the remote headless state (tool approvals are denied there).
+- The pane shows the session status and the host's folders with **Open**. The open folder is the
+  one that new chats, terminals, **Changes** and **Files** act on.
 - **SSH forward** runs `ssh -N -L 127.0.0.1:<free-local-port>:127.0.0.1:7341` to reach the remote
   companion loopback with **Copy** and **Stop**.
 - A dropped session is reconnected once and the request retried; host key failures, changed host
   keys, authentication failures and a missing remote `lumen` each get an actionable message.
-  **Reconnect** retries twice, and the sidebar lists hosts with a live or in-progress session.
+
+### Chats on a host
+
+**New chat** opens a chat that is bound to the host and its open folder. The footer under the
+composer names the host. Messages run as agent turns on that machine, with its providers, and
+stream into the chat like local ones.
+
+- Tool calls that need permission show the usual approval card here. The local approval setting
+  applies: Ask, Auto or Deny.
+- **Stop** ends the turn on the host. A turn has no time limit.
+- A turn keeps running on the host when the connection drops, when you disconnect, or when Lumen
+  quits. Connect again and the chat shows the rest of it. An approval that nobody answers for five
+  minutes is denied. If the host process itself dies, the chat says that the turn did not finish.
+- `/diff` and `/git` show the host's repository. `!` shell lines are refused, so nothing runs on
+  this computer by mistake; use the host's terminal. Attached images are copied to the host.
+
+### Files, changes, ports and drops
+
+- **Files** in the sidebar lists the folder's tree. A file opens in the editor, with the host named
+  in the header. Saving writes it to the host. If the file changed there since you opened it,
+  nothing is overwritten: open it again, or save once more to overwrite. Files over 2 MiB open
+  truncated and cannot be saved.
+- **Changes** shows `git status` and the diff: in the host's chat when it is open, else in the
+  editor.
+- The **Ports** panel lists ports listening on connected hosts. **Forward** maps one to a free
+  local port. Forwards are saved and start again when the host connects.
+- A `localhost` link from a host's terminal or chat opens through a forward to that host. Links
+  from this computer are not rewritten.
+- Pasting an image or dropping a file into a host's terminal copies it to `~/.lumen/drops/` there
+  and types that path.
 
 The same transport is available from a shell:
 
@@ -46,7 +78,12 @@ ssh -T build.internal -- lumen remote --stdio --workspace /srv/app
 ```
 
 `lumen remote --stdio` reads one JSON request per line on stdin and writes one reply per line on
-stdout; see [CLI reference](../reference/cli.md#remote).
+stdout; see [CLI reference](../reference/cli.md#remote). Its requests are `hello`,
+`list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `write_file`, `git_status`,
+`git_diff`, `ports`, `prompt`, `approve`, `deny`, `stop`, `turns`, `attach` and `quit`. A `prompt`
+with `"stream": true` also writes event lines (`started`, `thought`, `delta`, `tool`, `approval`)
+before its reply; tools are refused unless the request sets `"approvals": true`. Each turn is
+logged under `<data dir>/remote-turns/` for a day, so `attach` can replay it.
 
 ## SSH REPL: `lumen remote`
 
@@ -61,8 +98,8 @@ lumen remote --show-password
 - Prefer public-key authentication and keep the listener on loopback with an SSH tunnel or private network.
 - The REPL handles `/help`, `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, `/keepawake`, `/approve`, `/deny`, `/stop`, and `/quit`. `/approvals auto` is refused remotely.
 - `!cmd` shell lines and any other slash command are refused, never forwarded to the model or shell. Plain text goes to the active session's agent.
-- `--stdio [--data-dir DIR] [--workspace DIR]` serves the JSON line protocol on stdin/stdout instead of opening a listener (used by SSH remote workspaces). Ops: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`, `quit`; paths outside the active workspace are refused.
-- Input lines are capped at 16,000 bytes. Client library: `lumen-remote` (feature `ssh`, enabled by default).
+- `--stdio [--data-dir DIR] [--workspace DIR]` serves the JSON line protocol on stdin/stdout instead of opening a listener (used by SSH remote workspaces). Its requests are listed above; file paths outside the active workspace are refused.
+- REPL input lines are capped at 16,000 bytes (8 MiB for the JSON protocol). Client library: `lumen-remote` (feature `ssh`, enabled by default).
 
 Connect with an SSH client on port 2222 as the local user.
 
@@ -73,14 +110,19 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 ```
 
 - Default bind: `127.0.0.1:7341`.
-- Serves a responsive phone web app with a manifest, service worker, pairing page, state snapshot, transcript, events, replies, approvals, a live terminal mirror with input and a phone-fit viewport lease, and device management.
+- Serves a responsive phone web app with a manifest, service worker, pairing page, state snapshot, transcript, events, replies, approvals, changed files, a live terminal mirror with input and a phone-fit viewport lease, and device management. The pages follow the phone's language (the 11 languages Lumen ships) and its light or dark setting.
+- **Sessions first**: the page opens on pending approvals and the session list. Tapping a session follows its transcript (Markdown is rendered) without moving the computer; **Show on computer** switches the desktop to it. **New task** starts a session in the workspace open on the computer or a recent one.
+- **Replies and new tasks** run in the session's own folder (or the chosen one) without switching the desktop workspace or selecting the session. The page says whether the computer delivered the message, queued it behind a running reply, or refused it, and why. Slash commands are not accepted from a phone.
+- **Changed files**: the uncommitted files of a workspace with their line counts, and the diff of each. Read only; only workspaces the computer offers can be read.
 - **Terminal mirror**: **Fit phone** leases the active terminal's grid (30–240 columns by 6–80 rows) to the phone's measured size and resizes the PTY; **Release** hands control back after the Settings → Mobile **Terminal size after leaving mobile** delay (keep phone size, 1, 5 or 30 minutes), and **Restore desktop** reclaims immediately. Rotation refits a fitted terminal; the card also lists terminal tabs (select, New tab, Close tab) and offers Ctrl+C, Esc, Tab, arrows and copying the visible output.
 - Pairing uses a one-time numeric code shown at startup and in **Settings → Mobile**. The code is valid for 10 minutes and single-use.
 - Paired devices receive tokens; revoke them from Settings or the device list. A paired device may unpair itself only.
-- **Web Push**: a paired phone can turn notifications on from the page, so approvals and finished turns arrive while the page is closed. It needs trusted HTTPS (on iPhone, add the page to the Home Screen first). Messages are end-to-end encrypted to the browser and go only to the browser vendor's push service. Subscriptions are stored in `push-subscriptions.json` and the signing key in `push-vapid.p8`.
+- **Web Push**: a paired phone can turn notifications on from the page, so approvals and finished turns arrive while the page is closed. Tapping one opens its session. It needs trusted HTTPS (on iPhone, add the page to the Home Screen first). Messages are end-to-end encrypted to the browser and go only to the browser vendor's push service. Subscriptions are stored in `push-subscriptions.json` and the signing key in `push-vapid.p8`.
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
 - `lumen companion` serves the UI and queue files; run `lumen serve` or the desktop app for agent execution.
-- **Settings → Mobile** starts the same server; choosing **Local network** switches the listener to HTTPS with the local CA. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.
+- **Settings → Mobile → Generate QR code** starts the same server. A phone cannot reach a server that listens on this computer only, so the first press asks to **Allow this Wi-Fi**, which switches the listener to HTTPS with the local CA. No QR code is shown for an address only this computer can open. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.
+- A server started from the desktop is started again, with the same network choice, the next time Lumen opens, until you press **Stop**. **Machine name** is what phones and network discovery show.
+- Companion share links are only made for an address another device can reach (the local network, Tailscale, or an address you set); otherwise Lumen says why.
 - **Tailscale**: when the `tailscale` CLI is installed and connected, Settings → Mobile shows the MagicDNS name and offers **Serve on tailnet** (`tailscale serve --bg <port>` in front of the loopback listener with Secure cookies) and **Get certificate** / **Remove certificate** (`tailscale cert` into `<data dir>/companion-tailscale/`, served directly on a tailnet-reachable bind). Either flow shows a copyable `https://<magicdns>/pair` address and QR code; phones need no CA profile. See [companion TLS](../architecture/companion-tls.md#tailscale).
 - **Local discovery**: while serving, the companion advertises `_lumen._tcp` on the `local` domain with `dns-sd` (macOS) or `avahi-publish-service` (Linux) and TXT records `path=/pair`, `proto=https|http` and, with built-in HTTPS, `fp=<leaf sha256>`. `--no-mdns` turns it off.
 - On a network bind the server owns a local CA and leaf under `<data dir>/companion-tls/` (files `0600`): the CA is valid 10 years and stays stable, the leaf is valid 397 days and reissued before expiry or when the host set changes. `GET /api/tls` reports the fingerprints; `GET /tls/ca.pem` serves the CA profile for the phone.
@@ -89,6 +131,8 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 
 ```sh
 lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
+# from a phone on your tailnet: add --tailscale and scan the printed QR code
+# later, pair another phone: lumen pair new   |   lumen pair devices / lumen pair revoke <id>
 ```
 
 - Starts a full `State` with external polling enabled: CLI queue, companion approvals, and scheduled automations. It also starts the local control endpoint, so the paired PWA terminal mirror and `lumen` CLI can drive the daemon.

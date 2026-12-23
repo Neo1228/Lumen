@@ -624,6 +624,16 @@ impl Turn<'_> {
                 self.usage.1 += get("outputTokens");
                 self.usage.2 += get("cachedInputTokens");
                 self.saw_usage = true;
+                if let Some(window) = params
+                    .pointer("/tokenUsage/modelContextWindow")
+                    .and_then(Value::as_u64)
+                {
+                    crate::discovery::report_context_window(
+                        crate::codex::PROVIDER_ID,
+                        &self.request.model,
+                        window,
+                    );
+                }
             }
             "error" => {
                 let will_retry = params
@@ -686,6 +696,8 @@ impl Turn<'_> {
             lines.push(format!("{mark} {}", item_str(step, "step")));
         }
         self.emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: "plan".to_string(),
             detail: "Agent plan".to_string(),
             status: if !steps.is_empty() && done == steps.len() {
@@ -801,6 +813,8 @@ impl Turn<'_> {
             _ => return,
         }
         let activity = (!note.name.is_empty()).then(|| ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: note.name.clone(),
             detail: note.detail.clone(),
             status: ToolStatus::Running,
@@ -879,6 +893,8 @@ impl Turn<'_> {
             _ => {}
         }
         self.emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: note.name,
             detail: note.detail,
             status,

@@ -26,6 +26,24 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         return workspace_tooltip(state, index);
     }
     if let Some(index) = key
+        .strip_prefix("ws.run.")
+        .and_then(|text| text.parse::<usize>().ok())
+    {
+        return state.workspace_row_view(index).map(|row| {
+            if row.running {
+                tr("review_loop.run.stop")
+            } else {
+                tr_args(
+                    "review_loop.run.hint",
+                    &[(
+                        "port",
+                        Arg::Usize(usize::from(state.worktree_port(&row.path))),
+                    )],
+                )
+            }
+        });
+    }
+    if let Some(index) = key
         .strip_prefix("workspaces.repo.")
         .and_then(|text| text.parse::<usize>().ok())
     {
@@ -107,6 +125,10 @@ fn workspace_tooltip(state: &State, index: usize) -> Option<String> {
             "shell.workspaces.agents_running",
             &[("n", Arg::Usize(row.agents))],
         ));
+    }
+    if let Some(overlap) = &row.overlap {
+        text.push_str(" · ");
+        text.push_str(&super::workspaces::overlap_text(overlap));
     }
     Some(text)
 }

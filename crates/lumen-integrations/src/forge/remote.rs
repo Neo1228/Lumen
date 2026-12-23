@@ -1,7 +1,9 @@
 //! Remote URL parsing and forge detection.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -260,6 +262,124 @@ pub fn parse_remote(url: &str) -> Option<ForgeRemote> {
     })
 }
 
+/// What names the forge behind a custom domain, injected so it can be tested without this
+/// machine's accounts, environment, CLIs or SSH configuration.
+struct HostLookup<'a> {
+    /// A connected account for the host.
+    account: &'a dyn Fn(&str) -> Option<ForgeKind>,
+    env: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether `gh` / `glab` is signed in to the host.
+    signed_in: &'a dyn Fn(ForgeKind, &str) -> bool,
+    /// The real host behind an SSH config alias.
+    ssh_hostname: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// Classify `remote` when its host name alone does not say: a self-managed GitHub or GitLab on a
+/// custom domain, or an SSH config alias.
+fn classify_host(mut remote: ForgeRemote, lookup: &HostLookup<'_>) -> ForgeRemote {
+    let ssh = !remote.url.starts_with("http://") && !remote.url.starts_with("https://");
+    // A name without a dot is an alias, whatever it looks like.
+    if ssh
+        && (remote.kind == ForgeKind::Unknown || !remote.host.contains('.'))
+        && let Some(real) = (lookup.ssh_hostname)(&remote.host)
+        && !real.eq_ignore_ascii_case(&remote.host)
+    {
+        remote.host = real.to_ascii_lowercase();
+        remote.kind = kind_for_host(&remote.host);
+    }
+    if remote.kind != ForgeKind::Unknown {
+        return remote;
+    }
+    let env_names = |key: &str| {
+        (lookup.env)(key).is_some_and(|value| crate::accounts::host_of(value.trim()) == remote.host)
+    };
+    let kind = (lookup.account)(&remote.host)
+        .or_else(|| env_names("GH_HOST").then_some(ForgeKind::GitHub))
+        .or_else(|| env_names("GITLAB_HOST").then_some(ForgeKind::GitLab))
+        .or_else(|| {
+            [ForgeKind::GitHub, ForgeKind::GitLab]
+                .into_iter()
+                .find(|kind| (lookup.signed_in)(*kind, &remote.host))
+        });
+    if let Some(kind) = kind {
+        remote.kind = kind;
+    }
+    remote
+}
+
+fn kind_of_provider(provider: crate::accounts::Provider) -> Option<ForgeKind> {
+    use crate::accounts::Provider;
+    match provider {
+        Provider::GitHub => Some(ForgeKind::GitHub),
+        Provider::GitLab => Some(ForgeKind::GitLab),
+        Provider::Bitbucket => Some(ForgeKind::Bitbucket),
+        Provider::Gitea => Some(ForgeKind::Gitea),
+        Provider::AzureDevOps => Some(ForgeKind::AzureDevOps),
+        Provider::Linear | Provider::Jira => None,
+    }
+}
+
+/// How long one probe answer is reused.
+const PROBE_TTL: Duration = Duration::from_secs(300);
+
+/// `probe(key)`, remembered for [`PROBE_TTL`]: the CLIs check their token over the network.
+fn remembered(key: String, probe: impl FnOnce() -> Option<String>) -> Option<String> {
+    type Cache = Mutex<HashMap<String, (Instant, Option<String>)>>;
+    static CACHE: LazyLock<Cache> = LazyLock::new(Cache::default);
+    if let Ok(known) = CACHE.lock()
+        && let Some((at, answer)) = known.get(&key)
+        && at.elapsed() < PROBE_TTL
+    {
+        return answer.clone();
+    }
+    let answer = probe();
+    if let Ok(mut known) = CACHE.lock() {
+        known.insert(key, (Instant::now(), answer.clone()));
+    }
+    answer
+}
+
+fn cli_signed_in(kind: ForgeKind, host: &str) -> bool {
+    let Some(cli) = kind.cli() else {
+        return false;
+    };
+    remembered(format!("{cli}:{host}"), || {
+        run_bounded(
+            cli,
+            &["auth", "status", "--hostname", host],
+            None,
+            Duration::from_secs(5),
+            16 * 1024,
+        )
+        .ok()
+        .filter(|out| out.success && !out.timed_out)
+        .map(|_| String::new())
+    })
+    .is_some()
+}
+
+fn ssh_hostname(alias: &str) -> Option<String> {
+    // `ssh -G` prints the effective configuration without connecting.
+    if alias.starts_with('-') {
+        return None;
+    }
+    remembered(format!("ssh:{alias}"), || {
+        let out = run_bounded(
+            "ssh",
+            &["-G", alias],
+            None,
+            Duration::from_secs(3),
+            64 * 1024,
+        )
+        .ok()
+        .filter(|out| out.success && !out.timed_out)?;
+        out.stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("hostname "))
+            .map(|host| host.trim().to_owned())
+    })
+}
+
 /// Read `remote.origin.url` from the repository at `cwd` and classify it.
 pub fn detect_remote(cwd: &Path) -> Option<ForgeRemote> {
     if !cwd.is_dir() {
@@ -276,12 +396,90 @@ pub fn detect_remote(cwd: &Path) -> Option<ForgeRemote> {
     if !out.success || out.timed_out {
         return None;
     }
-    parse_remote(&out.stdout)
+    let remote = parse_remote(&out.stdout)?;
+    Some(classify_host(
+        remote,
+        &HostLookup {
+            account: &|host| crate::accounts::provider_for_host(host).and_then(kind_of_provider),
+            env: &|key| std::env::var(key).ok(),
+            signed_in: &cli_signed_in,
+            ssh_hostname: &ssh_hostname,
+        },
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn classify(
+        url: &str,
+        account: Option<ForgeKind>,
+        env: (&str, &str),
+        cli: Option<ForgeKind>,
+        alias: Option<&str>,
+    ) -> ForgeRemote {
+        let remote = parse_remote(url).unwrap_or_else(|| panic!("remote parses: {url}"));
+        classify_host(
+            remote,
+            &HostLookup {
+                account: &|_| account,
+                env: &|key| (key == env.0).then(|| env.1.to_owned()),
+                signed_in: &|kind, _| cli == Some(kind),
+                ssh_hostname: &|_| alias.map(str::to_owned),
+            },
+        )
+    }
+
+    #[test]
+    fn a_custom_domain_takes_the_family_of_its_account_env_or_cli() {
+        let url = "https://git.corp.test/acme/widgets.git";
+        let none = ("", "");
+        assert_eq!(
+            classify(url, None, none, None, None).kind,
+            ForgeKind::Unknown
+        );
+        assert_eq!(
+            classify(url, Some(ForgeKind::GitHub), none, None, None).kind,
+            ForgeKind::GitHub
+        );
+        let env = ("GITLAB_HOST", "https://git.corp.test/");
+        assert_eq!(classify(url, None, env, None, None).kind, ForgeKind::GitLab);
+        let other = ("GH_HOST", "elsewhere.test");
+        assert_eq!(
+            classify(url, None, other, None, None).kind,
+            ForgeKind::Unknown
+        );
+        assert_eq!(
+            classify(url, None, none, Some(ForgeKind::GitLab), None).kind,
+            ForgeKind::GitLab
+        );
+    }
+
+    #[test]
+    fn an_ssh_alias_resolves_to_the_real_host() {
+        let none = ("", "");
+        let remote = classify(
+            "git@work:acme/widgets.git",
+            None,
+            none,
+            None,
+            Some("github.com"),
+        );
+        assert_eq!(
+            (remote.kind, remote.host.as_str()),
+            (ForgeKind::GitHub, "github.com")
+        );
+        // An https address is never an SSH alias.
+        let web = classify(
+            "https://git.corp.test/acme/widgets",
+            None,
+            none,
+            None,
+            Some("github.com"),
+        );
+        assert_eq!(web.host, "git.corp.test");
+    }
 
     #[test]
     fn gitlab_subgroups_stay_in_the_owner() {

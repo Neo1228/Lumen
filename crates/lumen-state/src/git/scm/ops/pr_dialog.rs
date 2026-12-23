@@ -9,6 +9,7 @@ use std::time::Duration;
 use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 
 use crate::State;
+use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
 use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
 use crate::git::scm::read::git_text;
 use crate::git::shell_quote;
@@ -263,6 +264,7 @@ impl State {
             error: None,
             created: None,
             generated: false,
+            drafting: None,
         });
         self.scm.filter.set_text(&title_from_branch(&branch));
         self.scm.note.set_text("");
@@ -327,6 +329,127 @@ impl State {
                 self.scm.note.set_text(&body);
             }
         }
+    }
+
+    /// Ask the agent to write the title and description from the branch's diff.
+    pub fn scm_pr_draft_with_ai(&mut self) {
+        if self.busy() {
+            if let Some(dialog) = self.scm.depth.pr.as_mut() {
+                dialog.error = Some(tr("git.forge.pr.ai.busy"));
+            }
+            return;
+        }
+        let Some(dialog) = self.scm.depth.pr.as_mut() else {
+            return;
+        };
+        if dialog.busy || dialog.drafting.is_some() || dialog.created.is_some() {
+            return;
+        }
+        dialog.drafting = Some(None);
+        dialog.error = None;
+        let base = dialog.base.clone();
+        // Compare against the local branch when there is one, else the remote's.
+        let against = if self.scm.refs.contains(&base) {
+            base
+        } else {
+            self.scm
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.remote.as_deref())
+                .map_or_else(|| base.clone(), |remote| format!("{remote}/{base}"))
+        };
+        let root = self.scm_root();
+        let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
+        self.spawn_task(
+            "pull request diff",
+            move || {
+                let range = format!("{against}...HEAD");
+                git_text(&root, &["diff", "--no-color", &range], timeout)
+                    .map(|diff| lumen_core::textutil::head(&diff, MAX_DIFF_BYTES).to_owned())
+                    .map_err(|err| err.to_string())
+            },
+            |state, diff: Result<String, String>| state.scm_pr_start_draft(diff),
+        );
+    }
+
+    fn scm_pr_start_draft(&mut self, diff: Result<String, String>) {
+        let Some(dialog) = self.scm.depth.pr.as_mut() else {
+            return;
+        };
+        if dialog.drafting != Some(None) {
+            return;
+        }
+        let diff = match diff {
+            Ok(diff) if diff.trim().is_empty() => Err(tr("git.forge.pr.ai.no_changes")),
+            Ok(diff) => Ok(diff),
+            Err(err) => Err(crate::error_text::localize(&err)),
+        };
+        let diff = match diff {
+            Ok(diff) => diff,
+            Err(message) => {
+                dialog.drafting = None;
+                dialog.error = Some(message);
+                return;
+            }
+        };
+        let (title, body) = self
+            .pr_values()
+            .map_or_else(Default::default, |v| (v.0, v.1));
+        let prefs = self.settings_ui().workflow();
+        let prompt = ai_pr_prompt(
+            &title,
+            &body,
+            &diff,
+            prefs.commit_conventional(),
+            &prefs.commit_hint,
+        );
+        if self.sessions.is_empty() {
+            self.new_session();
+        }
+        let index = self.active_index();
+        let started = self.start_chat(index, prompt);
+        let message = self
+            .sessions
+            .get(index)
+            .map_or(0, |session| session.messages.len().saturating_sub(1));
+        if let Some(dialog) = self.scm.depth.pr.as_mut() {
+            dialog.drafting = started.then_some(Some((index, message)));
+            if !started {
+                dialog.error = Some(tr("git.forge.pr.ai.start_failed"));
+            }
+        }
+    }
+
+    /// Fill the dialog from the drafting turn once it ended. `true` when something changed.
+    pub(crate) fn scm_poll_ai_pr(&mut self) -> bool {
+        let Some(Some((index, message))) = self.scm.depth.pr.as_ref().and_then(|d| d.drafting)
+        else {
+            return false;
+        };
+        if self.busy() {
+            return false;
+        }
+        let reply = self
+            .sessions
+            .get(index)
+            .and_then(|session| session.messages.get(message))
+            .filter(|msg| !msg.error)
+            .and_then(|msg| parse_ai_pr_reply(&msg.text));
+        let Some(dialog) = self.scm.depth.pr.as_mut() else {
+            return false;
+        };
+        dialog.drafting = None;
+        let Some((title, body)) = reply else {
+            dialog.error = Some(tr("git.forge.pr.ai.no_reply"));
+            return true;
+        };
+        dialog.title = title.clone();
+        let title_focused = dialog.active == PrField::Title;
+        if title_focused {
+            self.scm.filter.set_text(&title);
+        }
+        self.scm.note.set_text(&body);
+        true
     }
 
     /// Regenerate the title and description from the branch.
@@ -624,5 +747,34 @@ mod tests {
             parse_reviewers("@alice, bob  carol,"),
             ["alice", "bob", "carol"]
         );
+    }
+
+    #[test]
+    fn an_agent_reply_fills_the_title_and_description() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-pr-ai", "reply");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.new_session();
+        let index = state.active_index();
+        let reply = lumen_core::session::Msg::assistant("feat: add search\n\nSearches the index.");
+        state.sessions[index].messages.push(reply);
+        state.scm.depth.pr = Some(PrDialog {
+            title: "Topic".to_owned(),
+            reviewers: String::new(),
+            draft: false,
+            active: PrField::Body,
+            base: "main".to_owned(),
+            base_open: false,
+            commits: Vec::new(),
+            files: Vec::new(),
+            busy: false,
+            error: None,
+            created: None,
+            generated: true,
+            drafting: Some(Some((index, 0))),
+        });
+        assert!(state.scm_poll_ai_pr());
+        let dialog = state.scm.depth.pr.as_ref();
+        assert!(dialog.is_some_and(|d| d.title == "feat: add search" && d.drafting.is_none()));
+        assert_eq!(state.scm.note.text(), "Searches the index.");
     }
 }

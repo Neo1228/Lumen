@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex};
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
+use lumen_integrations::forge::tracker_issue;
 use lumen_workspace::hooks::{self, HookOutcome, HookStream};
 use lumen_workspace::repo_config::{self, RepoSettings, SparsePreset};
 use lumen_workspace::worktree_scan::{self, CreateSpec, SetupSummary};
 
+use super::attach::{LinkRefKind, WorkspaceLink};
 use super::dialog::{NavOverlay, edit_field, field, multi_field};
 use super::link::LinkedItem;
 use crate::State;
@@ -163,6 +165,8 @@ pub struct NewWorkspaceView {
     pub hook_commands: usize,
     pub setup_script: bool,
     pub script_trusted: bool,
+    /// Commits the base branch is missing from its remote, when it would be branched from as is.
+    pub base_behind: Option<usize>,
     pub run_setup: bool,
     pub error: Option<String>,
     /// Why Create is disabled (empty name, existing directory, ...).
@@ -190,7 +194,16 @@ struct CreateRun {
     queued: Vec<String>,
 }
 
-type BranchJob = (PathBuf, Job<(String, Vec<String>)>);
+/// What the dialog learns about a repository off the UI thread.
+struct RepoBranches {
+    default: String,
+    branches: Vec<String>,
+    has_remote: bool,
+    /// Local branches behind their remote, with the number of missing commits.
+    behind: std::collections::BTreeMap<String, usize>,
+}
+
+type BranchJob = (PathBuf, Job<RepoBranches>);
 type LinkJob = Job<Result<LinkedItem, String>>;
 
 /// Bounded output of the creation/setup worker.
@@ -240,6 +253,12 @@ pub(crate) struct CreateState {
     setup: SetupSummary,
     problem: Option<String>,
     error: Option<String>,
+    /// Local branches behind their remote.
+    behind: std::collections::BTreeMap<String, usize>,
+    /// The tracker issue the dialog was opened for, attached to the new workspace.
+    tracker_link: Option<WorkspaceLink>,
+    /// The issue's description and comments being read, and the prompt they replace.
+    tracker_job: Option<(String, Job<Option<String>>)>,
     branches_job: Option<BranchJob>,
     run: Option<CreateRun>,
     /// Branch chosen by a linked pull request; empty means `wt/<name>`.
@@ -294,6 +313,9 @@ impl Default for CreateState {
             problem: None,
             error: None,
             branches_job: None,
+            behind: Default::default(),
+            tracker_link: None,
+            tracker_job: None,
             run: None,
             branch: None,
             repo_settings: RepoSettings::default(),
@@ -435,6 +457,15 @@ impl State {
             create.presets = settings.sparse_presets.clone();
             create.preset = 0;
             create.branches.clear();
+            create.behind.clear();
+            // Fetch first unless it was turned off for this repository; the branch job turns
+            // it off again when there is no remote.
+            create.fetch_base = !self
+                .nav
+                .list
+                .prefs
+                .fetch_off
+                .contains(root.to_string_lossy().as_ref());
             create.link_job = None;
             create.linked = None;
             create.link_error = None;
@@ -461,10 +492,74 @@ impl State {
                 } else {
                     settings_base
                 };
-                (default, worktree_scan::branches(&work_root))
+                RepoBranches {
+                    default,
+                    branches: worktree_scan::branches(&work_root),
+                    has_remote: worktree_scan::has_remote(&work_root),
+                    behind: worktree_scan::behind_counts(&work_root),
+                }
             })),
         ));
         self.create_revalidate();
+    }
+
+    /// Fill the open dialog from a Linear or Jira issue. With `fetch`, the description and
+    /// comments are read and replace `prompt` when they arrive.
+    pub(crate) fn seed_tracker_workspace(
+        &mut self,
+        source: &str,
+        key: &str,
+        name: &str,
+        url: &str,
+        prompt: String,
+        fetch: bool,
+    ) {
+        let create = &mut self.nav.create;
+        create.name.set_text(name);
+        create.name.move_doc_end(false);
+        create.prompt.set_text(&prompt);
+        create.prompt.move_doc_end(false);
+        create.tracker_link = Some(WorkspaceLink {
+            kind: LinkRefKind::Issue,
+            number: key.to_owned(),
+            url: url.to_owned(),
+        });
+        if fetch {
+            let (source, key) = (source.to_owned(), key.to_owned());
+            create.tracker_job = Some((
+                prompt,
+                Job::spawn(crate::i18n::inherit(move || {
+                    let issue = tracker_issue(&source, &key).ok()?;
+                    let comments: Vec<(String, String)> = issue
+                        .detail
+                        .comments
+                        .into_iter()
+                        .map(|comment| (comment.author, comment.body))
+                        .collect();
+                    Some(crate::agent_handoff::issue_prompt(
+                        &issue.detail.pr.title,
+                        &issue.detail.pr.url,
+                        &issue.detail.body,
+                        &comments,
+                    ))
+                })),
+            ));
+        }
+        self.create_revalidate();
+    }
+
+    /// The issue or pull request the dialog was opened or filled for.
+    fn create_links(&self) -> Vec<WorkspaceLink> {
+        let create = &self.nav.create;
+        let linked = create.linked.as_ref().map(|item| WorkspaceLink {
+            kind: match item.kind {
+                super::link::LinkKind::Issue => LinkRefKind::Issue,
+                super::link::LinkKind::PullRequest => LinkRefKind::Pr,
+            },
+            number: item.number.to_string(),
+            url: item.url.clone(),
+        });
+        create.tracker_link.iter().cloned().chain(linked).collect()
     }
 
     pub(crate) fn create_revalidate(&mut self) {
@@ -542,6 +637,10 @@ impl State {
             preset_label,
             preset_count: create.presets.len(),
             fetch_base: create.fetch_base,
+            base_behind: (!create.fetch_base)
+                .then(|| create.behind.get(create.base.text().trim()).copied())
+                .flatten()
+                .filter(|count| *count > 0),
             include_entries: create.setup.include_entries,
             include_globs: create.setup.include_globs,
             hook_commands: create.setup.hook_commands,
@@ -662,8 +761,20 @@ impl State {
 
     /// Fetch the base branch from the remote before creating the worktree, or stop fetching.
     pub fn new_workspace_toggle_fetch(&mut self) {
-        if self.nav.create.run.is_none() {
-            self.nav.create.fetch_base = !self.nav.create.fetch_base;
+        if self.nav.create.run.is_some() {
+            return;
+        }
+        let on = !self.nav.create.fetch_base;
+        self.nav.create.fetch_base = on;
+        // Remembered per repository.
+        if let Some(root) = self.nav.create.root() {
+            let root = root.to_string_lossy().into_owned();
+            if on {
+                self.nav.list.prefs.fetch_off.remove(&root);
+            } else {
+                self.nav.list.prefs.fetch_off.insert(root);
+            }
+            self.save_nav_prefs();
         }
     }
 
@@ -921,12 +1032,35 @@ impl State {
 
     pub(super) fn poll_create(&mut self) -> bool {
         let mut changed = false;
+        if let Some((seed, job)) = self.nav.create.tracker_job.take() {
+            match job.poll() {
+                JobPoll::Pending => self.nav.create.tracker_job = Some((seed, job)),
+                JobPoll::Done(Some(prompt)) => {
+                    // A prompt the user already edited stays.
+                    if self.nav.create.prompt.text() == seed {
+                        self.nav.create.prompt.set_text(&prompt);
+                        self.nav.create.prompt.move_doc_end(false);
+                    }
+                    changed = true;
+                }
+                JobPoll::Done(None) | JobPoll::Lost => changed = true,
+            }
+        }
         if let Some((root, job)) = self.nav.create.branches_job.take() {
             match job.poll() {
                 JobPoll::Pending => self.nav.create.branches_job = Some((root, job)),
-                JobPoll::Done((default, branches)) => {
+                JobPoll::Done(RepoBranches {
+                    default,
+                    branches,
+                    has_remote,
+                    behind,
+                }) => {
                     if self.nav.create.root() == Some(&root) {
                         self.nav.create.branches = branches;
+                        self.nav.create.behind = behind;
+                        if !has_remote {
+                            self.nav.create.fetch_base = false;
+                        }
                         if !self.nav.create.base_touched && self.nav.create.base.is_empty() {
                             self.nav.create.base.set_text(&default);
                             self.nav.create.base.move_doc_end(false);
@@ -1016,6 +1150,8 @@ impl State {
         create.queue.set_text("");
         create.queued.clear();
         create.linked = None;
+        create.tracker_link = None;
+        create.tracker_job = None;
         create.link_error = None;
         create.branch = None;
         create.error = None;
@@ -1050,6 +1186,10 @@ impl State {
         created: Created,
     ) {
         let start_agent = self.nav.create.agent_on;
+        let links = self.create_links();
+        if !links.is_empty() {
+            self.set_workspace_links(&created.path.to_string_lossy(), links);
+        }
         if let Some(parent) = self.nav.create.parent.clone() {
             self.nest_workspace(&created.path.to_string_lossy(), &parent);
         }
@@ -1149,6 +1289,7 @@ impl State {
         self.nav.create.run.is_some()
             || self.nav.create.branches_job.is_some()
             || self.nav.create.link_job.is_some()
+            || self.nav.create.tracker_job.is_some()
     }
 }
 
@@ -1174,6 +1315,40 @@ fn describe_outcome(outcome: &HookOutcome) -> String {
         .unwrap_or("failed");
     let reason: String = reason.chars().take(120).collect();
     format!("`{}` {reason}", outcome.command)
+}
+
+/// One line of setup output into the dialog log, error output marked.
+fn log_output(log: &Mutex<SetupLog>, stream: HookStream, line: &str) {
+    if let Ok(mut log) = log.lock() {
+        if stream == HookStream::Stderr {
+            log.push(&format!("! {line}"));
+        } else {
+            log.push(line);
+        }
+    }
+}
+
+/// Fetch the base before branching from it. A failed fetch (offline, no access) still creates
+/// the worktree, from the local base: the returned warning says so.
+fn fetch_first(root: &Path, spec: &mut CreateSpec) -> Option<String> {
+    if !std::mem::take(&mut spec.fetch) || !worktree_scan::has_remote(root) {
+        return None;
+    }
+    let wanted = if spec.base.trim().is_empty() {
+        worktree_scan::default_base(root)
+    } else {
+        spec.base.trim().to_owned()
+    };
+    match worktree_scan::fetch_base(root, &wanted) {
+        Ok(fetched) => {
+            spec.base = fetched;
+            None
+        }
+        Err(err) => Some(crate::i18n::tr_with(
+            "review_loop.create.fetch_failed",
+            &[("base", &wanted), ("err", &err.to_string())],
+        )),
+    }
 }
 
 /// Worker half: create the worktree, then run the trusted setup hooks and repository setup
@@ -1205,9 +1380,15 @@ fn create_worker(
     };
     say(&initial);
     push(&initial);
+    let mut spec = spec.clone();
+    let mut warnings = Vec::new();
+    if let Some(warning) = fetch_first(root, &mut spec) {
+        push(&warning);
+        warnings.push(warning);
+    }
+    let spec = &spec;
     let path = worktree_scan::create(root, spec)?;
     push(&crate::i18n::tr("korean.msg.worktree_created"));
-    let mut warnings = Vec::new();
     if !run_setup {
         return Ok(Created { path, warnings });
     }
@@ -1223,22 +1404,21 @@ fn create_worker(
         "branch": spec.branch,
     })
     .to_string();
+    let env = lumen_workspace::worktree_env::env_for(data_dir, &path);
     let hooks = hooks::event_hooks(data_dir, root, SETUP_EVENT);
     if !hooks.is_empty() {
         say(&crate::i18n::tr("korean.msg.running_setup_hooks"));
         push(&crate::i18n::tr_source("Running setup hooks"));
-        let mut sink = |stream: HookStream, line: &str| {
-            if let Ok(mut log) = log.lock() {
-                if stream == HookStream::Stderr {
-                    log.push(&format!("! {line}"));
-                } else {
-                    log.push(line);
-                }
-            }
-        };
-        for outcome in
-            hooks::run_commands_streaming(&path, SETUP_EVENT, &payload, &hooks, cancel, &mut sink)
-        {
+        let mut sink = |stream, line: &str| log_output(log, stream, line);
+        for outcome in hooks::run_commands_streaming(
+            &path,
+            SETUP_EVENT,
+            &payload,
+            &env,
+            &hooks,
+            cancel,
+            &mut sink,
+        ) {
             if !outcome.ok {
                 warnings.push(describe_outcome(&outcome));
             }
@@ -1262,18 +1442,13 @@ fn create_worker(
                     "korean.msg.running_the_repository_setup_script",
                 ));
                 push(&format!("$ {script}"));
-                let mut sink = |stream: HookStream, line: &str| {
-                    if let Ok(mut log) = log.lock() {
-                        if stream == HookStream::Stderr {
-                            log.push(&format!("! {line}"));
-                        } else {
-                            log.push(line);
-                        }
-                    }
-                };
+                let mut sink = |stream, line: &str| log_output(log, stream, line);
                 let outcome = hooks::run_shell_streaming(
-                    &path,
-                    &script,
+                    &hooks::Script {
+                        cwd: &path,
+                        command: &script,
+                        env: &env,
+                    },
                     SETUP_EVENT,
                     &payload,
                     trusted.setup_timeout(),

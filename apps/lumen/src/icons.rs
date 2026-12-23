@@ -49,7 +49,6 @@ pub(crate) fn stroke_width(icon: &'static str, width: f32) -> &'static str {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AppIcon {
-    Workspaces,
     Inbox,
     Terminal,
     Split,
@@ -179,7 +178,6 @@ const MARK_UNREAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" 
 
 pub(crate) fn svg(icon: AppIcon) -> &'static str {
     match icon {
-        AppIcon::Workspaces => include_str!("../../../assets/icons/layout-grid.svg"),
         AppIcon::Inbox => include_str!("../../../assets/icons/bell.svg"),
         AppIcon::Terminal => include_str!("../../../assets/icons/terminal.svg"),
         AppIcon::Split => include_str!("../../../assets/icons/split.svg"),
@@ -370,7 +368,6 @@ mod tests {
     use super::*;
 
     const ALL: &[AppIcon] = &[
-        AppIcon::Workspaces,
         AppIcon::Inbox,
         AppIcon::Terminal,
         AppIcon::Split,

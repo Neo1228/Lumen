@@ -25,6 +25,18 @@ Detect the repository remote and use `/forge` (alias `/gh`).
 - Forge commands are bounded: CLI calls time out after 20 seconds and capture at most 512 KiB per stream. Availability probes time out after 5 seconds.
 - Pull request pages show summary, description, author, comments, and checks. The Tasks page aggregates pull requests and issues with source, state, and kind filters.
 
+## Hand work back to the agent
+
+- A failed check has **Fix with agent** (on the Checks panel, the check log and the pull request page); the end of the log goes with it.
+- A review thread has **Fix with agent**, and **Send all unresolved to agent** sends every open thread.
+- When the pull request's branch is checked out in another worktree, Lumen switches to it first, so that workspace's agent gets the message.
+
+The message goes to the agent CLI running in a terminal tab of the workspace when it is newer than the chat conversation, otherwise to the chat (queued behind a running turn).
+
+## Custom domains
+
+GitHub Enterprise and self-managed GitLab work on any domain. Lumen takes the family from a connected account with that host, `GH_HOST` or `GITLAB_HOST`, or a `gh` / `glab` session signed in to it (`gh auth login --hostname git.corp.test`). SSH config aliases are resolved with `ssh -G`.
+
 ## Linear and Jira
 
 ```text
@@ -36,6 +48,8 @@ Detect the repository remote and use `/forge` (alias `/gh`).
 | --- | --- |
 | Linear | `LINEAR_API_KEY`, or a connected account |
 | Jira | `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` or `JIRA_TOKEN`, or a connected account |
+
+Opening a Linear or Jira row on the Tasks page shows the issue inside Lumen with its description, comments and status moves. **Send to agent** passes it to the workspace's agent; **Start workspace** creates a worktree with the issue as its prompt and keeps the link.
 
 Jira and Linear credentials come from the environment or from an account saved under Settings > Integrations, and are never logged. A non-loopback `http://` Jira base URL is refused unless `LUMEN_ALLOW_INSECURE_HTTP=1`. Linear uses `https://api.linear.app/graphql`.
 

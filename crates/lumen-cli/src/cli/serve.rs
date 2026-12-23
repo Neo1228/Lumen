@@ -29,7 +29,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use lumen_companion::companion::is_loopback;
+use lumen_companion::companion::{TailnetServe, is_loopback};
 use lumen_companion::pwa::{self, CompanionConfig, DEFAULT_BIND};
 use lumen_state::{ApprovalMode, State};
 
@@ -47,6 +47,7 @@ pub(super) struct ServeOptions {
     pub(super) approvals: ApprovalMode,
     pub(super) json_out: bool,
     pub(super) no_pairing: bool,
+    pub(super) tailscale: bool,
 }
 
 /// Parse the arguments after `serve` (usage errors have the `invalid_argument` code, exit 2).
@@ -72,7 +73,14 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         )));
     }
     let insecure_http = parsed.has("--insecure-http");
-    let tls_proxy = parsed.has("--tls-proxy");
+    let tailscale = parsed.has("--tailscale");
+    if tailscale && (!is_loopback(&bind) || insecure_http) {
+        return Err(invalid_argument(
+            "--tailscale publishes the loopback listener; drop --insecure-http and keep a 127.0.0.1 --bind",
+        ));
+    }
+    // tailscaled terminates TLS in front of the loopback listener.
+    let tls_proxy = parsed.has("--tls-proxy") || tailscale;
     if !is_loopback(&bind) && tls_proxy && !insecure_http {
         return Err(invalid_argument(format!(
             "refusing to serve plain HTTP on {bind} behind --tls-proxy without --insecure-http: a proxy \
@@ -105,6 +113,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         approvals,
         json_out: parsed.has("--json"),
         no_pairing: parsed.has("--no-pairing"),
+        tailscale,
     })
 }
 
@@ -211,12 +220,29 @@ pub(super) fn serve(
         insecure_http: options.insecure_http,
         tls_proxy: options.tls_proxy,
     })?;
+    let tailnet = if options.tailscale {
+        match TailnetServe::start(server.addr().port()) {
+            Ok(tailnet) => Some(tailnet),
+            Err(err) => {
+                server.stop();
+                return Err(err.into());
+            }
+        }
+    } else {
+        None
+    };
+    let tailnet_url = tailnet.as_ref().and_then(TailnetServe::pair_url);
+    let pair_url = tailnet_url.clone().unwrap_or_else(|| server.pair_url());
+    // A phone can only scan an address it can reach.
+    let scannable = tailnet_url
+        .clone()
+        .or_else(|| (!server.addr().ip().is_loopback()).then(|| server.pair_qr_url()));
     let banner = (|| -> std::io::Result<()> {
         if options.json_out {
             let doc = serde_json::json!({
                 "workspace": options.workspace.display().to_string(),
                 "listen": server.addr().to_string(),
-                "pair_url": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pair_url()) },
+                "pair_url": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(pair_url) },
                 "pairing_code": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pairing_code()) },
                 "approvals": options.approvals_label(),
                 "tls_fingerprint": server.tls_fingerprint(),
@@ -226,11 +252,20 @@ pub(super) fn serve(
         }
         writeln!(out, "Lumen serving {}", options.workspace.display())?;
         writeln!(out, "Companion listening on {}", server.addr())?;
-        writeln!(out, "Pair URL: {}", server.pair_url())?;
+        writeln!(out, "Pair URL: {pair_url}")?;
         if let Some(fingerprint) = server.tls_fingerprint() {
             writeln!(out, "TLS: local CA, SHA-256 {fingerprint}")?;
             if let Some(ca_url) = server.ca_url() {
                 writeln!(out, "Local CA certificate: {ca_url}")?;
+            }
+        }
+        if !options.no_pairing {
+            match scannable.as_deref().and_then(qr_block) {
+                Some(block) => write!(out, "Scan to open the pair page:\n{block}")?,
+                None => writeln!(
+                    out,
+                    "No QR code: only this computer can reach that address. Use --tailscale or --bind 0.0.0.0:<port>."
+                )?,
             }
         }
         writeln!(out, "Pairing code: {}", server.pairing_code())?;
@@ -271,6 +306,33 @@ pub(super) fn serve(
     }
     server.stop();
     Ok(())
+}
+
+/// A QR code as half-block characters: two module rows per line, dark modules left blank on a
+/// filled quiet zone, so it scans from a dark terminal.
+fn qr_block(text: &str) -> Option<String> {
+    const QUIET: usize = 2;
+    let code = lumen_core::qr::encode(text)?;
+    let side = code.size + 2 * QUIET;
+    let light = |row: usize, col: usize| {
+        let inside = |v: usize| (QUIET..QUIET + code.size).contains(&v);
+        !(inside(row) && inside(col) && code.module(row - QUIET, col - QUIET))
+    };
+    let mut out = String::new();
+    for row in (0..side).step_by(2) {
+        for col in 0..side {
+            out.push(
+                match (light(row, col), row + 1 >= side || light(row + 1, col)) {
+                    (true, true) => '\u{2588}',
+                    (true, false) => '\u{2580}',
+                    (false, true) => '\u{2584}',
+                    (false, false) => ' ',
+                },
+            );
+        }
+        out.push('\n');
+    }
+    Some(out)
 }
 
 impl ServeOptions {

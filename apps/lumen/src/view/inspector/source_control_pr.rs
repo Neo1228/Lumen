@@ -212,6 +212,27 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     state.report_scm_field_rect(ScmField::Note, 12.0, y, inner, body_h);
     body = body.child(body_field);
     y += body_h + 4.0;
+    let drafting = dialog.drafting.is_some();
+    let draft_ai = if drafting {
+        tr("review_loop.pr.drafting")
+    } else {
+        tr("review_loop.pr.draft_ai")
+    };
+    body = body.child(
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(PILL_H))
+            .align(Align::Center)
+            .child(spacer())
+            .child(pill(
+                state,
+                "scm.pr.draft_ai",
+                &draft_ai,
+                PillTone::Plain,
+                drafting || dialog.busy || dialog.created.is_some(),
+                |s: &mut State| s.scm_pr_draft_with_ai(),
+            )),
+    );
+    y += PILL_H + 4.0;
     // Reviewers.
     body = body.child(label(tr("git.pr.field_reviewers"), inner));
     y += 16.0 + 4.0;

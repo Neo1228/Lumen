@@ -1,6 +1,6 @@
 //! Product dialogs beyond onboarding: the keyboard shortcut sheet, what's new notes, update
 //! availability, workspace trust, rename/delete/discard confirmations, session export, the
-//! notification setup card, large paste handling and the feature gallery.
+//! notification setup card, large paste handling.
 //!
 //! One modal owns the keyboard at a time. The view paints the active dialog over the same dim
 //! scrim as the pickers; Esc and the scrim close it, except for a destructive confirmation whose
@@ -216,115 +216,6 @@ pub struct LargePaste {
     pub focus: usize,
 }
 
-/// One step of the feature gallery.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FeatureStep {
-    #[default]
-    Workspaces,
-    Tasks,
-    Agents,
-    Workbench,
-    Review,
-}
-
-impl FeatureStep {
-    pub const ALL: [Self; 5] = [
-        Self::Workspaces,
-        Self::Tasks,
-        Self::Agents,
-        Self::Workbench,
-        Self::Review,
-    ];
-
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Workspaces => 0,
-            Self::Tasks => 1,
-            Self::Agents => 2,
-            Self::Workbench => 3,
-            Self::Review => 4,
-        }
-    }
-
-    pub const fn next(self) -> Option<Self> {
-        match self {
-            Self::Workspaces => Some(Self::Tasks),
-            Self::Tasks => Some(Self::Agents),
-            Self::Agents => Some(Self::Workbench),
-            Self::Workbench => Some(Self::Review),
-            Self::Review => None,
-        }
-    }
-
-    pub const fn previous(self) -> Option<Self> {
-        match self {
-            Self::Workspaces => None,
-            Self::Tasks => Some(Self::Workspaces),
-            Self::Agents => Some(Self::Tasks),
-            Self::Workbench => Some(Self::Agents),
-            Self::Review => Some(Self::Workbench),
-        }
-    }
-
-    pub const fn title_id(self) -> &'static str {
-        match self {
-            Self::Workspaces => "feature.step.workspaces.title",
-            Self::Tasks => "feature.step.tasks.title",
-            Self::Agents => "feature.step.agents.title",
-            Self::Workbench => "feature.step.workbench.title",
-            Self::Review => "feature.step.review.title",
-        }
-    }
-
-    pub const fn lede_id(self) -> &'static str {
-        match self {
-            Self::Workspaces => "feature.step.workspaces.lede",
-            Self::Tasks => "feature.step.tasks.lede",
-            Self::Agents => "feature.step.agents.lede",
-            Self::Workbench => "feature.step.workbench.lede",
-            Self::Review => "feature.step.review.lede",
-        }
-    }
-
-    pub const fn points(self) -> &'static [&'static str] {
-        match self {
-            Self::Workspaces => &[
-                "feature.step.workspaces.point1",
-                "feature.step.workspaces.point2",
-                "feature.step.workspaces.point3",
-            ],
-            Self::Tasks => &[
-                "feature.step.tasks.point1",
-                "feature.step.tasks.point2",
-                "feature.step.tasks.point3",
-            ],
-            Self::Agents => &[
-                "feature.step.agents.point1",
-                "feature.step.agents.point2",
-                "feature.step.agents.point3",
-            ],
-            Self::Workbench => &[
-                "feature.step.workbench.point1",
-                "feature.step.workbench.point2",
-                "feature.step.workbench.point3",
-            ],
-            Self::Review => &[
-                "feature.step.review.point1",
-                "feature.step.review.point2",
-                "feature.step.review.point3",
-            ],
-        }
-    }
-}
-
-/// The feature gallery dialog.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FeatureWall {
-    pub open: bool,
-    pub step: FeatureStep,
-    pub visited: [bool; 5],
-}
-
 /// The shortcut cheat sheet state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShortcutsSheet {
@@ -346,7 +237,6 @@ pub struct OverlayDialogs {
     pub export: ExportDialog,
     pub notifications: NotificationCard,
     pub large_paste: LargePaste,
-    pub feature_wall: FeatureWall,
     state_file: PathBuf,
     persisted: Persisted,
     /// Horizontal swipe on a toast card: (toast id, press x, current x).
@@ -358,7 +248,6 @@ pub struct OverlayDialogs {
 struct Persisted {
     whats_new_seen: String,
     update_dismissed: String,
-    feature_wall_seen: bool,
     skip_remove_workspace: bool,
 }
 
@@ -403,7 +292,6 @@ impl OverlayDialogs {
             || self.export.open
             || self.notifications.open
             || self.large_paste.open
-            || self.feature_wall.open
     }
 }
 
@@ -581,9 +469,6 @@ impl State {
         }
         if self.overlay_dialogs.large_paste.open {
             return self.large_paste_key(key);
-        }
-        if self.overlay_dialogs.feature_wall.open {
-            return self.feature_wall_key(key);
         }
         false
     }
@@ -1724,71 +1609,6 @@ impl State {
         true
     }
 
-    // ---- feature gallery -----------------------------------------------------------
-
-    pub fn open_feature_wall(&mut self) {
-        self.close_other_modals();
-        self.overlay_dialogs.feature_wall = FeatureWall {
-            open: true,
-            step: FeatureStep::default(),
-            visited: [true, false, false, false, false],
-        };
-    }
-
-    pub fn close_feature_wall(&mut self) {
-        self.overlay_dialogs.feature_wall.open = false;
-        if !self.overlay_dialogs.persisted.feature_wall_seen {
-            self.overlay_dialogs.persisted.feature_wall_seen = true;
-            self.overlay_dialogs.save();
-        }
-    }
-
-    pub fn feature_wall_seen(&self) -> bool {
-        self.overlay_dialogs.persisted.feature_wall_seen
-    }
-
-    pub fn feature_wall_select(&mut self, step: FeatureStep) {
-        let wall = &mut self.overlay_dialogs.feature_wall;
-        wall.step = step;
-        if let Some(slot) = wall.visited.get_mut(step.index()) {
-            *slot = true;
-        }
-    }
-
-    pub fn feature_wall_next(&mut self) {
-        match self.overlay_dialogs.feature_wall.step.next() {
-            Some(next) => self.feature_wall_select(next),
-            None => self.close_feature_wall(),
-        }
-    }
-
-    pub fn feature_wall_previous(&mut self) {
-        if let Some(previous) = self.overlay_dialogs.feature_wall.step.previous() {
-            self.feature_wall_select(previous);
-        }
-    }
-
-    fn feature_wall_key(&mut self, key: &KeyInput) -> bool {
-        match key {
-            KeyInput::Escape => self.close_feature_wall(),
-            KeyInput::Enter | KeyInput::Right | KeyInput::Down | KeyInput::Tab => {
-                self.feature_wall_next();
-            }
-            KeyInput::Left | KeyInput::Up | KeyInput::BackTab => self.feature_wall_previous(),
-            KeyInput::Text(text) => {
-                if let Some(ch) = text.chars().next()
-                    && let Some(index) = ch.to_digit(10)
-                    && (1..=5).contains(&index)
-                {
-                    let step = FeatureStep::ALL[index as usize - 1];
-                    self.feature_wall_select(step);
-                }
-            }
-            _ => {}
-        }
-        true
-    }
-
     /// Close every other dialog before opening a new modal.
     pub(crate) fn close_other_modals(&mut self) {
         self.context_menu = None;
@@ -1800,7 +1620,6 @@ impl State {
         if self.app_menu_open().is_some() {
             self.close_app_menu();
         }
-        self.tour.open = false;
         self.overlay_dialogs.shortcuts.open = false;
         self.overlay_dialogs.whats_new = false;
         self.overlay_dialogs.update.open = false;
@@ -1809,7 +1628,6 @@ impl State {
         self.overlay_dialogs.export.open = false;
         self.overlay_dialogs.notifications.open = false;
         self.overlay_dialogs.large_paste = LargePaste::default();
-        self.overlay_dialogs.feature_wall.open = false;
     }
 }
 
@@ -1965,10 +1783,6 @@ impl State {
             .trim()
             .to_owned();
         let _ = self.handle_large_paste(&text);
-    }
-
-    pub(crate) fn scene_feature_wall(&mut self) {
-        self.open_feature_wall();
     }
 }
 

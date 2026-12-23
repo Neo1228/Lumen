@@ -13,9 +13,9 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 [![Rust](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://www.rust-lang.org)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#project-status)
 [![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](#contributing)
-[![Docs](https://img.shields.io/badge/docs-index-blue.svg)](docs/README.md)
+[![Docs](https://img.shields.io/badge/docs-website-blue.svg)](https://neo1228.github.io/Lumen/)
 
-[Documentation](docs/README.md) · [Install](docs/getting-started/install.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Documentation](https://neo1228.github.io/Lumen/) · [Install](docs/getting-started/install.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ![Lumen workspace](docs/screenshots/home.png)
 
@@ -89,7 +89,7 @@ See the [CLI reference](docs/reference/cli.md).
 Lumen is in early development (0.x).
 
 - The verified interactive target is macOS. CI tests macOS, Linux and Windows; the release workflow builds and verifies the Windows archive; interactive Windows support is not yet verified.
-- Desktop terminal sessions do not survive app exit. Restored terminal tabs show as `restored-stopped`.
+- On macOS and Linux a background daemon keeps terminal shells running after the app quits. On Windows they stop, and restored tabs show as `restored-stopped`.
 - LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
 - Cloud sync, hosted review webhooks, and native mobile shells are not implemented.
 

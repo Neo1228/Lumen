@@ -194,25 +194,6 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
             |s: &mut State| s.skills_cycle_filter(),
         ),
         ToolPill::new(
-            tr("skills.install"),
-            "skills.install",
-            68.0,
-            false,
-            |s: &mut State| {
-                s.skills_install_open();
-            },
-        ),
-        ToolPill::new(
-            tr("skills.refresh"),
-            "skills.refresh",
-            68.0,
-            false,
-            |s: &mut State| {
-                s.refresh_skills();
-                s.skills_check_updates_task();
-            },
-        ),
-        ToolPill::new(
             tr("skills.new_skill"),
             "skills.new.skill",
             78.0,
@@ -273,7 +254,6 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         entry.display.clone()
     };
-    let toggle_path_a = path_text.clone();
     let toggle_path_b = path_text.clone();
     let open_path = path_text.clone();
     let kind_color = match entry.kind {
@@ -285,11 +265,6 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         tr("skills.enable")
     };
-    let on_label = if entry.enabled {
-        tr("skills.on")
-    } else {
-        tr("skills.off")
-    };
     let update_label = tr("skills.update");
     let open_label = tr("skills.open");
     let share_label = tr("skills.share");
@@ -299,9 +274,8 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         0.0
     };
-    let cluster_actions = 2.0 + if compact { 0.0 } else { 2.0 };
+    let cluster_actions = 1.0 + if compact { 0.0 } else { 2.0 };
     let cluster_w = update_w
-        + pill_width(&on_label, 40.0)
         + pill_width(&toggle_label, 62.0)
         + if compact {
             0.0
@@ -457,26 +431,11 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                         }),
                     )
                 })
-                .child({
-                    let on_label = if entry.enabled {
-                        tr("skills.on")
-                    } else {
-                        tr("skills.off")
-                    };
-                    pill_button(
-                        state,
-                        &on_label,
-                        &format!("skills.toggle.{index}"),
-                        40.0,
-                        entry.enabled,
-                    )
-                    .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_a))
-                })
                 .child(
                     pill_button(
                         state,
                         &toggle_label,
-                        &format!("skills.enable.{index}"),
+                        &format!("skills.toggle.{index}"),
                         62.0,
                         false,
                     )

@@ -134,6 +134,8 @@ pub enum MenuAction {
     OpenWorkspace(String),
     RenameWorkspace(String),
     ToggleWorkspacePin(String),
+    /// Start or stop the worktree's run script.
+    ToggleWorkspaceRun(String),
     ToggleWorkspaceUnread(String),
     ToggleWorkspaceMute(String),
     /// Edit Details: name, notes and accent colour.
@@ -195,7 +197,7 @@ pub enum MenuAction {
     OpenSetupGuide,
     OpenShortcutsSheet,
     OpenHelp,
-    ShowTourAgain,
+    ShowOnboarding,
     ToggleRailTasks,
     ToggleRailAutomations,
     ToggleRailArtifacts,
@@ -397,7 +399,7 @@ impl State {
             }
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::OpenHelp => self.show_help(),
-            MenuAction::ShowTourAgain => self.show_tour_again(),
+            MenuAction::ShowOnboarding => self.open_onboarding(),
             MenuAction::ToggleRailTasks => {
                 let next = !self.pane_prefs().show_tasks_button;
                 self.set_show_tasks_button(next);
@@ -556,6 +558,7 @@ impl State {
             MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
             MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
             MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
+            MenuAction::ToggleWorkspaceRun(path) => self.toggle_worktree_run(&path),
             MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
             MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
             MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),

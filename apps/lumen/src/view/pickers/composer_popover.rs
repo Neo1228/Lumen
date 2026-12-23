@@ -65,11 +65,23 @@ const SPARKLES: &str = lucide!(
 
 /// The glyph and tint of an agent / backend (`AgentIcon`): the CLIs keep their own mark.
 pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
+    // Neighbours in the rail must not look alike: the direct Anthropic API is the Claude mark
+    // without the colour of the Claude Code CLI, and the two gateway entries differ.
+    match provider {
+        "anthropic" => {
+            if let Some((svg, _)) = super::brand::brand_glyph(provider) {
+                return (svg, muted());
+            }
+        }
+        "opengateway" => return (icons::svg(AppIcon::Globe), muted()),
+        "opengateway-agent" => return (icons::svg(AppIcon::Bot), muted()),
+        _ => {}
+    }
     if let Some((svg, tint)) = super::brand::brand_glyph(provider) {
         return (svg, tint.unwrap_or_else(fg_text));
     }
     match provider {
-        "claude-cli" | "anthropic" => (ASTERISK, crate::view::brand::CLAUDE_ORANGE),
+        "claude-cli" => (ASTERISK, crate::view::brand::CLAUDE_ORANGE),
         "codex-cli" => (HEXAGON, fg_text()),
         _ => (SPARKLES, muted()),
     }
@@ -131,7 +143,7 @@ pub(in crate::view) fn is_anchored(kind: PickerKind) -> bool {
     )
 }
 
-fn items(models: &[ModelSpec]) -> Vec<Item> {
+fn items(state: &State, models: &[ModelSpec]) -> Vec<Item> {
     let grouped = models
         .iter()
         .skip(1)
@@ -141,7 +153,11 @@ fn items(models: &[ModelSpec]) -> Vec<Item> {
     for (index, model) in models.iter().enumerate() {
         if grouped && last != Some(model.provider.as_str()) {
             // A provider without its key names the variable once, here, not on every row.
-            let header = if model.available || model.note.is_empty() {
+            // A provider with an action on its rows needs no reason in its header.
+            let header = if model.available
+                || model.note.is_empty()
+                || state.provider_fix(&model.provider).is_some()
+            {
                 model.provider_label.clone()
             } else {
                 format!(
@@ -279,7 +295,7 @@ fn surface(key: &str, label: String, w: f32, h: f32) -> El {
 
 fn model_panel(state: &State, width: f32) -> (El, f32) {
     let models = state.filtered_models();
-    let list = items(&models);
+    let list = items(state, &models);
     let active = state.picker().index.min(models.len().saturating_sub(1));
     let connected = state.has_connection();
     let (start, end, rows_h) = if !connected {
@@ -505,15 +521,18 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
     let hovered = is_hovered(state, &key);
     let selected =
         state.settings().provider == model.provider && state.settings().model == model.id;
-    let note = if model.available {
-        String::new()
-    } else {
-        tr("visual_fix.picker.no_key")
+    // The row of a model that cannot answer runs the fix; a CLI without a login keeps its row
+    // selectable and offers "Sign in" beside the name.
+    let fix = state.provider_fix(&model.provider);
+    let note = match fix {
+        Some(fix) => tr(fix.label_id()),
+        None if !model.available => tr("visual_fix.picker.no_key"),
+        None => String::new(),
     };
     let note_w = if note.is_empty() {
         0.0
     } else {
-        text_width_px(&note, FS_SMALL, false) + 1.0
+        text_width_px(&note, FS_SMALL, false) + 13.0
     };
     let label = fit_text(
         &model.label,
@@ -530,7 +549,10 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
             format!(
                 "{} ({})",
                 model.label,
-                crate::state::localized_error(&model.note)
+                fix.map_or_else(
+                    || crate::state::localized_error(&model.note),
+                    |fix| tr(fix.label_id())
+                )
             )
         })
         .checked(selected)
@@ -549,7 +571,33 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
         ))
         .child(spacer());
     if !note.is_empty() {
-        item = item.child(fixed_label(&note, FS_SMALL, yellow(), 16.0));
+        let text = fixed_label(&note, FS_SMALL, yellow(), 16.0);
+        let chip_key = format!("pick.fix.{}::{}", model.provider, model.id);
+        let chip = row()
+            .size(Size::Fixed(note_w), Size::Fixed(22.0))
+            .radius(RADIUS_SM)
+            .center()
+            .fill(if is_hovered(state, &chip_key) {
+                crate::theme_tokens::fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .child(text);
+        item = item.child(match fix {
+            // The whole row of an unusable model runs the fix, so only a usable one needs a
+            // separate target.
+            Some(fix) if model.available => {
+                let provider = model.provider.clone();
+                crate::view::widgets::press::Pressable::new(
+                    chip_key,
+                    format!("{note}: {}", model.provider_label),
+                )
+                .build(chip, move |s: &mut State| {
+                    s.apply_provider_fix(&provider, fix)
+                })
+            }
+            _ => chip,
+        });
     }
     item = item.child(if selected {
         El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())

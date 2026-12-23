@@ -32,14 +32,27 @@ impl State {
         }
         let dirty = self.unsaved_titles();
         let lost = self.terminals_lost_on_quit();
+        // The chat turn, its queued follow-ups and subagent runs all die with the process.
+        let working = self.busy() || self.active_agents() > 0 || !self.turn.queue.is_empty();
         if dirty.is_empty() {
-            if lost == 0 {
+            if lost == 0 && !working {
                 return true;
+            }
+            let mut body = Vec::new();
+            if working {
+                body.push(tr("review_loop.quit.turn_body"));
+            }
+            if lost > 0 {
+                body.push(tr("editor_files.quit.busy_body"));
             }
             self.set_confirm(ConfirmState {
                 kind: ConfirmKind::QuitBusy,
-                title: tr("editor_files.quit.busy_title"),
-                body: tr("editor_files.quit.busy_body"),
+                title: tr(if working {
+                    "review_loop.quit.turn_title"
+                } else {
+                    "editor_files.quit.busy_title"
+                }),
+                body: body.join(" "),
                 confirm_label: tr("editor_files.quit.busy_confirm"),
                 destructive: true,
                 input: None,
@@ -59,7 +72,7 @@ impl State {
             body.push(' ');
             body.push_str(&tr("editor_files.quit.busy_body"));
         }
-        if self.busy() {
+        if working {
             body.push(' ');
             body.push_str(&tr("editor_files.quit.running"));
         }

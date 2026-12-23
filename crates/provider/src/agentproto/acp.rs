@@ -290,6 +290,26 @@ pub(crate) fn run_with(
     }
 }
 
+/// The models `session/new` lists, for the model picker.
+fn report_session_models(provider: &str, session: &Value) {
+    let models = session
+        .pointer("/models/availableModels")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|model| {
+            let id = model.get("modelId").and_then(Value::as_str)?;
+            let label = model.get("name").and_then(Value::as_str).unwrap_or(id);
+            crate::discovery::is_model_id(id).then(|| crate::discovery::CliModel {
+                id: id.to_string(),
+                label: truncate_chars(label, 80),
+                efforts: Vec::new(),
+            })
+        })
+        .collect();
+    crate::discovery::report_models(provider, models);
+}
+
 impl Turn<'_> {
     fn emit(&mut self, event: ChatEvent) {
         (self.emit)(event);
@@ -528,6 +548,7 @@ impl Turn<'_> {
             .filter(|id| !id.is_empty())
             .ok_or_else(|| ProviderError::Other(format!("{} returned no sessionId", self.label)))?
             .to_string();
+        report_session_models(&self.request.provider, &result);
         self.session_info = result;
         Ok((id, false))
     }
@@ -700,7 +721,10 @@ impl Turn<'_> {
                 .map(|m| m.content.clone())
                 .unwrap_or_default()
         } else {
-            build_prompt(&self.request.system, &self.request.messages, PROMPT_HISTORY)
+            crate::config::slash_command(&self.request.messages).map_or_else(
+                || build_prompt(&self.request.system, &self.request.messages, PROMPT_HISTORY),
+                str::to_owned,
+            )
         };
         let mut blocks = vec![json!({"type": "text", "text": text})];
         if caps.image
@@ -861,9 +885,6 @@ impl Turn<'_> {
     }
 
     fn on_update(&mut self, params: &Value) {
-        if self.replaying {
-            return;
-        }
         let Some(update) = params.get("update") else {
             return;
         };
@@ -871,6 +892,17 @@ impl Turn<'_> {
             .get("sessionUpdate")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        // The command list describes the session, not its replayed history.
+        if kind == "available_commands_update" {
+            crate::discovery::report_commands(
+                &self.request.provider,
+                crate::discovery::parse_commands(update.get("availableCommands")),
+            );
+            return;
+        }
+        if self.replaying {
+            return;
+        }
         match kind {
             "agent_message_chunk" => {
                 if let Some(text) = update.get("content").and_then(content_text)
@@ -895,6 +927,9 @@ impl Turn<'_> {
                     self.used = used;
                     self.saw_usage = true;
                 }
+                if let Some(size) = update.get("size").and_then(Value::as_u64) {
+                    self.report_window(size);
+                }
                 if let Some(cost) = update.get("cost")
                     && cost.get("currency").and_then(Value::as_str) == Some("USD")
                     && let Some(amount) = cost.get("amount").and_then(Value::as_f64)
@@ -914,6 +949,20 @@ impl Turn<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Remember the window under the requested model, and under the id it stands for.
+    fn report_window(&self, tokens: u64) {
+        let provider = &self.request.provider;
+        crate::discovery::report_context_window(provider, &self.request.model, tokens);
+        if self.request.model == "default"
+            && let Some(current) = self
+                .session_info
+                .pointer("/models/currentModelId")
+                .and_then(Value::as_str)
+        {
+            crate::discovery::report_context_window(provider, current, tokens);
         }
     }
 
@@ -943,6 +992,8 @@ impl Turn<'_> {
             lines.push(format!("{mark} {content}"));
         }
         self.emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: "plan".to_string(),
             detail: "Agent plan".to_string(),
             status: if done == entries.len() && !entries.is_empty() {
@@ -1023,6 +1074,8 @@ impl Turn<'_> {
             note.result = truncate_chars(&result, RESULT_CHARS);
         }
         let activity = ToolActivity {
+            id: id.to_string(),
+            parent: String::new(),
             name: note.name.clone(),
             detail: note.detail.clone(),
             status,

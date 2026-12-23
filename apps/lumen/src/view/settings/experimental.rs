@@ -51,10 +51,6 @@ fn set_multi_window(state: &mut State, on: bool) {
     state.set_feature(FeatureFlag::MultiWindow, on);
 }
 
-fn set_tour(state: &mut State, on: bool) {
-    state.set_feature(FeatureFlag::Tour, on);
-}
-
 fn set_pet(state: &mut State, on: bool) {
     state.set_feature(FeatureFlag::Pet, on);
 }
@@ -76,7 +72,6 @@ fn setter(flag: FeatureFlag) -> fn(&mut State, bool) {
         FeatureFlag::NativeMenu => set_native_menu,
         FeatureFlag::Translucency => set_translucency,
         FeatureFlag::MultiWindow => set_multi_window,
-        FeatureFlag::Tour => set_tour,
         FeatureFlag::Pet => set_pet,
         FeatureFlag::Hibernate => set_hibernate,
         FeatureFlag::AppRail => set_app_rail,

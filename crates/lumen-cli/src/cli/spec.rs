@@ -330,30 +330,12 @@ const BASE_COMMANDS: &[Command] = &[
                 "PORT",
                 "Listen port (shorthand for --bind 127.0.0.1:PORT)",
             ),
-            valued(
-                "--pairing-address",
-                None,
-                "HOST",
-                "Address printed in the pair URL",
-            ),
-            switch("--allow-public", None, "Allow a public listen address"),
-            switch("--refuse-public", None, "Refuse a public listen address"),
-            switch("--mobile-pairing", None, "Enable mobile pairing"),
             switch("--no-pairing", None, "Do not print a pairing code"),
             switch(
-                "--grant-desktop-control",
+                "--tailscale",
                 None,
-                "Allow paired devices to control the desktop",
+                "Publish on your tailnet with `tailscale serve` (HTTPS, loopback listener)",
             ),
-            valued("--project-root", None, "DIR", "Project root directory"),
-            valued("--recipe-json", None, "JSON", "Serve recipe JSON"),
-            switch(
-                "--supervise",
-                None,
-                "Restart the daemon with backoff after failures",
-            ),
-            switch("--force", None, "Force a service action"),
-            switch("--reclaim-stale-lock", None, "Reclaim a stale serve lock"),
             JSON,
         ],
         summary: "Run the headless daemon: agent runs, queues and the companion web app",
@@ -976,12 +958,7 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
                 .flags
                 .iter()
                 .map(|flag| flag.long.trim_start_matches('-').to_owned())
-                .chain([
-                    "json".to_owned(),
-                    "help".to_owned(),
-                    "pairing-code".to_owned(),
-                    "environment".to_owned(),
-                ])
+                .chain(["json".to_owned(), "help".to_owned()])
                 .collect();
             valid.sort();
             valid.dedup();

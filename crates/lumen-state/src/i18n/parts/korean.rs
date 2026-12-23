@@ -782,8 +782,6 @@ pub(super) const MESSAGES: &[PartMessage] = &[
         en: "Show Status Bar", ko: "상태 표시줄 표시", zh: "显示状态栏", zh_hant: "顯示狀態列", ja: "ステータスバーを表示", es: "Mostrar la barra de estado", fr: "Afficher la barre d’état", pt: "Mostrar a barra de status", ru: "Показывать строку состояния", tr: "Durum çubuğunu göster", de: "Statusleiste anzeigen"),
     msg!("korean.menu.show_tasks_button",
         en: "Show Tasks Button", ko: "작업 버튼 표시", zh: "显示“任务”按钮", zh_hant: "顯示「任務」按鈕", ja: "タスクボタンを表示", es: "Mostrar el botón de tareas", fr: "Afficher le bouton Tâches", pt: "Mostrar o botão de tarefas", ru: "Показывать кнопку задач", tr: "Görevler düğmesini göster", de: "Aufgaben-Schaltfläche anzeigen"),
-    msg!("korean.menu.show_tour",
-        en: "Show tour", ko: "둘러보기 열기", zh: "显示功能导览", zh_hant: "顯示功能導覽", ja: "ツアーを表示", es: "Mostrar el recorrido", fr: "Afficher la visite", pt: "Mostrar o tour", ru: "Показать обзор", tr: "Turu göster", de: "Tour anzeigen"),
     msg!("korean.menu.undo_file_operation",
         en: "Undo File Operation", ko: "파일 작업 실행 취소", zh: "撤销文件操作", zh_hant: "復原檔案操作", ja: "ファイル操作を元に戻す", es: "Deshacer operación de archivo", fr: "Annuler l’opération sur le fichier", pt: "Desfazer operação de arquivo", ru: "Отменить операцию с файлом", tr: "Dosya işlemini geri al", de: "Dateivorgang rückgängig machen"),
     msg!("korean.menu.unpin_tab",

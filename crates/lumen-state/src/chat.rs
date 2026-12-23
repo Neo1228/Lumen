@@ -85,6 +85,8 @@ pub(super) struct PendingPrompt {
     pub(super) text: String,
     pub(super) workspace: Option<String>,
     pub(super) session: Option<String>,
+    /// A paired phone's request id: the turn must not move the desktop (`remote_prompt.rs`).
+    pub(super) remote: Option<String>,
 }
 
 /// Events a provider thread may have queued for the UI before it is made to wait: a stalled UI thread
@@ -321,7 +323,7 @@ impl State {
         self.save();
     }
 
-    fn push_assistant_error(&mut self, text: impl Into<String>) {
+    pub(crate) fn push_assistant_error(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
             let mut msg = Msg::assistant(text).at(now_secs());
             msg.error = true;
@@ -339,6 +341,14 @@ impl State {
         }
         if !raw.starts_with('!') && !is_slash_command(&raw) && self.answer_pending_with_draft(&raw)
         {
+            return;
+        }
+        // In a remote chat these act on the host, not on this computer.
+        if self.remote_intercept_line(&raw) {
+            self.draft.clear();
+            self.cursor = 0;
+            self.preedit.clear();
+            self.clear_draft_history();
             return;
         }
         if let Some(command) = raw.strip_prefix('!') {
@@ -380,6 +390,7 @@ impl State {
             self.new_session();
         }
         let session_index = self.active_index();
+        self.spend_confirm(session_index);
         if !self.start_chat_with_images(session_index, raw, images_before.clone()) {
             // Nothing was sent: keep the text and images so the user can retry.
             self.draft = draft_before;
@@ -444,7 +455,35 @@ impl State {
         raw: String,
         images: Vec<lumen_provider::ImageAttachment>,
     ) -> bool {
-        if self.refuse_new_turn() {
+        // A remote chat's turns run on its host, with that machine's providers.
+        if let Some(sent) = self.try_host_turn(session_index, &raw, &images) {
+            return sent;
+        }
+        self.start_turn(session_index, raw, images, None)
+    }
+
+    /// A turn for a phone in `folder`, whatever workspace the desktop has open. The
+    /// composer's attachments and standing goal stay with the desktop.
+    pub(super) fn start_remote_chat(
+        &mut self,
+        session_index: usize,
+        raw: String,
+        folder: PathBuf,
+    ) -> bool {
+        if let Some(sent) = self.try_host_turn(session_index, &raw, &[]) {
+            return sent;
+        }
+        self.start_turn(session_index, raw, Vec::new(), Some(folder))
+    }
+
+    fn start_turn(
+        &mut self,
+        session_index: usize,
+        raw: String,
+        images: Vec<lumen_provider::ImageAttachment>,
+        remote_folder: Option<PathBuf>,
+    ) -> bool {
+        if self.refuse_new_turn() || self.spend_hold(session_index) {
             return false;
         }
         if !self.has_connection() {
@@ -475,16 +514,24 @@ impl State {
         let bot_binding = session_for_bot
             .as_deref()
             .and_then(|id| self.bots.chat_binding_for(id));
+        let remote = remote_folder.is_some();
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
-            None => self.cwd.clone(),
+            None => remote_folder.unwrap_or_else(|| self.cwd.clone()),
         };
         let base_system = match &bot_binding {
             Some((_, system)) => system.clone(),
-            None => base_system_prompt(&cwd, mode, self.goal_for_prompt()),
+            None => {
+                let goal = self.goal_for_prompt().filter(|_| !remote);
+                base_system_prompt(&cwd, mode, goal)
+            }
         };
         let model_budget = lumen_provider::input_budget(spec.context_window());
-        let memory_files = self.memory_files();
+        let memory_files = if cwd == self.cwd {
+            self.memory_files()
+        } else {
+            crate::chat_context::load_memory_files(&cwd)
+        };
         let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
         let memory_tokens: usize = memory_files
             .iter()
@@ -512,6 +559,7 @@ impl State {
             return false;
         };
         self.selection.current = None;
+        self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
 
         let cancel = Arc::new(AtomicBool::new(false));
@@ -720,9 +768,17 @@ impl State {
         if self.context.compacting || self.turn.admits().is_err() {
             return false;
         }
+        // Queued follow-ups stay queued while the chat's spending pause holds it.
+        if !self.turn.queue.is_empty() && self.spend_hold(self.active_index()) {
+            return false;
+        }
         let Some(pending) = self.turn.queue.pop_front() else {
             return false;
         };
+        if let Some(request) = &pending.remote {
+            self.run_remote_prompt(request, &pending);
+            return true;
+        }
         if let Some(workspace) = &pending.workspace {
             let path = PathBuf::from(workspace);
             if !path.is_dir() {

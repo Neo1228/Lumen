@@ -68,6 +68,10 @@ pub struct LinkAsk {
 /// State shown by the browser panel and driven by browser worker tasks.
 #[derive(Clone, Debug)]
 pub struct BrowserUi {
+    /// The element Design Mode picked, while its note is being typed.
+    pub design: Option<super::DesignPick>,
+    /// Data deletion waiting for the user's confirmation.
+    pub clear_confirm: Option<BrowserClearKind>,
     pub open: bool,
     pub status: BrowserStatus,
     pub page: PageState,
@@ -194,6 +198,8 @@ pub enum PickMode {
 impl Default for BrowserUi {
     fn default() -> Self {
         Self {
+            design: None,
+            clear_confirm: None,
             open: false,
             status: BrowserStatus::Unavailable {
                 reason: "not connected".to_owned(),

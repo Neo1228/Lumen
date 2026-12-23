@@ -15,6 +15,7 @@
 //! between turns of the same workspace.
 
 mod api;
+mod auth;
 mod client;
 mod config;
 mod content;
@@ -37,6 +38,8 @@ pub use crate::mcp::api::{
     McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, get_mcp_prompt, list_mcp_prompts,
     list_mcp_resources, map_prompt_arguments, read_mcp_resource,
 };
+pub(crate) use auth::bearer_for;
+pub use auth::{BearerSource, set_mcp_bearer_source};
 pub use config::{
     McpConfig, McpServerConfig, load_mcp_config_from_paths, parse_mcp_config,
     pending_workspace_mcp, pending_workspace_mcp_in, trust_workspace_mcp_in,

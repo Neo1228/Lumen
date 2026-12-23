@@ -1,6 +1,6 @@
 //! Session history page, agent CLI mode: browse and search the sessions the external agent CLIs
 //! (Claude, Codex, OpenCode, Gemini, Copilot, Cursor) keep on disk, then resume, import or copy
-//! the resume command. Reading is opt-in per source in Settings, Lumen Account.
+//! the resume command. Reading is opt-in per source in Settings, Usage & history.
 
 use lumen_agent_history::{SessionMeta, Source};
 

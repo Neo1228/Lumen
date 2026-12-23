@@ -25,6 +25,8 @@ pub(crate) struct Inner {
     pub pairing_issued: Mutex<Instant>,
     pub pair_failures: Mutex<PairFailures>,
     pub devices: Devices,
+    /// Holds the "a server is running" marker of the data directory until `stop`.
+    pub running: Mutex<Option<std::fs::File>>,
     pub actions: ActionLog,
     /// Per-link request counters for unlisted shares `(/s/<id>/<token>)`.
     pub share_hits: Mutex<HashMap<String, (Instant, u32)>>,
@@ -46,6 +48,7 @@ impl Inner {
             pairing_issued: Mutex::new(Instant::now()),
             pair_failures: Mutex::new(PairFailures::new(Instant::now())),
             devices,
+            running: Mutex::new(None),
             actions,
             share_hits: Mutex::new(HashMap::new()),
             join: Mutex::new(None),

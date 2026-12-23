@@ -317,6 +317,13 @@ mod rotation {
             codex_path: None,
             acp_agents: Vec::new(),
             claude_path: None,
+            openai: openai_compat::Endpoint {
+                base: base.to_string(),
+                keys: Vec::new(),
+                custom_base: false,
+            },
+            ollama_base: "http://127.0.0.1:11434".to_string(),
+            data_dir: std::env::temp_dir(),
             agent: new_agent(|config| config.timeout_global(Some(Duration::from_secs(60)))),
             stream_agent: streaming_agent(),
             preferred_key: AtomicUsize::new(0),
@@ -438,6 +445,53 @@ mod rotation {
             plan.advance(1, 0, FailureKind::Transient);
         }
         assert_eq!(plan.next_target(), Some((0, 0)));
+    }
+
+    #[test]
+    fn an_openai_compatible_server_answers_and_a_rejected_key_moves_to_the_next() {
+        let (base, seen) = gateway();
+        let mut registry = registry(&["unused"], &base);
+        registry.openai = openai_compat::Endpoint {
+            base,
+            keys: vec!["bad".to_string(), "good".to_string()],
+            custom_base: true,
+        };
+        registry.models = vec![spec("openai", "local-model", true)];
+        let mut request = request();
+        request.provider = "openai".into();
+        request.model = "local-model".into();
+        let mut events = Vec::new();
+        registry
+            .send(&request, &mut |event| events.push(event))
+            .unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ChatEvent::Done { text } if text == "ok"))
+        );
+        assert_eq!(*seen.lock().unwrap(), ["bad", "good"]);
+    }
+
+    #[test]
+    fn a_typed_model_id_is_offered_kept_and_sendable() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-custom-model", "registry");
+        let mut base = registry(&["key"], "http://127.0.0.1:9");
+        base.data_dir = dir.to_path_buf();
+        let targets = base.custom_model_targets("vendor/next-model");
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].provider, "opengateway");
+        assert!(base.custom_model_targets("two words").is_empty());
+        assert!(
+            base.with_custom_model("claude-cli", "vendor/next-model")
+                .is_none()
+        );
+        let next = base
+            .with_custom_model("opengateway", "vendor/next-model")
+            .unwrap();
+        assert!(next.find("opengateway", "vendor/next-model").is_some());
+        // A later discovery reads it back from the catalog file.
+        let catalog = discovery::load(&dir);
+        assert_eq!(catalog.custom["opengateway"], ["vendor/next-model"]);
     }
 }
 

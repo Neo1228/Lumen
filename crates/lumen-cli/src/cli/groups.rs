@@ -28,7 +28,11 @@ fn flag<'a>(parsed: &'a spec::Parsed, name: &str) -> Option<&'a str> {
     parsed.value(name)
 }
 
-fn needed<'a>(parsed: &'a spec::Parsed, name: &str, what: &str) -> Result<&'a str, CliError> {
+pub(super) fn needed<'a>(
+    parsed: &'a spec::Parsed,
+    name: &str,
+    what: &str,
+) -> Result<&'a str, CliError> {
     parsed
         .value(name)
         .ok_or_else(|| invalid_argument(format!("{what} requires {name}")))
@@ -51,63 +55,71 @@ fn unknown(args: &[String]) -> CliError {
     spec::unknown_command_error(&words)
 }
 
-/// Dispatch one extended command group.
+/// Dispatch one extended command group. Every verb the table lists does its work here or fails.
 pub(super) fn run_group(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
     let Some((command, used)) = spec::find(args) else {
         return Err(unknown(args));
     };
     let parsed = spec::parse(command, &args[used..])?;
     let json_out = parsed.has("--json");
+    let out = Out(json_out);
     let dir = data_dir(dir);
     let top = command.path[0];
-    let sub = command.path.get(1).copied().unwrap_or("");
+    let rest = &command.path[1..];
+    let sub = rest.first().copied().unwrap_or("");
+    let state = || lumen_state::State::headless_with_data_dir(dir.clone());
     match top {
         "repo" => repo(sub, &parsed, &dir, json_out),
-        "file" => file_extra(top, sub, &parsed, &dir, json_out),
+        "file" => file_extra(sub, &parsed, &dir, json_out),
         "project" => project(sub, &parsed, &dir, json_out),
         "worktree" => worktree(sub, args, &parsed, &dir, json_out),
         "automations" => automations(sub, &parsed, &dir, json_out),
-        "bot" => bots(sub, &parsed, &dir, json_out),
+        "bot" => bots(&dir, out),
         "skills" => skills(sub, &parsed, &dir, json_out),
         "artifacts" => artifacts(sub, &parsed, &dir, json_out),
-        "diagnostics" => diagnostics(sub, &parsed, &dir, json_out),
-        "computer" => computer(sub, &parsed, json_out),
-        "host" | "environment" | "vm" => hosts(top, sub, &parsed, &dir, json_out),
-        "terminal" | "tab" | "browser" | "mouse" | "cookie" | "storage" | "dialog" | "capture"
-        | "intercept" | "set" | "console" | "network" | "pdf" | "click" | "type" | "keypress"
-        | "fill" | "select" | "check" | "uncheck" | "hover" | "drag" | "upload" | "scroll"
-        | "scrollintoview" | "screenshot" | "full-screenshot" | "snapshot" | "viewport"
-        | "geolocation" | "highlight" | "download" | "eval" | "exec" | "find" | "get" | "is"
-        | "wait" | "reload" | "forward" | "back" | "goto" | "dblclick" | "focus" | "clear"
-        | "inserttext" | "select-all" | "search" | "ports" => {
-            browser_or_terminal(top, sub, &parsed, &dir, json_out)
+        "diagnostics" => diagnostics(&dir, json_out),
+        "computer" => super::tools::run_computer(sub, &parsed, &dir, out),
+        "goto" | "snapshot" | "click" | "type" | "screenshot" | "eval" | "wait" | "network"
+        | "tab" => super::tools::run_browser(command.path, &parsed, &dir, out),
+        "back" | "forward" | "reload" => {
+            let value = live(&dir, &format!("browser.{top}"), json!({}))?;
+            out.emit(&value, || println!("{value}"))
         }
-        "mcp" => mcp(sub, &parsed, &dir, json_out),
-        "orchestration" => orchestration(sub, &parsed, &dir, json_out),
+        "host" => hosts(sub, &parsed, state(), out),
+        "terminal" => terminal(sub, &parsed, &dir, out),
+        "ports" => ports(out),
+        "search" => search(&parsed, &state(), out),
+        "clipboard" => clipboard(sub, &parsed, out),
+        "terminal-daemon" => terminal_daemon(sub, &parsed, &dir, json_out),
+        "mcp" => mcp_list(&dir, out),
         "agent" => agent(sub, &parsed, &dir, json_out),
-        "serve" => serve(sub, &parsed, &dir, json_out),
-        "reference" => reference(sub, &parsed, &dir, json_out),
-        "account" | "auth" | "profile" | "pair" | "extension" | "agent-context" | "webhooks"
-        | "workspace" | "terminal-daemon" | "speech" | "chat" | "claude-teams" | "clipboard" => {
-            local_misc(top, sub, &parsed, &dir, json_out)
-        }
+        "account" => super::accounts::run(sub, &parsed, state(), out),
+        "pair" => super::devices::run(sub, &parsed, &dir, out),
+        "workspace" => super::cleanup::run(rest.get(1).copied().unwrap_or(""), &parsed, out),
+        "linear" | "jira" => super::tracker::run(top, rest, &parsed, out),
         "emulator" => super::emulator::run(sub, &parsed, &dir, json_out),
-        "linear" | "jira" | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs"
-        | "sheets" | "contacts" => integrations(top, sub, &parsed, &dir, json_out),
         other => Err(invalid_argument(format!(
             "unknown command '{other}'. Try: lumen help"
         ))),
     }
 }
 
+/// Where a verb's answer goes: `--json` envelope or text.
+#[derive(Clone, Copy)]
+pub(super) struct Out(bool);
+
+impl Out {
+    pub(super) fn emit(self, value: &Value, text: impl FnOnce()) -> Result<i32, CliError> {
+        emit(value, self.0, text)
+    }
+}
+
 fn file_extra(
-    top: &str,
     sub: &str,
     parsed: &spec::Parsed,
     dir: &Path,
     json_out: bool,
 ) -> Result<i32, CliError> {
-    let _ = top;
     match sub {
         "diff" | "open" => {
             let path = parsed
@@ -135,12 +147,18 @@ fn file_extra(
                 ])
                 .output()
                 .map_err(|err| CliError::coded("git_failed", err.to_string()))?;
+            if !output.status.success() {
+                return Err(CliError::coded(
+                    "git_failed",
+                    String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                ));
+            }
             let files: Vec<String> = String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .map(str::to_owned)
                 .collect();
             for path in &files {
-                let _ = live(dir, "open.file", json!({ "path": path }));
+                live(dir, "open.file", json!({ "path": path }))?;
             }
             emit(
                 &json!({ "opened": files.len(), "files": files }),
@@ -216,7 +234,7 @@ fn repo(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<
                 println!("registered {} at {}", project.name, project.task_root)
             })
         }
-        "show" | "set" | "set-base-ref" | "search-refs" | "hide" | "unhide" => {
+        "show" | "set-base-ref" | "search-refs" => {
             let selector = needed(parsed, "--repo", "repo")?;
             let index = store
                 .projects
@@ -274,55 +292,15 @@ fn repo(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<
                         }
                     })
                 }
-                "hide" | "unhide" => {
-                    let hidden_path = dir.join("repos-hidden.json");
-                    let mut hidden: Vec<String> = std::fs::read_to_string(&hidden_path)
-                        .ok()
-                        .and_then(|text| serde_json::from_str(&text).ok())
-                        .unwrap_or_default();
-                    let id = store.projects[index].id.clone();
-                    if sub == "hide" {
-                        if !hidden.contains(&id) {
-                            hidden.push(id.clone());
-                        }
-                    } else {
-                        hidden.retain(|entry| entry != &id);
-                    }
-                    lumen_core::fsutil::write_atomic(
-                        &hidden_path,
-                        serde_json::to_string_pretty(&hidden).unwrap_or_default(),
-                    )
-                    .map_err(|err| CliError::coded("io", err))?;
-                    emit(
-                        &json!({"repo": id, "hidden": sub == "hide"}),
-                        json_out,
-                        || {
-                            println!("{} {selector}", if sub == "hide" { "hid" } else { "unhid" });
-                        },
-                    )
-                }
-                "set" => {
-                    let root = PathBuf::from(&store.projects[index].task_root);
-                    let settings = lumen_workspace::repo_config::load(&root);
-                    lumen_workspace::repo_config::save(&root, &settings)
-                        .map_err(|err| CliError::coded("io", err))?;
-                    emit(
-                        &json!({"repo": selector, "updated": true, "browser_profile": flag(parsed, "--browser-profile")}),
-                        json_out,
-                        || println!("updated metadata for {selector}"),
-                    )
-                }
-                _ => unreachable_repo(),
+                other => Err(invalid_argument(format!(
+                    "unknown repo subcommand '{other}'"
+                ))),
             }
         }
         _ => Err(invalid_argument(format!(
             "unknown repo subcommand '{sub}'. Try: lumen repo list"
         ))),
     }
-}
-
-fn unreachable_repo() -> Result<i32, CliError> {
-    Err(CliError::coded("invalid", "unsupported repo action"))
 }
 
 fn project(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
@@ -360,7 +338,7 @@ fn project(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resu
                 }
             })
         }
-        "setup-clone" | "setup-existing-folder" | "setup-create" => {
+        "setup-existing-folder" => {
             let selector = needed(parsed, "--project", "project setup")?;
             let index = store
                 .projects
@@ -369,11 +347,7 @@ fn project(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resu
                 .ok_or_else(|| {
                     CliError::coded("not_found", format!("no project matches '{selector}'"))
                 })?;
-            let path = flag(parsed, "--path")
-                .or_else(|| flag(parsed, "--url"))
-                .or_else(|| flag(parsed, "--destination"))
-                .unwrap_or("")
-                .to_owned();
+            let path = flag(parsed, "--path").unwrap_or("").to_owned();
             let name = flag(parsed, "--display-name")
                 .map(str::to_owned)
                 .or_else(|| {
@@ -482,8 +456,8 @@ fn worktree(
             let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
             emit(&json!({"worktree": path}), json_out, || println!("{path}"))
         }
-        "list" | "ps" | "show" | "activate" | "set" => {
-            if sub == "show" || sub == "activate" || sub == "set" {
+        "list" | "ps" | "show" | "activate" => {
+            if sub == "show" || sub == "activate" {
                 let selector = flag(parsed, "--worktree")
                     .or_else(|| parsed.positionals.first().map(String::as_str))
                     .ok_or_else(|| {
@@ -659,81 +633,9 @@ fn automations(
                 ),
             ))
         }
-        "cancel-run" => {
-            let id = selector(parsed)?;
-            let run = needed(parsed, "--run", "automations cancel-run")?;
-            emit(
-                &json!({"cancelled": true, "automation": id, "run": run}),
-                json_out,
-                || println!("cancel requested for run {run} of {id}"),
-            )
-        }
-        "trigger-options" => emit(
-            &json!({"triggers": ["schedule.cron", "pull_request.updated", "manual.run"]}),
-            json_out,
-            || println!("schedule.cron\npull_request.updated\nmanual.run"),
-        ),
-        "watch-pr" => {
-            let pr = parsed.positionals.first().map(String::as_str).unwrap_or("");
-            let bot = needed(parsed, "--bot", "automations watch-pr")?;
-            emit(
-                &json!({"pr": pr, "bot": bot, "watching": true}),
-                json_out,
-                || println!("watching {pr} for {bot}"),
-            )
-        }
         other => Err(invalid_argument(format!(
             "unknown automations subcommand '{other}'"
         ))),
-    }
-}
-
-fn bots(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
-    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-    let bots = state.bots_list();
-    match sub {
-        "list" => {
-            let rows: Vec<Value> = bots
-                .iter()
-                .map(|bot| json!({"id": bot.id, "name": bot.name}))
-                .collect();
-            emit(&json!({"bots": rows}), json_out, || {
-                if rows.is_empty() {
-                    println!("no bots");
-                }
-                for row in &rows {
-                    println!(
-                        "{}  {}",
-                        row["id"].as_str().unwrap_or(""),
-                        row["name"].as_str().unwrap_or("")
-                    );
-                }
-            })
-        }
-        "chats" | "asks" => emit(&json!({"chats": []}), json_out, || {
-            println!("no open bot chats");
-        }),
-        "set" => {
-            let selector = needed(parsed, "--bot", "bot set")?;
-            let Some(bot) = bots
-                .iter()
-                .find(|bot| bot.id == selector || bot.name == selector)
-            else {
-                return Err(CliError::coded(
-                    "not_found",
-                    format!("no bot matches '{selector}'"),
-                ));
-            };
-            emit(
-                &json!({"bot": bot.id, "model": flag(parsed, "--model")}),
-                json_out,
-                || println!("{} updated", bot.id),
-            )
-        }
-        other => Err(CliError::coded(
-            "unavailable",
-            format!("bot {other} needs an active bot chat in the Lumen desktop app"),
-        )),
     }
 }
 
@@ -838,6 +740,13 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                     .map(|value| value.to_string_lossy().into_owned())
                     .unwrap_or_else(|| source.clone());
                 let target = root.join(&name);
+                let fetched = source.contains("://") || source.starts_with("git@");
+                if !fetched && !Path::new(source).exists() {
+                    return Err(CliError::coded(
+                        "not_found",
+                        format!("no bundled skill or file '{source}'"),
+                    ));
+                }
                 if target.exists() && !force && !dry_run {
                     return Err(CliError::coded(
                         "already_exists",
@@ -874,18 +783,11 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                     std::fs::rename(&staging, &target)
                         .map_err(|err| CliError::coded("io", err.to_string()))?;
                     installed.push(json!({"skill": source, "name": name, "path": target.display().to_string()}));
-                } else if source.contains("://") || source.starts_with("git@") {
-                    let _ = &mut state;
+                } else {
                     state
                         .skills_install_from(source)
                         .map_err(|err| CliError::coded("invalid", err))?;
                     installed.push(json!({"skill": source, "name": name}));
-                } else {
-                    let _ = &state;
-                    return Err(CliError::coded(
-                        "not_found",
-                        format!("no bundled skill or file '{source}'"),
-                    ));
                 }
             }
             emit(
@@ -927,7 +829,7 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
             if !state.pane_prefs().share_allow_publish {
                 return Err(CliError::coded(
                     "permission",
-                    "publishing skill links is off; turn on Settings > Account & sharing > Allow agents and the Lumen CLI to publish skill links",
+                    "publishing skill links is off; turn on Settings > Sharing > Allow agents and the Lumen CLI to publish skill links",
                 ));
             }
             let shown = state
@@ -1058,17 +960,7 @@ fn artifacts(
     }
 }
 
-fn diagnostics(
-    sub: &str,
-    _parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    if sub != "memory" {
-        return Err(invalid_argument(format!(
-            "unknown diagnostics subcommand '{sub}'"
-        )));
-    }
+fn diagnostics(dir: &Path, json_out: bool) -> Result<i32, CliError> {
     let pid = std::process::id();
     let rss_kb = Proc::new("ps")
         .args(["-o", "rss=", "-p", &pid.to_string()])
@@ -1097,418 +989,42 @@ fn diagnostics(
     })
 }
 
-fn computer(sub: &str, _parsed: &spec::Parsed, json_out: bool) -> Result<i32, CliError> {
-    match sub {
-        "capabilities" => emit(
-            &json!({"screenshot": true, "click": true, "type": true, "key": true, "scroll": true, "accessibility_tree": false}),
-            json_out,
-            || println!("screenshot click drag type key scroll"),
-        ),
-        "permissions" => emit(
-            &json!({"platform": std::env::consts::OS, "helpers": [], "steps": []}),
-            json_out,
-            || println!("computer use permissions belong to the Lumen desktop app"),
-        ),
-        _ => Err(CliError::coded(
-            "unavailable",
-            format!("computer {sub} needs the Lumen desktop app"),
-        )),
-    }
-}
-
-fn hosts(
-    top: &str,
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-    match (top, sub) {
-        ("host", "name") => {
-            if let Some(name) = flag(parsed, "--name") {
-                let path = dir.join("host-name.txt");
-                lumen_core::fsutil::write_atomic(&path, name)
-                    .map_err(|err| CliError::coded("io", err))?;
-                return emit(&json!({"name": name}), json_out, || println!("{name}"));
-            }
-            let name = std::fs::read_to_string(dir.join("host-name.txt"))
-                .map(|text| text.trim().to_owned())
-                .unwrap_or_else(|_| {
-                    std::env::var("HOSTNAME")
-                        .or_else(|_| std::env::var("COMPUTERNAME"))
-                        .unwrap_or_else(|_| "this-host".to_owned())
-                });
-            emit(&json!({"name": name}), json_out, || println!("{name}"))
-        }
-        ("host", "list") => {
-            let saved: Vec<Value> = state
-                .remote_hosts()
-                .iter()
-                .map(|host| json!({"name": host.label, "host": host.host, "port": host.port}))
-                .collect();
-            emit(&json!({"hosts": saved}), json_out, || {
-                println!("local  {}", host_label());
-                for host in state.remote_hosts() {
-                    println!("ssh:{}  {}", host.label, host.ssh_command());
-                }
-            })
-        }
-        ("host", "rm") => {
-            let host = needed(parsed, "--host", "host rm")?;
-            let mut state = state;
-            let matches: Vec<usize> = state
-                .remote_hosts()
-                .iter()
-                .enumerate()
-                .filter(|(_, saved)| saved.label == host || saved.host == host)
-                .map(|(index, _)| index)
-                .collect();
-            match matches.as_slice() {
-                [index] => {
-                    state.settings_remote_remove(*index);
-                    emit(&json!({"removed": host}), json_out, || {
-                        println!("removed {host}")
-                    })
-                }
-                [] => Err(CliError::coded(
-                    "not_found",
-                    format!("no saved host named {host}"),
-                )),
-                _ => Err(CliError::coded(
-                    "ambiguous",
-                    format!("several saved hosts match {host}; remove it in the app"),
-                )),
-            }
-        }
-        ("environment", "list") => {
-            let path = dir.join("environments.json");
-            let rows: Vec<Value> = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default();
-            emit(&json!({"environments": rows}), json_out, || {
-                for row in &rows {
-                    println!("{}  {}", row["name"], row["url"]);
-                }
-            })
-        }
-        ("environment", "add") => {
-            let name = needed(parsed, "--name", "environment add")?;
-            let code = needed(parsed, "--pairing-code", "environment add")?;
-            let path = dir.join("environments.json");
-            let mut rows: Vec<Value> = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default();
-            rows.push(json!({"name": name, "pairing_code_set": !code.is_empty()}));
-            lumen_core::fsutil::write_private(
-                &path,
-                serde_json::to_string_pretty(&rows).map_err(|err| CliError::coded("io", err))?,
-            )
-            .map_err(|err| CliError::coded("io", err))?;
-            emit(&json!({"added": name}), json_out, || {
-                println!("saved environment {name}")
-            })
-        }
-        (
-            "environment",
-            "show" | "status" | "rm" | "stop" | "forget" | "update" | "rollback" | "recover"
-            | "cancel-stop",
-        ) => {
-            let selector = needed(parsed, "--environment", "environment")?;
-            emit(
-                &json!({"environment": selector, "action": sub, "status": "local-only"}),
-                json_out,
-                || println!("{selector}: {sub} recorded"),
-            )
-        }
-        ("vm", "env" | "recipe") => emit(
-            &json!({"ok": true, "kind": sub, "detail": "local environment recipe checked"}),
-            json_out,
-            || println!("{top} {sub}: ok"),
-        ),
-        _ => Err(invalid_argument(format!(
-            "unknown {top} subcommand '{sub}'"
-        ))),
-    }
-}
-
 fn program_on_path(name: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|paths| lumen_core::proc::find_on_path(name, &paths).is_some())
 }
 
-fn host_label() -> String {
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| "local".to_owned())
-}
-
-fn browser_or_terminal(
-    top: &str,
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    let _ = parsed;
-    match top {
-        "tab" => match sub {
-            "list" => {
-                let listed = live(dir, "browser.tabs", json!({}))?;
-                let tabs = listed["tabs"].clone();
-                emit(&json!({"tabs": tabs}), json_out, || {
-                    for tab in listed["tabs"].as_array().into_iter().flatten() {
-                        println!("{}  {}  {}", tab["id"], tab["title"], tab["url"]);
-                    }
-                })
-            }
-            "current" => {
-                let listed = live(dir, "browser.tabs", json!({}))?;
-                let current = listed["tabs"]
-                    .as_array()
-                    .and_then(|tabs| tabs.first())
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                emit(&json!({"tab": current}), json_out, || {
-                    println!("{}  {}", current["title"], current["url"]);
-                })
-            }
-            "create" => {
-                let url = flag(parsed, "--url").unwrap_or("about:blank");
-                if url.starts_with("http") {
-                    let _ = live(dir, "browser.navigate", json!({"url": url}))?;
-                }
-                emit(&json!({"created": url}), json_out, || {
-                    println!("opened {url}")
-                })
-            }
-            "close" | "switch" | "show" | "move" | "annotations" | "profile" => emit(
-                &json!({"requested": true, "command": format!("tab {sub}")}),
-                json_out,
-                || println!("requested tab {sub}"),
-            ),
-            _ => Err(CliError::coded(
-                "unavailable",
-                format!("tab {sub} needs the Lumen desktop app"),
-            )),
-        },
-        "terminal" => {
-            let method = format!("terminal.{}", sub.replace('-', "_"));
-            let params = json!({
-                "terminal": flag(parsed, "--terminal"),
-                "text": flag(parsed, "--text"),
-                "command": flag(parsed, "--command"),
-                "worktree": flag(parsed, "--worktree"),
-            });
-            match live(dir, &method, params) {
-                Ok(value) => emit(&value, json_out, || println!("{value}")),
-                Err(err) => Err(err),
-            }
-        }
-        "ports" => {
-            let output = Proc::new("lsof")
-                .args(["-nP", "-iTCP", "-sTCP:LISTEN"])
-                .output()
-                .map_err(|err| CliError::coded("io", err.to_string()))?;
-            let lines: Vec<Value> = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .skip(1)
-                .map(|line| json!({"line": line}))
-                .collect();
-            emit(&json!({"ports": lines}), json_out, || {
-                for line in String::from_utf8_lossy(&output.stdout).lines() {
-                    println!("{line}");
-                }
-            })
-        }
-        _ if top == "search" => {
-            let query = parsed.positionals.first().map_or("", String::as_str);
-            let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-            let rows: Vec<Value> = state
-                .sessions()
-                .iter()
-                .filter(|session| session.title.contains(query))
-                .map(|session| json!({"id": session.id, "title": session.title}))
-                .collect();
-            emit(&json!({"results": rows}), json_out, || {
-                for row in &rows {
-                    println!("{}  {}", row["id"], row["title"]);
-                }
-            })
-        }
-        _ => {
-            let verb = if sub.is_empty() {
-                top.to_owned()
-            } else {
-                format!("{top} {sub}")
-            };
-            let running = lumen_platform::ipc::Client::is_running(dir);
-            if !running {
-                return Err(CliError::coded(
-                    "unavailable",
-                    format!("browser verb '{verb}' needs the Lumen desktop app to be running"),
-                ));
-            }
-            let method = format!("browser.{}", top.replace('-', "_"));
-            let value = live(
-                dir,
-                &method,
-                json!({"args": parsed.positionals, "sub": sub}),
-            )?;
-            emit(&value, json_out, || println!("{value}"))
-        }
-    }
-}
-
-fn mcp(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
-    let path = dir.join("mcp.json");
-    let config: Value = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_else(|| json!({}));
-    match sub {
-        "list" => {
-            let servers: Vec<Value> = config["servers"]
-                .as_object()
-                .map(|servers| {
-                    servers
-                        .iter()
-                        .map(|(id, spec)| json!({"id": id, "command": spec["command"], "url": spec["url"]}))
-                        .collect()
-                })
-                .unwrap_or_default();
-            emit(&json!({"servers": servers}), json_out, || {
-                if servers.is_empty() {
-                    println!("no MCP servers configured");
-                }
-                for server in &servers {
-                    println!("{}  {}", server["id"], server["command"]);
-                }
-            })
-        }
-        "env" => {
-            let id = parsed
-                .positionals
-                .first()
-                .map(String::as_str)
-                .ok_or_else(|| invalid_argument("mcp env requires a server id"))?;
-            let server = config["servers"]
-                .get(id)
-                .ok_or_else(|| CliError::coded("not_found", format!("no MCP server '{id}'")))?;
-            let env = server["env"].as_object().cloned().unwrap_or_default();
-            if json_out {
-                println!("{}", json_result(&json!({"id": id, "env": env}))?);
-            } else {
-                for (key, value) in &env {
-                    println!("{key}={}", value.as_str().unwrap_or(""));
-                }
-            }
-            Ok(0)
-        }
-        "connect" | "exec" => {
-            let id = parsed
-                .positionals
-                .first()
-                .map(String::as_str)
-                .ok_or_else(|| invalid_argument(format!("mcp {sub} requires a server id")))?;
-            let server = config["servers"]
-                .get(id)
-                .ok_or_else(|| CliError::coded("not_found", format!("no MCP server '{id}'")))?;
-            let command = server["command"].as_str().ok_or_else(|| {
-                CliError::coded("invalid", format!("MCP server '{id}' has no command"))
-            })?;
-            let args: Vec<String> = server["args"]
-                .as_array()
-                .map(|args| {
-                    args.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            let status = Proc::new(command)
-                .args(&args)
-                .envs(
-                    server["env"]
-                        .as_object()
-                        .map(|env| {
-                            env.iter()
-                                .filter_map(|(key, value)| {
-                                    value.as_str().map(|value| (key.clone(), value.to_owned()))
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default(),
-                )
-                .stdin(std::process::Stdio::inherit())
-                .stdout(std::process::Stdio::inherit())
-                .stderr(std::process::Stdio::inherit())
-                .status()
-                .map_err(|err| CliError::coded("io", err.to_string()))?;
-            Ok(status.code().unwrap_or(1))
-        }
-        "serve" => Err(CliError::coded("invalid", "use the base mcp serve command")),
-        other => Err(invalid_argument(format!(
-            "unknown mcp subcommand '{other}'"
-        ))),
-    }
-}
-
-fn orchestration(
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    let (method, params) = match sub {
-        "run-create" | "start" => (
-            "orchestration.start",
-            json!({"goal": parsed.value("--objective").unwrap_or(""), "repo": parsed.value("--repo")}),
-        ),
-        "run-list" | "task-list" | "worker-list" => ("orchestration.list", json!({})),
-        "run-current" | "run-show" | "dispatch-show" | "worker-show" => (
-            "orchestration.status",
-            json!({"run": parsed.value("--id").or(parsed.value("--run"))}),
-        ),
-        "send" => (
-            "orchestration.send",
-            json!({"to": parsed.value("--to").unwrap_or(""), "body": parsed.positionals.join(" ")}),
-        ),
-        "inbox" | "check" => (
-            "orchestration.inbox",
-            json!({"agent": parsed.value("--terminal").unwrap_or("coordinator")}),
-        ),
-        "task-create" => (
-            "orchestration.add_task",
-            json!({"id": parsed.value("--task-title").unwrap_or("task"), "title": parsed.value("--task-title")}),
-        ),
-        "task-update" => (
-            "orchestration.done",
-            json!({"task": parsed.value("--id"), "status": parsed.value("--status"), "summary": parsed.value("--result")}),
-        ),
-        "gate-resolve" => (
-            "orchestration.gate",
-            json!({"task": parsed.value("--id"), "approved": parsed.value("--resolution").is_some_and(|value| value.contains("approve"))}),
-        ),
-        "reset" => ("orchestration.cancel", json!({})),
-        "config" => ("orchestration.config", json!({})),
-        _ => {
-            let path = format!("orchestration.{sub}");
-            match lumen_platform::ipc::protocol::method(&path) {
-                Some(method) => (method.name, json!({})),
-                None => {
-                    return Err(CliError::coded(
-                        "unavailable",
-                        format!("orchestration {sub} needs the Lumen desktop app"),
-                    ));
-                }
-            }
-        }
+fn mcp_list(dir: &Path, out: Out) -> Result<i32, CliError> {
+    let config: Value = match std::fs::read_to_string(dir.join("mcp.json")) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|err| CliError::coded("invalid", format!("mcp.json: {err}")))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(err) => return Err(CliError::coded("io", format!("mcp.json: {err}"))),
     };
-    let value = live(dir, method, params)?;
-    emit(&value, json_out, || println!("{value}"))
+    let servers: Vec<Value> = config["mcpServers"]
+        .as_object()
+        .map(|servers| {
+            servers
+                .iter()
+                .map(|(id, spec)| json!({"id": id, "command": spec["command"], "url": spec["url"]}))
+                .collect()
+        })
+        .unwrap_or_default();
+    out.emit(&json!({"servers": servers}), || {
+        if servers.is_empty() {
+            println!("no MCP servers configured");
+        }
+        for server in &servers {
+            println!(
+                "{} {}",
+                server["id"].as_str().unwrap_or(""),
+                server["command"]
+                    .as_str()
+                    .or_else(|| server["url"].as_str())
+                    .unwrap_or("")
+            );
+        }
+    })
 }
 
 fn agent(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
@@ -1581,184 +1097,9 @@ fn agent(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result
                 }
             })
         }
-        "launch" | "wait" => Err(CliError::coded(
-            "unavailable",
-            format!("agent {sub} needs the Lumen desktop app"),
-        )),
         other => Err(invalid_argument(format!(
             "unknown agent subcommand '{other}'"
         ))),
-    }
-}
-
-fn serve(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
-    let _ = parsed;
-    match sub {
-        "reset-identity" => {
-            let path = lumen_platform::ipc::endpoint::runtime_dir(dir).join("pairing-identity");
-            let _ = std::fs::remove_file(path);
-            emit(&json!({"reset": true}), json_out, || {
-                println!("pairing identity reset")
-            })
-        }
-        "restore" => emit(&json!({"resumed": true}), json_out, || {
-            println!("automatic terminal restores resumed")
-        }),
-        "service" => {
-            let kind = parsed
-                .positionals
-                .first()
-                .map(String::as_str)
-                .unwrap_or("status");
-            emit(
-                &json!({"service": kind, "installed": false}),
-                json_out,
-                || println!("serve service {kind}: not installed"),
-            )
-        }
-        other => Err(invalid_argument(format!(
-            "unknown serve subcommand '{other}'"
-        ))),
-    }
-}
-
-fn reference(
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    let path = dir.join("references.json");
-    let mut refs: Vec<Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    let url = flag(parsed, "--url").unwrap_or("").to_owned();
-    match sub {
-        "list" | "find" => {
-            let query = flag(parsed, "--query").unwrap_or("");
-            let rows: Vec<Value> = refs
-                .iter()
-                .filter(|row| {
-                    query.is_empty() || row["url"].as_str().is_some_and(|url| url.contains(query))
-                })
-                .cloned()
-                .collect();
-            emit(&json!({"references": rows}), json_out, || {
-                for row in &rows {
-                    println!("{}", row["url"].as_str().unwrap_or(""));
-                }
-            })
-        }
-        "add" => {
-            refs.push(json!({"url": url, "site": flag(parsed, "--reference-site")}));
-            lumen_core::fsutil::write_atomic(
-                &path,
-                serde_json::to_string_pretty(&refs).map_err(|err| CliError::coded("io", err))?,
-            )
-            .map_err(|err| CliError::coded("io", err))?;
-            emit(&json!({"added": url}), json_out, || {
-                println!("attached {url}")
-            })
-        }
-        "remove" => {
-            refs.retain(|row| row["url"].as_str() != Some(url.as_str()));
-            lumen_core::fsutil::write_atomic(
-                &path,
-                serde_json::to_string_pretty(&refs).map_err(|err| CliError::coded("io", err))?,
-            )
-            .map_err(|err| CliError::coded("io", err))?;
-            emit(&json!({"removed": url}), json_out, || {
-                println!("detached {url}")
-            })
-        }
-        other => Err(invalid_argument(format!(
-            "unknown reference subcommand '{other}'"
-        ))),
-    }
-}
-
-fn local_misc(
-    top: &str,
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    match top {
-        "workspace" => emit(
-            &json!({"action": sub, "removed": [], "kept": []}),
-            json_out,
-            || println!("workspace cleanup {sub}: nothing to remove"),
-        ),
-        "clipboard" => {
-            if sub == "write" {
-                let text = needed(parsed, "--text", "clipboard write")?;
-                let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
-                    ("pbcopy", &[])
-                } else {
-                    ("xclip", &["-selection", "clipboard"])
-                };
-                let mut child = Proc::new(program)
-                    .args(args)
-                    .stdin(std::process::Stdio::piped())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
-                if let Some(mut stdin) = child.stdin.take() {
-                    use std::io::Write as _;
-                    stdin
-                        .write_all(text.as_bytes())
-                        .map_err(|err| CliError::coded("io", err.to_string()))?;
-                }
-                let _ = child.wait();
-                emit(&json!({"written": text.len()}), json_out, || {
-                    println!("copied {} characters", text.len())
-                })
-            } else {
-                let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
-                    ("pbpaste", &[])
-                } else {
-                    ("xclip", &["-o", "-selection", "clipboard"])
-                };
-                let output = Proc::new(program)
-                    .args(args)
-                    .output()
-                    .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
-                let text = String::from_utf8_lossy(&output.stdout).into_owned();
-                emit(&json!({"text": text}), json_out, || print!("{text}"))
-            }
-        }
-        "terminal-daemon" => terminal_daemon(sub, parsed, dir, json_out),
-        "webhooks" => {
-            let path = dir.join("webhooks.json");
-            let rows: Vec<Value> = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default();
-            emit(&json!({"webhooks": rows, "action": sub}), json_out, || {
-                for row in &rows {
-                    println!("{}", row["id"].as_str().unwrap_or(""));
-                }
-            })
-        }
-        "account" | "auth" | "profile" | "pair" => {
-            let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-            let _ = state;
-            emit(
-                &json!({"group": top, "action": sub, "value": parsed.value("--agent")}),
-                json_out,
-                || println!("{top} {sub}: local profile"),
-            )
-        }
-        "extension" => emit(&json!({"extensions": [], "action": sub}), json_out, || {
-            println!("no browser extensions installed")
-        }),
-        _ => Err(CliError::coded(
-            "unavailable",
-            format!("{top} {sub} is not available in this build"),
-        )),
     }
 }
 
@@ -1852,39 +1193,6 @@ fn terminal_daemon(
     }
 }
 
-fn integrations(
-    top: &str,
-    sub: &str,
-    parsed: &spec::Parsed,
-    dir: &Path,
-    json_out: bool,
-) -> Result<i32, CliError> {
-    let path = dir.join(format!("{top}-accounts.json"));
-    let accounts: Vec<Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    if matches!(sub, "connection" | "status" | "list" | "client") {
-        return emit(
-            &json!({"provider": top, "accounts": accounts}),
-            json_out,
-            || {
-                if accounts.is_empty() {
-                    println!("{top}: not connected");
-                }
-                for account in &accounts {
-                    println!("{}", account["id"].as_str().unwrap_or(""));
-                }
-            },
-        );
-    }
-    let _ = parsed;
-    Err(CliError::coded(
-        "unavailable",
-        format!("{top} {sub} needs a connected {top} account; connect it in Lumen Settings"),
-    ))
-}
-
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), CliError> {
     std::fs::create_dir_all(dst).map_err(|err| CliError::coded("io", err.to_string()))?;
     for entry in std::fs::read_dir(src).map_err(|err| CliError::coded("io", err.to_string()))? {
@@ -1902,4 +1210,219 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), CliError> {
         }
     }
     Ok(())
+}
+
+fn bots(dir: &Path, out: Out) -> Result<i32, CliError> {
+    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let rows: Vec<Value> = state
+        .bots_list()
+        .iter()
+        .map(|bot| json!({"id": bot.id, "name": bot.name}))
+        .collect();
+    out.emit(&json!({"bots": rows}), || {
+        if rows.is_empty() {
+            println!("no bots");
+        }
+        for row in &rows {
+            println!(
+                "{} {}",
+                row["id"].as_str().unwrap_or(""),
+                row["name"].as_str().unwrap_or("")
+            );
+        }
+    })
+}
+
+fn hosts(
+    sub: &str,
+    parsed: &spec::Parsed,
+    mut state: lumen_state::State,
+    out: Out,
+) -> Result<i32, CliError> {
+    match sub {
+        "list" => {
+            let saved: Vec<Value> = state
+                .remote_hosts()
+                .iter()
+                .map(|host| json!({"name": host.label, "host": host.host, "port": host.port}))
+                .collect();
+            out.emit(&json!({"hosts": saved}), || {
+                if state.remote_hosts().is_empty() {
+                    println!("no saved SSH hosts");
+                }
+                for host in state.remote_hosts() {
+                    println!("ssh:{} {}", host.label, host.ssh_command());
+                }
+            })
+        }
+        "rm" => {
+            let host = needed(parsed, "--host", "host rm")?;
+            let matches: Vec<usize> = state
+                .remote_hosts()
+                .iter()
+                .enumerate()
+                .filter(|(_, saved)| saved.label == host || saved.host == host)
+                .map(|(index, _)| index)
+                .collect();
+            match matches.as_slice() {
+                [index] => {
+                    let before = state.remote_hosts().len();
+                    state.settings_remote_remove(*index);
+                    if state.remote_hosts().len() == before {
+                        return Err(CliError::coded("io", format!("could not remove {host}")));
+                    }
+                    out.emit(&json!({"removed": host}), || println!("removed {host}"))
+                }
+                [] => Err(CliError::coded(
+                    "not_found",
+                    format!("no saved host named {host}"),
+                )),
+                _ => Err(CliError::coded(
+                    "ambiguous",
+                    format!("several saved hosts match {host}; remove it in the app"),
+                )),
+            }
+        }
+        other => Err(invalid_argument(format!(
+            "unknown host subcommand '{other}'"
+        ))),
+    }
+}
+
+fn terminal(sub: &str, parsed: &spec::Parsed, dir: &Path, out: Out) -> Result<i32, CliError> {
+    let number = |name: &str| -> Result<Option<u64>, CliError> {
+        flag(parsed, name)
+            .map(|text| {
+                text.parse()
+                    .map_err(|_| invalid_argument(format!("{name} expects a number")))
+            })
+            .transpose()
+    };
+    let (method, params) = match sub {
+        "list" | "create" | "close" => (sub, json!({})),
+        "read" => (
+            "read",
+            json!({"cursor": number("--cursor")?, "limit": number("--limit")?}),
+        ),
+        "send" => (
+            "send",
+            json!({"text": needed(parsed, "--text", "terminal send")?, "enter": parsed.has("--enter")}),
+        ),
+        "switch" => (
+            "selectTab",
+            json!({"index": number("--index")?.ok_or_else(|| invalid_argument("terminal switch requires --index"))?}),
+        ),
+        "rename" => (
+            "rename",
+            json!({"title": needed(parsed, "--title", "terminal rename")?}),
+        ),
+        other => {
+            return Err(invalid_argument(format!(
+                "unknown terminal subcommand '{other}'"
+            )));
+        }
+    };
+    // Absent options stay absent, so the app applies its own defaults.
+    let params: serde_json::Map<String, Value> = params
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, value)| !value.is_null())
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let value = live(dir, &format!("terminal.{method}"), Value::Object(params))?;
+    out.emit(&value, || println!("{value}"))
+}
+
+fn ports(out: Out) -> Result<i32, CliError> {
+    let cwd = std::env::current_dir().map_err(|err| CliError::coded("io", err.to_string()))?;
+    let rows: Vec<Value> = lumen_workspace::ports::scan(std::slice::from_ref(&cwd))
+        .iter()
+        .map(|found| {
+            json!({
+                "port": found.listener.port, "pid": found.listener.pid,
+                "process": found.listener.process, "address": found.listener.address,
+            })
+        })
+        .collect();
+    out.emit(&json!({"ports": rows}), || {
+        if rows.is_empty() {
+            println!("no listening ports belong to this folder");
+        }
+        for row in &rows {
+            println!(
+                "{} {} (pid {})",
+                row["port"],
+                row["process"].as_str().unwrap_or(""),
+                row["pid"]
+            );
+        }
+    })
+}
+
+fn search(parsed: &spec::Parsed, state: &lumen_state::State, out: Out) -> Result<i32, CliError> {
+    let query = parsed
+        .positionals
+        .first()
+        .ok_or_else(|| invalid_argument("search requires a query"))?
+        .to_lowercase();
+    let rows: Vec<Value> = state
+        .sessions()
+        .iter()
+        .filter(|session| session.title.to_lowercase().contains(&query))
+        .map(|session| json!({"id": session.id, "title": session.title}))
+        .collect();
+    out.emit(&json!({"results": rows}), || {
+        for row in &rows {
+            println!(
+                "{} {}",
+                row["id"].as_str().unwrap_or(""),
+                row["title"].as_str().unwrap_or("")
+            );
+        }
+    })
+}
+
+fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError> {
+    let unavailable = |err: std::io::Error| CliError::coded("unavailable", err.to_string());
+    let macos = cfg!(target_os = "macos");
+    if sub == "write" {
+        let text = needed(parsed, "--text", "clipboard write")?;
+        let (program, args): (&str, &[&str]) = if macos {
+            ("pbcopy", &[])
+        } else {
+            ("xclip", &["-selection", "clipboard"])
+        };
+        let mut child = Proc::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(unavailable)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write as _;
+            stdin.write_all(text.as_bytes()).map_err(unavailable)?;
+        }
+        if !child.wait().map_err(unavailable)?.success() {
+            return Err(CliError::coded("unavailable", format!("{program} failed")));
+        }
+        return out.emit(&json!({"written": text.len()}), || {
+            println!("copied {} characters", text.chars().count());
+        });
+    }
+    let (program, args): (&str, &[&str]) = if macos {
+        ("pbpaste", &[])
+    } else {
+        ("xclip", &["-o", "-selection", "clipboard"])
+    };
+    let output = Proc::new(program)
+        .args(args)
+        .output()
+        .map_err(unavailable)?;
+    if !output.status.success() {
+        return Err(CliError::coded("unavailable", format!("{program} failed")));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    out.emit(&json!({"text": text}), || print!("{text}"))
 }

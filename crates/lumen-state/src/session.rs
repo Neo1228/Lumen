@@ -151,6 +151,29 @@ impl State {
         self.save();
     }
 
+    /// A new session at the top of the list that the desktop does not switch to (a phone
+    /// started it). Returns its index.
+    pub(crate) fn new_background_session(&mut self) -> usize {
+        self.counter = self.counter.saturating_add(1);
+        let badge = (b'A' + ((self.counter % 26) as u8)) as char;
+        let session = Session {
+            id: fresh_session_id(self.counter),
+            parent_id: None,
+            title: NEW_SESSION_TITLE.into(),
+            badge: badge.to_string(),
+            badge_color: (self.counter % 5) as u8,
+            messages: Vec::new(),
+            updated: now_secs(),
+            unread: true,
+        };
+        if !self.sessions.is_empty() {
+            self.active = self.active.saturating_add(1);
+        }
+        self.sessions.insert(0, session);
+        self.sync_open_tabs();
+        0
+    }
+
     pub(super) fn fork_session(&mut self, title: Option<&str>) -> Option<String> {
         self.fork_active(title, None)
     }

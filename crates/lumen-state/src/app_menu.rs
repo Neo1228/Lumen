@@ -80,7 +80,6 @@ pub enum AppMenuAction {
     About,
     CheckUpdates,
     ReportCrash,
-    FeatureTour,
     SetupGuide,
     /// A View > Appearance toggle.
     Appearance(AppearanceToggle),
@@ -300,6 +299,7 @@ impl State {
                 row("New Terminal Tab", keymap("tab.newTerminal")),
                 row("New Window", keymap("window.new")),
                 row("New Workspace…", palette("new_workspace")),
+                row("Open Folder…", keymap("project.openFolder")).sep(),
                 RowSpec::submenu("Open Recent", self.recent_menu_items()).sep(),
                 row("Go to File…", keymap("palette.quickOpen")).sep(),
                 row("Open Settings", keymap("app.settings")),
@@ -365,8 +365,7 @@ impl State {
             ],
             AppMenuId::Help => vec![
                 row("Report Crash…", AppMenuAction::ReportCrash),
-                row("Explore Lumen", AppMenuAction::FeatureTour).sep(),
-                row("Getting Started with Lumen", AppMenuAction::SetupGuide),
+                row("Getting Started with Lumen", AppMenuAction::SetupGuide).sep(),
                 row("Help / Commands", palette("help")).sep(),
                 row("Keyboard Shortcuts", AppMenuAction::Shortcuts),
                 row("Check for Updates", AppMenuAction::CheckUpdates),
@@ -576,10 +575,6 @@ impl State {
                 self.close_app_menu();
                 self.open_latest_crash_report();
             }
-            AppMenuAction::FeatureTour => {
-                self.close_app_menu();
-                self.open_feature_wall();
-            }
             AppMenuAction::SetupGuide => {
                 self.close_app_menu();
                 self.open_setup_guide();
@@ -670,9 +665,7 @@ impl State {
         };
         if candidate.is_file() {
             self.open_file(path);
-            if !self.inspector_open {
-                self.inspector_open = true;
-            }
+            self.reveal_inspector();
         } else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.file_not_found_path",

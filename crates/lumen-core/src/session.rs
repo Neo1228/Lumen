@@ -27,6 +27,12 @@ pub struct ToolNote {
     /// Bounded tool output, replayed to the model on later turns with a truncation note.
     #[serde(default)]
     pub result: String,
+    /// The provider's id of this call, when it has one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// The `id` of the subagent call this call ran under (`""` for the main agent).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
 }
 
 impl ToolNote {

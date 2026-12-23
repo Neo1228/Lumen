@@ -159,6 +159,16 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
             )
             .child(spacer());
     }
+    if !conflict_files.is_empty() {
+        row2 = row2.child(
+            header_action(
+                state,
+                "scm.conflict.ask-agent",
+                &tr("review_loop.conflicts.ask"),
+            )
+            .on_press(|s: &mut State| s.ask_agent_about_conflicts()),
+        );
+    }
     if state.scm_conflict_is_deletion(&view.path) {
         if state.scm_conflict_file_exists(&view.path) {
             row2 = row2.child(
@@ -208,7 +218,7 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
     let w = text_width(label, FS_TINY, true) + 20.0;
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(row())
-        .size(Size::Fixed(w), Size::Fixed(22.0))
+        .size(Size::Fixed(w), Size::Fixed(24.0))
         .border(over(t().input, inspector_surface()), 1.0)
         .fill(if hovered {
             mix_alpha(t().input, 50.0, t().input.a)

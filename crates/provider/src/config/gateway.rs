@@ -10,6 +10,10 @@ pub(crate) const DEFAULT_OPENGATEWAY_BASE: &str = "https://apis.opengateway.ai/v
 pub(crate) const DEFAULT_ANTHROPIC_BASE: &str = "https://api.anthropic.com";
 /// Default Gemini generateContent API base.
 pub(crate) const DEFAULT_GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
+/// Default OpenAI-compatible API base.
+pub(crate) const DEFAULT_OPENAI_BASE: &str = "https://api.openai.com/v1";
+/// Where Ollama listens when nothing says otherwise.
+pub(crate) const DEFAULT_OLLAMA_BASE: &str = "http://127.0.0.1:11434";
 const ANTHROPIC_KEYS_ENV: &str = "ANTHROPIC_API_KEYS";
 const ANTHROPIC_KEY_ENV: &str = "ANTHROPIC_API_KEY";
 const ANTHROPIC_BASE_ENV: &str = "LUMEN_ANTHROPIC_BASE_URL";
@@ -201,6 +205,97 @@ pub(crate) fn keep_secure(bases: Vec<String>, allow_insecure: bool) -> Vec<Strin
     }
 }
 
+/// The OpenAI-compatible base URL, and whether one was configured: `LUMEN_OPENAI_BASE_URL`,
+/// config `openai.base_url`, `OPENAI_BASE_URL`, then OpenAI itself. A plain `http://` URL for a
+/// non-loopback host is ignored unless `LUMEN_ALLOW_INSECURE_HTTP=1`.
+pub(crate) fn openai_base() -> (String, bool) {
+    let var = |name: &str| {
+        env::var(name)
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let allow = lumen_common::url_policy::insecure_allowed();
+    [
+        var("LUMEN_OPENAI_BASE_URL"),
+        provider_config().openai.base_url,
+        var("OPENAI_BASE_URL"),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|base| allow || lumen_common::url_policy::transport_problem(base, "").is_none())
+    .map_or_else(
+        || (DEFAULT_OPENAI_BASE.to_string(), false),
+        |base| {
+            let custom = base != DEFAULT_OPENAI_BASE;
+            (base, custom)
+        },
+    )
+}
+
+/// Keys for OpenAI-compatible chat. A key belongs to the endpoint it was made for: with a custom
+/// base URL in the config file only the file's keys go there, never `OPENAI_API_KEY`.
+pub(crate) fn openai_chat_keys(custom_base: bool) -> Vec<String> {
+    let section = provider_config().openai;
+    let config_keys = resolve_config_keys(&section.api_keys);
+    if custom_base && section.base_url.is_some() {
+        return config_keys;
+    }
+    let env_keys = env_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
+    let dotenv_keys = dotenv_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
+    merge_key_sources(&env_keys, &config_keys, &dotenv_keys)
+}
+
+/// The Ollama server: `OLLAMA_HOST`, config `ollama.base_url`, then this computer.
+pub(crate) fn ollama_base() -> String {
+    env::var("OLLAMA_HOST")
+        .ok()
+        .and_then(|value| normalize_ollama_host(&value))
+        .or_else(|| {
+            provider_config()
+                .ollama
+                .base_url
+                .and_then(|value| normalize_ollama_host(&value))
+        })
+        .unwrap_or_else(|| DEFAULT_OLLAMA_BASE.to_string())
+}
+
+/// `OLLAMA_HOST` as Ollama reads it (`host`, `host:port`, `0.0.0.0` or a URL) as a base URL.
+/// Ollama takes no credential, so a server on the network may be plain `http://`.
+pub(crate) fn normalize_ollama_host(raw: &str) -> Option<String> {
+    let raw = raw.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return None;
+    }
+    let (scheme, rest, explicit_scheme) = match raw.split_once("://") {
+        Some((scheme, rest)) if matches!(scheme, "http" | "https") => (scheme, rest, true),
+        Some(_) => return None,
+        None => ("http", raw, false),
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(at) => rest.split_at(at),
+        None => (rest, ""),
+    };
+    if authority.contains('@') || authority.contains(char::is_whitespace) {
+        return None;
+    }
+    let (mut host, mut port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.contains(']') && port.parse::<u16>().is_ok() => {
+            (host.to_string(), Some(port.to_string()))
+        }
+        _ => (authority.to_string(), None),
+    };
+    // `0.0.0.0` is where a server listens, not an address to call.
+    if host.is_empty() || host == "0.0.0.0" || host == "[::]" {
+        host = "127.0.0.1".to_string();
+    }
+    if port.is_none() && !explicit_scheme {
+        port = Some("11434".to_string());
+    }
+    let port = port.map(|port| format!(":{port}")).unwrap_or_default();
+    Some(format!("{scheme}://{host}{port}{path}"))
+}
+
 /// Keys for a direct API provider, merged in precedence order: env, provider config section,
 /// then `~/.omp/agent/.env`.
 pub(crate) fn direct_api_keys(provider: &str) -> Vec<String> {
@@ -258,6 +353,11 @@ pub(crate) fn direct_api_base(provider: &str) -> String {
         return base.to_string();
     }
     default_base.to_string()
+}
+
+/// The `openai.models` list of the provider config, when it has one.
+pub(crate) fn openai_models() -> Option<Vec<(String, String)>> {
+    provider_config().openai.models
 }
 
 /// Configured model ids and labels for a direct API provider, or the built-in list.

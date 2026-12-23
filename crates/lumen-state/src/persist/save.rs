@@ -408,6 +408,14 @@ impl State {
         let digest = journal::snapshot_digest(&rest_json, refresh.list_fingerprint);
         let needs_journal = !self.store.journal_ready.get() || !self.store.log_path.exists();
         if digest == self.store.saved_digest.get() && !needs_journal {
+            // The phone mirror also carries what is not in the store (approvals, the outcome
+            // of a phone's request).
+            if !self.store.session_only_writer {
+                job.companion = self.encode_companion(parent);
+            }
+            if job.companion.is_some() {
+                self.submit_write(job, asynchronous);
+            }
             return;
         }
         let order: Vec<&str> = self.sessions.iter().map(|s| s.id.as_str()).collect();
@@ -472,6 +480,11 @@ impl State {
         if !self.store.session_only_writer {
             job.companion = self.encode_companion(parent);
         }
+        self.submit_write(job, asynchronous);
+    }
+
+    /// Run one write here, or hand it to the writer thread.
+    fn submit_write(&mut self, job: writer::WriteJob, asynchronous: bool) {
         if asynchronous {
             let writer = self
                 .store
@@ -534,11 +547,19 @@ impl State {
                     "id": item.id,
                     "tool": item.tool,
                     "detail": item.detail,
+                    "session": self
+                        .turn
+                        .slot()
+                        .and_then(|(index, _)| self.sessions.get(index))
+                        .map(|session| session.id.as_str()),
                 })
             })
             .collect::<Vec<_>>();
         let companion = serde_json::json!({
             "workspace": self.cwd.to_string_lossy(),
+            "workspaces": self.phone_workspaces(),
+            "machine": self.pane_prefs().mobile_machine_name.trim(),
+            "results": self.remote_results(),
             "status": if self.busy() { "working" } else { "idle" },
             "detail": self.status.text(),
             "running_session": self
@@ -553,6 +574,7 @@ impl State {
                 "active": index == self.active_index(),
                 "updated": session.updated,
                 "messages": session.messages.len(),
+                "workspace": self.session_home(&session.id),
             })).collect::<Vec<_>>(),
             "approvals": approvals,
         });

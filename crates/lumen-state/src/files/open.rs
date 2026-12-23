@@ -51,7 +51,7 @@ pub(crate) fn read_file_job(
             )],
         ));
     };
-    if !path.starts_with(&root) {
+    if !path.starts_with(&root) && !lumen_editor::editor::in_external_root(&path) {
         return fail(crate::i18n::tr_args(
             "state.msg.blocked_outside_workspace_path",
             &[(
@@ -375,6 +375,8 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_unavailable"));
             return;
         };
+        // Registers the mirror of remote files as openable, also for restored tabs.
+        let _ = self.remote_mirror_base();
         let requested = if Path::new(cleaned).is_absolute() {
             PathBuf::from(cleaned)
         } else {

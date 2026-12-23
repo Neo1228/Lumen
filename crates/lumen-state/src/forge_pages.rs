@@ -5,7 +5,7 @@
 
 mod actions;
 mod check_log;
-mod edit;
+pub(crate) mod edit;
 mod lifecycle;
 mod merge_state;
 mod model;

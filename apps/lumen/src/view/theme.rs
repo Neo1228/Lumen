@@ -428,7 +428,6 @@ pub(super) const RADIUS_3XL: f32 = 24.0;
 pub(super) const ICON_2XS: f32 = 8.0;
 pub(super) const ICON_LG_PLUS: f32 = 18.0;
 pub(super) const ICON_2XL: f32 = 24.0;
-pub(super) const ICON_HERO: f32 = 28.0;
 pub(super) const ICON_3XL: f32 = 32.0;
 pub(super) const FS_HERO: f32 = 24.0;
 pub(super) const FS_3XL: f32 = 26.0;
