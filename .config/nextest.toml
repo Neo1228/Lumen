@@ -23,6 +23,8 @@ subprocess = { max-threads = 4 }
 # The source-control panel tests: each drives dozens of login shells plus git; 45 at once on a loaded
 # machine starve each other past the slow-timeout kill (seen at --test-threads 64). A dozen at a time.
 scm-git = { max-threads = 12 }
+# The scene determinism shards: each renders about fifty scenes on the CPU.
+render-heavy = { max-threads = 4 }
 
 [profile.default]
 # Local run: report everything that failed at the end, keep going.
@@ -101,6 +103,14 @@ test-group = "subprocess"
 [[profile.default.overrides]]
 filter = 'package(lumen-state) & test(/^git::scm::tests::/)'
 test-group = "scm-git"
+threads-required = 2
+# Outlives the tests' own waits (240 s), so a hang reports what it was waiting for.
+slow-timeout = { period = "60s", terminate-after = 6, grace-period = "5s" }
+
+[[profile.default.overrides]]
+filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
+test-group = "render-heavy"
+slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
 
 # --- tracked flaky tests (docs/refactor/07-flaky-tests.md) -------------------------------------------
 # Empty: the last two entries (`capture_times_out_kills_tree_and_keeps_partial_output`,

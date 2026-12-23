@@ -8,8 +8,8 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted, wash};
+use crate::view::theme::{FS_SMALL, ICON_MD, RADIUS_MD};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -62,6 +62,56 @@ pub(in crate::view) fn text_field_sized(
     height: f32,
     font: f32,
 ) -> El {
+    input(
+        state,
+        key_prefix,
+        field,
+        placeholder,
+        width,
+        height,
+        font,
+        false,
+    )
+}
+
+/// A search box: one surface and one focus ring around the magnifier and the text.
+pub(in crate::view) fn search_field(
+    state: &State,
+    key_prefix: &str,
+    field: SettingsField,
+    placeholder: &str,
+    width: f32,
+    height: f32,
+) -> El {
+    input(
+        state,
+        key_prefix,
+        field,
+        placeholder,
+        width,
+        height,
+        FIELD_FS,
+        true,
+    )
+}
+
+/// Width the magnifier and its gap take inside a search box.
+const SEARCH_ICON_W: f32 = 22.0;
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one private body for two field kinds"
+)]
+fn input(
+    state: &State,
+    key_prefix: &str,
+    field: SettingsField,
+    placeholder: &str,
+    width: f32,
+    height: f32,
+    font: f32,
+    search: bool,
+) -> El {
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
     let placeholder = tr(placeholder).to_string();
@@ -82,7 +132,7 @@ pub(in crate::view) fn text_field_sized(
         inner,
         focused,
         &placeholder,
-        (width - 2.0 - 2.0 * FIELD_PAD_X).max(24.0),
+        (width - 2.0 - 2.0 * FIELD_PAD_X - if search { SEARCH_ICON_W } else { 0.0 }).max(24.0),
         look,
         None,
     );
@@ -104,13 +154,61 @@ pub(in crate::view) fn text_field_sized(
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
         .gap(1.0)
-        .on_press(move |s: &mut State| s.settings_focus_field(field))
-        .child(body);
+        .on_press(move |s: &mut State| s.settings_focus_field(field));
+    let el = if search {
+        el.child(
+            row()
+                .size(Size::Fixed(SEARCH_ICON_W - 1.0), Size::Fixed(ICON_MD))
+                .child(El::icon(
+                    crate::icons::svg(crate::icons::AppIcon::Search),
+                    ICON_MD,
+                    dim(),
+                )),
+        )
+    } else {
+        el
+    };
+    let el = el.child(body);
     if focused {
         crate::view::widgets::input_frame(el, width, height, 8.0)
     } else {
         el
     }
+}
+
+/// A `height`-tall button that opens the pane `message` names as `Settings > Pane`, with its
+/// width; `None` when the message names none.
+pub(in crate::view) fn open_pane_button(
+    state: &State,
+    key: &str,
+    message: &str,
+    height: f32,
+) -> Option<(El, f32)> {
+    let pane = crate::state::i18n::referenced_pane(message)?;
+    let label = crate::state::i18n::open_pane_label(pane);
+    let fill = if crate::view::widgets::is_hovered(state, key) {
+        t().accent
+    } else {
+        t().background
+    };
+    let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
+    let width = 16.0 + label_w;
+    let button = crate::view::widgets::press::Pressable::new(key.to_owned(), label.clone())
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .border(control_border(), 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(
+                    El::text(label, FS_SMALL, fg_text())
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                ),
+            move |s: &mut State| s.show_settings_pane(pane),
+        );
+    Some((button, width))
 }
 
 /// A short status word in a list row (`active`, `untrusted`), `width` px wide.

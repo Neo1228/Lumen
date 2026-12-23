@@ -71,6 +71,27 @@ impl State {
         }
     }
 
+    /// Settings row: forget project `id`; a second press within the armed state confirms.
+    pub fn delete_project(&mut self, id: &str) {
+        if self.project_delete_armed.as_deref() != Some(id) {
+            self.project_delete_armed = Some(id.to_owned());
+            return;
+        }
+        self.project_delete_armed = None;
+        self.handle_projects_command(&format!("delete {id}"));
+    }
+
+    #[must_use]
+    pub fn project_delete_armed(&self, id: &str) -> bool {
+        self.project_delete_armed.as_deref() == Some(id)
+    }
+
+    /// Settings row: put the rename command for project `id` in the composer.
+    pub fn begin_project_rename(&mut self, id: &str) {
+        self.close_settings();
+        self.insert_draft(&format!("/projects rename {id} "));
+    }
+
     pub(super) fn handle_projects_command(&mut self, rest: &str) {
         let trimmed = rest.trim();
         if trimmed.is_empty() || trimmed == "list" {
@@ -104,6 +125,18 @@ impl State {
                 lumen_workspace::projects::add_member(&mut self.projects, selector, name, path, "")
                     .and_then(|_| lumen_workspace::projects::save(&self.projects))
                     .map(|_| ())
+            }
+            "rename" | "delete" | "remove-member" => {
+                let parts = split_tokens(args);
+                let selector = parts.first().map(String::as_str).unwrap_or("");
+                let name = parts.get(1).map(String::as_str).unwrap_or("");
+                let store = &mut self.projects;
+                match sub {
+                    "rename" => lumen_workspace::projects::rename(store, selector, name),
+                    "delete" => lumen_workspace::projects::delete(store, selector),
+                    _ => lumen_workspace::projects::remove_member(store, selector, name),
+                }
+                .and_then(|()| lumen_workspace::projects::save(&self.projects))
             }
             "open" | "use" | "active" => {
                 lumen_workspace::projects::set_active(&mut self.projects, Some(args))

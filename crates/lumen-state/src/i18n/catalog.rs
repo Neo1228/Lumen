@@ -6788,7 +6788,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "onboarding.provider.subtitle",
-        source: "Check that your model provider has what it needs before you start.",
+        source: "Choose a CLI you are signed in to, or a provider with an API key.",
     },
     Message {
         id: "onboarding.provider.title",
@@ -9799,10 +9799,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Always",
     },
     Message {
-        id: "settings.android_apk",
-        source: "Android APK",
-    },
-    Message {
         id: "settings.ansi_colours_used_by_terminal_programs",
         source: "ANSI colours used by terminal programs.",
     },
@@ -9821,10 +9817,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.app",
         source: "App",
-    },
-    Message {
-        id: "settings.app_store",
-        source: "App Store",
     },
     Message {
         id: "settings.app_version_build_platform_and_release_channel",
@@ -10827,10 +10819,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Claude Code, GSD and other locations",
     },
     Message {
-        id: "settings.generate_a_qr_code_then_scan_it_with_lumen_mobile_the",
-        source: "Generate a QR code, then scan it with Lumen Mobile. The phone must be on this Wi-Fi or reachable over Tailscale.",
-    },
-    Message {
         id: "settings.generate_qr_code",
         source: "Generate QR code",
     },
@@ -10949,10 +10937,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.inspector",
         source: "Inspector",
-    },
-    Message {
-        id: "settings.install_lumen_mobile_from_the_app_store_or_google_play",
-        source: "Install Lumen Mobile from the App Store or Google Play",
     },
     Message {
         id: "settings.its_run_history_is_deleted_too",
@@ -11105,18 +11089,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.lumen_is_up_to_date_newest_release_latest",
         source: "Lumen is up to date · newest release {latest}",
-    },
-    Message {
-        id: "settings.lumen_mobile_apk_is_not_published_yet",
-        source: "Lumen Mobile APK is not published yet",
-    },
-    Message {
-        id: "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
-        source: "Lumen Mobile is in beta. Pair it with this computer to read sessions and answer approvals.",
-    },
-    Message {
-        id: "settings.lumen_mobile_is_not_on_the_app_store_yet",
-        source: "Lumen Mobile is not on the App Store yet",
     },
     Message {
         id: "settings.lumen_sends_no_telemetry_analytics_or_crash_reports",
@@ -11500,7 +11472,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.notify_os_banners_note",
-        source: "Banners are sent through osascript. macOS may ask you to allow notifications the first time; review them in System Settings › Notifications.",
+        source: "Banners are posted by Lumen Notifier, so clicking one returns to Lumen. macOS may ask you to allow them the first time; review them in System Settings › Notifications.",
     },
     Message {
         id: "settings.npm_ci",
@@ -13804,7 +13776,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "shell.popovers.ssh_detail",
-        source: "{user}@{host}:{port} · {status}",
+        source: "{target} · {status}",
     },
     Message {
         id: "shell.popovers.stop_port",

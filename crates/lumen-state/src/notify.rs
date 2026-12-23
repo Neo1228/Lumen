@@ -13,6 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lumen_core::timeutil::now_secs;
+#[cfg(target_os = "macos")]
+use lumen_platform::notifier;
 use lumen_provider::ApprovalDecision;
 
 use crate::State;
@@ -298,6 +300,13 @@ pub(crate) struct NotifyState {
     /// Tests pin the wall-clock minutes since midnight here.
     minutes_override: Option<u16>,
     last_delivery: Option<LastDelivery>,
+    #[cfg(target_os = "macos")]
+    /// A banner was posted through the macOS applet, so a click may arrive.
+    click_watch: bool,
+    /// Badge count set over IPC, shown instead of the unread count.
+    badge_override: Option<usize>,
+    /// Last count sent to the Linux launcher badge.
+    badge_sent: usize,
     /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
     recent_announcements: Vec<(String, u64)>,
     /// Performance notice schedule and what was already shown this run.
@@ -316,6 +325,10 @@ impl NotifyState {
             offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
+            #[cfg(target_os = "macos")]
+            click_watch: false,
+            badge_override: None,
+            badge_sent: 0,
             recent_announcements: Vec::new(),
             perf: crate::perf_notices::PerfNotices::default(),
         }
@@ -478,7 +491,7 @@ impl State {
 
     /// Spawn the host banner on a worker thread so a slow notifier never blocks a frame.
     pub(super) fn spawn_desktop_worker(
-        &self,
+        &mut self,
         title: String,
         body: String,
         sound: Option<NotifySound>,
@@ -496,7 +509,22 @@ impl State {
             )
         });
         let volume = self.settings_ui.prefs.notification_volume;
+        // Every caller raises its toast first, so the newest card names what a click opens.
+        #[cfg(target_os = "macos")]
+        let click = {
+            self.notify.click_watch = true;
+            let target = self.notify.toasts.first();
+            (
+                self.data_dir.clone(),
+                target.map_or_else(String::new, |toast| toast.session_id.clone()),
+            )
+        };
         std::thread::spawn(crate::i18n::inherit(move || {
+            #[cfg(target_os = "macos")]
+            if !notifier::deliver(&click.0, &click.1, &title, &body) {
+                let _ = deliver_desktop(&title, &body, None);
+            }
+            #[cfg(not(target_os = "macos"))]
             let _ = deliver_desktop(&title, &body, None);
             if let Some(path) = sound_file {
                 crate::os::play_sound_blocking(&path, volume);
@@ -546,11 +574,74 @@ impl State {
             }
         }
         self.record_delivery(kind, decision);
+        self.push_to_phones(kind, decision, title, body);
         if decision.desktop {
             let sound = self.delivery_sound_choice(kind, decision);
             self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
         }
         decision
+    }
+
+    /// Send the same notice to paired phones that turned notifications on. It follows the
+    /// desktop switches, except that an approval also reaches the phone while Lumen is in front.
+    fn push_to_phones(&self, kind: &str, decision: DeliveryDecision, title: &str, body: &str) {
+        let wanted = match decision.blocked {
+            None | Some(DeliveryBlock::Unsupported) => true,
+            Some(DeliveryBlock::WindowFocused) => kind == "approval",
+            Some(_) => false,
+        };
+        if !wanted || !host_delivery_allowed() {
+            return;
+        }
+        let data_dir = self.data_dir.clone();
+        let (title, body) = (title.to_owned(), body.to_owned());
+        std::thread::spawn(move || {
+            if let Err(err) = lumen_companion::pwa::push_notify(&data_dir, &title, &body) {
+                eprintln!("lumen: {err}");
+            }
+        });
+    }
+
+    /// Open what a clicked macOS banner named and bring this window forward.
+    fn take_notification_click(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.notify.click_watch {
+            let path = notifier::click_file(&self.data_dir);
+            if let Ok(target) = std::fs::read_to_string(&path) {
+                let _ = std::fs::remove_file(path);
+                if !self.open_notice_target(target.trim()) {
+                    self.open_inbox();
+                }
+                self.request_window_command(lumen_input::WindowCommand::Raise);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The count for the Dock icon: unread workspaces while the setting is on, or what was
+    /// last set over IPC. Zero clears the badge.
+    pub fn dock_badge_count(&self) -> usize {
+        if let Some(count) = self.notify.badge_override {
+            return count;
+        }
+        let shown = self.settings_ui.prefs.dock_unread;
+        if shown {
+            self.unread_workspace_count()
+        } else {
+            0
+        }
+    }
+
+    /// Keep the Linux launcher badge in step; macOS reads [`Self::dock_badge_count`] itself.
+    fn sync_launcher_badge(&mut self) {
+        let count = self.dock_badge_count();
+        if count != self.notify.badge_sent && host_delivery_allowed() {
+            self.notify.badge_sent = count;
+            if cfg!(all(unix, not(target_os = "macos"))) {
+                std::thread::spawn(move || os::set_badge(count));
+            }
+        }
     }
 
     /// Capabilities and live state of notifications for the settings status card.
@@ -598,7 +689,8 @@ impl State {
 
     /// Ask the OS to set the dock/taskbar badge to `count`; returns false where unsupported.
     pub fn set_badge_count(&mut self, count: usize) -> bool {
-        os::set_badge(count)
+        self.notify.badge_override = Some(count);
+        cfg!(target_os = "macos") || os::set_badge(count)
     }
 
     // ---- In-app toasts ----
@@ -714,9 +806,11 @@ impl State {
 
     /// Drop expired info cards. True when a card disappeared.
     pub(crate) fn tick_toasts(&mut self) -> bool {
+        self.sync_launcher_badge();
+        let clicked = self.take_notification_click();
         let now = self.store.clock.now();
         let hovered = self.hovered_toast();
-        let mut changed = false;
+        let mut changed = clicked;
         for toast in &mut self.notify.toasts {
             if hovered == Some(toast.id) {
                 // Pause the countdown while the card or one of its actions is under the pointer.

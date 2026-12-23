@@ -577,6 +577,52 @@ pub fn fetch_base(root: &Path, base: &str) -> Result<String, WorkspaceError> {
     }
 }
 
+/// Fetch `base` and fast-forward the local branch of the same name. A branch with local-only
+/// commits, or checked out with uncommitted changes, is left alone.
+///
+/// # Errors
+///
+/// Returns git's reason when the fetch or the fast-forward fails.
+pub fn update_local_base(root: &Path, base: &str) -> Result<(), WorkspaceError> {
+    let base = if base.trim().is_empty() {
+        default_base(root)
+    } else {
+        base.trim().to_owned()
+    };
+    let fetched = fetch_base(root, &base)?;
+    // `origin/main` updates `main`; a plain `main` is already the local name.
+    let local = match fetched.split_once('/') {
+        Some((remote, branch)) if base.starts_with(&format!("{remote}/")) => branch.to_owned(),
+        _ => base,
+    };
+    let reference = format!("refs/heads/{local}");
+    let Ok(old) = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]) else {
+        return Ok(());
+    };
+    let old = old.trim();
+    if git_ok(root, &["merge-base", "--is-ancestor", old, &fetched]).is_err() {
+        return Ok(());
+    }
+    let checkout = list(root)?
+        .into_iter()
+        .find(|entry| entry.branch.as_deref() == Some(local.as_str()));
+    match checkout {
+        Some(entry) => {
+            if git_ok(&entry.path, &["status", "--porcelain"])?
+                .trim()
+                .is_empty()
+            {
+                git_ok(&entry.path, &["merge", "--ff-only", "--quiet", &fetched])?;
+            }
+        }
+        None => {
+            let new = git_ok(root, &["rev-parse", "--verify", &fetched])?;
+            git_ok(root, &["update-ref", &reference, new.trim(), old])?;
+        }
+    }
+    Ok(())
+}
+
 /// Apply a cone-mode sparse checkout to the worktree at `dest`.
 fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
     if sparse.is_empty() {
@@ -860,6 +906,31 @@ mod tests {
         assert!(fs::write(dir.join(name), body).is_ok());
         run_git(dir, &["add", "."]);
         run_git(dir, &["commit", "-q", "-m", message]);
+    }
+
+    #[test]
+    fn update_local_base_fast_forwards_only_a_clean_branch() {
+        let dir = crate::test_dir::TestDir::new("scan-update-base");
+        let origin = dir.join("origin");
+        init_repo(&origin);
+        let root = dir.join("clone");
+        run_git(
+            &dir.join("."),
+            &[
+                "clone",
+                "-q",
+                &origin.to_string_lossy(),
+                &root.to_string_lossy(),
+            ],
+        );
+        commit_file(&origin, "a.txt", "a\n", "add a");
+        assert!(update_local_base(&root, "main").is_ok());
+        assert!(root.join("a.txt").exists());
+
+        commit_file(&origin, "b.txt", "b\n", "add b");
+        assert!(fs::write(root.join("a.txt"), "edited\n").is_ok());
+        assert!(update_local_base(&root, "main").is_ok());
+        assert!(!root.join("b.txt").exists());
     }
 
     #[test]

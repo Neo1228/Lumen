@@ -585,8 +585,6 @@ pub struct Prefs {
     pub dictation_whisper_model: String,
     /// Stop recording after a pause once speech was heard (energy VAD).
     pub dictation_silence_stop: bool,
-    /// Whether the product tour has been completed or skipped.
-    pub tour_seen: bool,
     /// Which tab the tab-cycling shortcuts move to.
     pub tab_order: super::TabOrder,
     /// Single-clicking a file opens it in a reusable preview tab (italic title).
@@ -623,13 +621,7 @@ pub struct Prefs {
     pub confirm_close_pinned: bool,
     /// Ask before removing an automation.
     pub confirm_delete_automation: bool,
-    /// Ask before deleting a chat or artifact, or force-pushing a branch.
-    pub confirm_delete_chat: bool,
-    pub confirm_delete_artifact: bool,
     pub confirm_force_push: bool,
-    /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
-    /// telemetry endpoint, so nothing is sent either way.
-    pub telemetry_opted_in: bool,
     /// Managed agent status hooks installed in each CLI config (opt-in, after consent).
     pub agent_status_hooks: bool,
     /// The user accepted the agent status hooks consent dialog.
@@ -689,7 +681,6 @@ impl Default for Prefs {
             dictation_model: String::new(),
             dictation_whisper_model: String::new(),
             dictation_silence_stop: false,
-            tour_seen: false,
             tab_order: super::TabOrder::MostRecent,
             preview_tabs: true,
             open_files_in_side_panel: false,
@@ -708,10 +699,7 @@ impl Default for Prefs {
             confirm_close_running: true,
             confirm_close_pinned: true,
             confirm_delete_automation: true,
-            confirm_delete_chat: true,
-            confirm_delete_artifact: true,
             confirm_force_push: true,
-            telemetry_opted_in: false,
             agent_status_hooks: false,
             agent_status_hooks_consented: false,
         }
@@ -1261,7 +1249,6 @@ impl State {
 
     /// SetPanesC43: record the telemetry opt-in choice (off by default; nothing is sent).
     pub fn set_telemetry_opt_in(&mut self, on: bool) {
-        self.settings_ui.prefs.telemetry_opted_in = on;
         self.save_prefs();
         self.set_telemetry_choice(on);
         self.status = StatusMessage::info(crate::i18n::tr(if on {
@@ -1529,6 +1516,9 @@ impl State {
             return;
         }
         self.settings_ui.prefs.terminal_shell = shell.to_owned();
+        if !shell.is_empty() {
+            self.set_terminal_shell_mode(true);
+        }
         self.save_prefs();
         self.status = StatusMessage::info(if shell.is_empty() {
             crate::i18n::text(self.lang(), "state.prefs.shell_default")
@@ -1549,7 +1539,11 @@ impl State {
         cols: u16,
     ) -> Result<TerminalSession, String> {
         let config = self.settings_ui.prefs.terminal_config();
-        let custom = self.settings_ui.prefs.terminal_shell.trim();
+        let custom = if self.pane_prefs().terminal_shell_mode == "custom" {
+            self.settings_ui.prefs.terminal_shell.trim()
+        } else {
+            ""
+        };
         let pane_key = self.terminal_pane_key();
         let mut hook_env = self.agent_status.hook_env(&pane_key);
         let plugin_shell = self

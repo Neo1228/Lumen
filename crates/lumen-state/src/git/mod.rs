@@ -18,7 +18,7 @@ pub use conflict::{
     ConflictView,
 };
 pub use diff::{
-    CompareText, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView,
+    CompareText, DRAFT_H, DiffFile, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView,
     DraftAnchor, FOLD_H, HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
 };
 pub use notes::{NoteSide, ReviewNote, ReviewNotes};
@@ -39,7 +39,7 @@ pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_include
 /// Bound for git and worktree helper commands run in the workspace.
 pub(crate) const WORKSPACE_SHELL_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(super) fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".to_owned();
     }

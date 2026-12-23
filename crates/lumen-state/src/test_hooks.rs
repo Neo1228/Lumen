@@ -5,6 +5,7 @@
 //! the automation/project stores, the pointer handlers, a real PTY) so a view golden recorded
 //! through a hook keeps meaning something after `State` internals move.
 
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use lumen_core::tabs::{TabKind, TabModel};
@@ -61,6 +62,16 @@ impl State {
             viewer: &mut self.viewer,
             expanded_details: &mut self.expanded_details,
         }
+    }
+
+    /// Behave like a machine with no CLI, key or local server, whatever this one has.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn forget_connections(&mut self) {
+        let mut registry = lumen_provider::ProviderRegistry::discover();
+        registry.retain_models(|_| false);
+        self.providers = std::sync::Arc::new(registry);
+        self.provider.clear();
+        self.model.clear();
     }
 
     /// Run the named `lumen --scene` builder (`"approval"`, `"worker"`, `"jump"`, ...).

@@ -7,13 +7,16 @@ const LOWER: &[&str] = &[
     "lumen-agent-history",
     "lumen-agents",
     "lumen-bots",
+    "lumen-companion",
     "lumen-computer",
     "lumen-editor",
     "lumen-integrations",
+    "lumen-orchestration",
     "lumen-platform",
     "lumen-share",
     "lumen-terminal",
     "lumen-workspace",
+    "provider",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -85,6 +88,20 @@ fn causes_are_translated_in_every_sink() {
     crate::i18n::set_current(before);
     assert_eq!(status.text(), korean);
     assert!(argument.contains(&korean), "{argument}");
+}
+
+#[test]
+fn provider_companion_and_orchestration_causes_are_translated() {
+    for raw in [
+        "API error: HTTP 400: claude reported an error",
+        "bind 127.0.0.1:8787: Address already in use (os error 48)",
+        "cannot start agent 'codex': No such file or directory (os error 2)",
+        "dependency failed",
+    ] {
+        let korean = localize_in(Language::Ko, raw);
+        assert_ne!(korean, raw);
+        assert!(!korean.contains("error:"), "{korean}");
+    }
 }
 
 /// A field or load state that shows an error must take it through [`localize`].

@@ -212,7 +212,16 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         ));
     };
     if prefs.enabled.is_empty() {
-        push(&mut lines, tr("stats.agent_no_sources"), muted());
+        let message = tr("stats.agent_no_sources");
+        push(&mut lines, message.clone(), muted());
+        if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
+            state,
+            "stats.agent.open_pane",
+            &message,
+            24.0,
+        ) {
+            lines.push(open);
+        }
     } else {
         push(
             &mut lines,

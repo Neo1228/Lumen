@@ -1040,18 +1040,21 @@ fn workspace_card(
         .rest(if dragging {
             fg_u8(ALPHA_HOVER)
         } else {
-            card_fill(row_view.active, hovered)
+            card_fill(
+                row_view.active || state.workspace_selected(&row_view.path),
+                hovered,
+            )
         })
         .build(
             row()
                 .role("listitem")
-                .selected(row_view.active)
+                .selected(row_view.active || state.workspace_selected(&row_view.path))
                 .size(Size::Grow(1.0), Size::Fixed(card_h))
                 .radius(RADIUS_LG)
                 .padding(edges(11.0, pad_y, 9.0, pad_y))
                 .align(Align::Center)
                 .child(body),
-            move |s: &mut State| s.open_workspace_row(&path),
+            move |s: &mut State| s.press_workspace_row(&path),
         );
     let mut card = row()
         .key(format!("ws.card.{index}"))

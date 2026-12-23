@@ -223,14 +223,15 @@ impl Renderer {
             let line_height = (font_size * lumen_ui::TEXT_LINE_HEIGHT_RATIO)
                 .ceil()
                 .max(font_size);
+            let family = text.family.as_deref().or_else(|| {
+                (!text.mono)
+                    .then(crate::fonts::ui_family_override)
+                    .flatten()
+            });
             let buffer = {
                 let mut fonts = font_system();
                 let attrs = Attrs::new()
-                    .family(crate::fonts::family_for(
-                        &fonts,
-                        text.mono,
-                        text.family.as_deref(),
-                    ))
+                    .family(crate::fonts::family_for(&fonts, text.mono, family))
                     .weight(Weight(text.weight.value()))
                     .font_features(if text.no_ligatures {
                         crate::text::plain_features()

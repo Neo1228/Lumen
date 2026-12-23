@@ -112,6 +112,39 @@ pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
     Ok(Response::json_ok())
 }
 
+/// `GET /api/push/key`: the key the browser subscribes with.
+pub(crate) fn push_key(inner: &Inner) -> ApiResult {
+    let key = super::push::public_key(&inner.config.data_dir).map_err(HttpError::internal)?;
+    Ok(Response::json(200, &serde_json::json!({ "key": key })))
+}
+
+/// `POST /api/push/subscribe` with the browser's `PushSubscription.toJSON()`.
+pub(crate) fn push_subscribe(inner: &Inner, req: &Request, device: &str) -> ApiResult {
+    let value = json_body(req)?;
+    let keys = value
+        .get("keys")
+        .ok_or(HttpError::bad_request("missing keys"))?;
+    let field = |from: &serde_json::Value, key: &str| {
+        str_field(from, key)
+            .map(str::to_owned)
+            .ok_or(HttpError::bad_request("incomplete subscription"))
+    };
+    let subscription = super::push::Subscription {
+        device: device.to_owned(),
+        endpoint: field(&value, "endpoint")?,
+        p256dh: field(keys, "p256dh")?,
+        auth: field(keys, "auth")?,
+    };
+    super::push::subscribe(&inner.config.data_dir, subscription)
+        .map_err(|_invalid| HttpError::bad_request("subscription refused"))?;
+    Ok(Response::json_ok())
+}
+
+pub(crate) fn push_unsubscribe(inner: &Inner, device: &str) -> ApiResult {
+    super::push::unsubscribe(&inner.config.data_dir, device).map_err(HttpError::internal)?;
+    Ok(Response::json_ok())
+}
+
 /// `POST /api/stop` with `{"session": ..}`: the phone's Escape for a running reply.
 pub(crate) fn stop(inner: &Inner, req: &Request) -> ApiResult {
     let value = json_body(req)?;

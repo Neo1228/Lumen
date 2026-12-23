@@ -11,8 +11,6 @@ use crate::status::StatusMessage;
 pub const MAX_REMOTE_HOSTS: usize = 32;
 /// Port `lumen remote` listens on unless `--bind` says otherwise.
 pub const DEFAULT_REMOTE_PORT: u16 = 2222;
-/// The account every `lumen remote` server accepts.
-pub const REMOTE_USER: &str = "lumen";
 
 /// One switchable feature. Each flag reads and writes a real preference, so the registry is the
 /// single place that lists what can be turned off.
@@ -28,49 +26,25 @@ pub enum FeatureFlag {
     Tour,
     /// Floating animated pet in the bottom-right corner.
     Pet,
-    /// Agent dashboard board and separate window.
-    AgentDashboard,
     /// Stop idle background agent terminals after a delay.
     Hibernate,
-    /// Shared Codex server process for matching chats.
-    SharedCodexServers,
-    /// Bun AOT runtime download.
-    BunAotRuntime,
     /// Icon rail on the left edge.
     AppRail,
     /// Unified activity inbox.
     ActivityCenter,
-    /// New worktree card layout.
-    NewWorktreeCardStyle,
-    /// Worktree card v2.
-    WorktreeCardV2,
-    /// Ephemeral virtual machines.
-    EphemeralVms,
-    /// Orchestration panel in the app rail.
-    OrchestrationPanel,
-    /// Mobile companion entry point.
-    Mobile,
 }
 
 impl FeatureFlag {
     /// Every flag in the order the Experimental pane lists them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 8] = [
         Self::NativeMenu,
         Self::Translucency,
         Self::MultiWindow,
         Self::Tour,
         Self::Pet,
-        Self::AgentDashboard,
         Self::Hibernate,
-        Self::SharedCodexServers,
-        Self::BunAotRuntime,
         Self::AppRail,
         Self::ActivityCenter,
-        Self::NewWorktreeCardStyle,
-        Self::WorktreeCardV2,
-        Self::EphemeralVms,
-        Self::OrchestrationPanel,
-        Self::Mobile,
     ];
 
     /// Stable id: the row anchor and the key stored in `workflow.json`.
@@ -82,17 +56,9 @@ impl FeatureFlag {
             Self::MultiWindow => "multi-window",
             Self::Tour => "tour",
             Self::Pet => "pet",
-            Self::AgentDashboard => "agent-dashboard",
             Self::Hibernate => "hibernate",
-            Self::SharedCodexServers => "shared-codex-servers",
-            Self::BunAotRuntime => "bun-aot-runtime",
             Self::AppRail => "app-rail",
             Self::ActivityCenter => "activity-center",
-            Self::NewWorktreeCardStyle => "new-worktree-card-style",
-            Self::WorktreeCardV2 => "worktree-card-v2",
-            Self::EphemeralVms => "ephemeral-vms",
-            Self::OrchestrationPanel => "orchestration-panel",
-            Self::Mobile => "mobile",
         }
     }
 
@@ -104,17 +70,9 @@ impl FeatureFlag {
             Self::MultiWindow => "Multiple windows",
             Self::Tour => "Product tour",
             Self::Pet => "Pet",
-            Self::AgentDashboard => "Agent dashboard",
             Self::Hibernate => "Put idle agents to sleep",
-            Self::SharedCodexServers => "Shared Codex servers",
-            Self::BunAotRuntime => "Bun AOT runtime",
             Self::AppRail => "App rail",
             Self::ActivityCenter => "Activity Center",
-            Self::NewWorktreeCardStyle => "New worktree card style",
-            Self::WorktreeCardV2 => "Worktree card v2",
-            Self::EphemeralVms => "Ephemeral VMs",
-            Self::OrchestrationPanel => "Orchestration panel",
-            Self::Mobile => "Mobile",
         }
     }
 
@@ -130,15 +88,8 @@ impl FeatureFlag {
             }
             Self::Tour => "Offer the guided tour from General and the command palette.",
             Self::Pet => "Floating animated pet in the bottom-right corner.",
-            Self::AgentDashboard => {
-                "Track agents across worktrees on a board or in a separate window."
-            }
             Self::Hibernate => {
                 "Stop idle background agent terminals after a delay. Reopen to resume supported sessions."
-            }
-            Self::SharedCodexServers => "Run Codex chats with matching settings in one process.",
-            Self::BunAotRuntime => {
-                "Download a native runtime for faster startup and lower memory use."
             }
             Self::AppRail => {
                 "Icon bar on the left edge for switching between workspaces and other pages."
@@ -146,11 +97,6 @@ impl FeatureFlag {
             Self::ActivityCenter => {
                 "Unified inbox on the app rail for agents and bots that need your attention."
             }
-            Self::NewWorktreeCardStyle => "Use the new worktree card layout.",
-            Self::WorktreeCardV2 => "Use the second worktree card layout.",
-            Self::EphemeralVms => "Run untrusted work in short-lived virtual machines.",
-            Self::OrchestrationPanel => "Show the orchestration dashboard in the app.",
-            Self::Mobile => "Control terminals and agents from your phone.",
         }
     }
 
@@ -159,12 +105,7 @@ impl FeatureFlag {
     pub const fn default_enabled(self) -> bool {
         matches!(
             self,
-            Self::MultiWindow
-                | Self::Tour
-                | Self::AppRail
-                | Self::ActivityCenter
-                | Self::NewWorktreeCardStyle
-                | Self::WorktreeCardV2
+            Self::MultiWindow | Self::Tour | Self::AppRail | Self::ActivityCenter
         )
     }
 
@@ -182,17 +123,9 @@ impl FeatureFlag {
             Self::MultiWindow
             | Self::Tour
             | Self::Pet
-            | Self::AgentDashboard
             | Self::Hibernate
-            | Self::SharedCodexServers
-            | Self::BunAotRuntime
             | Self::AppRail
-            | Self::ActivityCenter
-            | Self::NewWorktreeCardStyle
-            | Self::WorktreeCardV2
-            | Self::EphemeralVms
-            | Self::OrchestrationPanel
-            | Self::Mobile => true,
+            | Self::ActivityCenter => true,
         }
     }
 
@@ -203,20 +136,71 @@ impl FeatureFlag {
     }
 }
 
-/// One saved SSH host: a `lumen remote` server this machine connects to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One saved SSH host. Whatever is left unset is decided by `ssh` and the user's `ssh_config`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteHost {
     pub label: String,
+    /// Host name, address or `ssh_config` alias, optionally as `user@host`.
     pub host: String,
-    pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Private key passed with `-i`; empty leaves the choice to `ssh`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub identity_file: String,
+    /// Jump host list passed with `-J`; empty leaves the choice to `ssh`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub jump_host: String,
 }
 
 impl RemoteHost {
-    /// The command that opens a session on this host.
+    /// The `ssh` options the saved fields ask for.
+    #[must_use]
+    pub(crate) fn ssh_options(&self) -> Vec<String> {
+        let mut options = Vec::new();
+        if let Some(port) = self.port {
+            options.extend(["-p".to_owned(), port.to_string()]);
+        }
+        if !self.identity_file.is_empty() {
+            options.extend(["-i".to_owned(), self.identity_file.clone()]);
+        }
+        if !self.jump_host.is_empty() {
+            options.extend(["-J".to_owned(), self.jump_host.clone()]);
+        }
+        options
+    }
+
+    /// The command that opens a session on this host, as typed in a shell.
     #[must_use]
     pub fn ssh_command(&self) -> String {
-        format!("ssh -p {} {}", self.port, ssh_target(&self.host))
+        let mut words = vec!["ssh".to_owned()];
+        words.extend(self.ssh_options().into_iter().map(shell_word));
+        words.push(self.host.clone());
+        words.join(" ")
     }
+}
+
+/// `word` quoted when a shell would split or expand it; a leading `~/` still expands.
+fn shell_word(word: String) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./~@:,[]".contains(c);
+    if word.chars().all(plain) {
+        return word;
+    }
+    match word.strip_prefix("~/") {
+        Some(rest) => format!("~/{}", crate::remote_hosts::shell_quote(rest)),
+        None => crate::remote_hosts::shell_quote(&word),
+    }
+}
+
+/// An identity file path: empty, or one line that `ssh` cannot read as an option.
+#[must_use]
+pub(crate) fn valid_identity_file(path: &str) -> bool {
+    path.len() <= 1024 && !path.starts_with('-') && !path.chars().any(char::is_control)
+}
+
+/// A jump host: empty, or a comma separated list of `[user@]host[:port]`.
+#[must_use]
+pub(crate) fn valid_jump_host(list: &str) -> bool {
+    list.is_empty() || list.split(',').all(valid_host)
 }
 
 /// A host name or address, optionally with the login to use (`user@host`): letters, digits, `.`,
@@ -257,16 +241,10 @@ pub(crate) fn host_address(host: &str) -> &str {
     split_login(host).1
 }
 
-/// The account ssh logs in as: the one typed with the host, else [`REMOTE_USER`].
+/// The account typed with the host; `None` leaves it to `ssh` and `ssh_config`.
 #[must_use]
-pub(crate) fn host_login(host: &str) -> &str {
-    split_login(host).0.unwrap_or(REMOTE_USER)
-}
-
-/// The `user@host` argument ssh takes for a saved host.
-#[must_use]
-pub(crate) fn ssh_target(host: &str) -> String {
-    format!("{}@{}", host_login(host), host_address(host))
+pub(crate) fn host_login(host: &str) -> Option<&str> {
+    split_login(host).0
 }
 
 impl State {
@@ -285,16 +263,7 @@ impl State {
                 .get(flag.id())
                 .copied()
                 .unwrap_or_else(|| flag.default_enabled()),
-            FeatureFlag::AgentDashboard
-            | FeatureFlag::SharedCodexServers
-            | FeatureFlag::BunAotRuntime
-            | FeatureFlag::AppRail
-            | FeatureFlag::ActivityCenter
-            | FeatureFlag::NewWorktreeCardStyle
-            | FeatureFlag::WorktreeCardV2
-            | FeatureFlag::EphemeralVms
-            | FeatureFlag::OrchestrationPanel
-            | FeatureFlag::Mobile => self
+            FeatureFlag::AppRail | FeatureFlag::ActivityCenter => self
                 .settings_ui
                 .workflow
                 .flags
@@ -320,16 +289,8 @@ impl State {
             FeatureFlag::Hibernate => self.set_hibernate_agents(on),
             FeatureFlag::MultiWindow
             | FeatureFlag::Tour
-            | FeatureFlag::AgentDashboard
-            | FeatureFlag::SharedCodexServers
-            | FeatureFlag::BunAotRuntime
             | FeatureFlag::AppRail
-            | FeatureFlag::ActivityCenter
-            | FeatureFlag::NewWorktreeCardStyle
-            | FeatureFlag::WorktreeCardV2
-            | FeatureFlag::EphemeralVms
-            | FeatureFlag::OrchestrationPanel
-            | FeatureFlag::Mobile => {
+            | FeatureFlag::ActivityCenter => {
                 self.settings_ui
                     .workflow
                     .flags
@@ -362,46 +323,28 @@ impl State {
         &self.settings_ui.workflow.remote_hosts
     }
 
-    /// Add the host typed in the form.
+    /// Add the host typed in the form, or save the host being edited.
     pub fn settings_remote_add(&mut self) {
-        let label = self
-            .settings_ui
-            .text(SettingsField::RemoteLabel)
-            .trim()
-            .to_owned();
-        let host = self
-            .settings_ui
-            .text(SettingsField::RemoteHost)
-            .trim()
-            .to_owned();
-        let port_text = self
-            .settings_ui
-            .text(SettingsField::RemotePort)
-            .trim()
-            .to_owned();
-        if !valid_host(&host) {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.enter_a_host_name_or_address"));
-            return;
-        }
-        let port = if port_text.is_empty() {
-            DEFAULT_REMOTE_PORT
-        } else if let Ok(port) = port_text.parse::<u16>()
-            && port != 0
-        {
-            port
+        let field = |f| self.settings_ui.text(f).trim().to_owned();
+        let label = field(SettingsField::RemoteLabel);
+        let host = field(SettingsField::RemoteHost);
+        let port_text = field(SettingsField::RemotePort);
+        let identity_file = field(SettingsField::RemoteIdentity);
+        let jump_host = field(SettingsField::RemoteJump);
+        let port = port_text.parse::<u16>().ok().filter(|port| *port != 0);
+        let refusal = if !valid_host(&host) {
+            Some("state.msg.enter_a_host_name_or_address")
+        } else if port.is_none() && !port_text.is_empty() {
+            Some("state.msg.the_port_must_be_1_to_65535")
+        } else if !valid_identity_file(&identity_file) {
+            Some("terminal_browser.ssh.err_identity")
+        } else if !valid_jump_host(&jump_host) {
+            Some("terminal_browser.ssh.err_jump")
         } else {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.the_port_must_be_1_to_65535"));
-            return;
+            None
         };
-        let hosts = &mut self.settings_ui.workflow.remote_hosts;
-        if hosts.len() >= MAX_REMOTE_HOSTS {
-            self.settings_note(crate::i18n::tr("korean.msg.the_host_list_is_full"));
-            return;
-        }
-        if hosts.iter().any(|h| h.host == host && h.port == port) {
-            self.settings_note(crate::i18n::tr("korean.msg.that_host_is_already_saved"));
+        if let Some(refusal) = refusal {
+            self.status = StatusMessage::error(crate::i18n::tr(refusal));
             return;
         }
         let label: String = if label.is_empty() {
@@ -409,13 +352,62 @@ impl State {
         } else {
             label.chars().take(60).collect()
         };
-        hosts.push(RemoteHost { label, host, port });
+        let saved = RemoteHost {
+            label,
+            host,
+            port,
+            identity_file,
+            jump_host,
+        };
+        let editing = self.settings_ui.remote.editing();
+        let hosts = &mut self.settings_ui.workflow.remote_hosts;
+        let editing = editing.filter(|index| *index < hosts.len());
+        if editing.is_none() && hosts.len() >= MAX_REMOTE_HOSTS {
+            self.settings_note(crate::i18n::tr("korean.msg.the_host_list_is_full"));
+            return;
+        }
+        let duplicate = hosts.iter().enumerate().any(|(index, other)| {
+            Some(index) != editing
+                && other.host == saved.host
+                && other.port == saved.port
+                && other.jump_host == saved.jump_host
+        });
+        if duplicate {
+            self.settings_note(crate::i18n::tr("korean.msg.that_host_is_already_saved"));
+            return;
+        }
+        match editing {
+            Some(index) => {
+                if hosts[index] != saved {
+                    hosts[index] = saved;
+                    // The open session was made with the old settings.
+                    self.settings_ui.remote.reset(index);
+                }
+            }
+            None => hosts.push(saved),
+        }
         self.save_workflow();
         for field in SettingsField::REMOTE_FORM {
             self.settings_set_text(field, "");
         }
         self.settings_remote_dialog_close();
         self.settings_note(crate::i18n::tr("korean.msg.host_saved"));
+    }
+
+    /// Open the host dialog filled with saved host `index`.
+    pub fn settings_remote_edit(&mut self, index: usize) {
+        let Some(host) = self.remote_hosts().get(index).cloned() else {
+            return;
+        };
+        self.settings_remote_focus_add();
+        self.settings_ui.remote.set_editing(Some(index));
+        let port = host.port.map(|port| port.to_string()).unwrap_or_default();
+        self.settings_set_text(SettingsField::RemoteLabel, &host.label);
+        self.settings_set_text(SettingsField::RemoteHost, &host.host);
+        self.settings_set_text(SettingsField::RemotePort, &port);
+        self.settings_set_text(SettingsField::RemoteIdentity, &host.identity_file);
+        self.settings_set_text(SettingsField::RemoteJump, &host.jump_host);
+        self.settings_focus_field(SettingsField::RemoteHost);
     }
 
     /// Forget host `index`.

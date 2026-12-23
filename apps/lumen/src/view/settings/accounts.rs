@@ -1,7 +1,6 @@
 //! Accounts section of the Chat & agent pane: provider profiles (API key sets, base URLs,
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
-use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{AccountRow, CliAccountRow, CliKind, SettingsField};
 use crate::view::i18n::tr_args;
@@ -13,7 +12,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
-use crate::view::theme::{FS_BODY, ICON_MD, RADIUS_MD};
+use crate::view::theme::{FS_BODY, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
 use crate::view::widgets::{fixed_label, small_button};
 
@@ -374,29 +373,17 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         })
         .cloned()
         .collect();
-    let search_w = (cols.content_w - 28.0).max(140.0);
-    let mut search_row = row()
+    let search_row = row()
         .key(format!("{kp}settings.accounts.search"))
         .size(Size::Fixed(cols.content_w), Size::Fixed(36.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .fill(t().input)
-        .border(t().border, 1.0)
-        .radius(RADIUS_MD)
-        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()));
-    // The row already draws the field's surface; the inner field stays flat inside it.
-    search_row = search_row.child(
-        text_field(
+        .child(crate::view::settings::fields::search_field(
             state,
             kp,
             SettingsField::AccountSearch,
             "settings_a.accounts.search_placeholder",
-            search_w - 22.0,
-        )
-        .fill(Color::TRANSPARENT)
-        .border(Color::TRANSPARENT, 0.0),
-    );
+            cols.content_w,
+            36.0,
+        ));
     out.push(anchored(state, kp, "accounts-search", search_row));
     let active_note = tr_args(
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",

@@ -89,6 +89,8 @@ pub(crate) struct Step {
 pub(crate) enum StepKind {
     /// `git <args>`.
     Git(Vec<String>),
+    /// Fast-forward `origin`'s default branch to `upstream`'s.
+    ForkSync,
     /// `git <args> -- <paths>`; many paths go through a pathspec file.
     Paths {
         args: Vec<String>,
@@ -176,6 +178,10 @@ pub enum ScmAction {
     UndoCommit,
     RebaseBase,
     CreatePr,
+    /// Fast-forward the fork on `origin` to `upstream`.
+    ForkSync,
+    /// `submodule update --init --recursive`.
+    UpdateSubmodules,
 }
 
 /// One row of the commit menu.
@@ -257,6 +263,7 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
                 other => other,
             }
         }
+        StepKind::ForkSync => depth_ops::fork_sync(root, timeout),
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
         StepKind::Apply { args, patch } => {
             let file = scratch_path("patch");
@@ -760,6 +767,14 @@ impl State {
 
     pub fn scm_push(&mut self, force: bool) {
         self.scm.menu = None;
+        // A forced push takes a second press unless Settings turned the question off.
+        if force
+            && self.settings_ui().prefs().confirm_force_push
+            && !self.settings_confirm(crate::settings::Confirm::ForcePush)
+        {
+            self.status = StatusMessage::info(crate::i18n::tr("session.undo.confirm_again"));
+            return;
+        }
         match self.push_steps(force) {
             Ok(steps) => {
                 let published = self
@@ -1037,7 +1052,27 @@ impl State {
                 !snapshot.is_some_and(|s| s.has_commits && s.branch.is_some()),
                 None,
             ),
+            remote_item(
+                ScmAction::ForkSync,
+                "Sync fork",
+                !snapshot.is_some_and(|s| s.has_commits),
+                None,
+            ),
         ]
+        .into_iter()
+        .chain(
+            snapshot
+                .is_some_and(|s| s.root.join(".gitmodules").is_file())
+                .then(|| {
+                    remote_item(
+                        ScmAction::UpdateSubmodules,
+                        "Update submodules",
+                        false,
+                        None,
+                    )
+                }),
+        )
+        .collect()
     }
 
     /// Run an action of the commit menu.
@@ -1069,6 +1104,8 @@ impl State {
             ScmAction::UndoCommit => self.scm_request_undo_commit(),
             ScmAction::RebaseBase => self.scm_rebase_onto_base(),
             ScmAction::CreatePr => self.scm_pr_open(),
+            ScmAction::ForkSync => self.scm_fork_sync(),
+            ScmAction::UpdateSubmodules => self.scm_submodule_update(None),
         }
     }
 

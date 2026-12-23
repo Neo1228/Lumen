@@ -7,6 +7,10 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("visual_fix.advanced.required_tools",
+        en: "Required tools", ko: "필요한 도구", zh: "所需工具", zh_hant: "所需工具", ja: "必要なツール", es: "Herramientas necesarias", fr: "Outils requis", pt: "Ferramentas necessárias", ru: "Необходимые инструменты", tr: "Gerekli araçlar", de: "Benötigte Werkzeuge"),
+    msg!("visual_fix.advanced.workspace_check",
+        en: "Workspace check", ko: "워크스페이스 검사", zh: "工作区检查", zh_hant: "工作區檢查", ja: "ワークスペースの点検", es: "Revisión del espacio de trabajo", fr: "Vérification de l’espace de travail", pt: "Verificação do espaço de trabalho", ru: "Проверка рабочей области", tr: "Çalışma alanı denetimi", de: "Arbeitsbereich-Prüfung"),
     msg!("visual_fix.appearance.indicator_resources_desc",
         en: "Show CPU and memory use in the status bar", ko: "상태 표시줄에 CPU와 메모리 사용량을 표시합니다", zh: "在状态栏中显示 CPU 和内存占用", zh_hant: "在狀態列中顯示 CPU 與記憶體用量", ja: "ステータスバーに CPU とメモリの使用量を表示します", es: "Muestra el uso de CPU y memoria en la barra de estado", fr: "Affiche l’utilisation du processeur et de la mémoire dans la barre d’état", pt: "Mostra o uso de CPU e memória na barra de status", ru: "Показывать загрузку ЦП и памяти в строке состояния", tr: "Durum çubuğunda CPU ve bellek kullanımını gösterir", de: "CPU- und Speichernutzung in der Statusleiste anzeigen"),
     msg!("visual_fix.appearance.indicator_usage_desc",
@@ -129,6 +133,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "Usage & cost", ko: "사용량 및 비용", zh: "用量和费用", zh_hant: "用量與費用", ja: "使用量とコスト", es: "Uso y coste", fr: "Utilisation et coût", pt: "Uso e custo", ru: "Расход и стоимость", tr: "Kullanım ve maliyet", de: "Nutzung und Kosten"),
     msg!("visual_fix.picker.no_key",
         en: "No key", ko: "키 없음", zh: "无密钥", zh_hant: "無金鑰", ja: "キーなし", es: "Sin clave", fr: "Sans clé", pt: "Sem chave", ru: "Нет ключа", tr: "Anahtar yok", de: "Kein Schlüssel"),
+    msg!("visual_fix.remote.account_desc",
+        en: "This computer and the remote hosts you add.", ko: "이 컴퓨터와 추가한 원격 호스트입니다.", zh: "此电脑以及你添加的远程主机。", zh_hant: "此電腦以及你新增的遠端主機。", ja: "このコンピューターと追加したリモートホストです。", es: "Este equipo y los hosts remotos que añadas.", fr: "Cet ordinateur et les hôtes distants que vous ajoutez.", pt: "Este computador e os hosts remotos que você adicionar.", ru: "Этот компьютер и добавленные вами удалённые хосты.", tr: "Bu bilgisayar ve eklediğiniz uzak ana makineler.", de: "Dieser Computer und die von dir hinzugefügten Remote-Hosts."),
     msg!("visual_fix.scm.committed_on_branch",
         en: "Committed on Branch", ko: "브랜치에 커밋됨", zh: "分支上已提交", zh_hant: "分支上已提交", ja: "ブランチでコミット済み", es: "Confirmado en la rama", fr: "Validé sur la branche", pt: "Commitado no branch", ru: "Закоммичено в ветке", tr: "Dalda commit edildi", de: "Auf dem Branch committet"),
     msg!("visual_fix.scm.staged",

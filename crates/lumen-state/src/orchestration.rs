@@ -243,7 +243,7 @@ impl State {
             "",
         );
         if let Err(err) = result {
-            self.settings_note(err);
+            self.status = crate::status::StatusMessage::error(err);
         }
         self.orchestration_refresh();
     }

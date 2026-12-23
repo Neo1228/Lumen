@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmKind, ScmSnapshot};
+use super::{BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmKind, ScmSnapshot, SubmoduleState};
 use crate::git::GitError;
 use crate::git::notes::ReviewNote;
 use crate::git::shell_quote;
@@ -30,6 +30,8 @@ pub(crate) enum ScmReadError {
 pub(crate) struct ScmReadRequest {
     pub(crate) cwd: PathBuf,
     pub(crate) base_pick: Option<String>,
+    /// Without a pick, compare against the branch upstream when it has one.
+    pub(crate) compare_upstream: bool,
     /// Where review notes are saved, when they still have to be read.
     pub(crate) load_notes: Option<PathBuf>,
     pub(crate) timeout: Duration,
@@ -100,8 +102,13 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
         return Err(ScmReadError::NotRepo);
     }
     let root = PathBuf::from(top);
-    let sections = run_batch(&root, request.base_pick.as_deref(), timeout)
-        .map_err(|err| ScmReadError::Failed(crate::error_text::localize(&err.to_string())))?;
+    let sections = run_batch(
+        &root,
+        request.base_pick.as_deref(),
+        request.compare_upstream,
+        timeout,
+    )
+    .map_err(|err| ScmReadError::Failed(crate::error_text::localize(&err.to_string())))?;
     let part = |index: usize| {
         sections
             .get(index)
@@ -202,6 +209,11 @@ pub(crate) fn parse_status(out: &str) -> ScmSnapshot {
             continue;
         }
         let kind = token.as_bytes().first().copied();
+        if matches!(kind, Some(b'1' | b'2' | b'u'))
+            && let Some((path, state)) = parse_submodule(token)
+        {
+            snapshot.submodules.insert(path, state);
+        }
         let parsed: Vec<ScmEntry> = match kind {
             Some(b'1') => parse_ordinary(token),
             Some(b'2') => {
@@ -264,6 +276,26 @@ fn parse_header(snapshot: &mut ScmSnapshot, header: &str) {
         snapshot.ahead = take(parts.next(), '+');
         snapshot.behind = take(parts.next(), '-');
     }
+}
+
+/// The submodule state of a changed-entry line, `None` for ordinary files.
+fn parse_submodule(token: &str) -> Option<(String, SubmoduleState)> {
+    let count = match token.as_bytes().first()? {
+        b'1' => 9,
+        b'2' => 10,
+        _ => 11,
+    };
+    let fields: Vec<&str> = token.splitn(count, ' ').collect();
+    let flags = fields.get(2)?.strip_prefix('S')?.as_bytes();
+    let path = fields.get(count - 1)?;
+    Some((
+        (*path).to_owned(),
+        SubmoduleState {
+            commit_changed: flags.first() == Some(&b'C'),
+            modified: flags.get(1) == Some(&b'M'),
+            untracked: flags.get(2) == Some(&b'U'),
+        },
+    ))
 }
 
 fn kind_of(letter: u8) -> Option<ScmKind> {
@@ -411,10 +443,17 @@ const SPLIT: &str = "@@lumen-split@@";
 fn run_batch(
     root: &Path,
     base_pick: Option<&str>,
+    compare_upstream: bool,
     timeout: Duration,
 ) -> Result<Vec<(i32, String)>, GitError> {
     let mark = format!("printf '\\n%s %s\\n' '{SPLIT}' \"$?\"");
     let pick = shell_quote(base_pick.unwrap_or(""));
+    // A failed lookup (no upstream) leaves `base` empty, so the default below applies.
+    let upstream = if compare_upstream {
+        "[ -n \"$base\" ] || base=$(g rev-parse --abbrev-ref '@{u}' 2>/dev/null) || base=''"
+    } else {
+        ""
+    };
     let unset = lumen_core::git::location_env_unset();
     let read_env = lumen_core::git::READ_ENV;
     let safe_flags = lumen_core::git::SAFE_FLAGS;
@@ -426,6 +465,7 @@ g diff --numstat -z 2>/dev/null; {mark}
 g remote 2>/dev/null; {mark}
 g rev-parse --absolute-git-dir 2>/dev/null; {mark}
 base={pick}
+{upstream}
 if [ -z "$base" ]; then
   base=$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
   if [ -z "$base" ]; then

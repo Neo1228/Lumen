@@ -152,15 +152,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         row()
             .key(format!("{key_prefix}inbox.search"))
             .size(Size::Grow(1.0), Size::Fixed(36.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()))
-            .child(text_field(
+            .child(crate::view::settings::fields::search_field(
                 state,
                 key_prefix,
                 SettingsField::InboxSearch,
                 "settings_a.inbox.search_placeholder",
-                (content_w - ICON_MD - 8.0).max(120.0),
+                content_w.max(120.0),
+                36.0,
             )),
     );
     let entries: Vec<(usize, &crate::state::InboxEntry)> = state
@@ -557,6 +555,21 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
                 )),
         );
         height += 24.0;
+        if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
+            state,
+            "inbox.paired.open_pane",
+            &tr("inbox.paired.empty"),
+            24.0,
+        ) {
+            rows.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .align(Align::Center)
+                    .child(open),
+            );
+            height += 28.0;
+        }
     } else {
         let mut sorted: Vec<_> = devices.iter().collect();
         sorted.sort_by_key(|device| std::cmp::Reverse(device.last_seen_unix));

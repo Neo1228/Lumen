@@ -415,6 +415,14 @@ impl State {
         out
     }
 
+    /// Tick exactly the listed worktrees that are in `paths`; locked ones stay out.
+    pub(super) fn cleanup_select_paths(&mut self, paths: &std::collections::BTreeSet<String>) {
+        for candidate in &mut self.nav.cleanup.candidates {
+            candidate.selected =
+                !candidate.locked && paths.contains(candidate.path.to_string_lossy().as_ref());
+        }
+    }
+
     pub fn open_cleanup(&mut self) {
         self.nav.cleanup = CleanupState::default();
         self.nav.cleanup.candidates = self.build_cleanup_candidates();
@@ -685,9 +693,10 @@ impl State {
         let progress = Arc::new(Mutex::new(crate::i18n::tr("state_fix.cleanup.starting")));
         let worker_progress = Arc::clone(&progress);
         cleanup.phase = CleanupPhase::Removing;
+        let data_dir = self.data_dir.clone();
         cleanup.run = Some(RemoveRun {
             job: Job::spawn(crate::i18n::inherit(move || {
-                remove_worker(&jobs, &worker_progress)
+                remove_worker(&data_dir, &jobs, &worker_progress)
             })),
             progress,
         });
@@ -835,7 +844,11 @@ impl State {
 }
 
 /// Worker half: remove each confirmed worktree and report one line per worktree.
-fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<CleanupResult> {
+fn remove_worker(
+    data_dir: &std::path::Path,
+    jobs: &[Candidate],
+    progress: &Mutex<String>,
+) -> Vec<CleanupResult> {
     let mut results = Vec::new();
     for (index, candidate) in jobs.iter().enumerate() {
         let name = candidate
@@ -877,12 +890,17 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<CleanupRes
         }
         // A worktree with uncommitted changes needs `--force`: the confirmation said so.
         let force = candidate.evidence.dirty > 0;
-        let outcome = worktree_scan::remove(
-            &candidate.root,
-            &candidate.path,
-            candidate.branch.as_deref(),
-            force,
-        );
+        let outcome =
+            lumen_workspace::repo_config::run_archive(data_dir, &candidate.root, &candidate.path)
+                .and_then(|()| {
+                    worktree_scan::remove(
+                        &candidate.root,
+                        &candidate.path,
+                        candidate.branch.as_deref(),
+                        force,
+                    )
+                    .map_err(|err| err.to_string())
+                });
         results.push(match outcome {
             Ok(()) => CleanupResult {
                 outcome: CleanupOutcome::Removed,
@@ -895,7 +913,7 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<CleanupRes
                     "state_fix.cleanup.failed",
                     &[
                         ("name", &name),
-                        ("reason", &crate::error_text::localize(&reason.to_string())),
+                        ("reason", &crate::error_text::localize(&reason)),
                     ],
                 ),
                 name,

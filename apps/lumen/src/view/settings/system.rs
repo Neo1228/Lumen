@@ -527,11 +527,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     rows.extend([
         settings_group_marker_desc(
             "settings_a.advanced.network",
-            "settings_a.advanced.network_desc",
-        ),
-        settings_info_row(
-            "settings_a.advanced.network",
-            tr("settings_a.advanced.network_row_desc"),
+            "settings_a.advanced.network_row_desc",
         ),
         anchored(
             state,
@@ -628,7 +624,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
             "diagnostics",
             settings_action_row(
                 cols,
-                "settings.diagnostics",
+                "visual_fix.advanced.workspace_check",
                 &diagnostics,
                 vec![action_button(state, kp, "diag", "settings.run", |s| {
                     s.run_diagnostics(true)
@@ -645,7 +641,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
             "doctor",
             settings_action_row(
                 cols,
-                "settings.environment_doctor",
+                "visual_fix.advanced.required_tools",
                 &summary,
                 vec![action_button(
                     state,

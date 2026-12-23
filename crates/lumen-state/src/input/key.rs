@@ -218,6 +218,12 @@ impl State {
         if target == TextTarget::Editor && !self.vim_mode && self.multi_editor_chord(chord) {
             return true;
         }
+        if target == TextTarget::Terminal
+            && self.settings_ui().workflow().terminal_shortcut_policy == "terminal-first"
+            && self.terminal_chord(chord)
+        {
+            return true;
+        }
         if self.keymap_before(chord, target) {
             return true;
         }

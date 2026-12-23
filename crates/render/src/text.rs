@@ -3,7 +3,7 @@ use glyphon::{Attrs, Buffer, Metrics, Shaping, TextBounds, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::fonts::{family_for, font_system};
+use crate::fonts::{family_for, font_system, ui_family_override};
 use crate::hash::fnv_bytes;
 use lumen_ui::{FontWeight, RoundedClip, Scene, TextPrimitive};
 
@@ -125,6 +125,7 @@ fn measure_text_weight_family(
     if text.is_empty() {
         return 0.0;
     }
+    let family = family.or_else(|| (!mono).then(ui_family_override).flatten());
     lumen_input::measure_text_cached_with_family(text, size, mono, weight, family, || {
         shape_width(text, size, mono, weight, family)
     })
@@ -184,8 +185,9 @@ pub(crate) fn ink_offset(text: &TextPrimitive, buffer: &Buffer) -> (f32, f32) {
 pub fn cap_center(size: f32) -> f32 {
     let size = safe_font_size(size);
     let line_height = (size * lumen_ui::TEXT_LINE_HEIGHT_RATIO).ceil().max(size);
+    let ui = ui_family_override();
     let mut fonts = font_system();
-    let attrs = Attrs::new().family(family_for(&fonts, false, None));
+    let attrs = Attrs::new().family(family_for(&fonts, false, ui));
     let mut buffer = Buffer::new(&mut fonts, Metrics::new(size, line_height));
     buffer.set_text("H", &attrs, Shaping::Advanced, None);
     buffer.shape_until_scroll(&mut fonts, false);
@@ -431,6 +433,7 @@ pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
         family: text
             .family
             .as_deref()
+            .or_else(|| (!text.mono).then(ui_family_override).flatten())
             .map_or(0, |name| fnv_bytes(name.as_bytes())),
         weight: text.weight.value(),
         italic: text.italic,

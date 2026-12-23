@@ -6,7 +6,7 @@ use crate::view::prelude::*;
 /// The complete label behind a hovered chat control key, or `None` when the key is not ours.
 pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
     match key {
-        "ctrl.model" => Some(state.model_label()),
+        "ctrl.model" => state.has_connection().then(|| state.model_label()),
         "composer.queued" => state.chat_queued_preview(),
         "composer.footer.folder" => Some(state.cwd_display()),
         "composer.footer.branch" => state.workspace_branch(),

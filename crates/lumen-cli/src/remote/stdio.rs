@@ -16,11 +16,13 @@
 //!
 //! Responses are `{"id": N, "ok": true, ...}` or `{"id": N, "ok": false, "error": "..."}`.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use lumen_core::session::RoleKind;
+use lumen_remote::RemoteChannel;
 use lumen_state::{ApprovalMode, State};
 use serde_json::{Value, json};
 
@@ -43,12 +45,81 @@ const MAX_RETURNED_MESSAGES: usize = 32;
 /// Longest message text returned by one `prompt` response.
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 
+/// SSH channel input as a byte stream; ends when the client closes its side.
+struct ChannelReader {
+    input: Receiver<Vec<u8>>,
+    chunk: std::io::Cursor<Vec<u8>>,
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let read = self.chunk.read(buf)?;
+            if read > 0 || buf.is_empty() {
+                return Ok(read);
+            }
+            let Ok(next) = self.input.recv() else {
+                return Ok(0);
+            };
+            self.chunk = std::io::Cursor::new(next);
+        }
+    }
+}
+
+/// SSH channel output as a byte sink; blocks while the client is slow.
+struct ChannelWriter(RemoteChannel);
+
+/// Serve the line protocol on a channel of the built-in SSH server. That server runs no shell and
+/// forwards no ports, which `hello` tells the client.
+pub(super) fn serve_channel(
+    mut channel: RemoteChannel,
+    data_dir: &Path,
+    workspace: PathBuf,
+) -> Result<(), String> {
+    let input = std::mem::replace(&mut channel.input, std::sync::mpsc::channel().1);
+    let reader = BufReader::new(ChannelReader {
+        input,
+        chunk: std::io::Cursor::default(),
+    });
+    serve(
+        reader,
+        ChannelWriter(channel),
+        data_dir,
+        Some(workspace),
+        false,
+    )
+}
+
+impl Write for ChannelWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .output
+            .blocking_send(buf.to_vec())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Run the stdio server on `reader`/`writer` until `quit`, end of input or a write error.
 pub(crate) fn serve_blocking(
+    reader: impl BufRead,
+    writer: impl Write,
+    data_dir: &Path,
+    workspace: Option<PathBuf>,
+) -> Result<(), String> {
+    serve(reader, writer, data_dir, workspace, true)
+}
+
+fn serve(
     reader: impl BufRead,
     mut writer: impl Write,
     data_dir: &Path,
     workspace: Option<PathBuf>,
+    shell: bool,
 ) -> Result<(), String> {
     let workspace = workspace
         .or_else(|| std::env::current_dir().ok())
@@ -64,7 +135,10 @@ pub(crate) fn serve_blocking(
         if line.trim().is_empty() {
             continue;
         }
-        let (reply, quit) = handle_line(&mut state, &line);
+        let (mut reply, quit) = handle_line(&mut state, &line);
+        if !shell && reply.get("home").is_some() {
+            reply["shell"] = Value::Bool(false);
+        }
         let text = serde_json::to_string(&reply).map_err(|err| format!("json: {err}"))?;
         writeln!(writer, "{text}").map_err(|err| format!("stdout: {err}"))?;
         writer.flush().map_err(|err| format!("stdout: {err}"))?;

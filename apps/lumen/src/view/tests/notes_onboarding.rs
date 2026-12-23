@@ -13,6 +13,20 @@ fn has_key(runtime: &Runtime<State>, key: &str) -> bool {
 }
 
 #[test]
+fn nothing_connected_offers_one_action_in_composer_and_picker() {
+    let dir = temp_dir("onboarding-empty");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.forget_connections();
+    let mut runtime = runtime_for(state, WIDE);
+    click(&mut runtime, "ctrl.model");
+    assert!(runtime.state().onboarding_visible());
+    runtime.state_mut().onboarding_finish();
+    runtime.state_mut().set_picker(PickerKind::Models);
+    runtime.frame(0.0);
+    assert!(has_key(&runtime, "picker.connect"));
+}
+
+#[test]
 fn onboarding_card_steps_through_and_remembers_seen() {
     let dir = temp_dir("onboarding-card");
     let data = dir.join("data");

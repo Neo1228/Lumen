@@ -165,7 +165,12 @@ impl PrCache {
     }
 
     /// Poll the in-flight fetch and start another for any repository whose cache is stale.
-    pub(crate) fn poll(&mut self, roots: &[PathBuf], live: bool) -> bool {
+    pub(crate) fn poll(
+        &mut self,
+        roots: &[PathBuf],
+        live: bool,
+        refresh: Option<Duration>,
+    ) -> bool {
         let mut changed = false;
         if let Some(job) = self.job.take() {
             match job.poll() {
@@ -194,7 +199,7 @@ impl PrCache {
                 let key = root.to_string_lossy().into_owned();
                 self.attempted
                     .get(&key)
-                    .is_none_or(|at| now.duration_since(*at) >= PR_TTL)
+                    .is_none_or(|at| refresh.is_some_and(|ttl| now.duration_since(*at) >= ttl))
             })
             .cloned()
             .collect();
@@ -231,7 +236,13 @@ impl State {
             .iter()
             .map(|repo| repo.root.clone())
             .collect();
-        self.nav.pr.poll(&roots, self.nav.live)
+        // "Manual" reads each repository once; "Less often" waits three times as long.
+        let refresh = match self.settings_ui().workflow().pr_auto_refresh.as_str() {
+            "off" => None,
+            "reduced" => Some(PR_TTL * 3),
+            _ => Some(PR_TTL),
+        };
+        self.nav.pr.poll(&roots, self.nav.live, refresh)
     }
 
     pub(super) fn prs_pending(&self) -> bool {
@@ -318,11 +329,11 @@ mod tests {
         cache.seed(other, &[pr(2, "main", "OPEN")]);
         assert!(cache.badge_for(atlas, "main").is_some());
         assert!(cache.badge_for(other, "main").is_some());
-        cache.poll(&[atlas.to_path_buf()], false);
+        cache.poll(&[atlas.to_path_buf()], false, None);
         assert!(cache.badge_for(atlas, "main").is_some());
         assert!(cache.badge_for(other, "main").is_none());
         assert!(!cache.repos.contains_key("/work/other"));
-        cache.poll(&[], false);
+        cache.poll(&[], false, None);
         assert!(cache.repos.is_empty());
     }
 }

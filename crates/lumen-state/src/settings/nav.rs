@@ -1331,10 +1331,6 @@ pub enum SettingsField {
     NotifyCustomFile,
     HttpProxyUrl,
     HttpProxyBypass,
-    ScAiArgs,
-    ScAiTemplate,
-    BrowserProfileName,
-    BrowserSiteOrigin,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1347,6 +1343,8 @@ pub enum SettingsField {
     RemoteLabel,
     RemoteHost,
     RemotePort,
+    RemoteIdentity,
+    RemoteJump,
     RemotePrompt,
     WorkspaceDir,
     WorktreeRoot,
@@ -1439,10 +1437,6 @@ impl SettingsField {
             Self::NotifyCustomFile => "notify-custom-file",
             Self::HttpProxyUrl => "http-proxy-url",
             Self::HttpProxyBypass => "http-proxy-bypass",
-            Self::ScAiArgs => "sc-ai-args",
-            Self::ScAiTemplate => "sc-ai-template",
-            Self::BrowserProfileName => "browser-profile-name",
-            Self::BrowserSiteOrigin => "browser-site-origin",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1455,6 +1449,8 @@ impl SettingsField {
             Self::RemoteLabel => "remote-label",
             Self::RemoteHost => "remote-host",
             Self::RemotePort => "remote-port",
+            Self::RemoteIdentity => "remote-identity",
+            Self::RemoteJump => "remote-jump",
             Self::RemotePrompt => "remote-prompt",
             Self::WorkspaceDir => "workspace-dir",
             Self::WorktreeRoot => "worktree-root",
@@ -1513,7 +1509,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 98] = [
+    pub const ALL: [Self; 96] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1541,10 +1537,6 @@ impl SettingsField {
         Self::NotifyCustomFile,
         Self::HttpProxyUrl,
         Self::HttpProxyBypass,
-        Self::ScAiArgs,
-        Self::ScAiTemplate,
-        Self::BrowserProfileName,
-        Self::BrowserSiteOrigin,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -1557,6 +1549,8 @@ impl SettingsField {
         Self::RemoteLabel,
         Self::RemoteHost,
         Self::RemotePort,
+        Self::RemoteIdentity,
+        Self::RemoteJump,
         Self::RemotePrompt,
         Self::WorkspaceDir,
         Self::WorktreeRoot,
@@ -1614,8 +1608,13 @@ impl SettingsField {
         Self::CrashEndpoint,
     ];
 
-    pub(crate) const REMOTE_FORM: [Self; 3] =
-        [Self::RemoteLabel, Self::RemoteHost, Self::RemotePort];
+    pub(crate) const REMOTE_FORM: [Self; 5] = [
+        Self::RemoteLabel,
+        Self::RemoteHost,
+        Self::RemotePort,
+        Self::RemoteIdentity,
+        Self::RemoteJump,
+    ];
 
     pub(crate) const INTEGRATION_FORM: [Self; 6] = [
         Self::IntegrationUrl,
@@ -1660,6 +1659,7 @@ impl SettingsField {
 /// A destructive Settings action that needs a second press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Confirm {
+    ForcePush,
     ClearHistory,
     ClearInbox,
     ClearRecents,
@@ -2025,7 +2025,6 @@ impl State {
         if let Some(query) = ui.field_mut(SettingsField::Search) {
             query.set_text("");
         }
-        let sync_sc_ai = pane == SettingsPane::Git;
         ui.result_index = 0;
         ui.nav_open = false;
         ui.focus = None;
@@ -2037,9 +2036,6 @@ impl State {
         self.settings_scroll = 0.0;
         self.settings_glide = None;
         self.enter_settings_pane(pane);
-        if sync_sc_ai {
-            self.sc_ai_sync_fields();
-        }
     }
 
     /// Back button: leave Settings for the app.
@@ -2495,9 +2491,11 @@ impl State {
                 self.settings_save_default_base();
                 self.settings_blur();
             }
-            SettingsField::RemoteLabel | SettingsField::RemoteHost | SettingsField::RemotePort => {
-                self.settings_remote_add()
-            }
+            SettingsField::RemoteLabel
+            | SettingsField::RemoteHost
+            | SettingsField::RemotePort
+            | SettingsField::RemoteIdentity
+            | SettingsField::RemoteJump => self.settings_remote_add(),
             SettingsField::RemotePrompt => self.settings_remote_prompt_submit(),
             SettingsField::WorkspaceDir => {
                 self.commit_workspace_dir();
@@ -2588,10 +2586,6 @@ impl State {
             }
             SettingsField::TerminalShell
             | SettingsField::McpCatalogSearch
-            | SettingsField::ScAiArgs
-            | SettingsField::ScAiTemplate
-            | SettingsField::BrowserProfileName
-            | SettingsField::BrowserSiteOrigin
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
@@ -2633,6 +2627,8 @@ impl State {
             | SettingsField::RemoteLabel
             | SettingsField::RemoteHost
             | SettingsField::RemotePort
+            | SettingsField::RemoteIdentity
+            | SettingsField::RemoteJump
             | SettingsField::RemotePrompt
             | SettingsField::WorktreeRoot => self.settings_blur(),
             SettingsField::WorkspaceDir => {

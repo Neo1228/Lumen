@@ -1,6 +1,7 @@
 //! App rail, sidebar header and search row, and the session rows of the sidebar.
 
 use crate::icons::{self, AppIcon};
+use crate::state::FeatureFlag;
 use crate::state::i18n::Arg;
 use crate::state::{PageKind, Session, SettingsPane};
 use crate::theme_tokens::{compact_density, dense, fg_u8};
@@ -200,6 +201,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             .absolute(crate::theme_tokens::RAIL_W - 1.0, 2.0), // 10px inset less the rail's 8px top padding
     );
     let shown = state.rail_shown(height);
+    let activity = state.feature_enabled(FeatureFlag::ActivityCenter);
     let current = current_rail_key(state, shown);
     let handle_y = auto_hide_handle_y(state, shown, height);
     rail = rail
@@ -218,14 +220,16 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 }
             },
         ))
-        .child(rail_button(
-            state,
-            "rail.inbox",
-            icons::svg(AppIcon::Inbox),
-            current == "rail.inbox",
-            &tr("shell.rail.inbox"),
-            |s: &mut State| s.toggle_inbox(),
-        ))
+        .children(activity.then(|| {
+            rail_button(
+                state,
+                "rail.inbox",
+                icons::svg(AppIcon::Inbox),
+                current == "rail.inbox",
+                &tr("shell.rail.inbox"),
+                |s: &mut State| s.toggle_inbox(),
+            )
+        }))
         .children(shown[0].then(|| {
             rail_button(
                 state,
@@ -305,7 +309,8 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 // 28px buttons 14px apart; More follows the buttons above it.
                 let shown = s.rail_shown(s.sidebar_height());
                 let prefs = s.pane_prefs();
-                let above = 2
+                let above = 1
+                    + usize::from(s.feature_enabled(FeatureFlag::ActivityCenter))
                     + usize::from(shown[0] && prefs.show_tasks_button)
                     + usize::from(shown[1] && prefs.show_automations_button)
                     + usize::from(shown[2] && prefs.show_artifacts_button)
@@ -395,17 +400,19 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
 /// between the top and bottom button stacks (28px buttons, 14px apart) when centre is taken.
 fn auto_hide_handle_y(state: &State, shown: [bool; 7], height: f32) -> f32 {
     let prefs = state.pane_prefs();
-    let top = 3 + [
-        shown[0],
-        shown[1],
-        shown[2] && prefs.show_artifacts_button,
-        shown[3] && prefs.show_skills_button,
-        shown[4] && prefs.show_plugins_button,
-        shown[5] && prefs.show_mobile_button,
-    ]
-    .into_iter()
-    .filter(|visible| *visible)
-    .count();
+    let top = 2
+        + usize::from(state.feature_enabled(FeatureFlag::ActivityCenter))
+        + [
+            shown[0],
+            shown[1],
+            shown[2] && prefs.show_artifacts_button,
+            shown[3] && prefs.show_skills_button,
+            shown[4] && prefs.show_plugins_button,
+            shown[5] && prefs.show_mobile_button,
+        ]
+        .into_iter()
+        .filter(|visible| *visible)
+        .count();
     let bottom = 1 + usize::from(shown[6]);
     let below_top = top as f32 * 42.0 - 10.0;
     // 12px of rail padding, the bottom stack, 4px of air and the 40px handle.

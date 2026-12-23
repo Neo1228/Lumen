@@ -41,12 +41,6 @@ def production(text):
 # 1. Every preference has a reader that is not a settings view.
 # Entries here are stored but change nothing yet. Only remove lines; never add one.
 UNREAD = {
-    "dock_unread": "Dock badge does not consult the switch",
-    "tour_seen": "written by the tour, never consulted",
-    "confirm_delete_chat": "no confirmation consults it",
-    "confirm_delete_artifact": "no confirmation consults it",
-    "confirm_force_push": "no confirmation consults it",
-    "telemetry_opted_in": "there is no telemetry endpoint for this switch",
 }
 PREFS = "crates/lumen-state/src/settings/prefs.rs"
 body = re.search(r"pub struct Prefs \{(.*?)\n\}", sources[PREFS], re.S)

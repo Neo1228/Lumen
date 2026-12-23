@@ -61,6 +61,56 @@ impl ForgeRemote {
         }
     }
 
+    /// Web page of lines `first..=last` of `path` (repository relative) at revision `rev`.
+    pub fn file_url(&self, rev: &str, path: &str, first: usize, last: usize) -> Option<String> {
+        if rev.is_empty() || !rev.chars().all(|c| c.is_ascii_hexdigit()) || path.is_empty() {
+            return None;
+        }
+        let (host, project) = (&self.host, self.project_path());
+        let path = encode_path(path);
+        let range = last > first;
+        let anchor = |sep: &str| {
+            if range {
+                format!("#L{first}{sep}{last}")
+            } else {
+                format!("#L{first}")
+            }
+        };
+        match self.kind {
+            ForgeKind::GitHub => Some(format!(
+                "https://{host}/{project}/blob/{rev}/{path}{}",
+                anchor("-L")
+            )),
+            ForgeKind::Gitea => Some(format!(
+                "https://{host}/{project}/src/commit/{rev}/{path}{}",
+                anchor("-L")
+            )),
+            ForgeKind::GitLab => Some(format!(
+                "https://{host}/{project}/-/blob/{rev}/{path}{}",
+                anchor("-")
+            )),
+            ForgeKind::Bitbucket => {
+                let end = if range {
+                    format!(":{last}")
+                } else {
+                    String::new()
+                };
+                Some(format!(
+                    "https://{host}/{project}/src/{rev}/{path}#lines-{first}{end}"
+                ))
+            }
+            ForgeKind::AzureDevOps => {
+                let (project_name, repo) = self.repo.split_once('/')?;
+                let end = last.max(first) + 1;
+                Some(format!(
+                    "https://{host}/{}/{project_name}/_git/{repo}?path=/{path}&version=GC{rev}&line={first}&lineEnd={end}&lineStartColumn=1&lineEndColumn=1",
+                    self.owner
+                ))
+            }
+            ForgeKind::Unknown => None,
+        }
+    }
+
     /// Web page of commit `sha` on the host, when the host family has a known layout.
     pub fn commit_url(&self, sha: &str) -> Option<String> {
         let sha = sha.trim();
@@ -85,6 +135,19 @@ impl ForgeRemote {
             ForgeKind::Unknown => None,
         }
     }
+}
+
+/// Percent-encode a repository path, keeping its slashes.
+fn encode_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// Classify a host name (lower-case, without port) into a forge family.
@@ -229,6 +292,21 @@ mod tests {
         assert_eq!(
             remote.commit_url("abc123").as_deref(),
             Some("https://gitlab.com/group/sub/team/repo/-/commit/abc123")
+        );
+    }
+
+    #[test]
+    fn file_urls_follow_the_host_layout() {
+        let url = |remote: &str, last| {
+            parse_remote(remote).and_then(|r| r.file_url("0a1b", "src/a b.rs", 3, last))
+        };
+        assert_eq!(
+            url("git@github.com:acme/widgets.git", 5).as_deref(),
+            Some("https://github.com/acme/widgets/blob/0a1b/src/a%20b.rs#L3-L5")
+        );
+        assert_eq!(
+            url("https://gitlab.com/group/repo", 3).as_deref(),
+            Some("https://gitlab.com/group/repo/-/blob/0a1b/src/a%20b.rs#L3")
         );
     }
 

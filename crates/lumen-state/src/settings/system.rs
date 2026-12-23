@@ -311,7 +311,9 @@ impl State {
         }
         self.settings_ui.doctor.running = true;
         let cwd = self.cwd.clone();
-        let shell = if self.settings_ui.prefs.terminal_shell.trim().is_empty() {
+        let shell = if self.pane_prefs().terminal_shell_mode != "custom"
+            || self.settings_ui.prefs.terminal_shell.trim().is_empty()
+        {
             lumen_terminal::terminal::shell::default_shell().program
         } else {
             self.settings_ui.prefs.terminal_shell.trim().to_owned()

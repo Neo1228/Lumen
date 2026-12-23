@@ -99,10 +99,13 @@ fn dashed_circle_respects_dasharray_and_user_space_rotation() {
 
 #[test]
 fn gradient_paints_resolve_instead_of_falling_back_to_black() {
-    let svg = include_str!("../../../../assets/lumen-mark.svg");
-    let pixels = rasterize_colored(svg, 64, 64, Color::rgb(0, 0, 0)).expect("the mark rasterizes");
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#0000FF"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/></svg>"##;
+    let pixels = rasterize_colored(svg, 64, 64, Color::rgb(0, 0, 0)).expect("the svg rasterizes");
     let at = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..][..4];
-    // The canvas centre (base gradient plus glow) and the head of the vertical beam.
     assert!(at(32, 32)[2] > 30, "centre is black: {:?}", at(32, 32));
-    assert!(at(17, 22)[0] > 200, "beam is not light: {:?}", at(17, 22));
+    assert!(
+        at(2, 32)[0] > 200,
+        "gradient start is not light: {:?}",
+        at(2, 32)
+    );
 }

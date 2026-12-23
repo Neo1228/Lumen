@@ -798,7 +798,13 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let field = col()
         .size(Size::Fixed(inner), Size::Fixed(field_h))
         .child(field)
-        .child(ai_button);
+        .children(
+            state
+                .settings_ui()
+                .workflow()
+                .source_control_ai_enabled
+                .then_some(ai_button),
+        );
     let primary = state.scm_primary();
     let blocked = primary.disabled;
     let label_color = if blocked { dim() } else { fg_text() };

@@ -112,6 +112,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
     lumen_framework::render::set_ui_locale(state.lang().code());
+    lumen_framework::render::set_system_ui_font(state.pane_prefs().app_font_family == "system");
     glass::set_active(state.window_glass_active() && !state.pane_prefs().appearance_reduce_effects);
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);

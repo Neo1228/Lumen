@@ -155,7 +155,6 @@ impl State {
                 &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
                 MenuAction::ToggleRailAutoHide,
             ));
-            rows.push(after_separator(entry("Settings", MenuAction::OpenSettings)));
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }
@@ -366,9 +365,46 @@ impl State {
 
     /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
     /// details, pin, workflow workbench rows, then the Open in / Copy / lineage submenus.
+    /// The menu of a multi-selection: status, delete and clear for all of it.
+    fn selection_menu_entries(&self) -> Vec<MenuEntry> {
+        let count = self.workspace_selection_len();
+        let status = workspace_status_items("")
+            .into_iter()
+            .map(|mut item| {
+                if let MenuAction::SetWorkspaceStatus { status, .. } = item.action {
+                    item.action = MenuAction::SetSelectionStatus(status);
+                }
+                item
+            })
+            .collect();
+        vec![
+            MenuEntry {
+                submenu: status,
+                ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
+            },
+            MenuEntry {
+                destructive: true,
+                ..entry(
+                    &crate::i18n::tr_args(
+                        "sidebar_home.menu.delete_selected",
+                        &[("n", crate::i18n::Arg::Usize(count))],
+                    ),
+                    MenuAction::RemoveSelection,
+                )
+            },
+            after_separator(entry(
+                &crate::i18n::tr("sidebar_home.menu.clear_selection"),
+                MenuAction::ClearSelection,
+            )),
+        ]
+    }
+
     fn workspace_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
         let row = self.workspace_row_view(index)?;
         let path = row.path.clone();
+        if self.workspace_selection_len() > 1 && self.workspace_selected(&path) {
+            return Some(self.selection_menu_entries());
+        }
         let hidden_reason = row.active || row.main || row.locked;
         let sleep_label = if row.sleeping {
             "Wake Workspace"
@@ -887,6 +923,10 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
         entry(
             "Go to Definition",
             MenuAction::Editor(EditorMenuAction::GoToDefinition),
+        ),
+        entry(
+            &crate::i18n::tr("editor_files.editor.copy_remote_url"),
+            MenuAction::Editor(EditorMenuAction::CopyRemoteUrl),
         ),
         after_separator(entry(
             "Command Palette",

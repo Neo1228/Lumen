@@ -6,6 +6,48 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!(
+        "settings.project.confirm_delete",
+        en: "Confirm",
+        ko: "삭제 확인",
+        zh: "确认删除",
+        zh_hant: "確認刪除",
+        ja: "削除を確定",
+        es: "Confirmar",
+        fr: "Confirmer",
+        pt: "Confirmar",
+        ru: "Подтвердить",
+        tr: "Onayla",
+        de: "Bestätigen"
+    ),
+    msg!(
+        "settings.project.delete",
+        en: "Delete",
+        ko: "삭제",
+        zh: "删除",
+        zh_hant: "刪除",
+        ja: "削除",
+        es: "Eliminar",
+        fr: "Supprimer",
+        pt: "Excluir",
+        ru: "Удалить",
+        tr: "Sil",
+        de: "Löschen"
+    ),
+    msg!(
+        "settings.project.rename",
+        en: "Rename",
+        ko: "이름 변경",
+        zh: "重命名",
+        zh_hant: "重新命名",
+        ja: "名前を変更",
+        es: "Renombrar",
+        fr: "Renommer",
+        pt: "Renomear",
+        ru: "Переименовать",
+        tr: "Adlandır",
+        de: "Umbenennen"
+    ),
     msg!("settings_b.emulator.availability",
         en: "Availability", ko: "가용성", zh: "可用性", zh_hant: "可用性",
         ja: "利用可否", es: "Disponibilidad", fr: "Disponibilité",

@@ -80,7 +80,7 @@ fn remote_hosts_validate_save_and_build_the_ssh_command() {
     assert_eq!(state.remote_hosts().len(), 1);
     assert_eq!(
         state.remote_hosts()[0].ssh_command(),
-        "ssh -p 2200 lumen@build.internal"
+        "ssh -p 2200 build.internal"
     );
     state.settings_set_text(SettingsField::RemoteHost, "build.internal");
     state.settings_set_text(SettingsField::RemotePort, "2200");

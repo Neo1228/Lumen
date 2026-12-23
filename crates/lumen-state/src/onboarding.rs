@@ -12,6 +12,7 @@ use lumen_input::KeyInput;
 use serde::{Deserialize, Serialize};
 
 use crate::approvals::ApprovalMode;
+use crate::cli_accounts::CliKind;
 use crate::{SettingsPane, State};
 
 /// Marker file in the data directory.
@@ -97,6 +98,8 @@ pub struct OnboardingState {
     step: OnboardingStep,
     pub(crate) folder: TextField,
     folder_error: Option<String>,
+    /// Claude and Codex logins found when the card opened.
+    signed_in: [bool; 2],
     /// The "Skip onboarding?" confirmation is showing in the footer.
     skip_confirm: bool,
     /// Data directory the `seen` marker was loaded from.
@@ -119,6 +122,7 @@ impl OnboardingState {
             step: OnboardingStep::Provider,
             folder: folder_field(""),
             folder_error: None,
+            signed_in: [false; 2],
             skip_confirm: false,
             dir: data_dir.to_path_buf(),
         }
@@ -129,6 +133,14 @@ impl OnboardingState {
         let saved = Saved { seen: self.seen };
         let text = serde_json::to_string(&saved).unwrap_or_else(|_| "{\"seen\":true}".to_owned());
         let _ = lumen_core::fsutil::write_atomic(&self.dir.join(FILE), text);
+    }
+
+    pub(crate) const fn cli_signed_in(&self, kind: CliKind) -> bool {
+        self.signed_in[kind as usize]
+    }
+
+    pub(crate) const fn set_cli_signed_in(&mut self, kind: CliKind, signed_in: bool) {
+        self.signed_in[kind as usize] = signed_in;
     }
 
     #[must_use]
@@ -231,6 +243,7 @@ impl State {
         self.picker_query.clear();
         // Enter presses the focused control, so the step's own button has the focus.
         self.pending_focus_key = Some("onboarding.next".to_owned());
+        self.connections_probe();
     }
 
     /// Close the card and remember that it ran.
@@ -364,10 +377,10 @@ impl State {
         self.onboarding_next();
     }
 
-    /// Close the flow and open the provider settings pane.
+    /// Close the flow and open the accounts pane, where keys and sign-ins are added.
     pub fn onboarding_open_settings(&mut self) {
         self.onboarding_finish();
-        self.show_settings_pane(SettingsPane::Agent);
+        self.show_settings_pane(SettingsPane::Accounts);
     }
 
     fn edit_onboarding_folder(&mut self, key: &KeyInput) {

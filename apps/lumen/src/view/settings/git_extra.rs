@@ -9,8 +9,6 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_LABEL, FS_TINY, RADIUS_MD};
 
 fn minutes_label(minutes: u32) -> String {
     if minutes == 0 {
@@ -20,184 +18,6 @@ fn minutes_label(minutes: u32) -> String {
     } else {
         format!("{minutes} {}", tr("min"))
     }
-}
-
-const SC_AI_ACTIONS: [(&str, &str, &str); 8] = [
-    (
-        "commitMessage",
-        "Commit message",
-        "Generate the commit message from staged changes.",
-    ),
-    (
-        "pullRequest",
-        "Pull request details",
-        "Generate the hosted review title and description.",
-    ),
-    (
-        "branchName",
-        "Branch name",
-        "Rename Lumen-created branches from the initial agent task.",
-    ),
-    (
-        "commitFailure",
-        "Commit failure fixes",
-        "Start an agent when a commit hook or git commit fails.",
-    ),
-    (
-        "pushFailure",
-        "Push failure fixes",
-        "Start an agent when a pre-push hook or git push fails.",
-    ),
-    (
-        "checks",
-        "Broken checks fixes",
-        "Start an agent from failed hosted-review checks.",
-    ),
-    (
-        "conflicts",
-        "Conflict resolution",
-        "Start an agent for local or hosted-review merge conflicts.",
-    ),
-    (
-        "comments",
-        "Review comment resolution",
-        "Start an agent from selected unresolved PR or MR comments.",
-    ),
-];
-
-#[allow(clippy::too_many_arguments)]
-fn sc_ai_recipe_card(
-    state: &State,
-    cols: SettingsCols,
-    kp: &str,
-    id: &str,
-    title: &str,
-    desc: &str,
-    active: bool,
-    template: &str,
-    args: &str,
-    field_w: f32,
-) -> El {
-    let width = (cols.content_w - 8.0).max(200.0);
-    let inner_w = (width - 24.0).max(120.0);
-    let text_w = (inner_w - 150.0).max(80.0);
-    let mut card = col()
-        .size(
-            Size::Fixed(width),
-            Size::Fixed(if active { 172.0 } else { 70.0 }),
-        )
-        .padding(Edges::all(12.0))
-        .radius(RADIUS_MD)
-        .fill(t().card)
-        .border(t().border, 1.0)
-        .gap(8.0);
-    let mut header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(38.0))
-        .align(Align::Start)
-        .gap(8.0)
-        .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(38.0))
-                .gap(0.0)
-                .child(
-                    El::text(tr(title), FS_BODY, crate::view::theme::fg_text())
-                        .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                )
-                .child(
-                    El::text(
-                        fit_text(&tr(desc), 11.0, text_w, false),
-                        FS_TINY,
-                        crate::view::theme::muted(),
-                    )
-                    .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-                ),
-        );
-    if active {
-        header = header.child(
-            row()
-                .size(Size::Fixed(144.0), Size::Fixed(32.0))
-                .align(Align::Center)
-                .justify(Justify::End)
-                .gap(6.0)
-                .child(action_button(state, kp, "git.ai.save", "Save", |s| {
-                    s.settings_save_sc_ai_recipe();
-                }))
-                .child(action_button(state, kp, "git.ai.reset", "Reset", |s| {
-                    s.settings_reset_sc_ai_recipe();
-                })),
-        );
-    } else {
-        let summary = if template == "{basePrompt}" && args.is_empty() {
-            tr("Default")
-        } else {
-            fit_text(template, 11.0, 160.0, false)
-        };
-        header = header.child(
-            row()
-                .size(Size::Fixed(58.0), Size::Fixed(20.0))
-                .align(Align::Center)
-                .justify(Justify::End)
-                .child(El::text(summary, FS_TINY, crate::view::theme::muted())),
-        );
-        let edit_id = id.to_owned();
-        header = header.child(action_button(
-            state,
-            kp,
-            &format!("git.ai.edit.{id}"),
-            "Edit",
-            move |s| s.settings_select_sc_ai_action(&edit_id),
-        ));
-    }
-    card = card.child(header);
-    if active {
-        let label_w = 112.0;
-        let args_w = (inner_w - label_w - 8.0).clamp(120.0, 260.0);
-        card = card.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .child(
-                    El::text(
-                        tr("settings.arguments"),
-                        FS_LABEL,
-                        crate::view::theme::muted(),
-                    )
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
-                )
-                .child(text_field(
-                    state,
-                    kp,
-                    SettingsField::ScAiArgs,
-                    "--flag value",
-                    args_w,
-                )),
-        );
-        card = card.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .child(
-                    El::text(
-                        tr("Command template"),
-                        FS_LABEL,
-                        crate::view::theme::muted(),
-                    )
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
-                )
-                .child(text_field(
-                    state,
-                    kp,
-                    SettingsField::ScAiTemplate,
-                    "{basePrompt}",
-                    (inner_w - label_w - 8.0).clamp(120.0, 420.0),
-                )),
-        );
-        let _ = field_w;
-    }
-    card
 }
 
 pub(super) fn repository_git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -373,21 +193,6 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         214.0 + 40.0
     };
     let prefs = state.settings_ui().workflow();
-    let jira_case = prefs.jira_issue_key_case.as_str();
-    let jira_case_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
-        (
-            "Lowercase",
-            "settings.git.jira.lowercase",
-            jira_case == "lowercase",
-            "lowercase",
-        ),
-        (
-            "Uppercase key",
-            "settings.git.jira.preserve",
-            jira_case == "preserve",
-            "preserve",
-        ),
-    ];
     let group_order = prefs.source_control_group_order.as_str();
     let group_order_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
         (
@@ -477,20 +282,6 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         anchored(
             state,
             kp,
-            "git-jira-case",
-            settings_toggle_row(
-                state,
-                small,
-                "Jira issue key case",
-                "settings_a.git.jira_case_desc",
-                &jira_case_options,
-                kp,
-                State::settings_set_jira_issue_key_case,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "git-update-local-base",
             settings_switch_row(
                 state,
@@ -528,20 +319,6 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 &compare_options,
                 kp,
                 State::settings_set_compare_against_upstream,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "git-auto-rename",
-            settings_switch_row(
-                state,
-                cols,
-                "Automatically rename branches and worktrees",
-                "When an agent starts, rename the generated branch (e.g. Nautilus) to match the task. Pushed and manually named branches stay unchanged.",
-                prefs.auto_rename_branch_from_work,
-                &format!("{kp}settings.git.auto_rename"),
-                State::settings_set_auto_rename_branch,
             ),
         ),
     ]);
@@ -667,7 +444,7 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         ),
         settings_group_marker_desc(
             "Source Control AI defaults",
-            "Choose which AI actions appear and the agent recipes they run.",
+            "Choose whether AI actions appear in Source Control.",
         ),
         anchored(
             state,
@@ -677,57 +454,13 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 state,
                 cols,
                 "Show Source Control AI actions",
-                "Adds action recipes for Source Control commit, pull request, branch-name, and fix actions.",
+                "Show the Draft with AI button in the Source Control commit box.",
                 prefs.source_control_ai_enabled,
                 &format!("{kp}settings.git.ai_enabled"),
                 State::settings_set_source_control_ai_enabled,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "git-action-recipes",
-            settings_info_row(
-                "Action recipes",
-                "Agent, CLI arguments, and command template used by each Source Control AI button.".to_owned(),
-            ),
-        ),
     ]);
-    if prefs.source_control_ai_enabled {
-        let active = state
-            .settings_ui()
-            .workflow()
-            .source_control_ai_action
-            .clone();
-        for (id, title, desc) in SC_AI_ACTIONS {
-            let template = state
-                .settings_ui()
-                .workflow()
-                .source_control_ai_templates
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| "{basePrompt}".to_owned());
-            let args = state
-                .settings_ui()
-                .workflow()
-                .source_control_ai_args
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
-            rows.push(sc_ai_recipe_card(
-                state,
-                cols,
-                kp,
-                id,
-                title,
-                desc,
-                active == id,
-                &template,
-                &args,
-                field_w,
-            ));
-        }
-    }
     let cadence = prefs.pr_auto_refresh.as_str();
     let cadence_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
         (

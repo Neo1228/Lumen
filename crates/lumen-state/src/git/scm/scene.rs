@@ -146,6 +146,7 @@ impl State {
             operation: None,
             entries,
             truncated: false,
+            submodules: Default::default(),
         });
         self.scm.compare = Some(BranchCompare {
             base: "origin/main".to_owned(),

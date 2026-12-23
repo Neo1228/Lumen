@@ -304,8 +304,20 @@ impl State {
         if !grid.area().contains(x, y) && !grid.track.is_some_and(|track| track.contains(x, y)) {
             return false;
         }
+        // Full-screen programs get the TUI multiplier, scrollback the normal one.
+        let full_screen = self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|session| session.modes().alt_screen);
+        let prefs = self.pane_prefs();
+        let speed = if full_screen {
+            prefs.terminal_scroll_tui_x100
+        } else {
+            prefs.terminal_scroll_normal_x100
+        };
         let pointer = &mut self.term.pointer;
-        pointer.wheel_px += delta;
+        pointer.wheel_px += delta * f32::from(speed) / 100.0;
         let rows = (pointer.wheel_px / grid.row_h).trunc();
         if rows == 0.0 {
             return true;

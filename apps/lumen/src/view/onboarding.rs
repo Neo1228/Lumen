@@ -2,7 +2,7 @@
 
 use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
-use crate::state::{ApprovalMode, FieldBox, OnboardingStep, ProviderCheck};
+use crate::state::{ApprovalMode, Connection, ConnectionStatus, FieldBox, OnboardingStep};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
@@ -256,86 +256,105 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
         )
 }
 
-fn check_row(label: &str, value: &str, label_w: f32, width: f32) -> El {
-    row()
-        .size(Size::Fixed(width), Size::Fixed(22.0))
-        .gap(12.0)
-        .align(Align::Center)
-        .child(
-            El::text(label.to_owned(), FS_SMALL, muted())
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        )
-        .child(fixed_label(
-            &fit_text(value, FS_SMALL, (width - label_w - 12.0).max(60.0), false),
-            FS_SMALL,
-            fg_text(),
-            16.0,
-        ))
+/// Most CLIs and providers the step lists.
+const MAX_TILES: usize = 6;
+const TILE_H: f32 = 36.0;
+
+fn status_label(status: ConnectionStatus) -> (String, Color) {
+    match status {
+        ConnectionStatus::SignedIn => (tr("sidebar_home.connect.status.signed_in"), green()),
+        ConnectionStatus::Ready => (tr("sidebar_home.connect.status.ready"), green()),
+        ConnectionStatus::NotSignedIn => {
+            (tr("sidebar_home.connect.status.not_signed_in"), yellow())
+        }
+        ConnectionStatus::NotInstalled => (tr("sidebar_home.connect.status.not_installed"), dim()),
+        ConnectionStatus::KeyNeeded => (tr("onboarding.provider.key_needed"), dim()),
+    }
 }
 
-fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
+fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
+    let key = format!("onboarding.connect.{}", connection.provider);
+    let (status, color) = status_label(connection.status);
+    let text_w = width - 20.0;
+    let selected = connection.selected && connection.status.usable();
+    let content = row()
+        .size(Size::Fixed(width), Size::Fixed(TILE_H))
+        .border(if selected { t().ring } else { divider() }, 1.0)
+        .radius(RADIUS_SM)
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .radius(RADIUS_CHIP)
+                .fill(color),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(text_w - 14.0), Size::Fixed(33.0))
+                .justify(Justify::Center)
+                .child(fixed_label_medium(
+                    &fit_text(&connection.label, FS_SMALL, text_w - 14.0, true),
+                    FS_SMALL,
+                    fg_text(),
+                    17.0,
+                ))
+                .child(fixed_label(
+                    &fit_text(&status, FS_CAPTION, text_w - 14.0, false),
+                    FS_CAPTION,
+                    muted(),
+                    16.0,
+                )),
+        );
+    let name = format!("{}, {status}", connection.label); // i18n-ignore
+    if !connection.status.usable() {
+        return content.key(key).role("text").label(name);
+    }
+    let fill = if state.input().hovered == Some(key.as_str()) {
+        fg_u8(ALPHA_HOVER)
+    } else {
+        Color::TRANSPARENT
+    };
+    let provider = connection.provider;
+    crate::view::widgets::press::Pressable::new(key, name)
+        .rest(fill)
+        .build(content.pressed(selected), move |s: &mut State| {
+            s.connect_provider(&provider)
+        })
+}
+
+/// Step one: what was found on this machine, to pick from, and how to add the rest.
+fn connect_body(state: &State, width: f32) -> El {
+    let connections = state.connections();
+    let summary = if connections.iter().any(|c| c.status.usable()) {
+        tr("sidebar_home.connect.found")
+    } else {
+        tr("sidebar_home.connect.none")
+    };
+    let tile_w = ((width - 8.0) / 2.0).floor();
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H))
         .gap(6.0);
-    match step {
-        OnboardingStep::Provider => {
-            let check: ProviderCheck = state.onboarding_provider_check();
-            let (status_text, status_color) = if check.ready {
-                (tr("onboarding.provider.ready"), green())
-            } else {
-                (tr("onboarding.provider.key_needed"), yellow())
-            };
-            let provider_label = tr("onboarding.provider.label");
-            let model_label = tr("onboarding.provider.model");
-            // Where the key comes from when one is set, else how to set one. A ready provider
-            // without a key variable needs neither.
-            let hint = match check.env_key {
-                Some(name) => Some(tr_args(
-                    "onboarding.env_name",
-                    &[
-                        ("label", Arg::Str(&tr("onboarding.provider.environment"))),
-                        ("name", Arg::Str(name)),
-                    ],
-                )),
-                None => (!check.ready).then(|| tr("onboarding.provider.env_hint")),
-            };
-            let label_w = [&provider_label, &model_label]
-                .iter()
-                .map(|label| text_width_px(label, FS_SMALL, true))
-                .fold(0.0_f32, f32::max)
-                .ceil()
-                + 1.0;
-            body = body
-                .child(check_row(&provider_label, &check.provider, label_w, width))
-                .child(check_row(&model_label, &check.model, label_w, width))
-                .child(
-                    row()
-                        .size(Size::Fixed(width), Size::Fixed(22.0))
-                        .gap(6.0)
-                        .align(Align::Center)
-                        .child(
-                            row()
-                                .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                .radius(RADIUS_CHIP)
-                                .fill(status_color),
-                        )
-                        .child(fixed_label_medium(
-                            &status_text,
-                            FS_SMALL,
-                            status_color,
-                            16.0,
-                        )),
-                );
-            if let Some(hint) = hint {
-                body = body.child(
-                    El::text(hint, FS_CAPTION, muted())
-                        .size(Size::Fixed(width), Size::Auto)
-                        .max_lines(2),
-                );
-            }
-            // An outlined button keeps its edge on the content edge.
-            body = body.child(card_button_with(
+    body = body.child(fixed_label(
+        &fit_text(&summary, FS_CAPTION, width, false),
+        FS_CAPTION,
+        muted(),
+        16.0,
+    ));
+    let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
+    while tiles.peek().is_some() {
+        let mut line = row().size(Size::Fixed(width), Size::Fixed(TILE_H)).gap(8.0);
+        for connection in tiles.by_ref().take(2) {
+            line = line.child(connection_tile(state, connection, tile_w));
+        }
+        body = body.child(line);
+    }
+    body.child(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .gap(8.0)
+            .child(card_button_with(
                 state,
                 "onboarding.provider_settings",
                 &tr("onboarding.provider.open_settings"),
@@ -344,8 +363,24 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                 None,
                 None,
                 |s: &mut State| s.onboarding_open_settings(),
-            ));
-        }
+            ))
+            .child(card_button(
+                state,
+                "onboarding.check_again",
+                &tr("sidebar_home.connect.check_again"),
+                false,
+                true,
+                |s: &mut State| s.connections_check_again(),
+            )),
+    )
+}
+
+fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
+    let mut body = col()
+        .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H))
+        .gap(6.0);
+    match step {
+        OnboardingStep::Provider => body = body.child(connect_body(state, width)),
         OnboardingStep::Approval => {
             let current = state.settings().approval_mode;
             let modes = [

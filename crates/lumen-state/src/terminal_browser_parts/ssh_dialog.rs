@@ -2,7 +2,7 @@
 //! same call as Settings › Remote, so both paths store identical hosts.
 
 use crate::State;
-use crate::settings::{DEFAULT_REMOTE_PORT, SettingsField, valid_host};
+use crate::settings::{SettingsField, valid_host};
 use crate::workspaces::NavOverlay;
 
 /// Field of the form, in tab order.
@@ -30,15 +30,16 @@ pub struct SshForm {
     pub error: Option<SshFormError>,
 }
 
-/// Parse the port text: empty means the default.
-pub fn parse_ssh_port(text: &str) -> Result<u16, SshFormError> {
+/// Parse the port text: empty leaves the port to `ssh`.
+pub fn parse_ssh_port(text: &str) -> Result<Option<u16>, SshFormError> {
     let text = text.trim();
     if text.is_empty() {
-        return Ok(DEFAULT_REMOTE_PORT);
+        return Ok(None);
     }
     text.parse::<u16>()
         .ok()
         .filter(|port| *port != 0)
+        .map(Some)
         .ok_or(SshFormError::PortRange)
 }
 
@@ -95,6 +96,10 @@ impl State {
             return;
         }
         let before = self.remote_hosts().len();
+        // Settings' host dialog shares these fields; this form always adds a new host.
+        self.settings_ui.remote.set_editing(None);
+        self.settings_set_text(SettingsField::RemoteIdentity, "");
+        self.settings_set_text(SettingsField::RemoteJump, "");
         self.settings_set_text(SettingsField::RemoteHost, form.host.trim());
         self.settings_set_text(SettingsField::RemotePort, form.port.trim());
         self.settings_set_text(SettingsField::RemoteLabel, form.label.trim());
@@ -132,9 +137,9 @@ mod tests {
     #[test]
     fn ports_parse_with_a_default() {
         for (text, want) in [
-            ("", Ok(DEFAULT_REMOTE_PORT)),
-            (" 22 ", Ok(22)),
-            ("65535", Ok(65535)),
+            ("", Ok(None)),
+            (" 22 ", Ok(Some(22))),
+            ("65535", Ok(Some(65535))),
             ("0", Err(SshFormError::PortRange)),
             ("65536", Err(SshFormError::PortRange)),
             ("x", Err(SshFormError::PortRange)),

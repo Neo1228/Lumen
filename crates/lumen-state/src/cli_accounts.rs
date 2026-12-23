@@ -167,6 +167,11 @@ fn read_sign_in(kind: CliKind, home: &Path) -> SignIn {
     }
 }
 
+/// Whether the CLI left a login in `home`.
+pub(crate) fn signed_in_at(kind: CliKind, home: &Path) -> bool {
+    read_sign_in(kind, home).signed_in
+}
+
 impl State {
     fn cli_accounts_root(&self) -> PathBuf {
         self.data_dir.join(HOMES_DIR)

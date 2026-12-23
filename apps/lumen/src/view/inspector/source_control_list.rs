@@ -458,6 +458,13 @@ fn entry_row(
                 w,
             ));
         }
+        if let Some(label) = state.scm_submodule_label(&entry.path) {
+            let w = text_width(&label, 10.0, false) + 2.0;
+            right_parts.push((
+                El::text(label, FS_3XS, muted()).size(Size::Fixed(w), Size::Fixed(14.0)),
+                w,
+            ));
+        }
         if let Some(label) = entry.conflict {
             let label = crate::state::i18n::tr_source(label);
             let label = label.as_str();

@@ -204,8 +204,15 @@ fn shard(index: usize) {
             2.0,
         )
         .expect("scene renders");
+        // Rows of a live shell are program output, which differs between machines.
+        let mut grid = None;
         for line in runtime.tree_text().lines() {
             let body = line.trim_start();
+            let depth = line.len() - body.len();
+            if grid.is_some_and(|root| depth > root) {
+                continue;
+            }
+            grid = (body.contains("terminal.grid ") && body.contains("key=")).then_some(depth);
             for marker in ["Text \"", "Input \""] {
                 if let Some(rest) = body.strip_prefix(marker) {
                     record(&unescape(rest), name, &names, &mut found);

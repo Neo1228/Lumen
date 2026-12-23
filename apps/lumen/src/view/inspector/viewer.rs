@@ -1347,8 +1347,18 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
             (true, _, _) => state.editor_decor(0..1),
             _ => Default::default(),
         };
+        let syntax = crate::state::Syntax::of(&viewer.path);
+        let guide_unit = crate::state::indent_unit(&viewer.lines);
+        // Comments and strings opened above the window: scanned once, forward only.
+        let mut carry = crate::state::Carry::default();
+        let mut scanned = 0usize;
         for (line_index, _count, row_index) in visible {
             let line = line_at(line_index);
+            while scanned < line_index {
+                carry = syntax.advance(carry, line_at(scanned));
+                scanned += 1;
+            }
+            let mut chunk_carry = carry;
             if let Some(last) = fold_end(line_index) {
                 if row_index < first_visible || row_index > last_visible {
                     continue;
@@ -1400,6 +1410,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 let chunk_range = (chunk_start, chunk_start + chunk_chars);
                 chunk_start += chunk_chars;
                 let global_row = row_index + chunk_index;
+                let row_carry = chunk_carry;
+                chunk_carry = syntax.advance(chunk_carry, &chunk);
                 if global_row < first_visible || global_row > last_visible {
                     continue;
                 }
@@ -1459,6 +1471,20 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                             move |s: &mut State| s.toggle_fold(open),
                         ),
                     );
+                }
+                if chunk_index == 0 {
+                    for col in crate::state::indent_guides(&viewer.lines, line_index, guide_unit) {
+                        // A blank line has no text to measure: space widths stand in.
+                        let mut upto: String = line.chars().take(col).collect();
+                        let short = col - upto.chars().count();
+                        upto.extend(std::iter::repeat_n(' ', short));
+                        line_row = line_row.child(
+                            row()
+                                .size(Size::Fixed(1.0), Size::Fixed(row_h))
+                                .fill(divider())
+                                .absolute(40.0 + mono_width(&upto, font_size), 0.0),
+                        );
+                    }
                 }
                 if editing {
                     // Clicks place the caret: the key carries the row's line and character range.
@@ -1559,7 +1585,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     editing,
                     line_index,
                     (&chunk, chunk_range, last_chunk),
-                    lang,
+                    (lang, row_carry),
                     font_size,
                     row_h,
                 )));

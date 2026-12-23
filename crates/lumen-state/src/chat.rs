@@ -448,6 +448,10 @@ impl State {
         if self.refuse_new_turn() {
             return false;
         }
+        if !self.has_connection() {
+            self.push_assistant_error(crate::i18n::tr("sidebar_home.connect.send_blocked"));
+            return false;
+        }
         let Some(spec) = self.providers.find(&self.provider, &self.model) else {
             self.push_assistant_error(crate::i18n::tr(
                 "korean.msg.no_model_selected_pick_a_model_from_the",
@@ -457,7 +461,10 @@ impl State {
         if !spec.available {
             self.push_assistant_error(crate::i18n::tr_with(
                 "korean.msg.provider_unavailable",
-                &[("a1", &spec.provider_label), ("a2", &spec.note)],
+                &[
+                    ("a1", &spec.provider_label),
+                    ("a2", &crate::error_text::localize(&spec.note)),
+                ],
             ));
             return false;
         }

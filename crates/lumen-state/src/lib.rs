@@ -54,6 +54,7 @@ mod clipboard_image;
 mod clock;
 mod common;
 mod composer_field;
+mod connections;
 mod context_info;
 mod crash;
 mod dap;
@@ -296,12 +297,12 @@ pub use self::git::{
 };
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
-    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine,
-    DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab,
-    LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote,
-    ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind,
-    ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState,
-    ScopeFiles,
+    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffFile, DiffLayout,
+    DiffLine, DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff,
+    InspectorTab, LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H,
+    ReviewNote, ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry,
+    ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot,
+    ScmState, ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::history_cli::CliSessionRow;
@@ -325,6 +326,14 @@ pub use self::notify::{
     minutes_in_quiet_window, parse_minutes_of_day,
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
+pub use connections::{Connection, ConnectionStatus};
+pub use editor::{Carry, Syntax, indent_guides, indent_unit};
+/// Lower-crate error or reason text in the UI language, for a field a view shows directly.
+/// The stored text stays English.
+#[must_use]
+pub fn localized_error(raw: &str) -> String {
+    error_text::localize(raw)
+}
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
@@ -355,8 +364,7 @@ pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scene
 pub use self::selection::{SelectableLine, TextPos};
 pub use self::settings::{
     ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
-    FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, SearchEngine, WorkflowPrefs,
-    valid_host,
+    FeatureFlag, MAX_REMOTE_HOSTS, RemoteHost, SearchEngine, WorkflowPrefs, valid_host,
 };
 pub use self::settings::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
@@ -486,11 +494,6 @@ pub const INBOX_TAB: &str = "__inbox__";
 pub const TASKS_TAB: &str = "__tasks__";
 
 pub const PULL_REQUEST_TAB: &str = "__pull_request__";
-
-/// Model the app starts with until the registry says otherwise.
-const DEFAULT_PROVIDER: &str = "opengateway";
-
-const DEFAULT_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
 /// A smooth scroll from `from` to `to` over `duration` seconds (`transition-all`-like glide).
 #[derive(Clone, Copy, Debug)]
@@ -699,6 +702,8 @@ pub struct State {
     pub(crate) plugin_host: plugin_host::PluginHost,
     pub(crate) automations: lumen_workspace::automations::AutomationStore,
     pub(crate) projects: lumen_workspace::projects::ProjectStore,
+    /// The project whose delete button was pressed once and waits for the second press.
+    pub(crate) project_delete_armed: Option<String>,
     data_dir: PathBuf,
     /// Markdown notes in the workspace `.lumen/notes` folder.
     notes: notes::NotesState,
@@ -968,8 +973,8 @@ impl State {
             picker: PickerKind::None,
             picker_index: 0,
             providers,
-            provider: DEFAULT_PROVIDER.into(),
-            model: DEFAULT_MODEL.into(),
+            provider: String::new(),
+            model: String::new(),
             effort: Effort::High,
             mode: HarnessMode::Build,
             status: StatusMessage::ready(),
@@ -1073,6 +1078,7 @@ impl State {
             plugin_host: plugin_host::PluginHost::new(&data_dir),
             automations: lumen_workspace::automations::AutomationStore::default(),
             projects: lumen_workspace::projects::ProjectStore::default(),
+            project_delete_armed: None,
             data_dir: data_dir.clone(),
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
@@ -1168,6 +1174,8 @@ impl State {
                 .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
         if sample_data {
             self.sample_data = true;
+            self.provider = connections::FIXTURE_PROVIDER.into();
+            self.model = connections::FIXTURE_MODEL.into();
         }
         let (sessions, tokens, cost) = if sample_data {
             seed_sample_data()

@@ -2,6 +2,7 @@
 //! lightweight resource snapshot of this process.
 
 use lumen_integrations::keepawake::KeepAwakeMode;
+use lumen_platform::process::stdout_of;
 
 use crate::NavOverlay;
 use crate::State;
@@ -16,6 +17,57 @@ pub struct ResourceSnapshot {
     pub terminals: usize,
     pub tokens: u64,
     pub captured: Option<u64>,
+}
+
+/// What one terminal's shell and everything it started use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalUsage {
+    pub pid: u32,
+    pub title: String,
+    pub rss_kib: u64,
+    pub processes: usize,
+}
+
+/// Per-terminal memory and per-worktree disk use shown by the resource popover.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResourceUsage {
+    pub terminals: Vec<TerminalUsage>,
+    /// Worktree name and size on disk in KiB, largest first.
+    pub disk: Vec<(String, u64)>,
+}
+
+/// Most worktrees one snapshot measures.
+const MAX_MEASURED_WORKTREES: usize = 20;
+
+/// Memory and process count of the tree under `root` in `ps -o pid=,ppid=,rss=` output.
+fn tree_usage(table: &str, root: u32) -> (u64, usize) {
+    let rows: Vec<(u32, u32, u64)> = table
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            Some((
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+            ))
+        })
+        .collect();
+    let mut pending = vec![root];
+    let mut seen = std::collections::HashSet::new();
+    let mut rss = 0_u64;
+    while let Some(pid) = pending.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        for &(child, parent, size) in &rows {
+            if child == pid {
+                rss = rss.saturating_add(size);
+            } else if parent == pid {
+                pending.push(child);
+            }
+        }
+    }
+    (rss, seen.len())
 }
 
 /// One item needing the user, shown in the attention popover.
@@ -61,6 +113,7 @@ impl State {
             // Scenes and hermetic tests keep the seeded snapshot: only the live app reads `ps`.
             if self.nav.live {
                 self.refresh_resources();
+                self.refresh_resource_usage();
             }
             self.nav.overlay = NavOverlay::Resources;
         }
@@ -110,6 +163,104 @@ impl State {
             tokens: self.total_tokens,
             captured: Some(self.display_now_secs()),
         };
+    }
+
+    /// The per-terminal and per-worktree rows of the popover.
+    #[must_use]
+    pub fn status_resource_usage(&self) -> &ResourceUsage {
+        &self.nav.resource_usage
+    }
+
+    /// Shell pid and tab title of every running terminal, parked workspaces included.
+    fn terminal_shells(&self) -> Vec<(u32, String)> {
+        let parked = self
+            .parked_terminals
+            .workspaces
+            .values()
+            .flat_map(|panes| panes.values());
+        std::iter::once(&self.term)
+            .chain(self.term_panes.values())
+            .chain(parked)
+            .flat_map(|pane| {
+                std::iter::once((pane.session.as_ref(), pane.title.as_ref())).chain(
+                    pane.tabs
+                        .iter()
+                        .map(|tab| (tab.session.as_ref(), tab.title.as_ref())),
+                )
+            })
+            .filter_map(|(session, title)| {
+                let pid = session?.process_id()?;
+                let title = title
+                    .cloned()
+                    .unwrap_or_else(|| crate::i18n::tr("sidebar_home.resources.terminal"));
+                Some((pid, title))
+            })
+            .collect()
+    }
+
+    /// Hang up the shell `pid`, only while it still belongs to one of our terminals.
+    pub fn stop_terminal_process(&mut self, pid: u32) {
+        if !self.terminal_shells().iter().any(|(own, _)| *own == pid) {
+            return;
+        }
+        let pid_text = pid.to_string();
+        self.spawn_task(
+            "stop terminal",
+            move || {
+                if cfg!(windows) {
+                    let _ = stdout_of("taskkill", &["/PID", &pid_text, "/T", "/F"]);
+                } else {
+                    let _ = stdout_of("kill", &["-HUP", &pid_text]);
+                }
+            },
+            |state, ()| state.refresh_resource_usage(),
+        );
+    }
+
+    fn refresh_resource_usage(&mut self) {
+        let shells = self.terminal_shells();
+        self.spawn_task(
+            "terminal usage",
+            move || {
+                let table = stdout_of("ps", &["-axo", "pid=,ppid=,rss="]).unwrap_or_default();
+                shells
+                    .into_iter()
+                    .map(|(pid, title)| {
+                        let (rss_kib, processes) = tree_usage(&table, pid);
+                        TerminalUsage {
+                            pid,
+                            title,
+                            rss_kib,
+                            processes,
+                        }
+                    })
+                    .collect()
+            },
+            |state, terminals| state.nav.resource_usage.terminals = terminals,
+        );
+        let worktrees: Vec<(String, String)> = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .take(MAX_MEASURED_WORKTREES)
+            .map(|row| (row.name, row.path))
+            .collect();
+        self.spawn_task(
+            "worktree disk use",
+            move || {
+                let mut sizes: Vec<(String, u64)> = worktrees
+                    .into_iter()
+                    .filter_map(|(name, path)| {
+                        let text = stdout_of("du", &["-sk", "--", &path])?;
+                        Some((name, text.split_whitespace().next()?.parse().ok()?))
+                    })
+                    .collect();
+                sizes.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+                sizes
+            },
+            |state, disk| state.nav.resource_usage.disk = disk,
+        );
     }
 
     /// Scene/test seed for the resource snapshot.
@@ -209,5 +360,16 @@ fn process_rss_kib() -> u64 {
             .trim()
             .parse()
             .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tree_usage;
+
+    #[test]
+    fn tree_usage_sums_descendants_only() {
+        let table = "  10 1 100\n 11 10 20\n 12 11 3\n 13 1 999\n";
+        assert_eq!(tree_usage(table, 10), (123, 3));
     }
 }

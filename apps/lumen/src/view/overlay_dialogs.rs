@@ -940,6 +940,19 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
             |s: &mut State| s.update_open_release_notes(),
         ));
     }
+    if let Some(pane) = crate::state::i18n::referenced_pane(&body) {
+        buttons.push(dialog_button(
+            state,
+            "update.open_pane",
+            &crate::state::i18n::open_pane_label(pane),
+            ButtonTone::Outline,
+            false,
+            move |s: &mut State| {
+                s.close_update_dialog();
+                s.show_settings_pane(pane);
+            },
+        ));
+    }
     let can_download = available
         && state
             .update_assurance()

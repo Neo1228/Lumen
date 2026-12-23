@@ -150,18 +150,6 @@ impl State {
         self.save_prefs();
     }
 
-    pub fn set_confirm_delete_chat(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_delete_chat = on;
-        self.settings_ui.confirm = None;
-        self.save_prefs();
-    }
-
-    pub fn set_confirm_delete_artifact(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_delete_artifact = on;
-        self.settings_ui.confirm = None;
-        self.save_prefs();
-    }
-
     pub fn set_confirm_force_push(&mut self, on: bool) {
         self.settings_ui.prefs.confirm_force_push = on;
         self.settings_ui.confirm = None;

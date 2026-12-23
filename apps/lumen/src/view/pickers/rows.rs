@@ -14,6 +14,7 @@ use crate::view::theme::{
     fg_text, muted, over, red, wash, yellow,
 };
 use crate::view::theme::{ICON_MD, RADIUS_SM, RADIUS_XS};
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
 };
@@ -44,6 +45,9 @@ pub(super) fn picker_items(state: &State, inner_w: f32, max_rows: usize) -> (Vec
 fn model_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let models = state.filtered_models();
     let count = models.len();
+    if count == 0 && !state.has_connection() {
+        return (vec![connect_empty(state, inner_w)], 0);
+    }
     if count == 0 {
         return (vec![picker_empty(&tr("picker.empty.models"), inner_w)], 0);
     }
@@ -60,6 +64,43 @@ fn model_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
         .collect();
     (items, count)
 }
+
+/// The model list with nothing connected: why, and the one way forward.
+pub(super) fn connect_empty(state: &State, width: f32) -> El {
+    let label = tr("onboarding.provider.title");
+    let button_w = (text_width_px(&label, FS_SMALL, true) + 24.0).ceil();
+    col()
+        .size(Size::Fixed(width), Size::Fixed(CONNECT_EMPTY_H))
+        .gap(8.0)
+        .justify(Justify::Center)
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(
+                &tr("sidebar_home.connect.none"),
+                FS_SMALL,
+                width - 16.0,
+                false,
+            ),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+        .child(
+            Button::new(
+                ButtonSpec::new("picker.connect", &label)
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Md32)
+                    .height(32.0)
+                    .width(button_w)
+                    .font(FS_SMALL)
+                    .radius(RADIUS_MD),
+            )
+            .on_press(|s: &mut State| s.open_onboarding())
+            .build(state),
+        )
+}
+
+pub(super) const CONNECT_EMPTY_H: f32 = 72.0;
 
 fn mode_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let modes = [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full];
@@ -756,7 +797,12 @@ pub(in crate::view) fn model_row(
     let accessible = if model.available {
         label_raw
     } else {
-        format!("{} ({} · {})", label_raw, model.provider_label, model.note)
+        format!(
+            "{} ({} · {})",
+            label_raw,
+            model.provider_label,
+            crate::state::localized_error(&model.note)
+        )
     };
     let mut item = row()
         .key(format!("pick.{}::{}", model.provider, model.id))

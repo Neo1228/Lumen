@@ -69,7 +69,7 @@ pub(super) fn tool_available() -> bool {
 
 pub(super) const fn permission_note() -> &'static str {
     if cfg!(target_os = "macos") {
-        "Banners are sent through osascript. macOS may ask you to allow notifications the first time; review them in System Settings › Notifications."
+        "Banners are posted by Lumen Notifier, so clicking one returns to Lumen. macOS may ask you to allow them the first time; review them in System Settings › Notifications."
     } else if cfg!(target_os = "windows") {
         "Toasts are sent through Windows Notification Center with PowerShell. Check Focus assist and Windows Settings › Notifications if banners stay hidden."
     } else if cfg!(all(unix, not(target_os = "macos"))) {
@@ -82,10 +82,7 @@ pub(super) const fn permission_note() -> &'static str {
 /// Whether this host can show a dock or taskbar badge, with the reason when it cannot.
 pub(super) fn badge_support() -> (bool, &'static str) {
     if cfg!(target_os = "macos") {
-        (
-            false,
-            "macOS Dock badges need the AppKit dockTile API; osascript and lsappinfo cannot set them.",
-        )
+        (true, "The count is shown on the Lumen Dock icon.")
     } else if cfg!(target_os = "windows") {
         (
             false,
@@ -302,7 +299,7 @@ fn run(command: &mut Command) -> std::io::Result<std::process::ExitStatus> {
 
 /// One line, trimmed, with control characters folded to spaces so a payload cannot inject
 /// newlines into a script or XML text node.
-fn single_line(value: &str) -> String {
+pub(super) fn single_line(value: &str) -> String {
     value
         .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
