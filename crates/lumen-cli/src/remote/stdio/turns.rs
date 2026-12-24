@@ -285,7 +285,8 @@ impl Turn {
             self.last_beat = Instant::now();
             let _ = std::fs::write(&self.beat, "");
         }
-        if !state.busy() && state.active_agents() == 0 && !state.has_pending_io() {
+        // A stopped turn is over for the client only once the next prompt would be accepted.
+        if state.ready_for_turn() && state.active_agents() == 0 && !state.has_pending_io() {
             state.tick();
             return Some(self.finish(state, out));
         }

@@ -159,6 +159,11 @@ impl State {
         self.turn.busy()
     }
 
+    /// Whether a prompt sent now would start a turn: none is running or still winding down.
+    pub fn ready_for_turn(&self) -> bool {
+        self.turn.admits().is_ok()
+    }
+
     pub fn status(&self) -> &str {
         &self.status
     }
