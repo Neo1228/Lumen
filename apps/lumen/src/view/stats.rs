@@ -17,8 +17,9 @@ const BLOCK_GAP: f32 = 12.0;
 const CARD_PAD: f32 = 14.0;
 const CARD_PAD_Y: f32 = 10.0;
 const CARD_GAP: f32 = 6.0;
+/// Title, values, bars, date range and note: five rows and the four gaps between them.
 const CHART_CARD_H: f32 =
-    CARD_PAD_Y * 2.0 + CARD_TITLE_H + CHART_H + CHART_LABEL_H + 16.0 + CARD_GAP * 3.0;
+    CARD_PAD_Y * 2.0 + CARD_TITLE_H + 18.0 + CHART_H + CHART_LABEL_H + 16.0 + CARD_GAP * 4.0;
 const TOKEN_CARD_H: f32 =
     CARD_PAD_Y * 2.0 + CARD_TITLE_H + 18.0 + CHART_H + CHART_LABEL_H + 24.0 + CARD_GAP * 6.0;
 const CARD_TITLE_H: f32 = 22.0;

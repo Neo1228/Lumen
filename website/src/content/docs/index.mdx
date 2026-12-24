@@ -39,7 +39,15 @@ import Shot from '../../components/Shot.astro';
 </Feature>
 
 <Feature title="Terminals beside the conversation" shot="terminal" alt="A chat pane and a terminal pane side by side">
-	PTY panes with splits, search and quick commands. Terminal sessions end when the app exits; restored tabs are marked as stopped. See [Terminal](docs/guide/terminal/).
+	PTY panes with splits, search and quick commands. On macOS and Linux, shells keep running after you quit and are joined again. See [Terminal](docs/guide/terminal/).
+</Feature>
+
+<Feature title="Diffs beside the conversation" shot="split-diff" alt="A chat pane next to an editable diff pane, with the Source Control list on the right">
+	Drag a file, diff or browser tab to the edge of a pane to put it beside a chat or terminal. The layout is saved with the session. See [Files](docs/guide/files/).
+</Feature>
+
+<Feature title="Chat with a remote host" shot="remote-chat" alt="A chat that runs on a remote host, with the host's folders in the sidebar">
+	A chat opened on a saved SSH host runs its agent turns on that machine, with its providers. See [Remote and companion](docs/guide/remote-companion/).
 </Feature>
 
 <Feature title="One board for every worktree" shot="board" alt="The workspace board listing branches with pull request and CI state">
@@ -104,7 +112,7 @@ The [security model](docs/architecture/security/) lists the trust gates and the 
 Lumen is in early development (0.x).
 
 - The verified interactive target is macOS. CI tests macOS, Linux and Windows; interactive Windows support is not yet verified.
-- Desktop terminal sessions do not survive app exit.
+- On Windows, desktop terminal sessions end when the app quits.
 - LSP covers diagnostics, definition, references, symbols, formatting and rename. DAP covers breakpoints, stack, variables and evaluation. Advanced debug visualizations and large multi-root editing are out of scope.
 - Cloud sync, hosted review webhooks and native mobile shells are not implemented.
 

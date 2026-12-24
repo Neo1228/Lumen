@@ -605,6 +605,8 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let header_bar = row()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
         .fill(wash(primary, 23))
+        // Clipping is rectangular, so the band rounds its own top corners inside the border.
+        .radius_top(Q_RADIUS - 1.0)
         .padding(edges(14.0, Q_HEAD_PAD, 6.0, Q_HEAD_PAD))
         .gap(6.0)
         .align(Align::Start)

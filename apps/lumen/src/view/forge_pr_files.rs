@@ -47,14 +47,31 @@ pub(super) fn reaction_word(content: &str) -> &str {
     }
 }
 
+/// Side padding and toggle-to-button gap of a thread card's header.
+const HEAD_PAD: f32 = 10.0;
+const HEAD_GAP: f32 = 4.0;
+
 fn small_button(
     state: &State,
     key: String,
     label: &str,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    small_button_sized(state, key, label, small_button_w(label), on_press)
+}
+
+fn small_button_w(label: &str) -> f32 {
+    text_width(label, FS_TINY, true).ceil() + 17.0
+}
+
+fn small_button_sized(
+    state: &State,
+    key: String,
+    label: &str,
+    w: f32,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let hovered = is_hovered(state, &key);
-    let w = text_width(label, FS_TINY, true).ceil() + 17.0;
     crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .rest(if hovered {
             t().accent
@@ -70,7 +87,7 @@ fn small_button(
                 .child(
                     El::text(label, FS_TINY, fg_text())
                         .medium()
-                        .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(small_button_w(label) - 16.0), Size::Fixed(16.0)),
                 ),
             on_press,
         )
@@ -217,29 +234,30 @@ pub(super) fn thread_card(
     } else {
         tr("forge.pr.threads.resolve")
     };
+    // Resolve and Unresolve share a width, so the buttons of stacked threads line up.
     let resolve_w = if thread.can_resolve {
-        text_width(&resolve_label, FS_TINY, true).ceil() + 17.0
+        crate::view::widgets::column_width(
+            &[
+                &tr("forge.pr.threads.resolve"),
+                &tr("forge.pr.threads.unresolve"),
+            ],
+            small_button_w,
+        )
     } else {
         0.0
     };
-    let toggle_inner = width
-        - 2.0
-        - if thread.can_resolve {
-            resolve_w + 20.0
-        } else {
-            0.0
-        }
-        - 20.0;
-    let place_w = (toggle_inner - 12.0 - 8.0 - status_w - 8.0 - outdated_w).max(30.0);
-    let id = thread.id.clone();
-    let chev_key = format!("pr.thread.chev.{id}");
+    // The button keeps the same inset from the card edge as the chevron does on the left.
     let toggle_w = width
         - 2.0
         - if thread.can_resolve {
-            resolve_w + 20.0
+            resolve_w + HEAD_GAP + HEAD_PAD
         } else {
             0.0
         };
+    let toggle_inner = toggle_w - 20.0;
+    let place_w = (toggle_inner - 12.0 - 8.0 - status_w - 8.0 - outdated_w).max(30.0);
+    let id = thread.id.clone();
+    let chev_key = format!("pr.thread.chev.{id}");
     let mut toggle = crate::view::widgets::press::Pressable::new(key.clone(), label)
         .rest(if hovered {
             t().accent
@@ -250,7 +268,7 @@ pub(super) fn thread_card(
             row()
                 .checked(open)
                 .size(Size::Fixed(toggle_w), Size::Fixed(THREAD_HEAD_H))
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(HEAD_PAD, 0.0))
                 .gap(8.0)
                 .align(Align::Center)
                 .child(crate::view::widgets::disclosure_chevron(
@@ -282,16 +300,17 @@ pub(super) fn thread_card(
     }
     let mut head = row()
         .size(Size::Fixed(width - 2.0), Size::Fixed(THREAD_HEAD_H))
-        .padding(edges(0.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
+        .padding(edges(0.0, 0.0, HEAD_PAD, 0.0))
+        .gap(HEAD_GAP)
         .align(Align::Center)
         .child(toggle);
     if thread.can_resolve {
         let id = thread.id.clone();
-        head = head.child(small_button(
+        head = head.child(small_button_sized(
             state,
             format!("{key}.resolve"),
             &resolve_label,
+            resolve_w,
             move |s: &mut State| s.pr_resolve_thread(&id),
         ));
     }

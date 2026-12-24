@@ -209,8 +209,14 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         let _ = &mut b;
         tabs = tabs.child(b);
     }
-    tabs = tabs
-        .child(spacer())
+    // Centred on each other: the refresh icon is shorter than the button beside it.
+    let tab_actions = row()
+        .size(
+            Size::Fixed(24.0 + 4.0 + new_w),
+            Size::Fixed(HEADER_H - 10.0),
+        )
+        .gap(4.0)
+        .align(Align::Center)
         .child(
             icon_button(
                 state,
@@ -231,7 +237,10 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
                 new_w,
             )
             .on_press(|s: &mut State| s.automation_editor_open_create()),
-        )
+        );
+    tabs = tabs
+        .child(spacer())
+        .child(tab_actions)
         .padding(edges(0.0, 0.0, 0.0, 10.0));
     blocks.push(tabs);
     total += HEADER_H + 1.0;
@@ -239,7 +248,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     total += 1.0 + GAP;
     if tab == AutomationTab::Automations {
         let query = state.automation_query().to_owned();
-        let search_w = (width - 110.0).max(160.0);
+        let search_w = (width - 82.0 - 8.0).max(160.0);
         let mut tools = row()
             .key("automations.toolbar")
             .size(Size::Fixed(width), Size::Fixed(34.0))
@@ -575,7 +584,16 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
     let wide = width >= 760.0;
     let last_w = if width >= 700.0 { 92.0 } else { 0.0 };
     let ws_w = if wide { 150.0 } else { 0.0 };
-    let actions_w = 176.0_f32;
+    // Divided by `fit_text`'s margin so a long translation is not cut.
+    let chip_w = |label: &str| (text_width_px(label, FS_SMALL, true) / 0.97).ceil() + 14.0;
+    let toggle_w = crate::view::widgets::column_width(
+        &[&tr("automations.state.on"), &tr("automations.state.off")],
+        chip_w,
+    )
+    .max(42.0);
+    let run_w = chip_w(&tr("automations.run_now")).max(64.0);
+    // Two chips, two 24px icon buttons, three gaps and the 10px that sets them off.
+    let actions_w = toggle_w + run_w + 2.0 * 24.0 + 3.0 * 4.0 + 10.0;
     let name_w = (width - 28.0 - 16.0 - actions_w - last_w - ws_w - 8.0 * 5.0).max(90.0);
     let name = fit_text(&item.name, FS_BODY, name_w, true);
     let schedule = fit_text(&schedule_summary(&item.schedule), FS_SMALL, name_w, false);
@@ -705,7 +723,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                         },
                         &format!("automations.toggle.{}", item.id),
                         item.enabled,
-                        42.0,
+                        toggle_w,
                     )
                     .label(enable_a11y)
                     .on_press(move |s: &mut State| s.toggle_automation_enabled(&id_toggle)),
@@ -716,7 +734,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                         &tr("automations.run_now"),
                         &format!("automations.run.{}", item.id),
                         false,
-                        64.0,
+                        run_w,
                     )
                     .on_press(move |s: &mut State| s.run_automation_now(&id_run)),
                 )

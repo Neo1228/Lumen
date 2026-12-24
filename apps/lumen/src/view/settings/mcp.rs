@@ -6,7 +6,7 @@ use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, Work
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, danger_button, muted_line, named_button, status_word, text_field,
+    action_button, column_button, danger_button, muted_line, named_button, status_word, text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
@@ -78,11 +78,12 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
             ),
             move |s| s.mcp_form_open(Some(&edit_name)),
         ),
-        named_button(
+        column_button(
             state,
             kp,
             &format!("mcp.toggle.{id}"),
             toggle_label,
+            &["settings.enable", "settings.disable"],
             tr_args(
                 "settings.action_mcp_server_name",
                 &[

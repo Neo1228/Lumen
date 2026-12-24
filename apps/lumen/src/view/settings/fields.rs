@@ -276,6 +276,28 @@ pub(in crate::view) fn action_button(
     outline_button(state, &shown, &format!("{key_prefix}settings.{id}"), width).on_press(on_press)
 }
 
+/// [`named_button`] as wide as the widest of `alternatives`, for a button whose label flips with
+/// the row's state: the columns beside it then line up across rows.
+pub(in crate::view) fn column_button(
+    state: &State,
+    key_prefix: &str,
+    id: &str,
+    label: &str,
+    alternatives: &[&str],
+    name: String,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let width = crate::view::widgets::column_width(alternatives, action_button_width);
+    outline_button(
+        state,
+        &tr(label),
+        &format!("{key_prefix}settings.{id}"),
+        width,
+    )
+    .on_press(on_press)
+    .label(name)
+}
+
 /// [`action_button`] with its own accessible name (several rows share one label, such as Remove).
 pub(in crate::view) fn named_button(
     state: &State,
