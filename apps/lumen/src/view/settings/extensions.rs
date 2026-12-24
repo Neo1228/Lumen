@@ -212,8 +212,14 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         })
     };
     let details_btn_w = column(&["plugins.row.hide", "plugins.row.details"]);
-    let trust_w = column(&["settings.untrust", "settings.trust"]);
-    let enable_w = column(&["settings.disable", "settings.enable"]);
+    // Trust and enable share one width so the pair reads as one control group in every language.
+    let trust_w = column(&[
+        "settings.untrust",
+        "settings.trust",
+        "settings.disable",
+        "settings.enable",
+    ]);
+    let enable_w = trust_w;
     for plugin in plugins {
         let id = plugin.id.clone();
         let id_trust = plugin.id.clone();

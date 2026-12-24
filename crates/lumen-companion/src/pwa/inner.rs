@@ -21,6 +21,8 @@ pub(crate) struct Inner {
     pub connections: AtomicUsize,
     /// The single-use pairing code; `None` once a device consumed it.
     pub pairing: Mutex<Option<String>>,
+    /// What the pairing QR code carries instead of the typed code; used up together with it.
+    pub pairing_secret: String,
     /// When the pairing code was issued; it expires [`super::auth::pairing::PAIRING_TTL`] later.
     pub pairing_issued: Mutex<Instant>,
     pub pair_failures: Mutex<PairFailures>,
@@ -45,6 +47,7 @@ impl Inner {
             handles: AtomicUsize::new(1),
             connections: AtomicUsize::new(0),
             pairing: Mutex::new(Some(pairing_code)),
+            pairing_secret: super::auth::token::pairing_secret(),
             pairing_issued: Mutex::new(Instant::now()),
             pair_failures: Mutex::new(PairFailures::new(Instant::now())),
             devices,

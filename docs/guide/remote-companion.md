@@ -176,7 +176,7 @@ lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
 - `--insecure-http` forces plain HTTP on a network address, prints a warning and leaves cookies without `Secure`; use it only on a network you trust.
 - `--tls-proxy` marks that an HTTPS reverse proxy (Caddy, nginx, `tailscale serve`) on loopback terminates TLS, so device cookies are marked `Secure`. A network bind with `--tls-proxy` without `--insecure-http` is refused.
 - `--tailscale` requires the CLI and a loopback bind, runs `tailscale serve --bg <port>` and turns on `--tls-proxy`; `--tailscale-cert` fetches a certificate with `tailscale cert` and serves it directly on a tailnet-reachable bind (not loopback, not with `--insecure-http` or `--tls-proxy`). Both print the MagicDNS pairing URL.
-- Install the local CA profile on the phone once (`/tls/ca.pem`, or the CA address shown in Settings → Mobile), then scan the pairing QR code. The page verifies the QR fingerprint against `/api/tls` and blocks pairing on a mismatch. See [companion TLS](../architecture/companion-tls.md) for phone install steps and proxy configuration.
+- Install the local CA profile on the phone once (`/tls/ca.pem`, or the CA address shown in Settings → Mobile), then scan the pairing QR code, which pairs without typing. The page verifies the QR fingerprint against `/api/tls` and blocks pairing on a mismatch. See [companion TLS](../architecture/companion-tls.md) for phone install steps and proxy configuration.
 - Device tokens, pairing codes, and approval payloads are never sent over plain HTTP on a network address without explicit opt-in.
 
 ## CLI queue

@@ -11,14 +11,23 @@ You need iOS 16.4 or later. Steps marked **you** use your own accounts and devic
 1. **you:** On the Mac, install Tailscale from [tailscale.com/download](https://tailscale.com/download) and sign in.
 2. **you:** On the iPhone, install Tailscale from the App Store, sign in to the same account, allow the VPN profile and turn it on.
 3. **you:** In the Tailscale admin console, open **DNS**, turn on **MagicDNS**, then select **Enable HTTPS** under *HTTPS Certificates*. Read the note below about machine names first.
-4. In Lumen, open **Settings → Mobile**. Under **Tailscale**, press **Check**, then **Serve on tailnet**. If Tailscale asks you to approve Serve, follow the link it gives. The page now shows an `https://<computer>.<tailnet>.ts.net/pair` address and its QR code.
-5. **you:** Scan the QR code with the iPhone camera and open the link in Safari.
-6. **you:** In Safari, tap **Share → Add to Home Screen → Add**. Do this before pairing: the Home Screen app keeps its own sign-in.
-7. In Lumen, press **Generate QR code** again if the code has expired (it works once, for 10 minutes).
-8. **you:** Open **Lumen** from the Home Screen, enter the six-digit code and press **Pair**.
-9. **you:** Open **Notifications**, press **Turn on notifications** and allow them.
+4. In Lumen, open **Settings → Mobile**. Under **Tailscale**, press **Check**, then **Serve on tailnet**. If Tailscale asks you to approve Serve, follow the link it gives. The page now shows an `https://<computer>.<tailnet>.ts.net/pair` address and its QR code (press **Generate QR code** if none is shown).
+5. **you:** Scan the QR code with the iPhone camera and open the link. The phone pairs by itself; there is nothing to type.
+6. **you:** In Safari, open the menu next to the address bar (or tap Share), choose **Share**, then **View More** if shown, **Add to Home Screen**, **Add**. The paired screen shows these steps.
+7. **you:** Open **Lumen** from the Home Screen. It is already signed in.
+8. **you:** Open **More → Notifications**, press **Turn on notifications** and allow them.
 
-Without the desktop app, run `lumen serve --tailscale` in the project folder. It prints the address, a QR code and the pairing code.
+So after the scan there are two more things to do: add the app to the Home Screen, and open it.
+
+The QR code works once and for 10 minutes; press **New code** for another. If the Home Screen app asks for a code (iOS before 17.2, or an app added before pairing), press **New code** on the computer and type the six digits.
+
+### What the QR code carries
+
+The code holds the pairing address with a one-time secret after `#`. A browser never sends that part to a server, and the pair page removes it from the address bar and history before it loads anything else. Lumen prints it only inside the QR code. Whoever scans the code first gets paired, so do not share a picture of it.
+
+iOS copies Safari's cookies into a web app when you add it, and nothing else ([WebKit: Safari 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/); checked on iOS 18.6.2 by [OpenPWA](https://openpwa.net/lab/behaviour/storage-isolation-and-cookie-copy/)). The Safari tab and the app therefore share one paired device: removing it signs out both. This has not been tried on a real iPhone with Lumen.
+
+Without the desktop app, run `lumen serve --tailscale` in the project folder. It prints the address, the same kind of QR code and the six-digit code.
 
 To undo: press **Stop serving** in Settings, or end `lumen serve`. By hand the commands are `tailscale serve --bg 7341` and `tailscale serve --https=443 off`. To cut off a lost phone, remove it under paired devices in Settings.
 

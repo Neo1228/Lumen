@@ -21,7 +21,6 @@ use crate::view::theme::{
     fg_body, fg_text, muted, over,
 };
 use crate::view::theme::{ALPHA_ROW_HOVER, FS_XL, ICON_LG, ICON_MD, ICON_SM};
-use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
@@ -368,7 +367,7 @@ fn page_foot(
             state,
             "addrepo.cancel",
             &tr("addrepo.cancel"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.add_repo_cancel(),
         )
@@ -377,7 +376,7 @@ fn page_foot(
             state,
             "addrepo.close",
             &tr("common.cancel"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.close_nav_overlay(),
         )
@@ -643,27 +642,15 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
 
 /// `top-4 right-4` close control of the dialog.
 fn close_button(state: &State, panel_w: f32) -> El {
-    let hovered = is_hovered(state, "addrepo.close_x");
-    crate::view::widgets::controls::icon_button(
+    crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "addrepo.close_x",
-            &tr("overlay.action.close"),
-            icons::svg(AppIcon::Close),
-        )
-        .icon_size(ICON_LG)
-        .ink(if hovered { fg_text() } else { muted() })
-        .fill(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD),
+        "addrepo.close_x",
+        &tr("overlay.action.close"),
         |s: &mut State| s.close_nav_overlay(),
     )
     .absolute(
-        panel_w - 12.0 - 24.0 - DIALOG_PAD - 1.0,
-        15.0 - DIALOG_PAD - 1.0,
+        panel_w - 10.0 - 28.0 - DIALOG_PAD - 1.0,
+        13.0 - DIALOG_PAD - 1.0,
     )
 }
 

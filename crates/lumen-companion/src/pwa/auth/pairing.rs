@@ -82,8 +82,9 @@ pub(crate) fn handle_pair_page() -> Response {
     assets::PAIR.response()
 }
 
-/// `POST /api/pair` with `{"code":"123456","name":"Phone"}`. The code never appears in a URL,
-/// so it cannot leak into history, access logs, `Referer` headers or the service-worker cache.
+/// `POST /api/pair` with `{"code":"123456","name":"Phone"}`, or `{"secret":..}` from a scanned QR
+/// code. Neither is ever in a request URL, so they cannot leak into access logs, `Referer` headers
+/// or the service-worker cache.
 pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     let wants_json = wants_json(&req.headers);
     let media_type = req
@@ -92,11 +93,13 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
         .and_then(|content_type| content_type.split(';').next())
         .map(str::trim)
         .unwrap_or("");
+    let mut scanned = false;
     let (code, name) = if media_type.eq_ignore_ascii_case(super::super::http::JSON_MEDIA_TYPE) {
         let value: serde_json::Value = serde_json::from_slice(&req.body)
             .map_err(|_invalid| HttpError::bad_request("invalid json"))?;
+        scanned = value.get("secret").is_some();
         let code = value
-            .get("code")
+            .get(if scanned { "secret" } else { "code" })
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| HttpError::new(403, "invalid pairing code"))?
             .to_owned();
@@ -130,12 +133,13 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
     }
     let mut pairing = lock(&inner.pairing);
     // A code issued by `lumen pair new` works beside the start-up code.
-    let invited = invite::matches(
-        &inner.config.data_dir,
-        &code,
-        lumen_core::timeutil::now_secs(),
-        PAIRING_TTL.as_secs(),
-    );
+    let invited = !scanned
+        && invite::matches(
+            &inner.config.data_dir,
+            &code,
+            lumen_core::timeutil::now_secs(),
+            PAIRING_TTL.as_secs(),
+        );
     if !invited {
         let Some(expected) = pairing.as_deref() else {
             return Err(HttpError::new(403, "pairing code already used"));
@@ -147,6 +151,11 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
                 "pairing code expired; restart `lumen companion` for a new one",
             ));
         }
+        let expected = if scanned {
+            inner.pairing_secret.as_str()
+        } else {
+            expected
+        };
         if !constant_time_eq(code.as_bytes(), expected.as_bytes()) {
             if lock(&inner.pair_failures).record_failure() {
                 *pairing = None;
@@ -243,6 +252,58 @@ mod tests {
                 .unwrap_or_default(),
         };
         handle_pair(inner, &req)
+    }
+
+    fn scan(inner: &Inner, secret: &str) -> Result<Response, HttpError> {
+        let mut req = Request {
+            method: crate::pwa::http::Method::Post,
+            target: "/api/pair".into(),
+            headers: Headers::default()
+                .with(Header::Accept, crate::pwa::http::JSON_MEDIA_TYPE)
+                .with(Header::ContentType, crate::pwa::http::JSON_MEDIA_TYPE),
+            body: Vec::new(),
+        };
+        req.body = serde_json::to_vec(&serde_json::json!({"secret": secret})).unwrap_or_default();
+        handle_pair(inner, &req)
+    }
+
+    #[test]
+    fn a_scanned_secret_pairs_once_and_uses_up_the_code_too() {
+        let (inner, _dir) = inner("scan");
+        let secret = inner.pairing_secret.clone();
+        assert_eq!(secret.len(), 32);
+        assert!(scan(&inner, &secret).is_ok());
+        assert_eq!(
+            scan(&inner, &secret).err().map(|e| e.status),
+            Some(403),
+            "reused"
+        );
+        assert_eq!(pair(&inner, "123456").err().map(|e| e.status), Some(403));
+    }
+
+    #[test]
+    fn a_wrong_or_expired_secret_is_refused() {
+        let (inner, _dir) = inner("scan-bad");
+        let secret = inner.pairing_secret.clone();
+        for wrong in ["", "123456", &"0".repeat(32)] {
+            assert_eq!(
+                scan(&inner, wrong).err().map(|e| e.status),
+                Some(403),
+                "{wrong}"
+            );
+        }
+        // The typed code is not a secret, and the secret is not a typed code.
+        assert_eq!(pair(&inner, &secret).err().map(|e| e.status), Some(403));
+        let Some(issued) = Instant::now().checked_sub(PAIRING_TTL + Duration::from_secs(1)) else {
+            return;
+        };
+        *lock(&inner.pairing_issued) = issued;
+        assert_eq!(
+            scan(&inner, &secret).err().map(|e| e.status),
+            Some(403),
+            "expired"
+        );
+        assert!(inner.devices.snapshot().is_empty());
     }
 
     #[test]

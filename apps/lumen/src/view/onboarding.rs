@@ -397,16 +397,21 @@ fn connect_body(state: &State, width: f32) -> El {
         tr("sidebar_home.connect.none")
     };
     let tile_w = ((width - 8.0) / 2.0).floor();
-    let slot = connections
-        .iter()
-        .filter_map(|c| c.status.fix())
-        .map(|fix| card_button_width(&tr(fix.label_id()), 0.0) + 6.0)
-        .fold(0.0, f32::max);
+    // Each column reserves room only for its own buttons, so a column without one is not left
+    // with a hole beside its tiles.
+    let mut slots = [0.0_f32; 2];
+    for (index, connection) in connections.iter().take(MAX_TILES).enumerate() {
+        if let Some(fix) = connection.status.fix() {
+            let need = card_button_width(&tr(fix.label_id()), 0.0) + 6.0;
+            slots[index % 2] = slots[index % 2].max(need);
+        }
+    }
     // Twelve px of air above and below the longest tile's words.
     let lines = connections
         .iter()
-        .map(|c| {
-            let room = tile_w - slot - TILE_PAD_X * 2.0 - 14.0;
+        .enumerate()
+        .map(|(index, c)| {
+            let room = tile_w - slots[index % 2] - TILE_PAD_X * 2.0 - 14.0;
             wrap_to_width(&status_label(c.status).0, FS_CAPTION, room, false).len()
         })
         .max()
@@ -425,8 +430,14 @@ fn connect_body(state: &State, width: f32) -> El {
     let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
     while tiles.peek().is_some() {
         let mut line = row().size(Size::Fixed(width), Size::Fixed(tile_h)).gap(8.0);
-        for connection in tiles.by_ref().take(2) {
-            line = line.child(connection_tile(state, connection, tile_w, slot, tile_h));
+        for (column, connection) in tiles.by_ref().take(2).enumerate() {
+            line = line.child(connection_tile(
+                state,
+                connection,
+                tile_w,
+                slots[column],
+                tile_h,
+            ));
         }
         body = body.child(line);
     }

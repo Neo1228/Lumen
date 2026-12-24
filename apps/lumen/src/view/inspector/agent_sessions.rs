@@ -133,7 +133,8 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
 
 fn note(text: &str, width: f32) -> El {
     row()
-        .size(Size::Fixed(width + PAD_X * 2.0), Size::Fixed(56.0))
+        // The text sits where the search label of a filled panel does.
+        .size(Size::Fixed(width + PAD_X * 2.0), Size::Fixed(34.0))
         .padding(edges(PAD_X + 8.0, PAD_Y, PAD_X + 8.0, PAD_Y))
         .align(Align::Center)
         .child(fixed_label(

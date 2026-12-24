@@ -100,3 +100,26 @@ fn per_corner_radii_shape_the_rect() {
     assert!(white(pixel(&snap, 50, 0)));
     assert!(white(pixel(&snap, 0, 40)));
 }
+
+#[test]
+fn a_rounded_border_is_never_darker_in_its_corners_than_on_its_edges() {
+    let border = Color::rgb(229, 229, 229);
+    let root = El::row()
+        .size(Size::Fixed(60.0), Size::Fixed(40.0))
+        .fill(Color::rgb(255, 255, 255))
+        .child(
+            El::row()
+                .size(Size::Fixed(60.0), Size::Fixed(40.0))
+                .border(border, 2.0)
+                .radius(12.0),
+        );
+    let Some(snap) = headless_pixels(&root, 60, 40) else {
+        return; // no GPU adapter available
+    };
+    let darkest = (0..40)
+        .flat_map(|y| (0..60).map(move |x| (x, y)))
+        .map(|(x, y)| pixel(&snap, x, y)[0])
+        .min()
+        .unwrap();
+    assert!(darkest >= border.r - 1, "darkest pixel {darkest}");
+}

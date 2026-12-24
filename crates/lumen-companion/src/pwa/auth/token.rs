@@ -34,6 +34,11 @@ pub(crate) fn pairing_code() -> String {
     format!("{value:06}")
 }
 
+/// The one-time secret a pairing QR code carries: 128 bits, too long to guess.
+pub(crate) fn pairing_secret() -> String {
+    hex_encode(&random_array::<16>())
+}
+
 /// Storage form of a device token: lowercase hex SHA-256 (64 chars).
 pub(crate) fn hash_token(token: &str) -> String {
     hex_encode(&Sha256::digest(token.as_bytes()))

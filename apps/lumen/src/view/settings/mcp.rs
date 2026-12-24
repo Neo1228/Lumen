@@ -16,10 +16,8 @@ use crate::view::settings::rows::{
     settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT};
-use crate::view::theme::{
-    ALPHA_SOFT, FS_BODY, FS_LG, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD,
-};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_XL};
+use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
@@ -604,7 +602,6 @@ fn catalog_entry_row(
 
 /// The "Add an MCP server" catalog dialog: search, category chips, catalog rows and custom server.
 pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
     use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     let ui = state.settings_ui().mcp();
     if !ui.catalog_open() {
@@ -627,7 +624,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         })
         .gap(8.0)
         .child(
-            El::text(tr("settings_a.mcp.add_title"), FS_LG, fg_text())
+            El::text(tr("settings_a.mcp.add_title"), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(24.0)),
         )
@@ -658,15 +655,10 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                     .child(El::text(label, FS_SMALL, fg_body()).medium().fit_content())
             })
         })
-        .child(icon_button(
+        .child(crate::view::widgets::controls::dialog_close(
             state,
-            IconButtonSpec::new(
-                &format!("{kp}settings.mcp.catalog.close"),
-                &tr("settings_a.mcp.close"),
-                crate::icons::svg(crate::icons::AppIcon::Close),
-            )
-            .tone(IconButtonTone::Ghost)
-            .size(28.0),
+            &format!("{kp}settings.mcp.catalog.close"),
+            &tr("settings_a.mcp.close"),
             |s: &mut State| s.mcp_catalog_close(),
         ));
     let custom_w = 152.0;

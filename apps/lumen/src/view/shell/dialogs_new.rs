@@ -17,10 +17,10 @@ use crate::view::shell::dialogs::{
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, control_border, dim, edges,
-    fg_text, green, muted, over, red, yellow,
+    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, FS_XL, RADIUS_MD, RADIUS_SM, control_border, dim,
+    edges, fg_text, green, muted, over, red, yellow,
 };
-use crate::view::theme::{FS_3XS, FS_LG, ICON_LG, ICON_MD, ICON_SM};
+use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer, switch_control,
@@ -89,31 +89,28 @@ fn wash() -> Color {
     }
 }
 
+/// Height of the dialog title line.
+const TITLE_ROW_H: f32 = 26.0;
+
 fn title_row(inner: f32) -> El {
     // The menu item, the sidebar button and the dialog all say "New workspace".
     let title = tr("newws.title");
-    let title_w = text_width_px(&title, 16.0, true) + 1.0;
-    row().size(Size::Fixed(inner), Size::Fixed(22.0)).child(
-        El::text(title, FS_LG, fg_text())
-            .semibold()
-            .size(Size::Fixed(title_w), Size::Fixed(22.0)),
-    )
+    let title_w = text_width_px(&title, FS_XL, true) + 1.0;
+    row()
+        .size(Size::Fixed(inner), Size::Fixed(TITLE_ROW_H))
+        .child(
+            El::text(title, FS_XL, fg_text())
+                .semibold()
+                .size(Size::Fixed(title_w), Size::Fixed(TITLE_ROW_H)),
+        )
 }
 
 /// The close button in the panel's top-right corner (`absolute top-4 right-4`).
 fn close_button(state: &State) -> El {
-    let hovered = is_hovered(state, "newws.close");
-    // A 24px pointer target around the 16px glyph.
-    crate::view::widgets::controls::icon_button(
+    crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "newws.close",
-            &tr("overlay.action.close"),
-            icons::svg(AppIcon::Close),
-        )
-        .icon_size(ICON_LG)
-        .ink(if hovered { fg_text() } else { muted() })
-        .radius(crate::view::theme::RADIUS_NONE),
+        "newws.close",
+        &tr("overlay.action.close"),
         |s: &mut State| s.close_nav_overlay(),
     )
 }
@@ -634,7 +631,7 @@ pub(super) fn new_workspace_dialog(
     let mut stack = Stack::new();
     let mut fields: Vec<(&'static str, f32, f32, f32)> = Vec::new();
 
-    stack.push(title_row(inner), 22.0);
+    stack.push(title_row(inner), TITLE_ROW_H);
 
     // Project and where it runs.
     let col_w = ((inner - 12.0) / 2.0).floor();
@@ -1180,7 +1177,7 @@ pub(super) fn new_workspace_dialog(
         panel = panel.child(block);
     }
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 62.0, -13.5));
+    panel = panel.child(close_button(state).absolute(panel_w - 64.0, -15.5));
     let Fitted {
         panel,
         panel_h,

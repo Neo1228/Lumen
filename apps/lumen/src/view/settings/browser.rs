@@ -11,7 +11,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_LABEL, FS_LG, FS_SMALL, ICON_MD};
+use crate::view::theme::{FS_LABEL, FS_SMALL, FS_XL, ICON_MD};
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -799,7 +799,7 @@ pub(in crate::view) fn browser_dialog_overlay(
     let dialog_error = state.pane_prefs().browser_dialog_error.clone();
     let error_h = if dialog_error.is_empty() { 0.0 } else { 26.0 };
     let (panel_w, panel_h, title): (f32, f32, &str) =
-        (520.0, 288.0 + error_h, "Import browser cookies");
+        (520.0, 228.0 + error_h, "Import browser cookies");
     let panel_w = panel_w.min(width - 32.0).max(280.0);
     let panel_h = panel_h.min(height - 32.0).max(160.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
@@ -810,13 +810,19 @@ pub(in crate::view) fn browser_dialog_overlay(
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(tr(title), FS_LG, crate::view::theme::fg_text())
+            El::text(tr(title), FS_XL, crate::view::theme::fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(22.0)),
-        );
+                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+        )
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "settings.browser.dialog.x",
+            &tr("Close"),
+            |s| s.browser_dialog_close(),
+        ));
     let footer = |buttons: Vec<El>| {
         row()
-            .size(Size::Fixed(panel_w), Size::Fixed(48.0))
+            .size(Size::Fixed(panel_w), Size::Fixed(64.0))
             .align(Align::Center)
             .justify(Justify::End)
             .padding(Edges::xy(20.0, 0.0))

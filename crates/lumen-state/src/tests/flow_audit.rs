@@ -64,7 +64,10 @@ fn a_queued_prompt_runs_in_its_own_session_and_folder() {
     assert_eq!(folders.lock().expect("lock").as_slice(), [first]);
     assert!(texts(&state, &session).contains(&"follow up".to_owned()));
     assert_eq!(active_id(&state), looking_at, "the view did not jump");
-    assert_eq!(state.cwd, fs::canonicalize(&other).expect("folder"));
+    assert_eq!(
+        state.cwd,
+        lumen_core::paths::canonicalize(&other).expect("folder")
+    );
 }
 
 #[test]
