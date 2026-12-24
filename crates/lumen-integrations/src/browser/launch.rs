@@ -211,6 +211,8 @@ fn launch_inner(
     ))?;
     // Remove a stale port file left by a previous browser process.
     let _ = fs::remove_file(profile_dir.join(DEVTOOLS_PORT_FILE));
+    // A new browser process has lost its session cookies: the stored ones are due again.
+    let _ = fs::remove_file(profile_dir.join(super::cookies::SEEDED_MARKER));
 
     let mut command = Command::new(&browser_path);
     command

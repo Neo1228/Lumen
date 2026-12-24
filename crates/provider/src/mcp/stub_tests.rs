@@ -224,6 +224,36 @@ fn a_call_that_times_out_is_cancelled_and_the_connection_stays_usable() {
 }
 
 #[test]
+fn stop_interrupts_a_waiting_tool_call_and_tells_the_server() {
+    let fx = Fixture::new("stop");
+    let mut manager = fx.manager(&[]);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = std::sync::Arc::clone(&cancel);
+    let presser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let started = Instant::now();
+    let slow = crate::native::cancel_scope(&cancel, || manager_call_unlisted(&mut manager, "slow"));
+    assert!(presser.join().is_ok());
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "Stop must not wait out the call timeout"
+    );
+    assert!(
+        slow.as_ref()
+            .err()
+            .is_some_and(|err| err.contains("cancelled")),
+        "{slow:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !fx.log_text().contains("cancelled") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(fx.log_text().contains("cancelled"), "{}", fx.log_text());
+}
+
+#[test]
 fn oversized_results_are_rejected_or_capped_and_the_stream_keeps_working() {
     let fx = Fixture::new("huge");
     let mut manager = fx.manager(&[]);

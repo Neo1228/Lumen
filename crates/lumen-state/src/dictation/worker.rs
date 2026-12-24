@@ -56,6 +56,28 @@ pub(crate) enum DictationEvent {
 pub(crate) struct DictationPipeline {
     pub tx: Sender<CaptureCmd>,
     pub rx: Receiver<DictationEvent>,
+    /// Set when the result is no longer wanted: the local transcriber is stopped too.
+    pub abort: Arc<AtomicBool>,
+    /// Closes once the worker holds no recorder, microphone or clip any more.
+    pub released: Receiver<()>,
+}
+
+/// How long quitting waits for the worker to stop its programs and remove the clip.
+const RELEASE_WAIT: Duration = Duration::from_secs(5);
+
+impl DictationPipeline {
+    /// Cancel the run without waiting for it.
+    pub(crate) fn cancel(&self) {
+        self.abort.store(true, Ordering::Relaxed);
+        let _ = self.tx.send(CaptureCmd::Cancel);
+    }
+
+    /// Cancel and wait until nothing of the run is left. A recorder runs in its own process group,
+    /// so one still running when Lumen exits keeps the microphone open.
+    pub(crate) fn cancel_and_wait(&self) {
+        self.cancel();
+        let _ = self.released.recv_timeout(RELEASE_WAIT);
+    }
 }
 
 impl std::fmt::Debug for DictationPipeline {
@@ -95,6 +117,10 @@ pub(crate) struct PipelineSpec {
     pub silence_auto_stop: bool,
     /// Expected names and terms (the Voice vocabulary setting) that bias the transcript.
     pub vocabulary: String,
+    /// The UI's [`DictationPipeline::abort`].
+    pub abort: Arc<AtomicBool>,
+    /// Dropped when the worker no longer holds anything.
+    pub release: Sender<()>,
 }
 
 impl std::fmt::Debug for PipelineSpec {
@@ -250,10 +276,12 @@ fn record_with_program(
 
 /// Worker entry: record, stop, transcribe and clean up, sending events as phases change.
 pub(crate) fn run(
-    spec: PipelineSpec,
+    mut spec: PipelineSpec,
     cmd_rx: Receiver<CaptureCmd>,
     event_tx: Sender<DictationEvent>,
 ) {
+    // Dropped on every way out of this function, after the clip is gone.
+    let release = std::mem::replace(&mut spec.release, std::sync::mpsc::channel().0);
     i18n::set_current(spec.language);
     // The clip lands in the shared temporary folder, and recorders keep the mode of a file
     // that already exists.
@@ -301,7 +329,14 @@ pub(crate) fn run(
             bin,
             model,
             language,
-        } => run_whisper(bin, model, &spec.wav_path, language, &spec.vocabulary),
+        } => run_whisper(
+            bin,
+            model,
+            &spec.wav_path,
+            language,
+            &spec.vocabulary,
+            &spec.abort,
+        ),
         TranscriberPlan::Endpoint {
             endpoint,
             keys,
@@ -309,7 +344,10 @@ pub(crate) fn run(
             language,
         } => match fs::read(&spec.wav_path) {
             Ok(wav) => {
-                let _ = fs::remove_file(&spec.wav_path);
+                // The upload cannot be interrupted, and quitting need not wait for it: nothing
+                // is left on disk and no program runs.
+                cleanup(&spec);
+                drop(release);
                 lumen_provider::transcribe_audio_with_prompt(
                     endpoint,
                     keys,
@@ -606,6 +644,7 @@ fn run_whisper(
     wav: &Path,
     language: &str,
     vocabulary: &str,
+    abort: &AtomicBool,
 ) -> Result<String, String> {
     run_whisper_until(
         bin,
@@ -613,7 +652,7 @@ fn run_whisper(
         wav,
         language,
         vocabulary,
-        None,
+        Some(abort),
         Duration::from_secs(180),
     )
 }

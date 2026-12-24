@@ -220,6 +220,40 @@ fn endpoint_engine_uploads_the_clip_with_the_provider_key() {
     server.join().expect("server");
 }
 
+#[test]
+fn quitting_while_recording_leaves_no_recorder_or_clip() {
+    let (mut state, dir) = fresh_state("dictation-quit");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let sidecar = dir.join("wav.path");
+    let pid_file = dir.join("recorder.pid");
+    let recorder = recorder_script(&bin, &sidecar);
+    let script = fs::read_to_string(&recorder).expect("script").replacen(
+        "#!/bin/sh\n",
+        &format!("#!/bin/sh\necho $$ > '{}'\n", pid_file.display()),
+        1,
+    );
+    write_script(&recorder, &script);
+    state.dictation.fixed_backends = Some(fixed_backends(recorder, None, None));
+    state.settings_ui.prefs.dictation_engine = DictationEngine::Endpoint;
+    state.settings_ui.prefs.dictation_endpoint = "http://127.0.0.1:9/v1/audio".into();
+    state.dictation.key_override = Some(vec!["sk-state".into()]);
+    state.toggle_dictation();
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    let wav = wav_path_from_sidecar(&sidecar).expect("wav path written");
+    let pid = fs::read_to_string(&pid_file).expect("pid");
+
+    drop(state);
+
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    assert!(!alive, "the recorder survived quitting");
+    assert!(!wav.exists(), "the clip survived quitting");
+}
+
 fn hold_chord(text: &str) -> lumen_input::HoldChord {
     dictation::hold_key::parse(text).expect("hold chord parses")
 }

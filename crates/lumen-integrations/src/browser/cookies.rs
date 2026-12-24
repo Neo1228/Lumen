@@ -557,6 +557,24 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Kept in a browser's profile folder while it runs; names the cookies it was given.
+pub(super) const SEEDED_MARKER: &str = "lumen-cookies-seeded";
+
+/// True when the browser of `profile_dir` has not been given exactly these cookies since it
+/// started; records that it now has.
+pub(super) fn claim_seed(profile_dir: &Path, cookies: &[ImportedCookie]) -> bool {
+    let digest = format!(
+        "{:016x}",
+        lumen_core::textutil::fnv1a64(set_cookies_params(cookies).to_string().as_bytes())
+    );
+    let marker = profile_dir.join(SEEDED_MARKER);
+    if fs::read_to_string(&marker).is_ok_and(|seen| seen == digest) {
+        return false;
+    }
+    let _ = fs::write(marker, digest);
+    true
+}
+
 /// The `Network.setCookies` request body for `cookies`.
 pub fn set_cookies_params(cookies: &[ImportedCookie]) -> Value {
     json!({"cookies": cookies.iter().map(ImportedCookie::to_cdp).collect::<Vec<_>>()})
@@ -668,6 +686,29 @@ mod tests {
         }
         assert!(clear_store(&dir));
         assert!(load_store(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stored_cookies_are_given_to_a_running_browser_only_once() {
+        let dir = temp("seed");
+        let mut cookie = ImportedCookie {
+            name: "sid".to_owned(),
+            value: "one".to_owned(),
+            domain: "a.test".to_owned(),
+            path: "/".to_owned(),
+            expires: None,
+            secure: true,
+            http_only: true,
+            same_site: None,
+        };
+        assert!(claim_seed(&dir, std::slice::from_ref(&cookie)));
+        assert!(!claim_seed(&dir, std::slice::from_ref(&cookie)));
+        // A new import is given again, and so is everything to a freshly started browser.
+        cookie.value = "two".to_owned();
+        assert!(claim_seed(&dir, std::slice::from_ref(&cookie)));
+        fs::remove_file(dir.join(SEEDED_MARKER)).expect("new browser");
+        assert!(claim_seed(&dir, std::slice::from_ref(&cookie)));
         let _ = fs::remove_dir_all(&dir);
     }
 

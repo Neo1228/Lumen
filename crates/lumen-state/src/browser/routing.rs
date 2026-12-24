@@ -456,16 +456,23 @@ impl State {
             now,
             idle,
         );
-        if victims.is_empty() {
-            return false;
-        }
         for id in &victims {
-            self.browser_freeze_tab(id);
+            // Not asked again before it has been out of view for the whole time once more.
+            self.browser_ui.tab_viewed.insert(id.clone(), now);
+            self.browser_discard_tab(id);
         }
-        true
+        false
     }
 
-    fn browser_freeze_tab(&mut self, id: &str) {
+    /// Close `id` in the browser unless it holds typed input, then list it as unloaded.
+    fn browser_discard_tab(&mut self, id: &str) {
+        #[cfg(test)]
+        if super::actions::SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
+            return;
+        }
+        let Some(port) = self.browser_profile.as_ref().map(|profile| profile.port) else {
+            return;
+        };
         let Some(tab) = self
             .browser_ui
             .tabs
@@ -475,9 +482,25 @@ impl State {
         else {
             return;
         };
-        if !self.browser_send(LiveCommand::CloseTab(id.to_owned())) {
-            return;
-        }
+        self.spawn_task(
+            "browser memory saver",
+            move || {
+                lumen_integrations::browser::discard_tab(port, &tab.id)
+                    .map(|closed| closed.then_some(tab))
+                    .map_err(|err| err.to_string())
+            },
+            // A tab that was kept, or could not be asked, simply stays.
+            |state, result| {
+                if let Ok(Some(tab)) = result {
+                    state.browser_freeze_tab(tab);
+                    state.browser_send(LiveCommand::RefreshTabs);
+                }
+            },
+        );
+    }
+
+    /// The tab is closed in the browser: keep it in the list so selecting it opens it again.
+    pub(super) fn browser_freeze_tab(&mut self, tab: PageTarget) {
         self.browser_ui.frozen_seq = self.browser_ui.frozen_seq.wrapping_add(1);
         let frozen_id = format!("{FROZEN_PREFIX}{}", self.browser_ui.frozen_seq);
         let title = if tab.title.trim().is_empty() {
@@ -485,13 +508,13 @@ impl State {
         } else {
             tab.title.clone()
         };
-        self.browser_ui.tab_viewed.remove(id);
+        self.browser_ui.tab_viewed.remove(&tab.id);
+        self.browser_ui.tabs.retain(|other| other.id != tab.id);
         self.browser_ui.frozen_tabs.push(FrozenTab {
             id: frozen_id,
             url: tab.url,
             title: title.clone(),
         });
-        self.browser_ui.tabs.retain(|tab| tab.id != id);
         super::apply::append_frozen(&mut self.browser_ui);
         self.browser_ui.notice = Some(crate::i18n::tr_args(
             "terminal_browser.tab.unloaded",

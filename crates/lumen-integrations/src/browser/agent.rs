@@ -566,8 +566,31 @@ impl AgentBrowser {
         Ok(format!("navigated to {checked}"))
     }
 
+    /// Reading and driving a page needs its origin on the allow-list, however the browser got
+    /// there: the profile carries the user's sign-ins. Blank and error pages hold nothing.
+    fn require_allowed_page(&mut self) -> Result<(), String> {
+        let Ok(url) = self.client.current_url() else {
+            return Ok(());
+        };
+        let empty = [
+            "about:",
+            "chrome-error:",
+            "chrome://newtab",
+            "chrome://new-tab-page",
+        ]
+        .iter()
+        .any(|prefix| url.starts_with(prefix));
+        if empty || self.policy.origin_allowed(&url) {
+            return Ok(());
+        }
+        Err(format!(
+            "refused: {url} is outside this workspace's browser allow-list; browser_allow_origin adds it"
+        ))
+    }
+
     /// Accessibility-tree snapshot with DOM fallback; indices are 1-based and cached.
     pub fn snapshot(&mut self) -> Result<SnapshotCache, String> {
+        self.require_allowed_page()?;
         let mut cache = self.snapshot_from_ax().unwrap_or_default();
         if cache.elements.is_empty() {
             cache = self.snapshot_from_dom()?;
@@ -793,6 +816,7 @@ impl AgentBrowser {
         count: u8,
         modifiers: &[String],
     ) -> Result<String, String> {
+        self.require_allowed_page()?;
         let (cx, cy) = self.resolve_point(target, selector, x, y)?;
         self.push_cursor(cx, cy, true)?;
         let button = match button {
@@ -851,6 +875,7 @@ impl AgentBrowser {
         selector: Option<&str>,
         text: &str,
     ) -> Result<String, String> {
+        self.require_allowed_page()?;
         if let Some(index) = target {
             let (cx, cy) = self.resolve_point(Some(index), None, None, None)?;
             self.push_cursor(cx, cy, true)?;
@@ -903,6 +928,7 @@ impl AgentBrowser {
 
     /// Take a PNG screenshot of the current page.
     pub fn screenshot(&mut self) -> Result<Vec<u8>, String> {
+        self.require_allowed_page()?;
         let bytes = self
             .client
             .screenshot_png()
@@ -1039,6 +1065,10 @@ impl AgentBrowser {
         } else {
             "load"
         };
+        // Answering "is this text on the page" reads the page.
+        if selector.is_some() || text.is_some() {
+            self.require_allowed_page()?;
+        }
         let timeout = Duration::from_millis(timeout_ms.unwrap_or(5_000).clamp(1, MAX_WAIT_MS));
         let deadline = Instant::now() + timeout;
         loop {
@@ -1066,6 +1096,9 @@ impl AgentBrowser {
     /// page's own Resource Timing buffer (no method; status `-` when the browser hides it).
     /// Events seen on this connection follow.
     pub fn network_log(&mut self, limit: usize) -> String {
+        if let Err(refused) = self.require_allowed_page() {
+            return refused;
+        }
         let _ = self.client.poll_events(Duration::from_millis(30));
         let limit = limit.clamp(1, 200);
         let past = self
@@ -1407,6 +1440,39 @@ mod tests {
             agent.network_log(10),
             "- 500 http://localhost:3000/api [fetch] 12ms 34B\n"
         );
+    }
+
+    #[test]
+    fn a_page_outside_the_allow_list_is_neither_read_nor_driven() {
+        let server = fake_cdp(|method, _| match method {
+            "Runtime.evaluate" => {
+                Ok(json!({"result": {"type": "string", "value": "https://mail.invalid/inbox"}}))
+            }
+            other => Err(format!("unexpected method {other}")),
+        });
+        let port = server.port;
+        let client =
+            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T1"), port)
+                .expect("connect");
+        let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
+        let refusals = [
+            agent.snapshot().err(),
+            agent.screenshot().err(),
+            agent.type_text(None, Some("input"), "x").err(),
+            agent
+                .click(None, None, Some(1.0), Some(1.0), "left", 1, &[])
+                .err(),
+            agent.wait(None, Some("secret"), None, None, Some(1)).err(),
+            Some(agent.network_log(10)),
+        ];
+        for refusal in refusals {
+            assert!(
+                refusal
+                    .as_deref()
+                    .is_some_and(|text| text.contains("allow-list")),
+                "{refusal:?}"
+            );
+        }
     }
 
     #[test]

@@ -77,6 +77,10 @@ const TITLE_BINDING: &str = "__lumenTitleBinding";
 const OBSERVER_JS: &str = r#"(() => {
   if (window.__lumenObserved) return true;
   window.__lumenObserved = true;
+  // Memory Saver keeps a tab the user typed into.
+  window.addEventListener('input', (event) => {
+    if (event.isTrusted) window.__lumenTyped = true;
+  }, true);
   let lastCursor = '';
   window.addEventListener('mousemove', (event) => {
     let el = null;
@@ -319,6 +323,9 @@ pub enum LiveCommand {
     ClearData(super::cdp::ClearKind),
     /// Set imported cookies in the browser (`Network.setCookies`).
     ImportCookies(Vec<super::cookies::ImportedCookie>),
+    /// Set the stored cookies, unless this browser already got them since it started: setting
+    /// them again would undo what the sites changed meanwhile (a rotated session, a sign-out).
+    SeedCookies(Vec<super::cookies::ImportedCookie>),
     RefreshTabs,
     /// Open a tab or window through `Target.createTarget`; `background` keeps the browser's focus
     /// on the current tab.
@@ -927,6 +934,14 @@ fn worker_loop(
                 let tabs = std::mem::take(&mut connection.tabs);
                 let active_tab = connection.active_tab.take();
                 let direct = connection.direct;
+                let profile = match endpoint {
+                    Endpoint::Launch {
+                        workspace,
+                        data_dir,
+                        ..
+                    } => Some(super::launch::profile_dir(workspace, data_dir)),
+                    Endpoint::Direct { .. } => None,
+                };
                 shared.update(|snapshot| {
                     snapshot.status = status.clone();
                     snapshot.fell_back = fell_back;
@@ -949,6 +964,9 @@ fn worker_loop(
                     stopped: Arc::clone(&stopped),
                     port,
                     direct,
+                    profile,
+                    buttons_held: 0,
+                    press_clicks: 1,
                     viewport,
                     device: None,
                     original_ua: None,
@@ -1079,6 +1097,12 @@ struct Session {
     stopped: Arc<AtomicBool>,
     port: u16,
     direct: bool,
+    /// Profile folder of the browser Lumen launched.
+    profile: Option<PathBuf>,
+    /// Mouse buttons down in the page, as a CDP `buttons` mask: a move is a drag while set.
+    buttons_held: i32,
+    /// Click count of the last press; its release must report the same one.
+    press_clicks: u32,
     viewport: (f32, f32),
     device: Option<&'static str>,
     original_ua: Option<String>,
@@ -1368,9 +1392,14 @@ impl Session {
             }
             LiveCommand::MouseMove { x, y } => {
                 let (x, y) = self.page_point(x, y);
+                let held = self.buttons_held;
+                let button = [LiveButton::Left, LiveButton::Middle, LiveButton::Right]
+                    .into_iter()
+                    .find(|button| held & button.mask() != 0)
+                    .map_or("none", LiveButton::cdp);
                 self.fire(
                     "Input.dispatchMouseEvent",
-                    json!({"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0}),
+                    json!({"type": "mouseMoved", "x": x, "y": y, "button": button, "buttons": held}),
                 )?;
             }
             LiveCommand::MouseButton {
@@ -1381,7 +1410,12 @@ impl Session {
                 click_count,
                 modifiers,
             } => {
-                let buttons = if down { button.mask() } else { 0 };
+                if down {
+                    self.buttons_held |= button.mask();
+                    self.press_clicks = click_count.max(1);
+                } else {
+                    self.buttons_held &= !button.mask();
+                }
                 let (x, y) = self.page_point(x, y);
                 self.fire(
                     "Input.dispatchMouseEvent",
@@ -1390,8 +1424,8 @@ impl Session {
                         "x": x,
                         "y": y,
                         "button": button.cdp(),
-                        "buttons": buttons,
-                        "clickCount": click_count.max(1),
+                        "buttons": self.buttons_held,
+                        "clickCount": self.press_clicks,
                         "modifiers": css_modifiers(modifiers),
                     }),
                 )?;
@@ -1513,6 +1547,18 @@ impl Session {
             LiveCommand::ClearData(kind) => self.clear_data(kind)?,
             LiveCommand::ImportCookies(cookies) => {
                 if !cookies.is_empty() {
+                    self.fire(
+                        "Network.setCookies",
+                        super::cookies::set_cookies_params(&cookies),
+                    )?;
+                }
+            }
+            LiveCommand::SeedCookies(cookies) => {
+                let due = self
+                    .profile
+                    .as_deref()
+                    .is_none_or(|profile| super::cookies::claim_seed(profile, &cookies));
+                if due && !cookies.is_empty() {
                     self.fire(
                         "Network.setCookies",
                         super::cookies::set_cookies_params(&cookies),
@@ -2393,6 +2439,72 @@ mod tests {
         if let Err(panic) = result {
             std::panic::resume_unwind(panic);
         }
+    }
+
+    #[test]
+    fn a_held_button_makes_moves_a_drag_and_the_release_keeps_the_click_count() {
+        use crate::browser::ws::test_support::read_client_frame;
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let Ok(head) = ws::read_http_head(&mut stream, 16 * 1024) else {
+                return;
+            };
+            let key = head
+                .split("\r\n")
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("sec-websocket-key"))
+                .map(|(_, value)| value.trim().to_owned())
+                .unwrap_or_default();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                ws::accept_key(&key)
+            );
+            while let Ok((0x1, payload)) = read_client_frame(&mut stream) {
+                let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
+                    return;
+                };
+                if message["method"] == "Input.dispatchMouseEvent"
+                    && tx.send(message["params"].clone()).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let url = format!("ws://127.0.0.1:{port}/devtools/page/T1");
+        let live = BrowserLive::start_direct(&url, port, 800.0, 600.0);
+        let button = |down| LiveCommand::MouseButton {
+            x: 1.0,
+            y: 1.0,
+            button: LiveButton::Left,
+            down,
+            click_count: if down { 2 } else { 1 },
+            modifiers: 0,
+        };
+        for command in [
+            button(true),
+            LiveCommand::MouseMove { x: 9.0, y: 1.0 },
+            button(false),
+            LiveCommand::MouseMove { x: 12.0, y: 1.0 },
+        ] {
+            assert!(live.send(command));
+        }
+        let events: Vec<Value> = (0..4)
+            .map(|_| rx.recv_timeout(Duration::from_secs(10)).expect("event"))
+            .collect();
+        live.shutdown();
+        assert_eq!(events[1]["button"], "left");
+        assert_eq!(events[1]["buttons"], 1);
+        assert_eq!(events[2]["clickCount"], 2);
+        assert_eq!(events[2]["buttons"], 0);
+        assert_eq!(events[3]["button"], "none");
+        assert_eq!(events[3]["buttons"], 0);
     }
 
     #[test]

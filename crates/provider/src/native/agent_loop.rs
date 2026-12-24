@@ -491,7 +491,7 @@ fn run_call(
             Err(text) => (text, ToolStatus::Error),
         }
     } else if crate::mcp::is_mcp_tool_name(name) {
-        match mcp.call_tool(name, &args) {
+        match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args)) {
             Ok(text) => (text, ToolStatus::Done),
             Err(err) => (err.to_string(), ToolStatus::Error),
         }
