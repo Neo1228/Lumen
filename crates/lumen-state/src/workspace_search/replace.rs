@@ -7,7 +7,8 @@ use std::path::{Component, Path, PathBuf};
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_workspace::search::{
-    MAX_FILE_BYTES, SearchMatch, SearchOptions, replace_all_in_text, replace_match_in_text,
+    MAX_FILE_BYTES, SearchMatch, SearchOptions, match_still_reads, replace_all_in_text,
+    replace_match_in_text,
 };
 
 use crate::State;
@@ -24,6 +25,8 @@ const MAX_CHECKPOINT_BYTES: usize = 16 * 1024 * 1024;
 pub struct ReplacedFile {
     pub path: String,
     pub before: String,
+    /// SHA-256 of what Replace wrote; Undo leaves a file that no longer reads so alone.
+    pub written: String,
 }
 
 /// What apply wrote, kept so Undo can put every file back.
@@ -40,6 +43,7 @@ enum ReplaceTarget {
         line: u32,
         column: u32,
         length: u32,
+        shown: Box<SearchMatch>,
     },
     File(String),
     Paths(Vec<String>),
@@ -179,7 +183,11 @@ fn run_apply(
                 line,
                 column,
                 length,
+                shown,
             } => {
+                if !match_still_reads(&text, shown) {
+                    continue;
+                }
                 match replace_match_in_text(&text, &options, *line, *column, *length, &replacement)
                 {
                     Ok((new_text, true)) => (new_text, 1),
@@ -213,7 +221,11 @@ fn run_apply(
         }
         checkpoint_bytes = checkpoint_bytes.saturating_add(text.len());
         outcome.replacements += count;
-        outcome.changed.push(ReplacedFile { path, before: text });
+        outcome.changed.push(ReplacedFile {
+            path,
+            before: text,
+            written: lumen_common::hash::sha256_hex(new_text.as_bytes()),
+        });
     }
     outcome
 }
@@ -229,6 +241,14 @@ fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
             ));
             continue;
         };
+        let now = fs::read(&full).map(|bytes| lumen_common::hash::sha256_hex(&bytes));
+        if !now.is_ok_and(|now| now == file.written) {
+            outcome.errors.push(crate::i18n::tr_with(
+                "state.msg.replace_undo_kept_later_edits",
+                &[("path", &file.path)],
+            ));
+            continue;
+        }
         if lumen_core::fsutil::write_atomic(&full, file.before.as_bytes()).is_err() {
             outcome.errors.push(crate::i18n::tr_with(
                 "korean.msg.cannot_write_2",
@@ -244,7 +264,7 @@ fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
 impl State {
     /// Replace the one match at `path:line:column` (its length comes from the results).
     pub fn search_apply_match(&mut self, path: &str, line: u32, column: u32) {
-        let length = self
+        let shown = self
             .search_panel
             .results
             .iter()
@@ -254,8 +274,8 @@ impl State {
                     .iter()
                     .find(|m| m.line == line && m.column == column)
             })
-            .map(|m| m.match_length);
-        let Some(length) = length else {
+            .cloned();
+        let Some(shown) = shown else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.that_match_is_no_longer_in_the_results",
             ));
@@ -265,7 +285,8 @@ impl State {
             path: path.to_owned(),
             line,
             column,
-            length,
+            length: shown.match_length,
+            shown: Box::new(shown),
         });
     }
 
@@ -560,5 +581,57 @@ impl State {
         )
         .ok()?;
         replaced.then_some(text)
+    }
+}
+
+#[cfg(test)]
+mod undo_tests {
+    use super::*;
+
+    #[test]
+    fn replacing_one_match_leaves_a_line_that_no_longer_reads_as_listed() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "stale");
+        fs::write(dir.join("a.txt"), "keep old\n").expect("write");
+        let shown = SearchMatch {
+            line: 1,
+            column: 6,
+            match_length: 3,
+            line_content: "drop old".to_owned(),
+            display_column: 6,
+            display_length: 3,
+        };
+        let done = run_apply(
+            dir.to_path_buf(),
+            SearchOptions::new("old"),
+            ReplaceTarget::Match {
+                path: "a.txt".to_owned(),
+                line: 1,
+                column: 6,
+                length: 3,
+                shown: Box::new(shown),
+            },
+            "new".to_owned(),
+        );
+        assert_eq!(done.replacements, 0);
+    }
+
+    #[test]
+    fn undo_leaves_a_file_edited_after_the_replace() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "undo");
+        fs::write(dir.join("a.txt"), "old\nkeep\n").expect("write");
+        let done = run_apply(
+            dir.to_path_buf(),
+            SearchOptions::new("old"),
+            ReplaceTarget::File("a.txt".to_owned()),
+            "new".to_owned(),
+        );
+        assert_eq!(done.replacements, 1);
+        fs::write(dir.join("a.txt"), "new\nkeep\nLATER\n").expect("edit");
+        let undone = run_undo(dir.to_path_buf(), done.changed);
+        assert_eq!((undone.restored, undone.errors.len()), (0, 1));
+        assert_eq!(
+            fs::read_to_string(dir.join("a.txt")).expect("read"),
+            "new\nkeep\nLATER\n"
+        );
     }
 }

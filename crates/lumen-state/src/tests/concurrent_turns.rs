@@ -282,6 +282,7 @@ fn each_turn_checkpoints_its_own_files() {
         after: Some(b"new\n".to_vec()),
         added: 1,
         removed: 0,
+        executable: false,
     };
     state.checkpoint_record_change(&a, change("a.txt"));
     state.checkpoint_record_change(&b, change("b.txt"));

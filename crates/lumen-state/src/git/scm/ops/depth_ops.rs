@@ -121,7 +121,7 @@ pub(crate) fn check_branch_name(name: &str) -> Result<(), &'static str> {
 }
 
 impl State {
-    fn depth_notice(&mut self, kind: NoticeKind, text: String) {
+    pub(crate) fn depth_notice(&mut self, kind: NoticeKind, text: String) {
         self.status = match kind {
             NoticeKind::Error => StatusMessage::error(text.clone()),
             NoticeKind::Info => StatusMessage::info(text.clone()),
@@ -166,23 +166,23 @@ impl State {
         );
     }
 
-    fn stash_name(&self, index: usize) -> Option<String> {
+    fn stash_id(&self, index: usize) -> Option<String> {
         self.scm
             .depth
             .stashes
             .iter()
             .find(|s| s.index == index)
-            .map(|s| s.name())
+            .map(|s| s.id.clone())
     }
 
     /// Apply a stash and keep it.
     pub fn scm_stash_apply(&mut self, index: usize) {
-        let Some(name) = self.stash_name(index) else {
+        let Some(id) = self.stash_id(index) else {
             return;
         };
         let steps = vec![git_step(
             "Apply stash",
-            &["--no-literal-pathspecs", "stash", "apply", &name],
+            &["--no-literal-pathspecs", "stash", "apply", &id],
         )];
         self.depth_run(
             "git stash apply",
@@ -194,13 +194,19 @@ impl State {
 
     /// Apply a stash and drop it.
     pub fn scm_stash_pop(&mut self, index: usize) {
-        let Some(name) = self.stash_name(index) else {
+        let Some(id) = self.stash_id(index) else {
             return;
         };
-        let steps = vec![git_step(
-            "Pop stash",
-            &["--no-literal-pathspecs", "stash", "pop", &name],
-        )];
+        let steps = vec![
+            git_step(
+                "Pop stash",
+                &["--no-literal-pathspecs", "stash", "apply", &id],
+            ),
+            Step {
+                label: "Drop stash",
+                kind: StepKind::DropStash { id },
+            },
+        ];
         self.depth_run(
             "git stash pop",
             steps,
@@ -211,6 +217,7 @@ impl State {
 
     /// Ask before dropping a stash.
     pub fn scm_stash_request_drop(&mut self, index: usize) {
+        self.scm.depth.confirm_id = self.stash_id(index);
         self.scm.depth.confirm = Some(DepthConfirm::DropStash(index));
     }
 
@@ -467,6 +474,14 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.cannot_delete_current"));
             return;
         }
+        self.scm.depth.confirm_id = self
+            .scm
+            .depth
+            .branches
+            .iter()
+            .find(|b| !b.remote && b.name == name)
+            .map(|b| b.id.clone())
+            .filter(|id| !id.is_empty());
         self.scm.depth.confirm = Some(DepthConfirm::DeleteBranch {
             name: name.to_owned(),
             force: false,
@@ -485,11 +500,14 @@ impl State {
             return;
         };
         match confirm {
-            DepthConfirm::DropStash(index) => {
-                let Some(name) = self.stash_name(index) else {
+            DepthConfirm::DropStash(_) => {
+                let Some(id) = self.scm.depth.confirm_id.clone() else {
                     return;
                 };
-                let steps = vec![git_step("Drop stash", &["stash", "drop", &name])];
+                let steps = vec![Step {
+                    label: "Drop stash",
+                    kind: StepKind::DropStash { id },
+                }];
                 self.depth_run(
                     "git stash drop",
                     steps,
@@ -500,7 +518,8 @@ impl State {
             DepthConfirm::DeleteBranch { name, force } => {
                 let flag = if force { "-D" } else { "-d" };
                 self.scm.ops.last_delete = (!force).then(|| name.clone());
-                let steps = vec![git_step("Delete branch", &["branch", flag, &name])];
+                let mut steps = self.expect_step(&format!("refs/heads/{name}"));
+                steps.push(git_step("Delete branch", &["branch", flag, &name]));
                 self.depth_run(
                     "git branch -d",
                     steps,
@@ -511,8 +530,36 @@ impl State {
             DepthConfirm::UndoCommit => self.scm_undo_last_commit_now(),
             DepthConfirm::DiscardSelection => self.scm_bulk_discard_now(),
             DepthConfirm::AbortOperation => self.scm_operation_run(OperationStep::Abort),
-            DepthConfirm::SkipCommit => self.scm_operation_run(OperationStep::Skip),
+            DepthConfirm::SkipCommit => {
+                // Skipping drops the commit being applied: the one the question was about.
+                let expect = self.expect_step("HEAD");
+                self.scm_operation_run_after(OperationStep::Skip, expect);
+            }
         }
+    }
+
+    /// The check that `rev` has not moved since the confirmation was asked, when it was known.
+    fn expect_step(&self, rev: &str) -> Vec<Step> {
+        self.scm
+            .depth
+            .confirm_id
+            .iter()
+            .map(|id| Step {
+                label: "Check",
+                kind: StepKind::Expect {
+                    rev: rev.to_owned(),
+                    id: id.clone(),
+                },
+            })
+            .collect()
+    }
+
+    fn scm_head_id(&self) -> Option<String> {
+        self.scm
+            .snapshot
+            .as_ref()
+            .map(|s| s.head.clone())
+            .filter(|head| !head.is_empty())
     }
 
     /// After a failed delete: a branch with unmerged commits asks for a second, forced try.
@@ -534,6 +581,7 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.nothing_to_undo"));
             return;
         }
+        self.scm.depth.confirm_id = self.scm_head_id();
         self.scm.depth.confirm = Some(DepthConfirm::UndoCommit);
     }
 
@@ -549,14 +597,15 @@ impl State {
         };
         // The message is read back from `ORIG_HEAD`, which a root commit's removal never sets.
         let remember = git_step("Remember commit", &["update-ref", "ORIG_HEAD", "HEAD"]);
-        let steps = vec![
+        let mut steps = self.expect_step("HEAD");
+        steps.extend([
             remember,
             reset,
             Step {
                 label: "Read message",
                 kind: StepKind::Read(strings(&["log", "-1", "--format=%B", "ORIG_HEAD"])),
             },
-        ];
+        ]);
         self.depth_run(
             "git reset --soft",
             steps,
@@ -612,6 +661,7 @@ impl State {
                 self.scm.depth.confirm = Some(DepthConfirm::AbortOperation);
             }
             OperationStep::Skip if kind != OperationKind::Merge => {
+                self.scm.depth.confirm_id = self.scm_head_id();
                 self.scm.depth.confirm = Some(DepthConfirm::SkipCommit);
             }
             _ => self.scm_operation_run(step),
@@ -619,6 +669,10 @@ impl State {
     }
 
     fn scm_operation_run(&mut self, step: OperationStep) {
+        self.scm_operation_run_after(step, Vec::new());
+    }
+
+    fn scm_operation_run_after(&mut self, step: OperationStep, mut steps: Vec<Step>) {
         let Some(kind) = self.scm_operation() else {
             return;
         };
@@ -649,7 +703,7 @@ impl State {
             OperationStep::Abort => tr("git.depth.operation_aborted"),
             _ => tr("git.depth.operation_continued"),
         };
-        let steps = vec![git_step("Operation", &args)];
+        steps.push(git_step("Operation", &args));
         self.depth_run("git operation", steps, done, Effect::None);
     }
 
@@ -819,11 +873,22 @@ impl State {
         {
             return;
         }
+        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
+        self.scm.depth.confirm_files = self.scm_file_marks(&paths);
         self.scm.confirm = None;
         self.scm.depth.confirm = Some(DepthConfirm::DiscardSelection);
     }
 
     fn scm_bulk_discard_now(&mut self) {
+        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
+        let marks = self.scm_file_marks(&paths);
+        if marks != self.scm.depth.confirm_files {
+            // Written while the question was up: ask again about what is there now.
+            self.scm.depth.confirm_files = marks;
+            self.scm.depth.confirm = Some(DepthConfirm::DiscardSelection);
+            self.depth_notice(NoticeKind::Error, tr("git.depth.changed_since_confirm"));
+            return;
+        }
         let tracked = self.selected_in(&[ScmArea::Changes]);
         let untracked = self.selected_in(&[ScmArea::Untracked]);
         let total = tracked.len() + untracked.len();

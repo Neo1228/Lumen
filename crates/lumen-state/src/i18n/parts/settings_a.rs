@@ -6376,4 +6376,6 @@ de: "{n} T."),
         tr: "Kullanılan",
         de: "Belegt",
     ),
+    msg!("skills.import_replaces",
+        en: "Replaces your skill: {names}. The current version is kept.", ko: "내 스킬을 교체합니다: {names}. 현재 버전은 보관됩니다.", zh: "将替换你的技能：{names}。当前版本会保留。", zh_hant: "將取代你的技能：{names}。目前版本會保留。", ja: "既存のスキルを置き換えます: {names}。現在の版は保存されます。", es: "Sustituye tu habilidad: {names}. La versión actual se conserva.", fr: "Remplace votre compétence : {names}. La version actuelle est conservée.", pt: "Substitui sua skill: {names}. A versão atual é mantida.", ru: "Заменяет ваш навык: {names}. Текущая версия сохраняется.", tr: "Becerinizin yerine geçer: {names}. Mevcut sürüm saklanır.", de: "Ersetzt Ihren Skill: {names}. Die aktuelle Version bleibt erhalten."),
 ];

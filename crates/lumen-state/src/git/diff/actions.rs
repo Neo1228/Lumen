@@ -209,12 +209,13 @@ impl State {
         }
         let path = self.scm_root().join(&view.path);
         let rel = view.path.clone();
+        let seen = view.blocks.get(block).cloned();
         if let Some(view) = self.scm.conflict.as_mut() {
             view.resolving = true;
         }
         self.spawn_task(
             crate::i18n::tr_with("korean.msg.resolve_conflict_in", &[("rel", &rel)]),
-            move || ConflictView::resolve(&path, block, choice),
+            move || ConflictView::resolve(&path, block, choice, seen.as_ref()),
             move |s, result| {
                 if let Some(view) = s.scm.conflict.as_mut() {
                     view.resolving = false;
@@ -230,6 +231,9 @@ impl State {
                             kind: crate::git::scm::NoticeKind::Error,
                             text: message,
                         });
+                        if matches!(err, ConflictError::Gone) {
+                            s.reload_conflict();
+                        }
                     }
                     Ok(parsed) => {
                         let resolved = parsed.blocks.is_empty();
@@ -818,6 +822,26 @@ impl State {
         Some(patch)
     }
 
+    /// The lines of `hunk` without its `@@` line, whose numbers move with edits above it.
+    fn hunk_lines(&self, hunk: usize) -> Option<String> {
+        let patch = self.hunk_patch(hunk)?;
+        let body = &patch[patch.find("\n@@ ")? + 1..];
+        Some(body.split_once('\n')?.1.to_owned())
+    }
+
+    /// Where the hunk a confirmation was asked about sits now; `None` when it is gone, changed
+    /// or cannot be told from another.
+    fn find_asked_hunk(&self, asked: usize) -> Option<usize> {
+        let seen = self.scm.confirm_seen.hunk.as_ref()?;
+        if self.hunk_lines(asked).as_ref() == Some(seen) {
+            return Some(asked);
+        }
+        let count = self.scm.diff.as_ref()?.hunks.len();
+        let mut same = (0..count).filter(|i| self.hunk_lines(*i).as_ref() == Some(seen));
+        let found = same.next()?;
+        same.next().is_none().then_some(found)
+    }
+
     fn apply_hunk(&mut self, hunk: usize, args: &[&str], busy_label: &str, done: &str) {
         let Some(patch) = self.hunk_patch(hunk) else {
             self.status = StatusMessage::error(crate::i18n::tr(
@@ -872,12 +896,17 @@ impl State {
     /// Ask before throwing one hunk of the working tree away.
     pub fn diff_request_discard_hunk(&mut self, hunk: usize) {
         if self.scm.diff.as_ref().map(|d| &d.source) == Some(&DiffSource::Unstaged) {
+            self.scm.confirm_seen.hunk = self.hunk_lines(hunk);
             self.scm.confirm = Some(ScmConfirm::DiscardHunk { hunk });
         }
     }
 
     /// Discard one hunk of the working tree (`git apply -R`), after the confirmation.
     pub(crate) fn discard_hunk(&mut self, hunk: usize) {
+        let Some(hunk) = self.find_asked_hunk(hunk) else {
+            self.status = StatusMessage::error(crate::i18n::tr("git.depth.changed_since_confirm"));
+            return;
+        };
         self.apply_hunk(
             hunk,
             &["-R", "--recount", "--whitespace=nowarn"],

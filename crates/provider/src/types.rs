@@ -245,6 +245,8 @@ pub struct FileChange {
     pub after: Option<Vec<u8>>,
     pub added: u32,
     pub removed: u32,
+    /// The `before` file was executable; only needed when the change removed it.
+    pub executable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

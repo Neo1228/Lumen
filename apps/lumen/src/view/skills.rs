@@ -625,7 +625,13 @@ fn import_preview_dialog(
         ],
     );
     let freshness = preview.freshness_label();
-    let attention = if preview.needs_attention() {
+    let replaced = state.skills_import_replaces();
+    let attention = if !replaced.is_empty() {
+        tr_args(
+            "skills.import_replaces",
+            &[("names", Arg::Str(&replaced.join(", ")))],
+        )
+    } else if preview.needs_attention() {
         tr("skills.import_warning")
     } else {
         tr("skills.import_review")
@@ -730,7 +736,11 @@ fn import_preview_dialog(
         .child(fixed_label(
             &fit_text(&attention, FS_SMALL, inner, false),
             FS_SMALL,
-            muted(),
+            if replaced.is_empty() {
+                muted()
+            } else {
+                yellow()
+            },
             17.0,
         ))
         .child(files)

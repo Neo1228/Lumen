@@ -237,6 +237,9 @@ pub(super) fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
                     } else {
                         fs::remove_dir(&path).map_err(|err| FileOpError::Io(err.to_string()))
                     }
+                } else if meta.len() > 0 {
+                    // Written since it was created: undoing the create would throw that away.
+                    Err(FileOpError::NotEmpty(rel.clone()))
                 } else {
                     fs::remove_file(&path).map_err(|err| FileOpError::Io(err.to_string()))
                 };
@@ -300,4 +303,22 @@ pub(super) fn viewer_matches_trashed(viewer_path: &str, item: &Trashed) -> bool 
     viewer_path == name
         || original.ends_with(&format!("/{viewer_path}"))
         || viewer_path.starts_with(&format!("{name}/"))
+}
+
+#[cfg(test)]
+mod undo_create_tests {
+    use super::*;
+
+    #[test]
+    fn undoing_a_create_keeps_a_file_written_since() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-explorer", "undo-create");
+        work_create(&dir, "note.txt", false).expect("create");
+        fs::write(dir.join("note.txt"), "typed since").expect("write");
+        let op = FileOp::Created {
+            paths: vec!["note.txt".to_owned()],
+            is_dir: false,
+        };
+        assert!(undo_in(&dir, &op).is_err());
+        assert!(dir.join("note.txt").exists());
+    }
 }

@@ -518,7 +518,11 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
     let worker = shared.clone();
     std::thread::spawn(move || {
         let mut next = Some(inbound);
-        while let Some(message) = next.take() {
+        while let Some(mut message) = next.take() {
+            // Only now: nothing is downloaded for a sender the bot turned away.
+            if let Some(poster) = worker.posters.get(&message.kind) {
+                poster.fetch_media(&mut message);
+            }
             execute(&worker, &key, &cancel, &message);
             next = worker.runs.lock().ok().and_then(|mut runs| {
                 let queued = runs.get_mut(&key).and_then(|run| {

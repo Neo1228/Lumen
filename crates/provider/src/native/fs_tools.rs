@@ -28,6 +28,21 @@ const MAX_SEARCH_RESULTS: usize = 200;
 const PATH_DISPLAY_CHARS: usize = 120;
 static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// Whether the file at `path` can be run as a program; always false where files carry no mode.
+pub(super) fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Write `contents` to a unique sibling temp file, fsync it, then rename it over `target`, so a
 /// crash leaves either the old file or the new one and never a truncated one.
 pub(super) fn write_atomic(target: &Path, contents: &[u8]) -> std::io::Result<()> {
@@ -418,6 +433,7 @@ fn file_change(
         after: Some(after),
         added,
         removed,
+        executable: false,
     })
 }
 

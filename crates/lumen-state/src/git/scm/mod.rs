@@ -277,6 +277,17 @@ pub enum ScmMenu {
     Overflow,
 }
 
+/// The state a discard confirmation was asked about.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ConfirmSeen {
+    /// Size and modification time of each file to discard.
+    pub(crate) files: Vec<FileMark>,
+    /// The lines of the hunk to discard, without its `@@` line.
+    pub(crate) hunk: Option<String>,
+}
+
+pub(crate) type FileMark = Option<(u64, std::time::SystemTime)>;
+
 /// A destructive action waiting for its second click.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScmConfirm {
@@ -374,6 +385,8 @@ pub struct ScmState {
     pub(crate) busy: Option<ScmBusy>,
     pub(crate) menu: Option<ScmMenu>,
     pub(crate) confirm: Option<ScmConfirm>,
+    /// What the waiting confirmation was about to destroy, as it stood when it was asked.
+    pub(crate) confirm_seen: ConfirmSeen,
     /// The base the user picked; otherwise the repository's default branch.
     pub(crate) base_pick: Option<String>,
     /// The base the last read resolved (the pick, or the default).
@@ -503,6 +516,7 @@ impl Default for ScmState {
             busy: None,
             menu: None,
             confirm: None,
+            confirm_seen: ConfirmSeen::default(),
             base_pick: None,
             base_default: None,
             refs: Vec::new(),
