@@ -7,7 +7,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{
-    distribute_tab_widths, fit_text_exact, tab_desired_width, tab_title_width, text_width,
+    distribute_tab_widths, fit_text_exact, fit_text_weight, tab_desired_width, tab_title_width,
+    text_width,
 };
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{

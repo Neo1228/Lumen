@@ -339,8 +339,13 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
         "host key / password prompts stay with ssh"
     );
 
-    let terminal =
-        terminal_args(&host("build.internal", 2222), control, Some("/srv/app")).join(" ");
+    let terminal = terminal_args(
+        &host("build.internal", 2222),
+        control,
+        Some("/srv/app"),
+        None,
+    )
+    .join(" ");
     assert!(
         terminal.contains("-tt -p 2222 -- build.internal"),
         "{terminal}"

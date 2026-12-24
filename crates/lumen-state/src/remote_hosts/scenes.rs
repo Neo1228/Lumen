@@ -107,6 +107,130 @@ impl State {
         self.settings_ui.remote.store = OnceCell::from(store);
     }
 
+    /// The remote host dialog on `tab`, filled as a connected host would fill it.
+    pub(crate) fn scene_remote_panel(&mut self, tab: RemoteTab) {
+        self.scene_remote_hosts();
+        if tab == RemoteTab::Model {
+            self.scene_remote_chat();
+        }
+        let host = self.settings_ui.workflow.remote_hosts[0].clone();
+        let change = |code: &str, path: &str| RemoteChange {
+            code: code.to_owned(),
+            path: path.to_owned(),
+            from: None,
+        };
+        let worktree = |path: &str, branch: &str, main, active| RemoteWorktree {
+            path: path.to_owned(),
+            branch: branch.to_owned(),
+            head: "3f9a1c2e".to_owned(),
+            main,
+            active,
+        };
+        let found = |path: &str, line, text: &str| RemoteFound {
+            path: path.to_owned(),
+            line,
+            column: 1,
+            text: text.to_owned(),
+        };
+        let mut panel = RemotePanel {
+            index: 0,
+            key: HostKey::of(&host),
+            label: host.label,
+            tab,
+            workspace: "/srv/storefront".to_owned(),
+            ..RemotePanel::default()
+        };
+        match tab {
+            RemoteTab::Files => {
+                panel.query = "cart".to_owned();
+                panel.searched = true;
+                panel.found = vec![
+                    found("src/cart.rs", 0, ""),
+                    found("src/cart_tests.rs", 0, ""),
+                    found("web/cart.ts", 0, ""),
+                ];
+            }
+            RemoteTab::Text => {
+                panel.query = "checkout".to_owned();
+                panel.searched = true;
+                panel.found = vec![
+                    found(
+                        "src/cart.rs",
+                        41,
+                        "pub fn checkout(cart: &Cart) -> Result<Order> {",
+                    ),
+                    found(
+                        "src/api.rs",
+                        12,
+                        "    router.post(CHECKOUT_PATH, checkout);",
+                    ),
+                    found(
+                        "README.md",
+                        8,
+                        "Run the checkout flow against the test ledger.",
+                    ),
+                ];
+            }
+            RemoteTab::Changes => {
+                panel.message = "Round totals once".to_owned();
+                panel.repo = Some(RemoteRepo {
+                    is_repo: true,
+                    files: vec![
+                        change("M ", "src/cart.rs"),
+                        change(" M", "src/api.rs"),
+                        change("??", "src/totals.rs"),
+                    ],
+                    current: "fix/totals".to_owned(),
+                    branches: vec!["fix/totals".to_owned(), "main".to_owned()],
+                    ..RemoteRepo::default()
+                });
+            }
+            RemoteTab::Worktrees => {
+                panel.worktrees = Some(vec![
+                    worktree("/srv/storefront", "main", true, false),
+                    worktree("/srv/storefront-fix-totals", "fix/totals", false, true),
+                ]);
+            }
+            RemoteTab::Model => {
+                let spec = |provider: &str, label: &str, id: &str, model: &str| ModelSpec {
+                    provider: provider.to_owned(),
+                    provider_label: label.to_owned(),
+                    id: id.to_owned(),
+                    label: model.to_owned(),
+                    efforts: vec![Effort::Low, Effort::Medium, Effort::High],
+                    available: true,
+                    note: String::new(),
+                    agentic: true,
+                };
+                panel.models = Some(vec![
+                    spec("claude-cli", "Claude Code", "opus", "Opus"),
+                    spec("claude-cli", "Claude Code", "sonnet", "Sonnet"),
+                    spec("codex-cli", "Codex", "gpt-codex", "GPT Codex"),
+                ]);
+            }
+            RemoteTab::Setup => {
+                panel.setup = Some(RemoteSetup {
+                    reachable: true,
+                    system: "Linux x86_64".to_owned(),
+                    git: true,
+                    ..RemoteSetup::default()
+                });
+            }
+        }
+        self.settings_ui.remote.panel = Some(panel);
+        // The scene's chat runs on the first model, set without writing the store.
+        if let Some(store) = self.settings_ui.remote.store.get_mut() {
+            for chat in store.chats.values_mut() {
+                chat.model = Some(RemoteModel {
+                    provider: "claude-cli".to_owned(),
+                    id: "opus".to_owned(),
+                    label: "Opus".to_owned(),
+                    effort: Some(Effort::High),
+                });
+            }
+        }
+    }
+
     /// `ssh` asking for a passphrase.
     pub(crate) fn scene_remote_askpass(&mut self) {
         self.scene_remote_hosts();

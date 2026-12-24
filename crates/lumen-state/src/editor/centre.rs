@@ -119,7 +119,9 @@ impl State {
             return;
         }
         self.drop_page();
-        self.bench.show_in_primary_after(TabKind::Diff, None);
+        let host = self.viewer_host_group();
+        self.bench.open_in_group_after(host, TabKind::Diff, None);
+        self.reveal_tab(TabKind::Diff);
         self.set_focus(FocusArea::Viewer);
     }
 
@@ -197,7 +199,8 @@ impl State {
             apply |= self.sync_editor_strip(editor_paths);
             let diff_open = self.scm.diff.is_some() || self.scm.conflict.is_some();
             if diff_open {
-                self.bench.open_in_primary_after(TabKind::Diff, None);
+                let host = self.viewer_host_group();
+                self.bench.open_in_group_after(host, TabKind::Diff, None);
             } else {
                 apply |= self.bench.close(&TabKind::Diff).primary_changed;
             }

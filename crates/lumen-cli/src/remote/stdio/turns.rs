@@ -105,7 +105,11 @@ pub(super) fn decide(state: &mut State, request: &Value) -> Result<(), String> {
         .and_then(Value::as_u64)
         .ok_or_else(|| "approval is required".to_owned())?;
     let decision = if request.get("op").and_then(Value::as_str) == Some("approve") {
-        if let Some(hunks) = request.get("hunks").and_then(Value::as_array) {
+        if let Some(answers) = request.get("answers") {
+            ApprovalDecision::Answers(
+                serde_json::from_value(answers.clone()).map_err(|err| format!("answers: {err}"))?,
+            )
+        } else if let Some(hunks) = request.get("hunks").and_then(Value::as_array) {
             ApprovalDecision::ApproveHunks(
                 hunks
                     .iter()

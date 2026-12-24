@@ -155,14 +155,14 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         controls = controls
             .child(left)
             .child(spacer())
-            .child(if state.active_remote_chat().is_some() {
-                // The host answers with its own model: the local choice would mislead.
-                row().size(Size::Fixed(0.0), Size::Fixed(CONTROL_ROW_H_PX))
-            } else if state.has_connection() {
-                composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
-            } else {
-                composer_chrome::connect_pill(state, pill_room)
-            })
+            // A remote chat names the model of its host and chooses among them.
+            .child(
+                if state.active_remote_chat().is_some() || state.has_connection() {
+                    composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
+                } else {
+                    composer_chrome::connect_pill(state, pill_room)
+                },
+            )
             .child(composer_chrome::context_ring(state))
             .child(mic_button(state));
         if let Some(mark) = composer_chrome::draft_mark(state) {

@@ -20,6 +20,7 @@ mod chat_options;
 mod cli_accounts;
 mod commands;
 mod context_management;
+mod continue_in;
 #[cfg(unix)]
 mod dap_shutdown;
 mod debug_editor;
@@ -82,6 +83,7 @@ mod settings_workflow;
 mod sidebar_drop;
 mod sidebar_home_parts;
 mod slash_paths;
+mod split_panes;
 mod state_fix;
 mod state_ops_off_thread;
 mod support;

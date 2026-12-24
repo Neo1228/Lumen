@@ -15,9 +15,7 @@ use crate::theme_tokens::{mix, mix_alpha};
 use crate::view::field::key_rects;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
-    ACTION_BTN_PX, BADGE_FS_PX, BADGE_H_PX, BADGE_LINE_H_PX, BADGE_MIN_W_PX, BADGE_OFFSET_X_PX,
-    BADGE_OFFSET_Y_PX, BADGE_PAD_X_PX, BADGE_RADIUS_PX, TAB_HIT_H_PX, TAB_HIT_W_PX, TAB_ICON_PX,
-    TAB_PILL_PX,
+    ACTION_BTN_PX, TAB_HIT_H_PX, TAB_HIT_W_PX, TAB_ICON_PX, TAB_PILL_PX,
 };
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
@@ -184,11 +182,18 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "Ctrl+Shift+"
     };
     Some(match key {
-        "inspector.tab.files" => tr("scm.tab.files"),
+        "inspector.tab.files" => tr_args(
+            "sidebar_home.tab.explorer_key",
+            &[("key", Arg::Str(mod_key))],
+        ),
+        "inspector.tab.agents" => tr("agents.continue_session"),
+        "inspector.tab.checks" => tr("forge.checks.checks"),
         "inspector.tab.source-control" => {
             tr_args("scm.tab.source_control_key", &[("key", Arg::Str(mod_key))])
         }
-        "inspector.tab.search" => tr("scm.tab.search"),
+        "inspector.tab.search" => {
+            tr_args("sidebar_home.tab.search_key", &[("key", Arg::Str(mod_key))])
+        }
         "inspector.tab.notes" => tr("scm.tab.notes"),
         "inspector.tab.plugins" => tr("scm.tab.plugins"),
         "scm.refresh" => tr("scm.refresh"),
