@@ -155,6 +155,41 @@ impl State {
         self.checkpoints.commit_turn();
     }
 
+    /// A finished turn folded under "Worked for", then a running one with its current step.
+    pub(crate) fn scene_chat_working(&mut self) {
+        self.new_session();
+        let tool = |id: &str, name: &str, detail: &str, status: &str| ToolNote {
+            id: id.into(),
+            parent: String::new(),
+            name: name.into(),
+            detail: detail.into(),
+            status: status.into(),
+            result: String::new(),
+        };
+        let mut done = Msg::assistant("The delay now stops growing at 30 seconds.");
+        done.tools = vec![
+            tool("a", "read_file", "src/backoff.rs", "done"),
+            tool("b", "replace_in_file", "src/backoff.rs", "done"),
+        ];
+        done.worked_secs = Some(154);
+        let mut running = Msg::assistant("Running the tests now.");
+        running.tools = vec![tool("c", "run_command", "cargo test", "running")];
+        if let Some(session) = self.active_session_mut() {
+            session.title = "Cap the retry delay".into();
+            session.messages = vec![
+                Msg::user("Cap the retry delay at 30 seconds."),
+                done,
+                Msg::user("Now run the tests."),
+                running,
+            ];
+        }
+        let slot = (self.active_index(), 3);
+        self.simulate_turn(Some(slot));
+        // The elapsed time on the activity line must not move between renders.
+        self.store.clock.freeze();
+        self.turn.backdate(std::time::Duration::from_secs(130));
+    }
+
     /// A running turn with two queued prompts, two staged images and a todo list.
     pub(crate) fn scene_chat_busy(&mut self) {
         self.scene_chat_rich();
@@ -169,6 +204,8 @@ impl State {
                 workspace: None,
                 session: None,
                 remote: None,
+                notes: Vec::new(),
+                held: false,
             });
         }
         for name in ["error.png", "trace.png"] {

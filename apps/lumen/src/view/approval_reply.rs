@@ -107,13 +107,37 @@ pub(super) fn answer(
     quiet: bool,
     hint: bool,
 ) -> Answer {
+    answer_keyed(state, key, label, look, quiet, hint, "")
+}
+
+/// [`answer`] that also names the shortcut pressing it (`""` for none).
+pub(super) fn answer_keyed(
+    state: &State,
+    key: String,
+    label: &str,
+    look: Look,
+    quiet: bool,
+    hint: bool,
+    chord: &str,
+) -> Answer {
     let m = Metrics::of(quiet);
     let hovered = is_hovered(state, &key);
     let size = label_size(quiet);
     let label_w = text_width_px_weight(label, size, label_weight(quiet)).ceil() + 1.0;
     let pad = if quiet { 10.0 } else { 16.0 };
     // Label, then `ml-1` + `gap-1.5` to the keycap.
-    let inner_w = label_w + if hint { 10.0 + HINT_W } else { 0.0 };
+    let chord_w = if chord.is_empty() {
+        0.0
+    } else {
+        text_width_px_weight(chord, FS_3XS, FontWeight::Medium).ceil() + 1.0
+    };
+    let inner_w = label_w
+        + if hint { 10.0 + HINT_W } else { 0.0 }
+        + if chord.is_empty() {
+            0.0
+        } else {
+            10.0 + chord_w
+        };
     let w = (inner_w + 2.0 * pad).ceil();
     let base = t().chat_foreground;
     let fill = match look {
@@ -165,6 +189,13 @@ pub(super) fn answer(
     }
     if hint {
         button = button.child(enter_keycap(ink));
+    }
+    if !chord.is_empty() {
+        button = button.child(
+            El::text(chord, FS_3XS, wash(ink, 178))
+                .weight(FontWeight::Medium)
+                .size(Size::Fixed(chord_w), Size::Fixed(16.0)),
+        );
     }
     Answer { el: button, w }
 }

@@ -296,3 +296,19 @@ fn pairing_code_is_never_put_in_a_url_or_a_get_form() {
     assert!(app.contains("data-revoke="));
     assert!(!app.contains("navigator.sendBeacon('/api/pair'"));
 }
+
+#[test]
+fn a_rebound_host_name_is_refused_on_loopback() -> Result<(), String> {
+    let (_dir, server) = start_test_server("rebind")?;
+    let raw = |host: &str| {
+        http_raw(
+            server.addr(),
+            &format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"),
+        )
+    };
+    assert_eq!(raw("attacker.invalid:7341")?.status, 403);
+    assert_eq!(raw("localhost:7341")?.status, 200);
+    assert_eq!(raw("box.tailnet.ts.net")?.status, 200);
+    server.stop();
+    Ok(())
+}

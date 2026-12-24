@@ -57,7 +57,17 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let rows = state.context_menu_entries(menu.key.as_deref().unwrap_or(""));
     let cursor = state.input().context_menu_cursor;
     let root_w = menu_width(state, &rows, MENU_MIN_W, max_w);
-    let x = menu.x.clamp(6.0, (width - root_w - 6.0).max(6.0));
+    // The inspector's overflow menu carries its button's right edge in `x`.
+    let right_aligned = menu
+        .key
+        .as_deref()
+        .is_some_and(|key| key.starts_with("inspector.tabs.more:"));
+    let left = if right_aligned {
+        menu.x - root_w
+    } else {
+        menu.x
+    };
+    let x = left.clamp(6.0, (width - root_w - 6.0).max(6.0));
     let y = menu
         .y
         .clamp(6.0, (height - panel_height(&rows) - 6.0).max(6.0));

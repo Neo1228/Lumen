@@ -366,12 +366,14 @@ impl State {
         if !changed {
             return false;
         }
+        let left = active_id.clone().unwrap_or_default();
         if let Some(active_id) = active_id
             && let Some(index) = self.sessions.iter().position(|s| s.id == active_id)
         {
             self.active = index;
         }
         self.active = self.active.min(self.sessions.len().saturating_sub(1));
+        self.follow_draft(&left);
         self.sync_open_tabs();
         true
     }
@@ -484,6 +486,18 @@ impl State {
         };
     }
 
+    /// Earlier versions chose the entry without tools by themselves: move such a choice once,
+    /// unless the person picked it (`picked`).
+    fn adopt_tool_model(&mut self, picked: bool) {
+        self.chat_only_picked = picked;
+        if !picked
+            && self.provider == "opengateway"
+            && self.providers.find("lumen-native", &self.model).is_some()
+        {
+            self.provider = "lumen-native".to_owned();
+        }
+    }
+
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
         if persisted.sessions.is_empty() {
             return false;
@@ -498,6 +512,7 @@ impl State {
             self.provider = persisted.provider.into_owned();
             self.model = persisted.model.into_owned();
         }
+        self.adopt_tool_model(persisted.tool_models);
         if let Some(effort) = Effort::parse(&persisted.effort) {
             self.effort = effort;
         }
@@ -639,6 +654,31 @@ impl State {
         self.counter = counter.max(self.counter);
     }
 
+    /// The sidecar's content: the composer's draft and the drafts of the other sessions.
+    fn draft_record(&self) -> serde_json::Value {
+        let mut record = serde_json::json!({
+            "draft": self.draft, "cursor": self.cursor, "session": self.draft_key(),
+        });
+        // Newest first, within half of what is read back.
+        let mut budget = MAX_DRAFT_BYTES as usize / 2;
+        let parked: Vec<serde_json::Value> = self
+            .parked_drafts
+            .iter()
+            .rev()
+            .filter(|d| !d.text.is_empty())
+            .map_while(|d| {
+                budget = budget.checked_sub(d.text.len())?;
+                Some(serde_json::json!({
+                    "session": d.session, "draft": d.text, "cursor": d.cursor,
+                }))
+            })
+            .collect();
+        if !parked.is_empty() {
+            record["drafts"] = parked.into();
+        }
+        record
+    }
+
     /// Persist the unsent draft in its own tiny file so typing never rewrites the transcript.
     pub(super) fn save_draft(&self) {
         // A write the idle autosave started must land first, or it could replace this newer one.
@@ -646,7 +686,7 @@ impl State {
         let Some(parent) = self.store.path.parent() else {
             return;
         };
-        let record = serde_json::json!({ "draft": self.draft, "cursor": self.cursor });
+        let record = self.draft_record();
         let text = record.to_string();
         let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
         if digest == self.store.saved_draft_digest.get() {
@@ -679,7 +719,7 @@ impl State {
         let Some(parent) = self.store.path.parent() else {
             return true;
         };
-        let text = serde_json::json!({ "draft": self.draft, "cursor": self.cursor }).to_string();
+        let text = self.draft_record().to_string();
         let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
         if digest == self.store.saved_draft_digest.get() {
             return true;
@@ -756,15 +796,44 @@ impl State {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
             return;
         };
-        let Some(draft) = value.get("draft").and_then(serde_json::Value::as_str) else {
+        let record = |value: &serde_json::Value| {
+            let draft = value.get("draft")?.as_str()?.to_owned();
+            let cursor = value
+                .get("cursor")
+                .and_then(serde_json::Value::as_u64)
+                .map_or(0, |cursor| cursor as usize);
+            let session = value
+                .get("session")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            Some((session, draft, cursor))
+        };
+        let Some(top) = record(&value) else {
             return;
         };
-        self.draft = draft.to_owned();
-        let cursor = value
-            .get("cursor")
-            .and_then(serde_json::Value::as_u64)
-            .map_or(0, |cursor| cursor as usize);
-        self.cursor = clamp_boundary(&self.draft, cursor);
+        // A sidecar written before drafts were per session names none: it is the active one's.
+        let active = self.draft_key();
+        let others = value
+            .get("drafts")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .rev()
+            .filter_map(record);
+        for (session, draft, cursor) in others.chain([top]) {
+            let session = session.unwrap_or_else(|| active.clone());
+            if session == active {
+                self.cursor = clamp_boundary(&draft, cursor);
+                self.draft = draft;
+            } else {
+                self.park_draft(crate::draft::ParkedDraft {
+                    session,
+                    text: draft,
+                    cursor,
+                    images: Vec::new(),
+                });
+            }
+        }
         self.store
             .saved_draft_digest
             .set(lumen_core::textutil::fnv1a64(text.as_bytes()));

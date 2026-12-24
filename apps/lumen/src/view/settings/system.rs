@@ -272,7 +272,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ));
     }
-    rows.push(settings_group_marker(""));
+    rows.push(settings_group_marker("settings.telemetry"));
     rows.push(settings_info_row(
         "settings.network_use",
         tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con").to_string(),

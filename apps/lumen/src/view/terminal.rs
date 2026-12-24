@@ -360,8 +360,8 @@ pub(super) fn terminal_body_with(
             .border(
                 if flash {
                     yellow()
-                } else if key_prefix == "floating." {
-                    // The floating panel already draws the frame.
+                } else if key_prefix == "floating." || embedded || !split_mode {
+                    // The floating panel, the split pane and the centre card draw the frame.
                     Color::TRANSPARENT
                 } else {
                     over(t().border, crate::theme_tokens::terminal_bg())
@@ -1645,7 +1645,11 @@ fn terminal_exit_row(
     let how = live
         .and_then(|view| view.exit.clone())
         .unwrap_or_else(|| tr("terminal.exited"));
-    let button_w = 72.0;
+    let restart = state.terminal_resume_agent().map_or_else(
+        || tr("terminal.restart"),
+        |agent| tr_args("terminal.resume_agent", &[("agent", Arg::Str(agent))]),
+    );
+    let button_w = (text_width_px(&restart, FS_CAPTION, true) + 24.0).max(72.0);
     let text = fit_text(
         &tr_args("terminal.process_exited", &[("how", Arg::Str(&how))]),
         FS_CAPTION,
@@ -1664,7 +1668,7 @@ fn terminal_exit_row(
         .child(
             small_button(
                 state,
-                &tr("terminal.restart"),
+                &restart,
                 &format!("{key_prefix}terminal.restart.exit"),
                 button_w,
             )

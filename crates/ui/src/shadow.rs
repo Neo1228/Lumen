@@ -7,8 +7,10 @@ use crate::geometry::{Color, Rect};
 
 /// Deepest layer stack a [`Shadow`] holds (a CSS `box-shadow` list is short).
 pub const MAX_SHADOW_LAYERS: usize = 4;
-/// Translucent rings approximating one blurred layer.
+/// Fewest and most translucent rings approximating one blurred layer: one ring per blur px in
+/// between, so no step is wide or tall enough to read as a band.
 const BLUR_STEPS: usize = 6;
+const MAX_BLUR_STEPS: usize = 32;
 
 /// One layer of a CSS `box-shadow`: offset, blur, spread and colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -256,15 +258,43 @@ fn push_outer(rect: Rect, radii: [f32; 4], layer: ShadowLayer, out: &mut Vec<Sha
         });
         return;
     }
-    let alpha = alpha_steps(layer.color, BLUR_STEPS);
-    let color = layer.color.alpha(alpha);
-    for index in 0..BLUR_STEPS {
-        let ring = blur * 0.5 * (BLUR_STEPS - index) as f32 / BLUR_STEPS as f32;
+    let steps = (blur.ceil() as usize).clamp(BLUR_STEPS, MAX_BLUR_STEPS);
+    let total = f32::from(layer.color.a) / 255.0;
+    // Coverage already painted by the rings so far; carrying it over keeps the u8 rounding of
+    // one ring from accumulating into the next.
+    let mut painted = 0.0_f32;
+    // As a CSS blur does, the soft edge straddles the outline: rings run from blur/2 outside it
+    // to (all but 1px of) blur/2 inside it, so an offset shadow ends in no solid slab.
+    let outer = blur * 0.5;
+    let inner = -(outer - 1.0).max(0.0);
+    let width = (outer - inner) / steps as f32;
+    for index in 0..steps {
+        let ring = inner + width * (steps - index) as f32;
         let grow = layer.spread + ring;
+        // Smoothstep across the blur: half strength on the outline, none at its outer end.
+        let coverage = if index + 1 == steps {
+            1.0
+        } else {
+            let u = (0.5 - (ring - width * 0.5) / blur).clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let target = total * coverage;
+        let needed = ((target - painted) / (1.0 - painted).max(f32::EPSILON)).max(0.0);
+        let alpha = (needed * 255.0).round().clamp(0.0, 255.0) as u8;
+        painted += (1.0 - painted) * f32::from(alpha) / 255.0;
+        // A faint shadow has fewer visible steps than rings: draw no invisible rect.
+        if alpha == 0 {
+            continue;
+        }
         out.push(ShadowRect {
-            rect: Rect::new(x - grow, y - grow, rect.w + 2.0 * grow, rect.h + 2.0 * grow),
+            rect: Rect::new(
+                x - grow,
+                y - grow,
+                (rect.w + 2.0 * grow).max(0.0),
+                (rect.h + 2.0 * grow).max(0.0),
+            ),
             radii: widened(radii, grow),
-            color,
+            color: layer.color.alpha(alpha),
             inset_clip: None,
         });
     }
@@ -330,10 +360,12 @@ mod tests {
         let (rect, radii) = box_();
         let mut out = Vec::new();
         shadow_rects(rect, radii, &Shadow::xs(), &mut out);
-        assert_eq!(out.len(), BLUR_STEPS);
-        assert!(out.iter().all(|r| r.inset_clip.is_none()));
+        // Faint rings that round to nothing are dropped.
+        assert!((1..=BLUR_STEPS).contains(&out.len()));
+        assert!(out.iter().all(|r| r.inset_clip.is_none() && r.color.a > 0));
         let widest = out.iter().map(|r| r.rect.w).fold(0.0, f32::max);
-        assert!((widest - (rect.w + 2.0)).abs() < 0.01);
+        // The outermost ring is invisible, so the painted edge stays inside the 1px reach.
+        assert!(widest > rect.w && widest < rect.w + 2.01);
         let narrowest = out.iter().map(|r| r.rect.w).fold(f32::MAX, f32::min);
         assert!(narrowest > rect.w);
     }

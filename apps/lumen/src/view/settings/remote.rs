@@ -55,10 +55,16 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ));
     }
     for (index, host) in hosts.iter().enumerate() {
+        // An idle host's status sits under its address; a session has rows of its own.
+        let address = if state.remote_session(index).is_some() {
+            host.ssh_command()
+        } else {
+            format!("{} \u{b7} {}", host.ssh_command(), tr("Not connected"))
+        };
         let row = settings_action_row(
             cols,
             &host.label,
-            &host.ssh_command(),
+            &address,
             vec![
                 named_button(
                     state,
@@ -101,8 +107,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         });
         if let Some(session) = state.remote_session(index) {
             rows.extend(session_rows(state, cols, kp, index, host, session));
-        } else {
-            rows.push(settings_info_row("Status", "Not connected".to_owned()));
         }
     }
     rows.push(anchored(

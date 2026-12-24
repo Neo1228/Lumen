@@ -2,7 +2,8 @@
 //! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph
 //! (`space-y-1.5` quiet, `space-y-2` full, 14px/20px prose, the path in the mono face).
 
-use crate::view::i18n::tr;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{FS_BODY, dim, fg_text, muted};
@@ -14,6 +15,8 @@ const MAX_LINES: usize = 6;
 
 /// One paragraph: an optional medium-weight lead (`Reason: `), then its text.
 struct Paragraph {
+    /// A warning, drawn in the warning colour.
+    warn: bool,
     lead: Option<String>,
     mono: bool,
     lines: Vec<String>,
@@ -82,7 +85,12 @@ impl ContextBlock {
                             Size::Fixed(20.0),
                         )
                     } else {
-                        fixed_label(&rest, FS_BODY, ink, 20.0)
+                        fixed_label(
+                            &rest,
+                            FS_BODY,
+                            if p.warn { t().warning_text } else { ink },
+                            20.0,
+                        )
                     });
                 }
                 body = body.child(line_row);
@@ -127,8 +135,22 @@ fn clamp_lines(mut lines: Vec<String>) -> Vec<String> {
 pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> ContextBlock {
     let context = state.approval_extra(id).context;
     let mut paragraphs = Vec::new();
+    let plain = |text: String, warn: bool| Paragraph {
+        warn,
+        lead: None,
+        mono: false,
+        lines: clamp_lines(wrap_to_width(&text, FS_BODY, width, false)),
+    };
+    if let Some(risk) = state.approval_risk(id) {
+        paragraphs.push(plain(tr(risk.message_key()), true));
+    }
+    if let Some(place) = state.approval_location(id) {
+        let text = tr_args("chat_agents.runs_in", &[("place", Arg::Str(&place))]);
+        paragraphs.push(plain(text, false));
+    }
     if let Some(text) = context.description.as_deref() {
         paragraphs.push(Paragraph {
+            warn: false,
             lead: None,
             mono: false,
             lines: clamp_lines(wrap_to_width(text, FS_BODY, width, false)),
@@ -138,6 +160,7 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
         let lead = format!("{}: ", tr("chat.approval.reason"));
         let combined = format!("{lead}{text}");
         paragraphs.push(Paragraph {
+            warn: false,
             lead: Some(lead),
             mono: false,
             lines: clamp_lines(wrap_to_width(&combined, FS_BODY, width, false)),
@@ -151,6 +174,7 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
             first.insert_str(0, &lead);
         }
         paragraphs.push(Paragraph {
+            warn: false,
             lead: Some(lead),
             mono: true,
             lines: clamp_lines(lines),

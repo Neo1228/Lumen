@@ -82,18 +82,57 @@ pub(crate) fn models(
 }
 
 /// `GET {base}/models`. An empty key is sent as no credential at all.
+/// Why the endpoint last refused its model list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EndpointError {
+    /// 401 or 403: the key was rejected.
+    KeyRejected(u16),
+    /// No usable answer from this base URL.
+    Unreachable(String),
+}
+
+static LAST_ERROR: std::sync::Mutex<Option<EndpointError>> = std::sync::Mutex::new(None);
+
+/// The failure of the latest model listing, `None` once one succeeds.
+#[must_use]
+pub fn endpoint_error() -> Option<EndpointError> {
+    LAST_ERROR.lock().ok().and_then(|slot| slot.clone())
+}
+
 pub(crate) fn fetch_models(base: &str, key: &str) -> Option<Vec<CliModel>> {
+    let answer = list_models(base, key);
+    if let Ok(mut slot) = LAST_ERROR.lock() {
+        *slot = answer.as_ref().err().cloned();
+    }
+    answer.ok()
+}
+
+fn list_models(base: &str, key: &str) -> Result<Vec<CliModel>, EndpointError> {
+    let unreachable = || EndpointError::Unreachable(base.to_owned());
     let agent = new_agent(|config| config.timeout_global(Some(LIST_TIMEOUT)));
     let mut request = agent.get(format!("{}/models", base.trim_end_matches('/')));
     if !key.is_empty() {
         request = request.header("Authorization", &format!("Bearer {key}"));
     }
-    let mut response = request.call().ok()?;
-    if !response.status().is_success() {
-        return None;
+    let mut response = match request.call() {
+        Ok(response) => response,
+        Err(ureq::Error::StatusCode(code @ (401 | 403))) => {
+            return Err(EndpointError::KeyRejected(code));
+        }
+        Err(_) => return Err(unreachable()),
+    };
+    let status = response.status().as_u16();
+    if matches!(status, 401 | 403) {
+        return Err(EndpointError::KeyRejected(status));
     }
-    let text = read_body_text(&mut response, MAX_LIST_BYTES).ok()?;
-    parse_models(&serde_json::from_str(&text).ok()?)
+    if !response.status().is_success() {
+        return Err(unreachable());
+    }
+    let text = read_body_text(&mut response, MAX_LIST_BYTES).map_err(|_error| unreachable())?;
+    serde_json::from_str(&text)
+        .ok()
+        .and_then(|value| parse_models(&value))
+        .ok_or_else(unreachable)
 }
 
 pub(crate) fn parse_models(value: &Value) -> Option<Vec<CliModel>> {
@@ -169,5 +208,29 @@ mod tests {
         endpoint.custom_base = false;
         assert!(!endpoint.connected());
         assert!(models(&endpoint, None, &Catalog::default()).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod endpoint_error_tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    #[test]
+    fn a_rejected_key_is_reported_as_such() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let base = format!("http://{}", listener.local_addr().expect("address"));
+        let server = std::thread::spawn(move || {
+            if let Some(mut stream) = listener.incoming().flatten().next() {
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        assert!(fetch_models(&base, "wrong").is_none());
+        assert_eq!(endpoint_error(), Some(EndpointError::KeyRejected(401)));
+        let _ = server.join();
     }
 }

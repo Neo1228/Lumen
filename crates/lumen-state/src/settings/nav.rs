@@ -40,11 +40,9 @@ pub enum SettingsPane {
     Agent,
     Accounts,
     Bots,
-    Voice,
     Projects,
     Repository,
     Git,
-    Tasks,
     Editor,
     Terminal,
     Integrations,
@@ -93,6 +91,13 @@ impl SettingsGroup {
 /// Names of panes that merged into another: the pane that holds their settings now, and the row
 /// each one starts at there. Old deep links, commands and saved scripts keep working.
 pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
+    ("voice", "Voice", SettingsPane::Agent, "dictation-status"),
+    (
+        "tasks",
+        "Task sources",
+        SettingsPane::Integrations,
+        "tasks-source",
+    ),
     (
         "account",
         "Account & sharing",
@@ -145,7 +150,7 @@ pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 23] = [
         Self::General,
         Self::Appearance,
         Self::Notifications,
@@ -156,11 +161,9 @@ impl SettingsPane {
         Self::Agent,
         Self::Accounts,
         Self::Bots,
-        Self::Voice,
         Self::Projects,
         Self::Repository,
         Self::Git,
-        Self::Tasks,
         Self::Editor,
         Self::Terminal,
         Self::Integrations,
@@ -185,11 +188,9 @@ impl SettingsPane {
             Self::Agent => "Agents",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
-            Self::Voice => "Voice",
             Self::Projects => "Workspaces & input",
             Self::Repository => "Repository",
             Self::Git => "Git & source control",
-            Self::Tasks => "Task sources",
             Self::Editor => "Editor",
             Self::Terminal => "Terminal",
             Self::Integrations => "Integrations",
@@ -216,13 +217,9 @@ impl SettingsPane {
             Self::Agent => "Default options, automations, orchestration and provider accounts.",
             Self::Accounts => "settings_a.accounts.pane_desc",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
-            Self::Voice => "",
             Self::Projects => "Workspaces cleanup, projects and input behavior.",
             Self::Repository => "Base branch, setup script and file copies for this repository.",
             Self::Git => "Branch naming, base refs, and what Git shows in a chat.",
-            Self::Tasks => {
-                "Connect providers, install the Linear skill, and choose what appears in Tasks."
-            }
             Self::Editor => "Font, wrapping, keybindings and formatting for files and diffs.",
             Self::Terminal => "Shells, renderer, sessions, quick commands, and terminal behavior.",
             Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
@@ -250,11 +247,9 @@ impl SettingsPane {
             Self::Agent => "agent",
             Self::Accounts => "accounts",
             Self::Bots => "bots",
-            Self::Voice => "voice",
             Self::Projects => "projects",
             Self::Repository => "repository",
             Self::Git => "git",
-            Self::Tasks => "tasks",
             Self::Editor => "editor",
             Self::Terminal => "terminal",
             Self::Integrations => "integrations",
@@ -281,11 +276,9 @@ impl SettingsPane {
             Self::Agent => "settings.pane.agent",
             Self::Accounts => "settings.pane.accounts",
             Self::Bots => "settings.pane.bots",
-            Self::Voice => "settings.pane.voice",
             Self::Projects => "settings.pane.projects",
             Self::Repository => "settings.pane.repository",
             Self::Git => "settings.pane.git",
-            Self::Tasks => "settings.pane.tasks",
             Self::Editor => "settings.pane.editor",
             Self::Terminal => "settings.pane.terminal",
             Self::Integrations => "settings.pane.integrations",
@@ -330,8 +323,8 @@ impl SettingsPane {
             | Self::Privacy
             | Self::Sharing
             | Self::Usage => SettingsGroup::App,
-            Self::Agent | Self::Accounts | Self::Bots | Self::Voice => SettingsGroup::Agents,
-            Self::Projects | Self::Repository | Self::Git | Self::Tasks => SettingsGroup::Workspace,
+            Self::Agent | Self::Accounts | Self::Bots => SettingsGroup::Agents,
+            Self::Projects | Self::Repository | Self::Git => SettingsGroup::Workspace,
             Self::Editor | Self::Terminal => SettingsGroup::EditorTerminal,
             Self::Integrations
             | Self::Mcp
@@ -503,49 +496,49 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "tools ask auto deny permissions",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-status",
         "Dictation",
         "voice microphone speech record transcribe whisper",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-engine",
         "Dictation engine",
         "auto local whisper endpoint",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-language",
         "Dictation language",
         "spoken korean english japanese",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-silence",
         "Stop after silence",
         "vad voice activity auto stop pause quiet",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-endpoint",
         "Transcription endpoint",
         "openai audio transcriptions url server",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-model",
         "Transcription model",
         "whisper-1 gpt-transcribe audio",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-whisper-model",
         "Whisper model",
         "local ggml model path",
     ),
     entry(
-        P::Voice,
+        P::Agent,
         "dictation-privacy",
         "Dictation privacy",
         "audio upload local privacy microphone",
@@ -962,25 +955,25 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "ssh server address port label new",
     ),
     entry(
-        P::Tasks,
+        P::Integrations,
         "tasks-source",
         "Default task source",
         "github gitlab linear jira issues provider",
     ),
     entry(
-        P::Tasks,
+        P::Integrations,
         "tasks-kind",
         "Default task type",
         "issues pull requests prs filter",
     ),
     entry(
-        P::Tasks,
+        P::Integrations,
         "tasks-state",
         "Default task state",
         "open closed all filter",
     ),
     entry(
-        P::Tasks,
+        P::Integrations,
         "merge-method",
         "Merge method",
         "squash rebase merge commit pull request default",
@@ -1742,6 +1735,8 @@ pub struct SettingsUi {
     fields: HashMap<SettingsField, TextField>,
     /// Row anchor the view should scroll to; the view reports its position through `anchor_at`.
     pending_anchor: Option<&'static str>,
+    /// The typed API keys are shown instead of dots.
+    reveal_keys: bool,
     resolved_scroll: Cell<Option<f32>>,
     nav_scroll: f32,
     /// Content and visible height of the sidebar list, reported by the view.
@@ -1838,6 +1833,7 @@ impl SettingsUi {
             focus: None,
             fields,
             pending_anchor: None,
+            reveal_keys: false,
             resolved_scroll: Cell::new(None),
             nav_scroll: 0.0,
             nav_extent: Cell::new((0.0, 0.0)),
@@ -1966,6 +1962,11 @@ impl SettingsUi {
             .map_or("", TextField::preedit)
     }
 
+    pub const fn keys_revealed(&self) -> bool {
+        self.reveal_keys
+    }
+
+    #[must_use]
     pub const fn pending_anchor(&self) -> Option<&'static str> {
         self.pending_anchor
     }
@@ -2170,6 +2171,17 @@ impl State {
         if anchor == "mcp-add" {
             self.mcp_form_open(None);
         }
+    }
+
+    pub fn settings_toggle_keys(&mut self) {
+        self.settings_ui.reveal_keys = !self.settings_ui.reveal_keys;
+    }
+
+    /// Scroll the open pane to the row anchored as `anchor` and light it up.
+    pub(crate) fn settings_reveal(&mut self, anchor: &'static str) {
+        self.settings_ui.pending_anchor = Some(anchor);
+        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_focus_field(&mut self, field: SettingsField) {
@@ -2902,6 +2914,8 @@ impl State {
                 self.settings_set_text(SettingsField::HttpProxyBypass, &bypass);
             }
             SettingsPane::Agent => {
+                self.refresh_dictation_backends();
+                self.settings_ui.prefill_dictation_fields();
                 self.accounts_reload();
                 self.orchestration_refresh();
                 self.settings_set_text(SettingsField::OrchestrationPrompt, "");
@@ -2911,10 +2925,6 @@ impl State {
             SettingsPane::Accounts => {
                 self.settings_set_text(SettingsField::AccountSearch, "");
                 self.accounts_reload();
-            }
-            SettingsPane::Voice => {
-                self.refresh_dictation_backends();
-                self.settings_ui.prefill_dictation_fields();
             }
             SettingsPane::Git => {
                 self.refresh_git_facts();

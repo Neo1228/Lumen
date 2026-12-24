@@ -3,16 +3,23 @@
 //! remove. Plus the install row at the top of the pane.
 
 use crate::state::i18n::Arg;
-use crate::state::{DetailSettingKind, GalleryAction, PluginDetail, SettingsField, State};
+use crate::state::{
+    DetailSettingKind, GalleryAction, GalleryRow, PluginDetail, SettingsField, State,
+};
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{outline_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
+    SettingsCols, settings_action_row, settings_bare_group_marker_desc, settings_info_row,
 };
-use crate::view::text::{text_width_px, text_width_px_weight};
+use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
+use crate::view::theme::{
+    ALPHA_SOFT, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, over,
+};
 use crate::view::widgets::small_button;
+use crate::view::widgets::{fixed_label, fixed_label_semibold};
 
 fn button_w(label: &str) -> f32 {
     (text_width_px(label, 12.0, false) + 24.0).ceil().max(58.0)
@@ -34,7 +41,8 @@ pub(in crate::view) fn gallery_rows(
     query: &str,
 ) -> Vec<El> {
     let gallery = state.plugin_gallery(query);
-    let mut rows = vec![settings_group_marker_desc(
+    // Bare: the offers below are cards of their own.
+    let mut rows = vec![settings_bare_group_marker_desc(
         "plugins.gallery.title",
         "plugins.gallery.desc",
     )];
@@ -97,60 +105,139 @@ pub(in crate::view) fn gallery_rows(
     if gallery.rows.is_empty() && !gallery.loading {
         rows.push(settings_info_row("plugins.gallery.no_match", String::new()));
     }
-    for entry in &gallery.rows {
-        let label = match entry.action {
-            GalleryAction::Install => tr("plugins.gallery.install"),
-            GalleryAction::Update => tr("plugins.gallery.update"),
-            GalleryAction::Installed => tr("plugins.gallery.installed"),
-            GalleryAction::Installing => tr("plugins.gallery.installing"),
-        };
-        let button_key = format!(
-            "{kp}settings.plugins.catalog.{}.{}",
-            entry.catalog, entry.id
-        );
-        let mut button = small_button(state, &label, &button_key, button_w(&label).max(84.0));
-        if matches!(entry.action, GalleryAction::Install | GalleryAction::Update) {
-            let (catalog, id) = (entry.catalog.clone(), entry.id.clone());
-            button = button.on_press(move |s: &mut State| s.plugin_catalog_install(&catalog, &id));
-        }
-        // What ships with Lumen is named in the user's language.
-        let (name, description) = if entry.trust == "bundled" {
-            let id = entry.id.replace('-', "_");
-            (
-                tr(&format!("plugins.bundled.{id}.name")),
-                tr(&format!("plugins.bundled.{id}.description")),
-            )
-        } else {
-            (entry.name.clone(), entry.description.clone())
-        };
-        rows.push(settings_action_row(
-            cols,
-            &format!("{name} {}", entry.version),
-            &description,
-            vec![button],
-        ));
-        let permissions = if entry.capabilities.is_empty() {
-            tr("plugins.gallery.no_permissions")
-        } else {
-            tr_args(
-                "plugins.gallery.needs",
-                &[("list", Arg::Str(&entry.capabilities.join(", ")))],
-            )
-        };
-        rows.push(crate::view::settings::fields::muted_line(
-            tr_args(
-                "plugins.gallery.meta",
-                &[
-                    ("author", Arg::Str(&entry.author)),
-                    ("catalog", Arg::Str(&entry.catalog)),
-                    ("trust", Arg::Str(&trust_text(&entry.trust))),
-                    ("permissions", Arg::Str(&permissions)),
-                ],
-            ),
-            cols.content_w - 40.0,
-        ));
+    let outer = cols.content_w + 42.0;
+    let two = outer >= 2.0 * MIN_CARD_W + CARD_GAP;
+    let card_w = if two {
+        ((outer - CARD_GAP) / 2.0).floor()
+    } else {
+        outer
+    };
+    for pair in gallery.rows.chunks(if two { 2 } else { 1 }) {
+        let line = row()
+            .size(Size::Fixed(outer), Size::Fixed(CARD_H + CARD_GAP))
+            .gap(CARD_GAP)
+            .align(Align::Start)
+            .children(
+                pair.iter()
+                    .map(|entry| gallery_card(state, entry, kp, card_w)),
+            );
+        rows.push(line);
     }
     rows
+}
+
+const CARD_H: f32 = 132.0;
+const CARD_GAP: f32 = 10.0;
+const MIN_CARD_W: f32 = 300.0;
+
+/// One offered plugin: its mark, name, what it does, who ships it, what it may do, and the button.
+fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
+    let label = match entry.action {
+        GalleryAction::Install => tr("plugins.gallery.install"),
+        GalleryAction::Update => tr("plugins.gallery.update"),
+        GalleryAction::Installed => tr("plugins.gallery.installed"),
+        GalleryAction::Installing => tr("plugins.gallery.installing"),
+    };
+    let button_key = format!(
+        "{kp}settings.plugins.catalog.{}.{}",
+        entry.catalog, entry.id
+    );
+    let width = button_w(&label).max(84.0);
+    let mut button =
+        small_button(state, &label, &button_key, width).border(over(t().border, t().card), 1.0);
+    if matches!(entry.action, GalleryAction::Install | GalleryAction::Update) {
+        let (catalog, id) = (entry.catalog.clone(), entry.id.clone());
+        button = button.on_press(move |s: &mut State| s.plugin_catalog_install(&catalog, &id));
+    }
+    // What ships with Lumen is named in the user's language.
+    let (name, description) = if entry.trust == "bundled" {
+        let id = entry.id.replace('-', "_");
+        (
+            tr(&format!("plugins.bundled.{id}.name")),
+            tr(&format!("plugins.bundled.{id}.description")),
+        )
+    } else {
+        (entry.name.clone(), entry.description.clone())
+    };
+    let permissions = if entry.capabilities.is_empty() {
+        tr("plugins.gallery.no_permissions")
+    } else {
+        tr_args(
+            "plugins.gallery.needs",
+            &[("list", Arg::Str(&entry.capabilities.join(", ")))],
+        )
+    };
+    let inner = w - 2.0 - 24.0;
+    let text_w = inner - 32.0 - 10.0;
+    let title = fit_text(&format!("{name} {}", entry.version), FS_SMALL, text_w, true);
+    let mut lines = wrap_to_width(&description, FS_TINY, text_w, false);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(fit_text(&rest, FS_TINY, text_w, false));
+    }
+    let meta = format!("{} · {}", entry.author, trust_text(&entry.trust));
+    let words = lines.iter().fold(
+        col()
+            .size(Size::Fixed(text_w), Size::Fixed(68.0))
+            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 18.0)),
+        |words, line| words.child(fixed_label(line, FS_TINY, muted(), 16.0)),
+    );
+    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+    let badge_w = (inner - width - 8.0).max(40.0);
+    let badge = fit_text(&permissions, FS_TINY, badge_w - 12.0, false);
+    col()
+        .size(Size::Fixed(w), Size::Fixed(CARD_H))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .padding(Edges::xy(12.0, 8.0))
+        .gap(4.0)
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(68.0))
+                .gap(10.0)
+                .align(Align::Start)
+                .child(
+                    row()
+                        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .fill(fg_u8(ALPHA_SOFT))
+                        .center()
+                        .child(fixed_label_semibold(&initial, FS_SMALL, fg_text(), 18.0)),
+                )
+                .child(words),
+        )
+        .child(fixed_label(
+            &fit_text(&meta, FS_TINY, inner, false),
+            FS_TINY,
+            dim(),
+            16.0,
+        ))
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(
+                    row()
+                        .role("note")
+                        .label(permissions.clone())
+                        .size(Size::Fixed(badge_w), Size::Fixed(20.0))
+                        .align(Align::Center)
+                        .child(
+                            row()
+                                .size(
+                                    Size::Fixed(text_width_px(&badge, FS_TINY, false) + 13.0),
+                                    Size::Fixed(20.0),
+                                )
+                                .radius(RADIUS_SM)
+                                .fill(fg_u8(ALPHA_SOFT))
+                                .center()
+                                .child(fixed_label(&badge, FS_TINY, muted(), 16.0)),
+                        ),
+                )
+                .child(button),
+        )
 }
 
 /// How far a catalog is trusted, in words; the signing key's fingerprint means nothing here.
@@ -220,11 +307,11 @@ pub(in crate::view) fn detail_rows(
         "plugins.detail.permissions",
         "plugins.detail.permissions_desc",
         vec![
-            small_button(
+            outline_button(
                 state,
                 &consent_label,
                 &key(kp, &id, consent_key),
-                button_w(&consent_label).max(120.0),
+                outline_w(&consent_label).max(120.0),
             )
             .on_press(move |s: &mut State| s.toggle_plugin_trusted(&consent_id)),
         ],
@@ -261,7 +348,7 @@ pub(in crate::view) fn detail_rows(
                 } else {
                     tr("plugins.detail.off")
                 };
-                small_button(
+                outline_button(
                     state,
                     &label,
                     &key(kp, &id, &format!("setting.{}", setting.key)),
@@ -269,18 +356,18 @@ pub(in crate::view) fn detail_rows(
                 )
                 .on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name))
             }
-            (DetailSettingKind::Choice(label), _) => small_button(
+            (DetailSettingKind::Choice(label), _) => outline_button(
                 state,
                 label,
                 &key(kp, &id, &format!("setting.{}", setting.key)),
-                button_w(label).max(96.0),
+                outline_w(label).max(96.0),
             )
             .on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name)),
-            (DetailSettingKind::Text(value), _) => small_button(
+            (DetailSettingKind::Text(value), _) => outline_button(
                 state,
                 value,
                 &key(kp, &id, &format!("setting.{}", setting.key)),
-                button_w(value).clamp(96.0, 220.0),
+                outline_w(value).clamp(96.0, 220.0),
             )
             .on_press(move |s: &mut State| s.begin_plugin_setting_edit(&plugin, &name)),
         };
@@ -301,11 +388,11 @@ pub(in crate::view) fn detail_rows(
             .map(|(surface, title)| {
                 let label = tr_args("plugins.detail.open", &[("title", Arg::Str(title))]);
                 let target = surface.clone();
-                small_button(
+                outline_button(
                     state,
                     &label,
                     &key(kp, &id, &format!("open.{}", surface.id)),
-                    button_w(&label),
+                    outline_w(&label),
                 )
                 .on_press(move |s: &mut State| {
                     s.open_plugin_surface(&target.plugin, target.page, &target.id)
@@ -343,14 +430,14 @@ pub(in crate::view) fn detail_rows(
             "plugins.detail.updates",
             &note,
             vec![
-                small_button(
+                outline_button(
                     state,
                     &check,
                     &key(kp, &id, "check"),
-                    button_w(&check).max(120.0),
+                    outline_w(&check).max(120.0),
                 )
                 .on_press(move |s: &mut State| s.check_plugin_update(&check_id)),
-                small_button(state, &update, &key(kp, &id, "update"), button_w(&update))
+                outline_button(state, &update, &key(kp, &id, "update"), outline_w(&update))
                     .on_press(move |s: &mut State| s.update_plugin(&update_id)),
             ],
         ));
@@ -365,13 +452,12 @@ pub(in crate::view) fn detail_rows(
             "plugins.detail.remove",
             "plugins.detail.remove_desc",
             vec![
-                small_button(state, &remove, &key(kp, &id, "remove"), button_w(&remove)).on_press(
-                    move |s: &mut State| {
+                outline_button(state, &remove, &key(kp, &id, "remove"), outline_w(&remove))
+                    .on_press(move |s: &mut State| {
                         if s.settings_confirm(confirm.clone()) {
                             s.uninstall_plugin(&remove_id);
                         }
-                    },
-                ),
+                    }),
             ],
         ));
     }

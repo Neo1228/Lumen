@@ -260,7 +260,6 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
         &mut above,
         heading_row(state, outer_w, key_prefix),
     );
-    push(&mut out, &mut above, description_row(state, outer_w));
     for problem in state.shortcut_diagnostics() {
         push(&mut out, &mut above, problem_row(problem, outer_w));
     }
@@ -396,7 +395,7 @@ fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
         .child(policy_row)
 }
 
-fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
+fn file_actions(state: &State, kp: &str) -> (El, f32) {
     let id = "shortcut_file_actions";
     let title = tr("settings_b.shortcuts.file_actions");
     let width = (text_width_px(&title, 14.0, true) + 48.0).ceil().max(120.0);
@@ -433,32 +432,32 @@ fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
         ];
         select::open_panel(state, kp, id, &title, width, entries);
     }
-    row()
-        .key(format!("{kp}settings.shortcuts.heading"))
-        .role("group")
-        .label(tr("settings.keyboard_shortcuts"))
-        .size(Size::Fixed(outer_w), Size::Fixed(BUTTON_H))
-        .align(Align::Center)
-        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-        .child(trigger)
+    (trigger, width)
 }
 
-fn description_row(state: &State, outer_w: f32) -> El {
+/// The sentence about customising, with the file actions beside it.
+fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
+    let (trigger, trigger_w) = file_actions(state, kp);
     let text = fmt(
         "settings.shortcuts_customize_desc",
         &[("file", &state.shortcuts_file())],
     );
-    let lines = wrap_to_width(&text, DESC_FS_PX, outer_w, false);
-    let mut block = col()
-        .size(
-            Size::Fixed(outer_w),
-            Size::Fixed(lines.len() as f32 * DESC_LINE_H_PX + 4.0),
-        )
-        .padding(edges4(0.0, 4.0, 0.0, 0.0));
+    let text_w = (outer_w - trigger_w - 16.0).max(160.0);
+    let lines = wrap_to_width(&text, DESC_FS_PX, text_w, false);
+    let text_h = lines.len() as f32 * DESC_LINE_H_PX;
+    let mut block = col().size(Size::Fixed(text_w), Size::Fixed(text_h));
     for line in &lines {
         block = block.child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX));
     }
-    block
+    row()
+        .key(format!("{kp}settings.shortcuts.heading"))
+        .role("group")
+        .label(tr("settings.keyboard_shortcuts"))
+        .size(Size::Fixed(outer_w), Size::Fixed(text_h.max(BUTTON_H)))
+        .align(Align::Center)
+        .child(block)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(trigger)
 }
 
 fn edges4(l: f32, t: f32, r: f32, b: f32) -> Edges {
@@ -1265,6 +1264,30 @@ fn conflict_buttons(state: &State, kp: &str, id: &str, pending: &ShortcutConflic
         .children(buttons)
 }
 
+const TITLE_KEYS_GAP: f32 = 12.0;
+/// The narrowest a title may get before the chords move under it.
+const MIN_INLINE_TITLE_W: f32 = 180.0;
+
+/// The action's title, wrapped at `width`, and the height it takes.
+fn title_block(text: &str, width: f32, disabled: bool) -> (El, f32) {
+    let lines = wrap_to_width(text, TITLE_FS_PX, width, false);
+    let height = lines.len() as f32 * TITLE_LINE_H_PX;
+    let mut title = col().size(Size::Fixed(width), Size::Fixed(height));
+    for line in lines {
+        // The box is the line's own width: a title that ends in an ellipsis is not a cut one.
+        let line_w = (text_width_px(&line, TITLE_FS_PX, false) + 1.0).min(width);
+        title = title.child(
+            El::text(
+                line,
+                TITLE_FS_PX,
+                if disabled { muted() } else { fg_body() },
+            )
+            .size(Size::Fixed(line_w), Size::Fixed(TITLE_LINE_H_PX)),
+        );
+    }
+    (title, height)
+}
+
 /// One action row, `inner_w` wide (inside its card): title, chip line, chords.
 pub(in crate::view) fn shortcut_row(
     state: &State,
@@ -1278,21 +1301,6 @@ pub(in crate::view) fn shortcut_row(
     let count = shortcut.chords.len();
     let disabled = shortcut.modified && count == 0;
     let title_text = tr(shortcut.title);
-
-    // Title, wrapped at the row width.
-    let lines = wrap_to_width(&title_text, TITLE_FS_PX, inner_w, false);
-    let title_h = lines.len() as f32 * TITLE_LINE_H_PX;
-    let mut title = col().size(Size::Fixed(inner_w), Size::Fixed(title_h));
-    for text in lines {
-        title = title.child(
-            El::text(
-                text,
-                TITLE_FS_PX,
-                if disabled { muted() } else { fg_body() },
-            )
-            .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
-        );
-    }
 
     // Chip line: scope chip, state chips, then the description.
     let mut chips = row()
@@ -1425,7 +1433,23 @@ pub(in crate::view) fn shortcut_row(
             );
         }
     }
-    let (block, block_h) = controls_block(controls, inner_w);
+    // The chords sit on the title line while the title keeps room beside them; a long chord
+    // list, a recorder or a narrow pane puts them on their own line.
+    let controls_w = controls.iter().map(fixed_w).sum::<f32>()
+        + CONTROL_GAP * controls.len().saturating_sub(1) as f32;
+    let title_w = inner_w - controls_w - TITLE_KEYS_GAP;
+    let inline = editing.is_none() && title_w >= MIN_INLINE_TITLE_W;
+    let (block, block_h) = controls_block(controls, if inline { controls_w } else { inner_w });
+    let (title, title_h) = if inline {
+        title_block(&title_text, title_w, disabled)
+    } else {
+        title_block(&title_text, inner_w, disabled)
+    };
+    let head_h = if inline {
+        title_h.max(block_h)
+    } else {
+        title_h
+    };
 
     // Hint under the chords: conflict prompt, refusal, recorder hint, clash note.
     let hint = hint_text(shortcut);
@@ -1444,11 +1468,10 @@ pub(in crate::view) fn shortcut_row(
         0.0
     };
     let height = ROW_PAD_TOP
-        + title_h
+        + head_h
         + TITLE_CHIP_GAP
         + CHIP_H
-        + CHIP_KEYS_GAP
-        + block_h
+        + if inline { 0.0 } else { CHIP_KEYS_GAP + block_h }
         + hint_h
         + ROW_PAD_BOTTOM;
     let row_key = slug("row");
@@ -1468,12 +1491,25 @@ pub(in crate::view) fn shortcut_row(
             Color::TRANSPARENT
         })
         .fade_fill()
-        .padding(edges4(0.0, ROW_PAD_TOP, 0.0, ROW_PAD_BOTTOM))
-        .child(title)
+        .padding(edges4(0.0, ROW_PAD_TOP, 0.0, ROW_PAD_BOTTOM));
+    out = if inline {
+        out.child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+                .gap(TITLE_KEYS_GAP)
+                .align(Align::Center)
+                .child(title)
+                .child(block),
+        )
         .child(blank(TITLE_CHIP_GAP))
         .child(chips)
-        .child(blank(CHIP_KEYS_GAP))
-        .child(block);
+    } else {
+        out.child(title)
+            .child(blank(TITLE_CHIP_GAP))
+            .child(chips)
+            .child(blank(CHIP_KEYS_GAP))
+            .child(block)
+    };
     if let Some((_, color)) = hint {
         let mut text_block = col().size(
             Size::Fixed(inner_w),

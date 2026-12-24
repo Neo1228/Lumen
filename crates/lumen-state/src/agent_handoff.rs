@@ -182,7 +182,13 @@ impl State {
 
     /// Give `prompt` to the owning agent. The status line says where it went.
     pub(crate) fn hand_to_agent(&mut self, prompt: String) -> Handoff {
-        let outcome = self.deliver(prompt);
+        self.hand_notes_to_agent(prompt, Vec::new())
+    }
+
+    /// [`State::hand_to_agent`] for a prompt made of review notes: a queued one carries their
+    /// ids, so they count as sent only when its turn starts.
+    pub(crate) fn hand_notes_to_agent(&mut self, prompt: String, notes: Vec<u64>) -> Handoff {
+        let outcome = self.deliver(prompt, notes);
         match &outcome {
             Handoff::Chat => {
                 self.status = StatusMessage::success(crate::i18n::tr("review_loop.sent.chat"));
@@ -201,7 +207,7 @@ impl State {
         outcome
     }
 
-    fn deliver(&mut self, prompt: String) -> Handoff {
+    fn deliver(&mut self, prompt: String, notes: Vec<u64>) -> Handoff {
         if let Some((process, agent)) = self.owning_terminal_agent() {
             let post = PostStart {
                 text: sanitize_prompt(&prompt),
@@ -228,16 +234,11 @@ impl State {
         }
         if self.context.compacting || self.turn.admits().is_err() {
             let session = self.active_session().map(|s| s.id.clone());
-            self.turn.queue.push_back(crate::chat::PendingPrompt {
-                text: prompt,
-                workspace: None,
-                session,
-                remote: None,
-            });
-            if self.turn.queue.len() > crate::chat::MAX_PENDING_PROMPTS {
-                self.turn.queue.pop_front();
-            }
-            return Handoff::Queued;
+            return if self.queue_prompt(prompt, session, notes) {
+                Handoff::Queued
+            } else {
+                Handoff::NotSent
+            };
         }
         let index = self.active_index();
         if self.start_chat(index, prompt) {

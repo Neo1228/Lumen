@@ -18,7 +18,7 @@ use super::lumen_mcp;
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, TICK};
 use crate::claude::ClaudeParser;
-use crate::config::{DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::config::{APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
 use crate::types::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalPreview,
@@ -32,7 +32,7 @@ const MAX_PREVIEW_BYTES: u64 = 512 * 1024;
 pub(crate) fn permission_mode(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => "plan",
-        HarnessMode::Build => "default",
+        HarnessMode::Build | HarnessMode::AcceptEdits => "default",
         HarnessMode::Full => "bypassPermissions",
     }
 }
@@ -923,7 +923,7 @@ fn tool_detail(tool: &str, input: &Value, description: Option<&str>) -> String {
         .map(str::to_string)
         .or_else(|| description.map(str::to_string))
         .unwrap_or_else(|| input.to_string());
-    truncate_chars(&primary, DETAIL_TEXT_CHARS)
+    truncate_chars(&primary, APPROVAL_TEXT_CHARS)
 }
 
 /// What a `can_use_tool` request says about itself: `description`, `decision_reason` and the

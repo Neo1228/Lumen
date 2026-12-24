@@ -68,7 +68,19 @@ fn menu_label(action: ScmAction, fallback: &'static str) -> String {
 /// The commit button's menu, `y` below the top of the panel.
 pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let items = state.scm_menu_items();
-    let w = MENU_W.min(width - 16.0);
+    // As wide as the longest label with its status, so no language is cut at the edge.
+    let widest = items
+        .iter()
+        .map(|item| {
+            let label = menu_label(item.action, item.label);
+            let status = item
+                .status
+                .as_ref()
+                .map_or(0.0, |status| text_width(status, FS_TINY, false) + 12.0);
+            text_width(&label, FS_BODY, false) + status + 36.0
+        })
+        .fold(MENU_W, f32::max);
+    let w = widest.ceil().min(width - 16.0);
     let separators = 2.0;
     let h = items.len() as f32 * item_h() + separators * 13.0 + 16.0 + 2.0;
     let mut menu = card(w, h)

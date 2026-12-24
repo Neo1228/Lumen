@@ -9,7 +9,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("nav_flows.addrepo.browse",
         en: "Browse…", ko: "찾아보기…", zh: "浏览…", zh_hant: "瀏覽…", ja: "参照…", es: "Examinar…", fr: "Parcourir…", pt: "Procurar…", ru: "Обзор…", tr: "Gözat…", de: "Durchsuchen…"),
     msg!("nav_flows.addrepo.drop_hint",
-        en: "Or drop a folder on the sidebar.", ko: "또는 폴더를 사이드바에 끌어다 놓으세요.", zh: "也可以将文件夹拖到侧栏。", zh_hant: "也可以將資料夾拖到側欄。", ja: "フォルダーをサイドバーにドロップすることもできます。", es: "O suelta una carpeta en la barra lateral.", fr: "Ou déposez un dossier sur la barre latérale.", pt: "Ou solte uma pasta na barra lateral.", ru: "Или перетащите папку на боковую панель.", tr: "Ya da bir klasörü kenar çubuğuna bırakın.", de: "Oder ziehen Sie einen Ordner auf die Seitenleiste."),
+        en: "Or drop a folder on the sidebar.", ko: "또는 폴더를 사이드바에 끌어다 놓으세요.", zh: "也可以将文件夹拖到侧栏。", zh_hant: "也可以將資料夾拖到側欄。", ja: "フォルダーをサイドバーにドロップすることもできます。", es: "O suelta una carpeta en la barra lateral.", fr: "Ou déposez un dossier sur la barre latérale.", pt: "Ou solte uma pasta na barra lateral.", ru: "Или перетащите папку на боковую панель.", tr: "Ya da bir klasörü kenar çubuğuna bırakın.", de: "Oder zieh einen Ordner auf die Seitenleiste."),
     msg!("nav_flows.agents.interrupt",
         en: "Interrupt", ko: "중단", zh: "中断", zh_hant: "中斷", ja: "中断", es: "Interrumpir", fr: "Interrompre", pt: "Interromper", ru: "Прервать", tr: "Kes", de: "Unterbrechen"),
     msg!("nav_flows.approval.approve",

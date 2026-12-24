@@ -92,7 +92,7 @@ pub(crate) fn parse_models_yml(content: &str) -> Vec<(String, String)> {
     models
 }
 
-/// Deduplicate parsed models and guarantee fallback defaults are present.
+/// Deduplicate parsed models; the built-in list stands in for an empty one.
 pub(crate) fn merge_with_fallback(parsed: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (id, label) in parsed {
@@ -100,10 +100,12 @@ pub(crate) fn merge_with_fallback(parsed: Vec<(String, String)>) -> Vec<(String,
             out.push((id, label));
         }
     }
-    for (id, label) in DEFAULT_OPENGATEWAY_MODELS {
-        if !out.iter().any(|(existing, _)| existing == id) {
-            out.push((id.to_string(), label.to_string()));
-        }
+    // The built-in entries only stand in when nothing is defined.
+    if out.is_empty() {
+        out = DEFAULT_OPENGATEWAY_MODELS
+            .iter()
+            .map(|(id, label)| (id.to_string(), label.to_string()))
+            .collect();
     }
     out
 }
@@ -169,4 +171,19 @@ pub(crate) fn opengateway_models() -> Vec<(String, String)> {
         .map(|content| parse_models_yml(&content))
         .unwrap_or_default();
     merge_with_fallback(parsed)
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn configured_models_replace_the_built_in_list() {
+        let own = vec![("a".to_string(), "Model A".to_string())];
+        assert_eq!(merge_with_fallback(own.clone()), own);
+        assert_eq!(
+            merge_with_fallback(Vec::new()).len(),
+            DEFAULT_OPENGATEWAY_MODELS.len()
+        );
+    }
 }

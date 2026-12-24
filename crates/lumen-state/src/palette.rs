@@ -26,6 +26,8 @@ pub struct PaletteCommand {
 
 /// Command ids of `SETTINGS_ALIASES`, in the same order.
 const ALIAS_COMMANDS: [&str; SETTINGS_ALIASES.len()] = [
+    "settings.alias.voice",
+    "settings.alias.tasks",
     "settings.alias.account",
     "settings.alias.skills",
     "settings.alias.artifacts",
@@ -52,6 +54,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
     PaletteCommand {
         id: "approve_pending",
         label: "Approve pending tool call",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "next_waiting",
+        label: "Go to next agent that needs you",
         shortcut: "",
     },
     PaletteCommand {
@@ -868,7 +875,8 @@ impl State {
             PickerKind::Modes => Some(match self.mode {
                 HarnessMode::Plan => 0,
                 HarnessMode::Build => 1,
-                HarnessMode::Full => 2,
+                HarnessMode::AcceptEdits => 2,
+                HarnessMode::Full => 3,
             }),
             PickerKind::Efforts => self
                 .selected_model()
@@ -1032,6 +1040,7 @@ impl State {
         self.picker_query.clear();
         self.picker_index = 0;
         match id {
+            "next_waiting" => self.next_waiting_agent(),
             "approve_pending" => self.decide_pending_approval(true),
             "deny_pending" => self.decide_pending_approval(false),
             "new_session" => self.new_session(),
@@ -1210,6 +1219,7 @@ impl State {
                 let mode = match index {
                     0 => HarnessMode::Plan,
                     1 => HarnessMode::Build,
+                    2 => HarnessMode::AcceptEdits,
                     _ => HarnessMode::Full,
                 };
                 self.select_mode(mode);

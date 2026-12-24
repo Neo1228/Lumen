@@ -50,6 +50,21 @@ pub struct TerminalSnapshot {
     /// Set when the terminal ran on another machine, so it is never restarted as a local shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteTerminal>,
+    /// The agent CLI the tab ran, so a stopped screen can offer to resume it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<RestoredAgent>,
+}
+
+/// Which agent a saved terminal ran.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RestoredAgent {
+    /// Catalog id of the CLI.
+    pub id: String,
+    /// The CLI's own conversation id, when it reported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Status-row key of the run that ended with the app.
+    pub pane_key: String,
 }
 
 /// The SSH host a terminal ran on. Only identifies a saved host; no command is stored, so a
@@ -194,6 +209,7 @@ pub struct LiveTerminal<'a> {
     pub now_unix: u64,
     /// The host the terminal runs on, `None` for a local one.
     pub remote: Option<&'a RemoteTerminal>,
+    pub agent: Option<&'a RestoredAgent>,
 }
 
 /// Record or refresh a live terminal snapshot for `live.tab_id`.
@@ -210,6 +226,7 @@ pub fn upsert_live(store: &mut TerminalStore, live: LiveTerminal<'_>) {
         daemon_socket: String::new(),
         updated_unix: live.now_unix,
         remote: live.remote.cloned(),
+        agent: live.agent.cloned(),
     };
     store
         .snapshots

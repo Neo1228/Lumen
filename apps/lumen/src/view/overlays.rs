@@ -271,7 +271,10 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "ctrl.effort" => Some(tr("overlays.change_effort")),
         // `NativeChatComposerActions.tsx:190-196`: aria-label/tooltip "Stop the agent" or "Send".
         "ctrl.send" => Some(
-            if state.busy() && state.composer().draft.trim().is_empty() {
+            if state.busy()
+                && state.turn_elsewhere().is_none()
+                && state.composer().draft.trim().is_empty()
+            {
                 tr("overlays.stop_agent")
             } else {
                 tr("overlays.send")

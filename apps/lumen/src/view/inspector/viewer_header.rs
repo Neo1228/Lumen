@@ -127,7 +127,7 @@ pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
                 .padding(edges(14.0, 0.0, 14.0, 0.0))
                 .align(Align::Center)
-                .child(viewer_meta_row(state, &meta, false, false)),
+                .child(viewer_meta_row(state, &meta, false, false, None)),
         )
 }
 
@@ -182,7 +182,9 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         0.0
     };
     let close_w = if move_close || centre { 0.0 } else { 26.0 };
-    let path_budget = (row1_avail - back_w - mode_w - close_w - row1_gaps).max(0.0);
+    // Only the centre header keeps the mode controls on the path row.
+    let row1_mode_w = if centre { mode_w } else { 0.0 };
+    let path_budget = (row1_avail - back_w - row1_mode_w - close_w - row1_gaps).max(0.0);
     let raw_path = state
         .inspector()
         .viewer
@@ -209,9 +211,13 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
     let read_only_w = viewer_read_only_label(state).map_or(0.0, |label| {
         (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil()
     });
-    let meta_budget =
-        (inner_w - 64.0 - wide_w - close2_w - read_only_w - row2_gaps - 2.0).max(40.0);
-    let meta = fit_text(&meta_label, FS_CAPTION, meta_budget, false);
+    let meta_budget = inner_w - mode_w - 26.0 - wide_w - close2_w - read_only_w - row2_gaps - 2.0;
+    // Too little room for the facts: the controls keep the row.
+    let meta = if meta_budget < 60.0 {
+        String::new()
+    } else {
+        fit_text(&meta_label, FS_CAPTION, meta_budget, false)
+    };
     let title_row = viewer_title_row(
         state,
         &path_prefix,
@@ -237,7 +243,8 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             )
             .child(hairline(divider(), 1.0));
     }
-    let meta_row = viewer_meta_row(state, &meta, show_wide, move_close);
+    let modes = editable.then(|| viewer_mode_controls(state, preview_markdown, show_table_button));
+    let meta_row = viewer_meta_row(state, &meta, show_wide, move_close, modes);
     col()
         .size(Size::Grow(1.0), Size::Fixed(74.0))
         .gap(0.0)
@@ -352,8 +359,12 @@ fn viewer_title_row(
             )
         });
     // Reference `.editor-header-path`: 12px monospace, muted-foreground, normal weight.
+    let mut path = row()
+        .size(Size::Auto, Size::Fixed(18.0))
+        .gap(0.0)
+        .align(Align::Center);
     if !path_prefix.is_empty() {
-        row1 = row1.child(
+        path = path.child(
             El::mono(path_prefix.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.prefix")
                 .size(
@@ -363,7 +374,7 @@ fn viewer_title_row(
         );
     }
     if !path_name.is_empty() {
-        row1 = row1.child(
+        path = path.child(
             El::mono(path_name.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.name")
                 .size(
@@ -372,12 +383,14 @@ fn viewer_title_row(
                 ),
         );
     }
+    row1 = row1.child(path);
     row1 = row1.child(spacer()).then_if(
-        state
-            .inspector()
-            .viewer
-            .as_ref()
-            .is_some_and(|viewer| !viewer.is_binary),
+        centre
+            && state
+                .inspector()
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| !viewer.is_binary),
         |row_el| {
             row_el.child(viewer_mode_controls(
                 state,
@@ -657,12 +670,25 @@ fn inspector_close_button(state: &State) -> El {
 }
 
 /// Second header row: file facts, copy, widen, and the close button when it moved here.
-fn viewer_meta_row(state: &State, meta: &str, show_wide: bool, move_close: bool) -> El {
+fn viewer_meta_row(
+    state: &State,
+    meta: &str,
+    show_wide: bool,
+    move_close: bool,
+    modes: Option<El>,
+) -> El {
+    let compact = modes.is_some();
     let mut row2 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
         .gap(6.0)
-        .align(Align::Center)
-        .child(fixed_label(meta, FS_CAPTION, muted(), 16.0).key("viewer.meta"))
+        .align(Align::Center);
+    if let Some(modes) = modes {
+        row2 = row2.child(modes);
+    }
+    if !meta.is_empty() {
+        row2 = row2.child(fixed_label(meta, FS_CAPTION, muted(), 16.0).key("viewer.meta"));
+    }
+    row2 = row2
         .child(spacer())
         .then_if(viewer_read_only_label(state).is_some(), |row_el| {
             let label = viewer_read_only_label(state).unwrap_or_default();
@@ -680,14 +706,25 @@ fn viewer_meta_row(state: &State, meta: &str, show_wide: bool, move_close: bool)
             )
         })
         .child(
-            small_button_with_icon(
-                state,
-                &tr("inspector.viewer.copy"),
-                AppIcon::Copy,
-                "viewer.copy",
-                64.0,
-            )
-            .label(tr("inspector.viewer.copy_file"))
+            if compact {
+                icon_button(
+                    state,
+                    AppIcon::Copy,
+                    "viewer.copy",
+                    &tr("inspector.viewer.copy_file"),
+                    14.0,
+                    muted(),
+                )
+            } else {
+                small_button_with_icon(
+                    state,
+                    &tr("inspector.viewer.copy"),
+                    AppIcon::Copy,
+                    "viewer.copy",
+                    64.0,
+                )
+                .label(tr("inspector.viewer.copy_file"))
+            }
             .on_press(|s: &mut State| {
                 let content = s.viewer_content();
                 s.copy_text(&content, "file");

@@ -903,6 +903,28 @@ impl State {
         built
     }
 
+    /// The stored before and after text of `path` in turn `turn_id` (`None` for binary,
+    /// oversized or unsnapshotted files; a missing side is empty).
+    pub(crate) fn turn_file_texts(&self, turn_id: u64, path: &str) -> Option<(String, String)> {
+        let turn = self
+            .checkpoints
+            .turns
+            .iter()
+            .find(|turn| turn.id == turn_id)?;
+        let change = turn.files.iter().find(|file| file.path == path)?;
+        let read = |hash: &Option<String>, stored: bool| -> Option<String> {
+            match hash {
+                None => Some(String::new()),
+                Some(_) if !stored => None,
+                Some(hash) => String::from_utf8(self.checkpoints.read_blob(hash).ok()?).ok(),
+            }
+        };
+        Some((
+            read(&change.before, change.before_stored)?,
+            read(&change.after, change.after_stored)?,
+        ))
+    }
+
     fn build_turn_file_diff(
         &self,
         turn_id: u64,
@@ -973,17 +995,8 @@ impl State {
         match self.checkpoints.request_turn_rewind(&session_id, turn_id) {
             Ok(count) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.restore_count_file_s_to_turn_turn_id_run_rewind_confirm_7ddd03c",
-                    &[
-                        (
-                            "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
-                        ),
-                        (
-                            "turn_id",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&turn_id)),
-                        ),
-                    ],
+                    "chat_agents.turn.restore_confirm",
+                    &[("n", crate::i18n::Arg::Usize(count))],
                 ));
                 self.save();
                 true

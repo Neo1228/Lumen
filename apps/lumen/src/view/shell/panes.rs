@@ -12,7 +12,7 @@ use crate::view::i18n::tr;
 use crate::view::mention_popup::mention_popup;
 use crate::view::pickers::{composer_popover, picker_is_dialog, picker_row, picker_total_height};
 use crate::view::prelude::*;
-use crate::view::queue_panel::{queue_panel, queue_panel_height};
+use crate::view::queue_panel::{queue_panel, queue_panel_height, turn_line, turn_line_height};
 use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
 use crate::view::shell::editor_pane::{diff_pane, file_pane};
@@ -45,10 +45,11 @@ pub(in crate::view) fn main_pane(
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .fill(crate::view::glass::chrome(t().shell_frame))
         .child(app_header(state, main_w, origin_x))
-        .child(hairline(
-            over(t().sidebar_border, header_surface(state)),
-            1.0,
-        ))
+        // Ends at the card's edge: the gutter right of it is frame.
+        .child(
+            hairline(over(t().sidebar_border, header_surface(state)), 1.0)
+                .size(Size::Fixed(card_w), Size::Fixed(1.0)),
+        )
         .child(
             row()
                 .size(Size::Fixed(main_w), Size::Fixed(card_h))
@@ -220,6 +221,7 @@ pub(in crate::view) fn chat_bottom_reserve(state: &State, pane_w: f32, pane_h: f
         + composer_row_height(state, lane_w, pane_h)
         + todo_panel_height(state)
         + queue_panel_height(state)
+        + turn_line_height(state)
 }
 
 pub(in crate::view) fn primary_pane_body(
@@ -466,7 +468,11 @@ pub(in crate::view) fn chat_flow(
     let composer_h = composer_row_height(state, chat_w, body_h);
     let queue_h = queue_panel_height(state);
     let todo_h = todo_panel_height(state) + queue_h;
-    let transcript_h = (body_h - approval_h - composer_h - todo_h).max(120.0);
+    let working_h = turn_line_height(state);
+    // A card waiting for an answer may take the transcript's room: the composer and its footer
+    // must stay inside a short window.
+    let transcript_min = if approval_h > 0.0 { 24.0 } else { 120.0 };
+    let transcript_h = (body_h - approval_h - composer_h - todo_h - working_h).max(transcript_min);
     let mut flow = col()
         .key("chat.flow")
         .role("group")
@@ -490,7 +496,17 @@ pub(in crate::view) fn chat_flow(
     if queue_h > 0.0 {
         flow = flow.child(queue_panel(state, chat_w));
     }
-    flow = flow.child(composer_row(state, chat_w, body_h));
+    if working_h > 0.0 {
+        flow = flow.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(working_h))
+                .justify(Justify::Center)
+                .child(turn_line(state, chat_w)),
+        );
+    }
+    if composer_h > 0.0 {
+        flow = flow.child(composer_row(state, chat_w, body_h));
+    }
     if let Some(menu) =
         crate::view::composer_chrome::usage_menu_popup(state, chat_w, pane_w, body_h, composer_h)
     {

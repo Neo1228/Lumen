@@ -52,6 +52,19 @@ fn chip_color(chip: Chip) -> Color {
     }
 }
 
+/// The widest status chip any provider shows.
+fn chip_column_width(state: &State) -> f32 {
+    Provider::ALL
+        .into_iter()
+        .map(|provider| chip_width(&tr(state.integrations().chip(provider).label())))
+        .fold(0.0, f32::max)
+}
+
+fn chip_width(text: &str) -> f32 {
+    crate::view::text::text_width_px_weight(text, FS_SMALL, lumen_framework::FontWeight::Medium)
+        + 29.0
+}
+
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
     let color = chip_color(chip);
@@ -100,7 +113,9 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let w = cols.content_w;
     // Everything left of the status chip and the chevron; the description is cut with an
     // ellipsis only when even that is too narrow.
-    let text_w = (w - 20.0 - 16.0 - 120.0 - 4.0 * 12.0).max(140.0);
+    // One status column as wide as the longest status, so chips and chevrons line up.
+    let chip_w = chip_column_width(state);
+    let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
     let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
     if desc_lines.len() > 2 {
@@ -112,7 +127,10 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .role("button")
         .label(format!("{name}: {status_label}"))
         .focusable(true)
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
+        )
         .align(Align::Center)
         .gap(12.0)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
@@ -140,7 +158,12 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
             ),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-        .child(chip(status))
+        .child(
+            row()
+                .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                .justify(Justify::End)
+                .child(chip(status)),
+        )
         .child(crate::view::widgets::disclosure_chevron(
             format!("integrations.chev.{}", provider.id()),
             open,

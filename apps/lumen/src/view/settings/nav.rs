@@ -42,8 +42,6 @@ const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height=
 const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
 const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
 
-const MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>"#;
-
 /// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
 /// traffic lights float there) and the right end of the page header elsewhere (the window
 /// buttons float there). Zero while the in-window menu bar owns that strip.
@@ -70,11 +68,9 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Agent => icons::svg(AppIcon::Bot),
         SettingsPane::Accounts => icons::svg(AppIcon::UserRound),
         SettingsPane::Bots => icons::svg(AppIcon::Sparkles),
-        SettingsPane::Voice => MIC,
         SettingsPane::Projects => icons::svg(AppIcon::Folder),
         SettingsPane::Repository => icons::svg(AppIcon::GitFork),
         SettingsPane::Git => icons::svg(AppIcon::GitBranch),
-        SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
         SettingsPane::Editor => icons::svg(AppIcon::FileCode),
         SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
         SettingsPane::Integrations => icons::svg(AppIcon::Plug),

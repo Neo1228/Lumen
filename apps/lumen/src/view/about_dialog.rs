@@ -11,7 +11,7 @@ use crate::view::widgets::{
 };
 
 const PANEL_PAD: f32 = 24.0;
-const PANEL_W: f32 = 440.0;
+const PANEL_W: f32 = 488.0;
 const PANEL_H: f32 = 298.0;
 
 fn update_status(state: &State) -> String {

@@ -436,6 +436,13 @@ fn a_conflicting_merge_can_be_aborted_from_the_panel() {
         "conflicts block continue"
     );
     state.scm_operation_step(crate::git::OperationStep::Abort);
+    assert_eq!(
+        state.scm_depth().confirm(),
+        Some(&DepthConfirm::AbortOperation),
+        "abort asks first"
+    );
+    assert!(state.scm_operation().is_some());
+    state.scm_depth_confirm();
     settle_all(&mut state);
     assert_eq!(state.scm_operation(), None);
     assert_eq!(
@@ -474,6 +481,13 @@ fn rebase_onto_the_base_replays_the_branch_and_a_stop_can_be_aborted() {
         Some(crate::git::OperationKind::Rebase)
     );
     state.scm_operation_step(crate::git::OperationStep::Abort);
+    assert_eq!(
+        state.scm_depth().confirm(),
+        Some(&DepthConfirm::AbortOperation),
+        "abort asks first"
+    );
+    assert!(state.scm_operation().is_some());
+    state.scm_depth_confirm();
     settle_all(&mut state);
     assert_eq!(state.scm_operation(), None);
     assert_eq!(git(&repo.0, &["log", "-1", "--format=%s"]).trim(), "topic");

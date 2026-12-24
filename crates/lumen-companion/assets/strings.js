@@ -109,7 +109,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Certificate verified. SHA-256 {hash}",
   "pair.mismatch": "Certificate fingerprint mismatch. Do not pair: expected {expected}, got {got}.",
   "pair.unverified": "Could not verify the certificate fingerprint.",
-  "pair.install_ca": "Install the local certificate"
+  "pair.install_ca": "Install the local certificate",
+  "home.search": "Search sessions",
+  "home.filter": "Filter",
+  "home.filter_all": "All",
+  "home.no_match": "No matching sessions",
+  "nav.more": "More",
+  "session.worked": "Worked for {time}",
+  "install.first": "On iPhone, first tap Share, then Add to Home Screen, and continue in that app. Notifications work only there.",
+  "connect.connected": "Connected",
+  "connect.offline_since": "Offline since {time}",
+  "approvals.allow_tool": "Allow {tool}?",
+  "home.needs_you": "Needs you",
+  "connect.retry": "Try again"
  },
  "de": {
   "status.idle": "Bereit",
@@ -218,7 +230,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Zertifikat geprüft. SHA-256 {hash}",
   "pair.mismatch": "Zertifikat stimmt nicht. Nicht koppeln: erwartet {expected}, erhalten {got}.",
   "pair.unverified": "Der Zertifikat-Fingerabdruck konnte nicht geprüft werden.",
-  "pair.install_ca": "Lokales Zertifikat installieren"
+  "pair.install_ca": "Lokales Zertifikat installieren",
+  "home.search": "Sitzungen suchen",
+  "home.filter": "Filtern",
+  "home.filter_all": "Alle",
+  "home.no_match": "Keine passenden Sitzungen",
+  "nav.more": "Mehr",
+  "session.worked": "{time} gearbeitet",
+  "install.first": "Auf dem iPhone zuerst Teilen → Zum Home-Bildschirm wählen und in dieser App weitermachen. Mitteilungen funktionieren nur dort.",
+  "connect.connected": "Verbunden",
+  "connect.offline_since": "Offline seit {time}",
+  "approvals.allow_tool": "{tool} erlauben?",
+  "home.needs_you": "Wartet auf dich",
+  "connect.retry": "Erneut versuchen"
  },
  "es": {
   "status.idle": "En espera",
@@ -327,7 +351,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Certificado verificado. SHA-256 {hash}",
   "pair.mismatch": "El certificado no coincide. No emparejes: se esperaba {expected}, llegó {got}.",
   "pair.unverified": "No se pudo verificar la huella del certificado.",
-  "pair.install_ca": "Instalar el certificado local"
+  "pair.install_ca": "Instalar el certificado local",
+  "home.search": "Buscar sesiones",
+  "home.filter": "Filtrar",
+  "home.filter_all": "Todas",
+  "home.no_match": "No hay sesiones coincidentes",
+  "nav.more": "Más",
+  "session.worked": "Trabajó {time}",
+  "install.first": "En iPhone, toca Compartir → Añadir a pantalla de inicio y continúa en esa app. Las notificaciones solo funcionan ahí.",
+  "connect.connected": "Conectado",
+  "connect.offline_since": "Sin conexión desde las {time}",
+  "approvals.allow_tool": "¿Permitir {tool}?",
+  "home.needs_you": "Te necesita",
+  "connect.retry": "Reintentar"
  },
  "fr": {
   "status.idle": "En attente",
@@ -436,7 +472,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Certificat vérifié. SHA-256 {hash}",
   "pair.mismatch": "Certificat différent. N'associez pas : attendu {expected}, reçu {got}.",
   "pair.unverified": "Impossible de vérifier l'empreinte du certificat.",
-  "pair.install_ca": "Installer le certificat local"
+  "pair.install_ca": "Installer le certificat local",
+  "home.search": "Rechercher des sessions",
+  "home.filter": "Filtrer",
+  "home.filter_all": "Toutes",
+  "home.no_match": "Aucune session correspondante",
+  "nav.more": "Plus",
+  "session.worked": "A travaillé {time}",
+  "install.first": "Sur iPhone, touchez Partager → Sur l’écran d’accueil, puis continuez dans cette app. Les notifications ne fonctionnent que là.",
+  "connect.connected": "Connecté",
+  "connect.offline_since": "Hors ligne depuis {time}",
+  "approvals.allow_tool": "Autoriser {tool} ?",
+  "home.needs_you": "À vous de jouer",
+  "connect.retry": "Réessayer"
  },
  "ja": {
   "status.idle": "待機中",
@@ -545,7 +593,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "証明書を確認しました。SHA-256 {hash}",
   "pair.mismatch": "証明書が一致しません。ペアリングしないでください（期待 {expected}、実際 {got}）。",
   "pair.unverified": "証明書のフィンガープリントを確認できませんでした。",
-  "pair.install_ca": "ローカル証明書をインストール"
+  "pair.install_ca": "ローカル証明書をインストール",
+  "install.first": "iPhone では先に共有 →「ホーム画面に追加」を選び、そのアプリで続けてください。通知はアプリでのみ動作します。",
+  "connect.connected": "接続済み",
+  "connect.offline_since": "{time} からオフライン",
+  "approvals.allow_tool": "{tool} を許可しますか？",
+  "home.needs_you": "対応が必要",
+  "connect.retry": "再試行",
+  "home.search": "セッションを検索",
+  "home.filter": "絞り込み",
+  "home.filter_all": "すべて",
+  "home.no_match": "該当するセッションはありません",
+  "nav.more": "その他",
+  "session.worked": "作業時間 {time}"
  },
  "ko": {
   "status.idle": "대기 중",
@@ -654,7 +714,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "인증서 확인됨. SHA-256 {hash}",
   "pair.mismatch": "인증서가 다릅니다. 페어링하지 마세요: 예상 {expected}, 실제 {got}.",
   "pair.unverified": "인증서 지문을 확인할 수 없습니다.",
-  "pair.install_ca": "로컬 인증서 설치"
+  "pair.install_ca": "로컬 인증서 설치",
+  "home.search": "세션 검색",
+  "home.filter": "필터",
+  "home.filter_all": "전체",
+  "home.no_match": "일치하는 세션이 없습니다",
+  "nav.more": "더 보기",
+  "session.worked": "{time} 동안 작업",
+  "install.first": "iPhone에서는 먼저 공유 → 홈 화면에 추가를 누른 뒤 그 앱에서 계속하세요. 알림은 그 앱에서만 작동합니다.",
+  "connect.connected": "연결됨",
+  "connect.offline_since": "{time}부터 오프라인",
+  "approvals.allow_tool": "{tool} 실행을 허용할까요?",
+  "home.needs_you": "확인 필요",
+  "connect.retry": "다시 시도"
  },
  "pt": {
   "status.idle": "Ocioso",
@@ -763,7 +835,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Certificado verificado. SHA-256 {hash}",
   "pair.mismatch": "Certificado diferente. Não pareie: esperado {expected}, recebido {got}.",
   "pair.unverified": "Não foi possível verificar a impressão digital do certificado.",
-  "pair.install_ca": "Instalar o certificado local"
+  "pair.install_ca": "Instalar o certificado local",
+  "home.search": "Procurar sessões",
+  "home.filter": "Filtrar",
+  "home.filter_all": "Todas",
+  "home.no_match": "Nenhuma sessão correspondente",
+  "nav.more": "Mais",
+  "session.worked": "Trabalhou {time}",
+  "install.first": "No iPhone, toque em Partilhar → Adicionar ao ecrã principal e continue nessa app. As notificações só funcionam aí.",
+  "connect.connected": "Ligado",
+  "connect.offline_since": "Offline desde {time}",
+  "approvals.allow_tool": "Permitir {tool}?",
+  "home.needs_you": "Precisa de si",
+  "connect.retry": "Tentar novamente"
  },
  "ru": {
   "status.idle": "Свободен",
@@ -872,7 +956,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Сертификат проверен. SHA-256 {hash}",
   "pair.mismatch": "Сертификат не совпадает. Не подключайтесь: ожидался {expected}, получен {got}.",
   "pair.unverified": "Не удалось проверить отпечаток сертификата.",
-  "pair.install_ca": "Установить локальный сертификат"
+  "pair.install_ca": "Установить локальный сертификат",
+  "home.search": "Поиск сеансов",
+  "home.filter": "Фильтр",
+  "home.filter_all": "Все",
+  "home.no_match": "Нет подходящих сеансов",
+  "nav.more": "Ещё",
+  "session.worked": "Работа заняла {time}",
+  "install.first": "На iPhone сначала нажмите «Поделиться» → «На экран Домой» и продолжайте в этом приложении. Уведомления работают только там.",
+  "connect.connected": "Подключено",
+  "connect.offline_since": "Не в сети с {time}",
+  "approvals.allow_tool": "Разрешить {tool}?",
+  "home.needs_you": "Ждёт вас",
+  "connect.retry": "Повторить"
  },
  "tr": {
   "status.idle": "Boşta",
@@ -981,7 +1077,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "Sertifika doğrulandı. SHA-256 {hash}",
   "pair.mismatch": "Sertifika uyuşmuyor. Eşleştirmeyin: beklenen {expected}, gelen {got}.",
   "pair.unverified": "Sertifika parmak izi doğrulanamadı.",
-  "pair.install_ca": "Yerel sertifikayı yükle"
+  "pair.install_ca": "Yerel sertifikayı yükle",
+  "install.first": "iPhone'da önce Paylaş → Ana Ekrana Ekle'ye dokunun ve o uygulamada devam edin. Bildirimler yalnızca orada çalışır.",
+  "connect.connected": "Bağlandı",
+  "connect.offline_since": "{time} itibarıyla çevrimdışı",
+  "approvals.allow_tool": "{tool} için izin verilsin mi?",
+  "home.needs_you": "Sizi bekliyor",
+  "connect.retry": "Yeniden dene",
+  "home.search": "Oturum ara",
+  "home.filter": "Filtrele",
+  "home.filter_all": "Tümü",
+  "home.no_match": "Eşleşen oturum yok",
+  "nav.more": "Diğer",
+  "session.worked": "{time} çalıştı"
  },
  "zh": {
   "status.idle": "空闲",
@@ -1090,7 +1198,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "证书已验证。SHA-256 {hash}",
   "pair.mismatch": "证书不匹配，请勿配对：应为 {expected}，实际 {got}。",
   "pair.unverified": "无法验证证书指纹。",
-  "pair.install_ca": "安装本地证书"
+  "pair.install_ca": "安装本地证书",
+  "home.search": "搜索会话",
+  "home.filter": "筛选",
+  "home.filter_all": "全部",
+  "home.no_match": "没有匹配的会话",
+  "nav.more": "更多",
+  "session.worked": "用时 {time}",
+  "install.first": "在 iPhone 上请先点“分享”→“添加到主屏幕”，然后在该应用中继续。通知只在其中可用。",
+  "connect.connected": "已连接",
+  "connect.offline_since": "自 {time} 起离线",
+  "approvals.allow_tool": "允许 {tool} 吗？",
+  "home.needs_you": "需要你处理",
+  "connect.retry": "重试"
  },
  "zh-Hant": {
   "status.idle": "閒置",
@@ -1199,7 +1319,19 @@ const LUMEN_STRINGS = {
   "pair.verified": "憑證已驗證。SHA-256 {hash}",
   "pair.mismatch": "憑證不符，請勿配對：應為 {expected}，實際 {got}。",
   "pair.unverified": "無法驗證憑證指紋。",
-  "pair.install_ca": "安裝本機憑證"
+  "pair.install_ca": "安裝本機憑證",
+  "home.search": "搜尋工作階段",
+  "home.filter": "篩選",
+  "home.filter_all": "全部",
+  "home.no_match": "沒有符合的工作階段",
+  "nav.more": "更多",
+  "session.worked": "耗時 {time}",
+  "install.first": "在 iPhone 上請先點「分享」→「加入主畫面」，然後在該 App 中繼續。通知只在其中可用。",
+  "connect.connected": "已連線",
+  "connect.offline_since": "自 {time} 起離線",
+  "approvals.allow_tool": "允許 {tool} 嗎？",
+  "home.needs_you": "需要你處理",
+  "connect.retry": "重試"
  }
 };
 const LUMEN_LANG = (() => {

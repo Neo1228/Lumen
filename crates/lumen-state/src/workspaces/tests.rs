@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use lumen_input::KeyInput;
 
+use super::create::WorkspaceAgent;
 use super::*;
 use crate::State;
 
@@ -103,6 +104,21 @@ fn worktree(root: &Path, name: &str) -> PathBuf {
         ],
     );
     lumen_common::paths::canonicalize(&dest).unwrap_or(dest)
+}
+
+/// Commit in `dest` and merge it into the main checkout, so it is really merged work.
+fn commit_and_merge(root: &Path, dest: &Path, name: &str) {
+    assert!(std::fs::write(dest.join(format!("{name}.txt")), "done\n").is_ok());
+    git(dest, &["add", "."]);
+    git(dest, &["commit", "-q", "-m", name]);
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(dest)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .unwrap_or_default();
+    git(root, &["merge", "-q", "--ff", "--no-edit", &head]);
 }
 
 fn live_state(scratch: &Scratch, cwd: &Path) -> State {
@@ -502,6 +518,7 @@ fn cleanup_lists_evidence_and_removes_only_what_was_confirmed() {
     let merged = worktree(&root, "merged");
     let dirty = worktree(&root, "dirty");
     let ahead = worktree(&root, "ahead");
+    commit_and_merge(&root, &merged, "merged");
     assert!(std::fs::write(dirty.join("scratch.txt"), "x").is_ok());
     assert!(std::fs::write(ahead.join("new.txt"), "n").is_ok());
     git(&ahead, &["add", "."]);
@@ -680,6 +697,7 @@ fn cleanup_skips_a_worktree_that_gained_work_after_the_review() {
     let scratch = Scratch::new("cleanup-recheck");
     let root = repo(&scratch);
     let late = worktree(&root, "late");
+    commit_and_merge(&root, &late, "late");
     let mut state = live_state(&scratch, &root);
     // The outcome is typed, so a translated line cannot be mistaken for a removal.
     state.set_language(crate::Lang::Ko);
@@ -899,4 +917,64 @@ fn a_failed_fetch_still_creates_the_worktree_from_the_local_base() {
     wait_for(&mut state, |s| {
         s.cwd.to_string_lossy().ends_with("repo-offline")
     });
+}
+
+#[test]
+fn cleanup_locks_a_worktree_a_queued_prompt_works_in_and_never_calls_a_new_one_safe() {
+    let scratch = Scratch::new("cleanup-live");
+    let root = repo(&scratch);
+    let fresh = worktree(&root, "fresh");
+    let mut state = live_state(&scratch, &root);
+    state.open_cleanup();
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.total == 1 && !v.scanning)
+    });
+    let view = state
+        .cleanup_view()
+        .unwrap_or_else(|| panic!("cleanup view"));
+    assert_eq!(view.safe, 0, "a branch with no commits is not safe");
+    assert!(view.rows.iter().all(|row| row.blocked.is_none()));
+    assert!(state.queue_prompt("work".into(), None, Vec::new()));
+    if let Some(pending) = state.turn.queue.back_mut() {
+        pending.workspace = Some(fresh.to_string_lossy().into_owned());
+        pending.held = true;
+    }
+    state.open_cleanup();
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.total == 1 && !v.scanning)
+    });
+    let view = state
+        .cleanup_view()
+        .unwrap_or_else(|| panic!("cleanup view"));
+    assert!(view.rows.iter().all(|row| row.blocked.is_some()));
+}
+
+#[test]
+fn create_more_keeps_the_prompt_in_a_chat_of_the_new_worktree() {
+    let scratch = Scratch::new("create-more");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    assert!(state.add_fake_model("fake", "fake-model", |_, emit| {
+        emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
+    }));
+    state.provider = "fake".into();
+    state.model = "fake-model".into();
+    open_dialog_ready(&mut state);
+    text(&mut state, "fan-out");
+    state.new_workspace_pick_agent(WorkspaceAgent::Chat);
+    text(&mut state, "write the parser");
+    state.new_workspace_toggle_create_more();
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.sessions.iter().any(|session| {
+            session
+                .messages
+                .iter()
+                .any(|message| message.text == "write the parser")
+        }) && !s.busy()
+    });
+    assert_eq!(state.cwd, root, "the view stayed");
+    assert_eq!(state.nav_overlay(), NavOverlay::NewWorkspace);
 }

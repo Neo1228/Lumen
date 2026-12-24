@@ -348,7 +348,20 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
         for (offset, (heading, title, chords)) in
             entries.iter().skip(start).take(visible_rows).enumerate()
         {
-            let h = if *heading { heading_h } else { row_h };
+            // The chords take what they need at the right edge; the name gets the rest and
+            // wraps, so two long names are never cut down to the same text.
+            let chord_w = text_width_px(chords, FS_TINY, false).min(inner_w * 0.38) + 1.0;
+            let title_w = (inner_w - chord_w - 4.0 - 8.0 - 2.0 * 8.0).max(60.0);
+            let names = if *heading {
+                Vec::new()
+            } else {
+                wrap_to_width(title, FS_SMALL, title_w, false)
+            };
+            let h = if *heading {
+                heading_h
+            } else {
+                row_h + 16.0 * names.len().saturating_sub(1) as f32
+            };
             if y + h > list_h {
                 break;
             }
@@ -364,10 +377,7 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
                         .child(fixed_label_semibold(&shown, FS_TINY, muted(), LINE_H_SMALL)),
                 );
             } else {
-                let chord_w = (inner_w * 0.38).max(88.0);
-                let title_budget = (inner_w - chord_w - 32.0).max(60.0);
-                let shown_title = fit_text(title, FS_SMALL, title_budget, false);
-                let shown_chords = fit_text(chords, FS_TINY, chord_w, false);
+                let shown_chords = fit_text(chords, FS_TINY, inner_w * 0.38, false);
                 let chords_color = if *chords == tr("overlay.sheet.unassigned") {
                     dim()
                 } else {
@@ -379,7 +389,7 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
                         .key(format!("sheet.row.{idx}"))
                         .role("listitem")
                         .label(format!("{title}: {chords}"))
-                        .size(Size::Fixed(inner_w), Size::Fixed(row_h))
+                        .size(Size::Fixed(inner_w), Size::Fixed(h))
                         .gap(8.0)
                         .padding(edges(4.0, 0.0, 8.0, 0.0))
                         .radius(RADIUS_SM)
@@ -389,14 +399,19 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
                         } else {
                             Color::TRANSPARENT
                         })
-                        .child(
-                            El::text(shown_title.clone(), FS_SMALL, fg_body())
-                                .size(Size::Fixed(title_budget + 1.0), Size::Fixed(16.0)),
-                        )
+                        .child(names.into_iter().fold(
+                            col().size(Size::Fixed(title_w), Size::Fixed(h - 10.0)),
+                            |column, line| {
+                                column.child(
+                                    El::text(line, FS_SMALL, fg_body())
+                                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                                )
+                            },
+                        ))
                         .child(spacer())
                         .child(
                             El::text(shown_chords, FS_TINY, chords_color)
-                                .size(Size::Fixed(chord_w + 1.0), Size::Fixed(16.0)),
+                                .size(Size::Fixed(chord_w), Size::Fixed(16.0)),
                         ),
                 );
             }
@@ -1188,35 +1203,82 @@ fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         )
 }
 
-fn confirm_warning_row(warning: &str, inner_w: f32) -> El {
-    let (head, note) = warning
-        .split_once(" · ")
-        .map_or((warning, ""), |(head, note)| (head, note));
-    let head_fit = fit_text(head, FS_BODY, inner_w - 56.0, false);
-    let head_w = text_width_px(&head_fit, FS_BODY, true) + 1.0;
-    let mut line = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(20.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Folder), ICON_LG, muted()))
-        .child(
-            El::text(head_fit, FS_BODY, yellow())
-                .medium()
-                .size(Size::Fixed(head_w), Size::Fixed(20.0)),
-        );
-    if !note.is_empty() {
-        let room = (inner_w - 16.0 - 6.0 - head_w - 6.0 - 14.0 - 6.0).max(24.0);
-        let shown = fit_text(&format!("· {note}"), FS_BODY, room, false);
-        let note_w = text_width_px(&shown, FS_BODY, false) + 1.0;
-        line = line.child(
-            El::text(shown, FS_BODY, muted())
-                .size(Size::Fixed(note_w.min(room)), Size::Fixed(20.0)),
-        );
-        line = line.child(spacer());
+/// What deleting would lose: every part is read whole, the headline and each note on its own
+/// lines, because this is the text the decision rests on.
+fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
+    let (head, note) = warning.split_once(" · ").unwrap_or((warning, ""));
+    let room = (inner_w - ICON_LG - 6.0).max(24.0);
+    let head = wrap_to_width(head, FS_BODY, room, true)
+        .into_iter()
+        .map(|line| (line, yellow()));
+    let note = if note.is_empty() {
+        Vec::new()
     } else {
-        line = line.child(spacer());
+        wrap_to_width(note, FS_BODY, room, false)
+    };
+    let lines: Vec<(String, Color)> = head
+        .chain(note.into_iter().map(|line| (line, muted())))
+        .collect();
+    let height = 20.0 * lines.len().max(1) as f32;
+    let words = lines.into_iter().fold(
+        col().size(Size::Fixed(room), Size::Fixed(height)),
+        |words, (line, color)| {
+            words.child(El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(20.0)))
+        },
+    );
+    let block = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(height))
+        .gap(6.0)
+        .child(El::icon(icons::svg(AppIcon::Folder), ICON_LG, muted()))
+        .child(words);
+    (block, height)
+}
+
+/// The permission list of a plugin consent: one row per permission, a warning sign on the risky
+/// ones (`! ` in the dialog text) and a dot on the others (`- `).
+fn consent_body(body: &str, width: f32, line_h: f32) -> (El, f32) {
+    const MARK_W: f32 = 20.0;
+    let mut column = col().gap(0.0);
+    let mut height = 0.0_f32;
+    for line in body.lines() {
+        let (risky, text) = match (line.strip_prefix("! "), line.strip_prefix("- ")) {
+            (Some(rest), _) => (Some(true), rest),
+            (None, Some(rest)) => (Some(false), rest),
+            _ => (None, line),
+        };
+        let text_w = if risky.is_some() {
+            width - MARK_W
+        } else {
+            width
+        };
+        let ink = if risky == Some(true) {
+            fg_text()
+        } else {
+            muted()
+        };
+        let (block, h) = if text.is_empty() {
+            (col().size(Size::Fixed(text_w), Size::Fixed(8.0)), 8.0)
+        } else {
+            wrapped_lines(text, FS_BODY, ink, text_w, line_h)
+        };
+        let mark = risky.map(|risky| {
+            row()
+                .size(Size::Fixed(MARK_W), Size::Fixed(line_h))
+                .align(Align::Center)
+                .child(if risky {
+                    El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, yellow())
+                } else {
+                    El::icon(icons::svg(AppIcon::Check), ICON_MD, muted())
+                })
+        });
+        let mut entry = row().size(Size::Fixed(width), Size::Fixed(h));
+        if let Some(mark) = mark {
+            entry = entry.child(mark);
+        }
+        column = column.child(entry.child(block));
+        height += h;
     }
-    line.child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_MD, dim()))
+    (column.size(Size::Fixed(width), Size::Fixed(height)), height)
 }
 
 fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f32) -> El {
@@ -1226,7 +1288,11 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
     // Unified dialog typography: 15px semibold title over a 13px/19.5 description line.
     let title_h = 21.0;
     let desc_line_h = 19.5;
-    let (body_el, body_h) = wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h);
+    let (body_el, body_h) = if matches!(confirm.kind, ConfirmKind::PluginConsent { .. }) {
+        consent_body(&confirm.body, inner_w, desc_line_h)
+    } else {
+        wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h)
+    };
     let title_fit = fit_text(&confirm.title, 15.0, inner_w, true);
     let header_h = title_h + 2.0 + body_h;
     let mut content = col()
@@ -1252,8 +1318,9 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
             content = content.child(el);
             used_h += 12.0 + h;
         } else {
-            content = content.child(confirm_warning_row(warning, inner_w));
-            used_h += 12.0 + 20.0;
+            let (el, h) = confirm_warning_row(warning, inner_w);
+            content = content.child(el);
+            used_h += 12.0 + h;
         }
     }
     if let Some(input) = &confirm.input {

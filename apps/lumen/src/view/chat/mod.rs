@@ -504,12 +504,15 @@ pub(super) fn build_items(
 /// they depend on live state (hover, agents), so they are rebuilt every frame.
 pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32) -> Vec<(f32, El)> {
     let mut items = Vec::new();
-    let landing =
-        session.messages.is_empty() && crate::view::sidebar_home_parts::landing::wanted(state);
+    // A card waiting for an answer or a running task is what the pane is about: no empty state.
+    let empty = session.messages.is_empty()
+        && state.pending_approvals().is_empty()
+        && state.agents().is_empty();
+    let landing = empty && crate::view::sidebar_home_parts::landing::wanted(state);
     if landing {
         items.push(crate::view::sidebar_home_parts::landing::no_project_landing(state, chat_w));
     }
-    if session.messages.is_empty() && !landing {
+    if empty && !landing {
         // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
         // a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");

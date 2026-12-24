@@ -509,7 +509,7 @@ impl State {
             .notes
             .items
             .iter()
-            .filter(|n| !n.sent)
+            .filter(|n| !n.sent && !self.note_queued(n.id))
             .map(ReviewNote::format)
             .collect();
         if unsent.is_empty() {
@@ -527,11 +527,36 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
-        if self.hand_to_agent(prompt) == crate::agent_handoff::Handoff::NotSent {
+        let ids: Vec<u64> = self
+            .scm
+            .notes
+            .items
+            .iter()
+            .filter(|n| !n.sent && !self.note_queued(n.id))
+            .map(|n| n.id)
+            .collect();
+        match self.hand_notes_to_agent(prompt, ids.clone()) {
+            crate::agent_handoff::Handoff::NotSent | crate::agent_handoff::Handoff::Queued => {}
+            _ => self.mark_notes_sent(&ids),
+        }
+    }
+
+    /// True while a queued prompt carries note `id`.
+    pub fn note_queued(&self, id: u64) -> bool {
+        self.turn
+            .queue
+            .iter()
+            .any(|pending| pending.notes.contains(&id))
+    }
+
+    pub(crate) fn mark_notes_sent(&mut self, ids: &[u64]) {
+        if ids.is_empty() {
             return;
         }
         for note in &mut self.scm.notes.items {
-            note.sent = true;
+            if ids.contains(&note.id) {
+                note.sent = true;
+            }
         }
         self.notes_save();
     }

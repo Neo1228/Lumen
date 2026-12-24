@@ -153,6 +153,7 @@ impl State {
         let moved = target.filter(|index| *index != self.active_index());
         if let Some(index) = moved {
             self.active = index;
+            self.follow_draft(&user);
         }
         origin.foreground = moved.is_none();
         let issuing = origin.session_id.clone();
@@ -172,6 +173,7 @@ impl State {
                 .is_some_and(|session| session.id == issuing);
         if still_there && let Some(index) = self.sessions.iter().position(|s| s.id == user) {
             self.active = index;
+            self.follow_draft(&issuing);
         }
     }
 

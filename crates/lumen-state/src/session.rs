@@ -57,7 +57,9 @@ impl State {
             let entered = self.sessions[index].id.clone();
             self.hydrate_session(&entered);
             self.drop_page();
+            let left = self.draft_key();
             self.active = index;
+            self.follow_draft(&left);
             self.set_focused_group(PRIMARY_GROUP);
             self.picker = PickerKind::None;
             self.picker_query.clear();
@@ -116,10 +118,54 @@ impl State {
         self.set_focused_group(PRIMARY_GROUP);
     }
 
-    pub fn new_session(&mut self) {
-        if self.busy() {
+    /// A turn is running and streams into the chat on screen.
+    pub fn turn_is_here(&self) -> bool {
+        self.turn
+            .slot()
+            .is_some_and(|(session, _)| session == self.active_index())
+    }
+
+    /// The title of the other chat whose turn is running, if it is not the one on screen.
+    pub fn turn_elsewhere(&self) -> Option<&str> {
+        let (session, _) = self.turn.slot()?;
+        (session != self.active_index())
+            .then(|| self.sessions.get(session))
+            .flatten()
+            .map(|session| session.title.as_str())
+    }
+
+    /// The session the running turn writes into, else the one on screen.
+    pub(crate) fn turn_session_index(&self) -> Option<usize> {
+        self.turn
+            .slot()
+            .map(|(session, _)| session)
+            .or_else(|| (!self.sessions.is_empty()).then(|| self.active_index()))
+    }
+
+    /// The folder of the running turn, else the open one.
+    pub(crate) fn turn_folder(&self) -> PathBuf {
+        self.turn.cwd().unwrap_or(&self.cwd).to_path_buf()
+    }
+
+    /// Stop the running turn only when it writes into the chat on screen.
+    pub(crate) fn stop_turn_here(&mut self) {
+        if self.turn_is_here() {
             self.stop();
         }
+    }
+
+    /// Insert a session and keep the running turn pointing at its own chat.
+    pub(crate) fn insert_session(&mut self, index: usize, session: Session) {
+        self.sessions.insert(index, session);
+        if let Some(slot) = self.turn.slot_mut()
+            && slot.0 >= index
+        {
+            slot.0 += 1;
+        }
+    }
+
+    /// Open an empty chat. A turn running elsewhere keeps running.
+    pub fn new_session(&mut self) {
         self.counter = self.counter.saturating_add(1);
         let badge = (b'A' + ((self.counter % 26) as u8)) as char;
         let session = Session {
@@ -135,8 +181,10 @@ impl State {
         let new_id = session.id.clone();
         let from = self.place();
         self.drop_page();
-        self.sessions.insert(0, session);
+        let left = self.draft_key();
+        self.insert_session(0, session);
         self.active = 0;
+        self.follow_draft(&left);
         self.bench.show_in_primary(TabKind::Session(new_id.clone()));
         self.note_navigation(from);
         self.sync_open_tabs();
@@ -147,7 +195,16 @@ impl State {
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
         self.chat_find_session_changed();
-        self.status = StatusMessage::from(NEW_SESSION_TITLE);
+        self.status = match self.turn_elsewhere() {
+            Some(title) => StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.other_chat_still_working",
+                &[(
+                    "title",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&shorten(title, 42))),
+                )],
+            )),
+            None => StatusMessage::from(NEW_SESSION_TITLE),
+        };
         self.save();
     }
 
@@ -169,7 +226,7 @@ impl State {
         if !self.sessions.is_empty() {
             self.active = self.active.saturating_add(1);
         }
-        self.sessions.insert(0, session);
+        self.insert_session(0, session);
         self.sync_open_tabs();
         0
     }
@@ -189,9 +246,6 @@ impl State {
     }
 
     fn fork_active(&mut self, title: Option<&str>, keep: Option<usize>) -> Option<String> {
-        if self.busy() {
-            self.stop();
-        }
         let mut source = self.active_session()?.clone();
         if let Some(keep) = keep {
             source.messages.truncate(keep);
@@ -213,8 +267,10 @@ impl State {
         };
         let from = self.place();
         self.drop_page();
-        self.sessions.insert(0, fork);
+        let left = self.draft_key();
+        self.insert_session(0, fork);
         self.active = 0;
+        self.follow_draft(&left);
         self.bench
             .show_in_primary(TabKind::Session(fork_id.clone()));
         self.note_navigation(from);
@@ -234,9 +290,7 @@ impl State {
     /// Deterministic local compaction (the fallback when no model is available). The model-backed
     /// `/compact` path lives in `slash_compact`.
     pub(super) fn compact_current(&mut self, focus: &str) -> bool {
-        if self.busy() {
-            self.stop();
-        }
+        self.stop_turn_here();
         let Some(session) = self.active_session_mut() else {
             return false;
         };
@@ -400,9 +454,7 @@ impl State {
     }
 
     pub(super) fn clear_current(&mut self) {
-        if self.busy() {
-            self.stop();
-        }
+        self.stop_turn_here();
         if let Some(session) = self.active_session_mut() {
             session.messages.clear();
         }
@@ -446,9 +498,7 @@ impl State {
     }
 
     pub(super) fn undo_last(&mut self) {
-        if self.busy() {
-            self.stop();
-        }
+        self.stop_turn_here();
         let mut changed = false;
         if let Some(session) = self.active_session_mut() {
             if let Some(index) = session
@@ -580,9 +630,7 @@ impl State {
     /// Rewind the active session to just before user message `index`: later messages move to the
     /// rewind backup and the message text returns to the composer. False if `index` is not a user message.
     pub fn rewind_to_message(&mut self, index: usize) -> bool {
-        if self.busy() {
-            self.stop();
-        }
+        self.stop_turn_here();
         let Some(session) = self.active_session_mut() else {
             return false;
         };
@@ -675,7 +723,7 @@ impl State {
 
     pub(super) fn delete_current(&mut self) {
         let index = self.active_index();
-        if self.busy() {
+        if self.turn_is_here() {
             self.open_confirm_delete_session(index);
             return;
         }
@@ -683,9 +731,7 @@ impl State {
     }
 
     pub(crate) fn delete_current_now(&mut self, batch: bool) {
-        if self.busy() {
-            self.stop();
-        }
+        self.stop_turn_here();
         let index = self.active_index();
         if self.sessions.len() <= 1 {
             if let Some(kept) = self.active_session().cloned()
@@ -697,9 +743,16 @@ impl State {
             return;
         }
         if index < self.sessions.len() {
+            let left = self.draft_key();
             let removed = self.sessions.remove(index);
+            if let Some(slot) = self.turn.slot_mut()
+                && slot.0 > index
+            {
+                slot.0 -= 1;
+            }
             self.bench.close(&TabKind::Session(removed.id.clone()));
             self.active = index.min(self.sessions.len().saturating_sub(1));
+            self.follow_draft(&left);
             // A delete from a page (History) must not pull the user off it.
             if self.page().is_none() {
                 self.select_center_chat();

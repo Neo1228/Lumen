@@ -1017,7 +1017,10 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
     let hovered = is_hovered(state, &key);
     let title = name(template);
     let id = template.id;
-    let text_w = w - 16.0 - 32.0 - 12.0 - 60.0;
+    let use_label = tr("Use");
+    let use_w = (text_width_px(&use_label, FS_SMALL, true) + 2.0).ceil();
+    let button_w = (use_w + 20.0).max(44.0);
+    let text_w = w - 16.0 - 32.0 - 12.0 - 16.0 - button_w;
     let mut title_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .align(Align::Center)
@@ -1073,19 +1076,18 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         );
     if selected || hovered {
         let use_key = format!("bots.templates.use.{}", template.id);
-        let use_label = tr("Use");
         item = item.child(
             crate::view::widgets::press::Pressable::new(use_key, use_label.clone())
                 .build(
                     row()
-                        .size(Size::Fixed(44.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(button_w), Size::Fixed(24.0))
                         .border(control_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
                         .child(
                             El::text(use_label, FS_SMALL, fg_text())
                                 .medium()
-                                .size(Size::Fixed(24.0), Size::Fixed(16.0)),
+                                .size(Size::Fixed(use_w), Size::Fixed(16.0)),
                         ),
                     move |s: &mut State| {
                         s.bots_select_template(id);

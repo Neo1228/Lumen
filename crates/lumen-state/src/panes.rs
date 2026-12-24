@@ -41,7 +41,7 @@ fn source_key(source: &DiffSource) -> Option<String> {
         DiffSource::Range { from, to } => format!("range:{from}..{to}"),
         DiffSource::All(scope) => format!("all:{}", source_key(scope)?),
         // Compares an unsaved buffer: there is nothing on disk to read back.
-        DiffSource::Compare(_) => return None,
+        DiffSource::Compare(_) | DiffSource::Turn(_) => return None,
     })
 }
 

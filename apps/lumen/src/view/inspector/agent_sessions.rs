@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::state::{AGENT_SESSION_PAD_Y as PAD_Y, AGENT_SESSION_ROW_H as ROW_H};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
+use crate::view::terminal_browser_parts::dialog_kit::FIELD_BLOCK_H;
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_SMALL, FS_TINY, RADIUS_MD, edges, fg_text, muted, wash,
@@ -27,7 +28,29 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
     if state.agent_sessions().is_empty() {
         return body.child(note(&tr("agents.no_sessions"), inner_w));
     }
-    let count = state.agent_sessions().len();
+    let search = crate::view::terminal_browser_parts::dialog_kit::field(
+        state,
+        "inspector.sessions.search",
+        &tr("agents.search_sessions"),
+        state.agent_session_query(),
+        "",
+        inner_w,
+        |s, text| s.set_agent_session_query(text),
+        |_| {},
+    );
+    body = body.child(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(FIELD_BLOCK_H + PAD_Y))
+            .padding(edges(PAD_X, PAD_Y, PAD_X, 0.0))
+            .child(search),
+    );
+    let height = (height - FIELD_BLOCK_H - PAD_Y).max(ROW_H);
+    let shown = state.agent_sessions_shown();
+    let count = shown.len();
+    if count == 0 {
+        return body.child(note(&tr("agents.no_matching_sessions"), inner_w));
+    }
+    let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     let total = count as f32 * ROW_H + PAD_Y * 2.0;
     state.report_agent_session_extent(total, height);
     let scroll = state.agent_session_scroll();
@@ -39,31 +62,25 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
     // Newest first; only the rows in view (and a half-shown one at either edge) are built.
     let first = ((scroll - PAD_Y) / ROW_H).floor().max(0.0) as usize;
     let end = ((scroll + height - PAD_Y) / ROW_H).ceil().max(1.0) as usize;
-    for (index, entry) in state
-        .agent_sessions()
-        .iter()
-        .enumerate()
-        .take(end)
-        .skip(first)
-    {
+    for (index, entry) in shown.iter().copied().enumerate().take(end).skip(first) {
         let key = format!("inspector.session.{}.{}", entry.agent, entry.id);
         let title = if entry.title.trim().is_empty() {
             untitled.as_str()
         } else {
             entry.title.as_str()
         };
-        let detail = format!(
-            "{} · {}",
-            entry.agent_name(),
-            short_time_ago(entry.updated, now)
-        );
+        let mut detail = entry.agent_name().to_owned();
+        if !entry.model.is_empty() {
+            detail = format!("{detail} · {}", entry.model);
+        }
+        detail = format!("{detail} · {}", short_time_ago(entry.updated, now));
         let fill = if is_hovered(state, &key) {
             wash(fg_text(), ALPHA_ROW_HOVER)
         } else {
             Color::TRANSPARENT
         };
         let (agent, id) = (entry.agent, entry.id.clone());
-        body = body.child(
+        list = list.child(
             col()
                 .key(key)
                 .role("button")
@@ -71,7 +88,7 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
                 .padding(Edges::xy(8.0, 5.0))
-                .gap(2.0)
+                .gap(1.0)
                 .fill(fill)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| {
@@ -82,6 +99,12 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
                     FS_SMALL,
                     fg_text(),
                     17.0,
+                ))
+                .child(fixed_label(
+                    &fit_text(&entry.preview, FS_TINY, text_w, false),
+                    FS_TINY,
+                    muted(),
+                    15.0,
                 ))
                 .child(fixed_label(
                     &fit_text(&detail, FS_TINY, text_w, false),
@@ -96,7 +119,7 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
         let track = (height - PAD_Y * 2.0).max(1.0);
         let thumb = thumb_len(track, height, total).round();
         let travel = (total - height).max(1.0);
-        body = body.child(scroll_thumb(
+        list = list.child(scroll_thumb(
             ScrollThumb::Radix,
             width - 8.0,
             PAD_Y,
@@ -105,16 +128,16 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
             (track - thumb) * (scroll / travel),
         ));
     }
-    body
+    body.child(list)
 }
 
 fn note(text: &str, width: f32) -> El {
     row()
         .size(Size::Fixed(width + PAD_X * 2.0), Size::Fixed(56.0))
-        .padding(edges(PAD_X, PAD_Y, PAD_X, PAD_Y))
+        .padding(edges(PAD_X + 8.0, PAD_Y, PAD_X + 8.0, PAD_Y))
         .align(Align::Center)
         .child(fixed_label(
-            &fit_text(text, FS_SMALL, width - 8.0, false),
+            &fit_text(text, FS_SMALL, width - 16.0, false),
             FS_SMALL,
             muted(),
             16.0,

@@ -157,7 +157,16 @@ impl State {
             .filter(|cli| cli.status.installed())
             .collect();
         if query.is_empty() {
-            if agents.is_empty() {
+            if agents.is_empty() && self.agent_launch.detecting {
+                rows.push(NewTabRow {
+                    key: "newtab.checking".to_owned(),
+                    label: crate::i18n::tr("shell.newtab.checking_agents"),
+                    detail: String::new(),
+                    kind: NewTabRowKind::Header,
+                    action: None,
+                    submenu: false,
+                });
+            } else if agents.is_empty() {
                 rows.push(NewTabRow {
                     key: "newtab.empty".to_owned(),
                     label: crate::i18n::tr("shell.newtab.no_agents"),

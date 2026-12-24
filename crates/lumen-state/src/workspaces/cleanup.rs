@@ -160,6 +160,8 @@ struct Candidate {
     branch: Option<String>,
     evidence: Evidence,
     locked: bool,
+    /// An agent, a chat turn or a busy shell works in the folder.
+    in_use: bool,
     sleeping: bool,
     archived: bool,
     selected: bool,
@@ -168,6 +170,7 @@ struct Candidate {
 impl Candidate {
     fn safe(&self) -> bool {
         !self.locked
+            && !self.in_use
             && self.evidence.merged
             && self.evidence.dirty == 0
             && self.evidence.ahead.unwrap_or(0) == 0
@@ -279,6 +282,10 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
         evidence.merge
     };
     match merge {
+        MergeKind::None if evidence.no_commits => tags.push(tag(
+            crate::i18n::tr("cleanup.tag.no_commits"),
+            EvidenceTone::Neutral,
+        )),
         MergeKind::Ancestor => tags.push(tag(
             crate::i18n::tr_args(
                 "cleanup.tag.merged_into",
@@ -389,6 +396,7 @@ impl State {
                     continue;
                 }
                 let key = path.to_string_lossy().into_owned();
+                let in_use = self.workspace_in_use(path);
                 let selected = previous
                     .iter()
                     .find(|old| old.path == *path)
@@ -400,7 +408,8 @@ impl State {
                     base: repo.base.clone(),
                     branch: item.entry.branch.clone(),
                     evidence: item.evidence.clone(),
-                    locked: item.entry.locked,
+                    locked: item.entry.locked || in_use,
+                    in_use,
                     sleeping: self.nav.list.prefs.sleeping.contains(&key),
                     archived: self.nav.list.prefs.archived.contains(&key),
                     selected,
@@ -492,7 +501,13 @@ impl State {
                     selected: candidate.selected,
                     cursor: position == cleanup.cursor && !confirming,
                     safe: candidate.safe(),
-                    blocked: candidate.locked.then(|| crate::i18n::tr_source("Locked")),
+                    blocked: candidate.locked.then(|| {
+                        if candidate.in_use {
+                            crate::i18n::tr("cleanup.tag.in_use")
+                        } else {
+                            crate::i18n::tr_source("Locked")
+                        }
+                    }),
                     tags: tags_for(candidate, now),
                     age: candidate
                         .evidence
@@ -678,10 +693,45 @@ impl State {
         }
     }
 
+    /// An agent, a chat turn (running or queued) or a busy shell works in `path`.
+    fn workspace_in_use(&self, path: &std::path::Path) -> bool {
+        self.workspace_terminals_busy(path)
+            || self.running_agents_in(path) > 0
+            || (self.busy() && self.turn.cwd().is_some_and(|cwd| cwd.starts_with(path)))
+            || self.turn.queue.iter().any(|pending| {
+                pending
+                    .workspace
+                    .as_deref()
+                    .is_some_and(|folder| std::path::Path::new(folder).starts_with(path))
+            })
+    }
+
     /// Remove the confirmed worktrees on a worker.
     pub fn cleanup_confirm(&mut self) {
+        if self.nav.cleanup.phase != CleanupPhase::Confirm {
+            return;
+        }
+        // Work may have started since the list was drawn.
+        let busy: Vec<PathBuf> = self
+            .nav
+            .cleanup
+            .candidates
+            .iter()
+            .filter(|candidate| candidate.selected && self.workspace_in_use(&candidate.path))
+            .map(|candidate| candidate.path.clone())
+            .collect();
         let cleanup = &mut self.nav.cleanup;
-        if cleanup.phase != CleanupPhase::Confirm {
+        if !busy.is_empty() {
+            for candidate in &mut cleanup.candidates {
+                if busy.contains(&candidate.path) {
+                    candidate.selected = false;
+                    candidate.locked = true;
+                    candidate.in_use = true;
+                }
+            }
+            cleanup.phase = CleanupPhase::Pick;
+            cleanup.cursor = 0;
+            self.status = StatusMessage::error(crate::i18n::tr("cleanup.msg.now_in_use"));
             return;
         }
         let jobs: Vec<Candidate> = cleanup

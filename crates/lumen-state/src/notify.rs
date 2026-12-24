@@ -321,6 +321,17 @@ pub(crate) struct NotifyState {
     badge_sent: usize,
     /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
     recent_announcements: Vec<(String, u64)>,
+    /// Sessions whose pending request already had its own banner.
+    approval_banner_sessions: HashSet<String>,
+    /// When the last "several agents need you" banner went out, in unix seconds.
+    approval_summary_at: Option<u64>,
+    /// Inbox entry of each pending approval, by entry id.
+    approval_inbox: std::collections::HashMap<u64, ApprovalNotice>,
+    /// The place "go to next agent that needs you" opened last.
+    pub(crate) last_waiting: Option<String>,
+    /// Banners that passed the policy, as `(title, body)`.
+    #[cfg(any(test, feature = "test-support"))]
+    banners: Vec<(String, String)>,
     /// Performance notice schedule and what was already shown this run.
     pub(crate) perf: crate::perf_notices::PerfNotices,
 }
@@ -346,8 +357,40 @@ impl NotifyState {
             badge_override: None,
             badge_sent: 0,
             recent_announcements: Vec::new(),
+            approval_banner_sessions: HashSet::new(),
+            approval_summary_at: None,
+            approval_inbox: std::collections::HashMap::new(),
+            last_waiting: None,
+            #[cfg(any(test, feature = "test-support"))]
+            banners: Vec::new(),
             perf: crate::perf_notices::PerfNotices::default(),
         }
+    }
+}
+
+/// What an approval's inbox entry belongs to.
+#[derive(Debug)]
+struct ApprovalNotice {
+    approval_id: u64,
+    session: String,
+    cwd: std::path::PathBuf,
+}
+
+impl NotifyState {
+    /// Session the pending approval `approval_id` was announced under.
+    pub(crate) fn approval_session(&self, approval_id: u64) -> Option<String> {
+        self.approval_inbox
+            .values()
+            .find(|notice| notice.approval_id == approval_id)
+            .map(|notice| notice.session.clone())
+            .filter(|session| !session.is_empty())
+    }
+
+    /// Workspace of the pending approval behind inbox entry `entry_id`.
+    pub(crate) fn approval_entry_workspace(&self, entry_id: u64) -> Option<&Path> {
+        self.approval_inbox
+            .get(&entry_id)
+            .map(|notice| notice.cwd.as_path())
     }
 }
 
@@ -582,10 +625,24 @@ impl State {
         body: &str,
         force_focus: bool,
     ) -> DeliveryDecision {
+        self.dispatch_scoped(kind, cwd, title, body, force_focus, "")
+    }
+
+    /// [`Self::dispatch_desktop`] for a banner that belongs to `scope` (a session): the first
+    /// approval of a session is never held back by the burst limit, and later ones are summed up.
+    pub(crate) fn dispatch_scoped(
+        &mut self,
+        kind: &'static str,
+        cwd: &Path,
+        title: &str,
+        body: &str,
+        force_focus: bool,
+        scope: &str,
+    ) -> DeliveryDecision {
         let mut decision = self.delivery_decision(kind, cwd, force_focus);
         if decision.desktop {
             let now = now_secs();
-            let key = format!("{kind}\u{1f}{title}\u{1f}{body}");
+            let key = format!("{kind}\u{1f}{scope}\u{1f}{title}\u{1f}{body}");
             self.notify
                 .recent_announcements
                 .retain(|(_, at)| now.saturating_sub(*at) < 60);
@@ -595,7 +652,15 @@ impl State {
                 .iter()
                 .any(|(other, at)| *other == key && now.saturating_sub(*at) < 5);
             let burst = self.notify.recent_announcements.len() >= 5;
-            if duplicate || burst {
+            let first_of_session = kind == "approval"
+                && self
+                    .notify
+                    .approval_banner_sessions
+                    .insert(scope.to_owned());
+            if (duplicate || burst) && !first_of_session {
+                if burst && kind == "approval" && !duplicate {
+                    self.announce_waiting_summary(decision, now);
+                }
                 decision.desktop = false;
                 decision.sound = false;
                 decision.blocked = Some(DeliveryBlock::Cooldown);
@@ -612,10 +677,44 @@ impl State {
             .map(|toast| toast.session_id.clone());
         self.push_to_phones(kind, decision, title, body, session.as_deref());
         if decision.desktop {
-            let sound = self.delivery_sound_choice(kind, decision);
-            self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
+            self.send_banner(kind, decision, title, body);
         }
         decision
+    }
+
+    fn send_banner(
+        &mut self,
+        kind: &'static str,
+        decision: DeliveryDecision,
+        title: &str,
+        body: &str,
+    ) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.notify
+            .banners
+            .push((title.to_owned(), body.to_owned()));
+        let sound = self.delivery_sound_choice(kind, decision);
+        self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
+    }
+
+    /// One "N agents need you" banner a minute stands for the approvals a burst held back.
+    fn announce_waiting_summary(&mut self, decision: DeliveryDecision, now: u64) {
+        let waiting = self.notify.approval_banner_sessions.len();
+        if waiting < 2
+            || self
+                .notify
+                .approval_summary_at
+                .is_some_and(|at| now.saturating_sub(at) < 60)
+        {
+            return;
+        }
+        self.notify.approval_summary_at = Some(now);
+        let title = crate::i18n::tr_args(
+            "chat_agents.banner.many",
+            &[("n", crate::i18n::Arg::Usize(waiting))],
+        );
+        self.push_to_phones("approval", decision, &title, "", None);
+        self.send_banner("approval", decision, &title, "");
     }
 
     /// The person pressed, typed, scrolled or moved the pointer in this window.
@@ -705,6 +804,23 @@ impl State {
         &self.notify.sent_pushes
     }
 
+    /// macOS does not say which banner was clicked, and `target` is the newest one's. With
+    /// several things waiting, show the list instead of guessing.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn open_clicked_notice(&mut self, target: &str) {
+        if self.attention_count() > 1 {
+            self.nav.overlay = crate::NavOverlay::Attention;
+        } else if !self.open_notice_target(target) {
+            self.open_inbox();
+        }
+    }
+
+    /// Banners that passed the policy, as `(title, body)`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sent_banners(&self) -> &[(String, String)] {
+        &self.notify.banners
+    }
+
     /// Open what a clicked macOS banner named and bring this window forward.
     fn take_notification_click(&mut self) -> bool {
         #[cfg(target_os = "macos")]
@@ -712,9 +828,7 @@ impl State {
             let path = notifier::click_file(&self.data_dir);
             if let Ok(target) = std::fs::read_to_string(&path) {
                 let _ = std::fs::remove_file(path);
-                if !self.open_notice_target(target.trim()) {
-                    self.open_inbox();
-                }
+                self.open_clicked_notice(target.trim());
                 self.request_window_command(lumen_input::WindowCommand::Raise);
                 return true;
             }
@@ -964,6 +1078,7 @@ impl State {
         for item in &fresh {
             self.notify.seen_approvals.insert(item.id);
         }
+        self.settle_answered_approvals(&ids);
         let before = self.notify.toasts.len();
         self.notify.toasts.retain(|toast| {
             toast
@@ -978,9 +1093,35 @@ impl State {
         changed
     }
 
+    /// An answered request no longer counts: its inbox entry is read.
+    fn settle_answered_approvals(&mut self, pending: &HashSet<u64>) {
+        let notify = &mut self.notify;
+        let mut answered = Vec::new();
+        notify.approval_inbox.retain(|entry, notice| {
+            let keep = pending.contains(&notice.approval_id);
+            if !keep {
+                answered.push((*entry, notice.session.clone()));
+            }
+            keep
+        });
+        for (entry, session) in answered {
+            if let Some(entry) = self.inbox.iter_mut().find(|item| item.id == entry) {
+                entry.read = true;
+            }
+            if !notify
+                .approval_inbox
+                .values()
+                .any(|notice| notice.session == session)
+            {
+                notify.approval_banner_sessions.remove(&session);
+            }
+        }
+    }
+
     fn record_approval_needed(&mut self, pending: &PendingApproval) {
         let active = self
-            .active_session()
+            .turn_session_index()
+            .and_then(|index| self.sessions.get(index))
             .map(|session| session.id.clone())
             .unwrap_or_default();
         let session_id = if pending.owner == MAIN_TURN_OWNER {
@@ -995,7 +1136,7 @@ impl State {
             .agent_workspaces
             .get(&pending.owner)
             .cloned()
-            .unwrap_or_else(|| self.cwd.clone());
+            .unwrap_or_else(|| self.turn_folder());
         let title = crate::i18n::tr_args(
             "state.msg.approval_needed_tool",
             &[(
@@ -1012,7 +1153,17 @@ impl State {
             &session_id,
             Some(pending.id),
         );
-        let _ = self.dispatch_desktop("approval", &cwd, &title, &body, false);
+        if let Some(entry) = self.inbox.first() {
+            let notice = ApprovalNotice {
+                approval_id: pending.id,
+                session: session_id.clone(),
+                cwd: cwd.clone(),
+            };
+            self.notify.approval_inbox.insert(entry.id, notice);
+        }
+        // A banner can show on a locked or shared screen: the command stays in the app.
+        let place = crate::attention::folder_name(&cwd);
+        let _ = self.dispatch_scoped("approval", &cwd, &title, &place, false, &session_id);
     }
 
     /// Raise an error toast, inbox entry and (when allowed) desktop banner.
@@ -1022,21 +1173,38 @@ impl State {
             .map(|session| session.id.clone())
             .unwrap_or_default();
         let cwd = self.cwd.clone();
-        self.push_inbox(title, body, "error", &session_id);
-        self.push_toast(ToastKind::Error, title, body, &session_id, None);
-        let _ = self.dispatch_desktop("error", &cwd, title, body, false);
+        self.record_error_in(&session_id, &cwd, title, body);
+    }
+
+    /// [`State::record_error`] for work that belongs to `session_id` in `cwd`, whatever is on
+    /// screen.
+    pub(crate) fn record_error_in(
+        &mut self,
+        session_id: &str,
+        cwd: &Path,
+        title: &str,
+        body: &str,
+    ) {
+        self.push_inbox(title, body, "error", session_id);
+        self.push_toast(ToastKind::Error, title, body, session_id, None);
+        let _ = self.dispatch_desktop("error", cwd, title, body, false);
     }
 
     /// Raise a background-job completion toast and its inbox entry.
     pub(crate) fn record_job_done(&mut self, title: &str, body: &str) {
+        let cwd = self.cwd.clone();
+        self.record_job_done_in(&cwd, title, body);
+    }
+
+    /// [`State::record_job_done`] for work that belongs to `cwd`.
+    pub(crate) fn record_job_done_in(&mut self, cwd: &Path, title: &str, body: &str) {
         let session_id = self
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        let cwd = self.cwd.clone();
         self.push_inbox(title, body, "job", &session_id);
         self.push_toast(ToastKind::Job, title, body, &session_id, None);
-        let _ = self.dispatch_desktop("job", &cwd, title, body, false);
+        let _ = self.dispatch_desktop("job", cwd, title, body, false);
     }
 
     // ---- Inbox filters and actions ----
@@ -1116,10 +1284,14 @@ impl State {
     /// Inbox entries matching the active filter, with their index in the full inbox.
     pub fn inbox_filtered(&self) -> Vec<(usize, &InboxEntry)> {
         let filter = self.notify.inbox_filter;
+        // A filter never hides what still waits for you: an unread request with a call pending.
+        let waiting = !self.pending_approvals().is_empty();
         self.inbox
             .iter()
             .enumerate()
-            .filter(|(_, entry)| filter.matches(entry))
+            .filter(|(_, entry)| {
+                filter.matches(entry) || (waiting && entry.kind == "approval" && !entry.read)
+            })
             .collect()
     }
 

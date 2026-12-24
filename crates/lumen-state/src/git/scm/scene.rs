@@ -206,6 +206,40 @@ impl State {
         self.scm.message.set_text("Add jitter to the retry backoff");
     }
 
+    /// The Last turn scope: the files the latest turn changed, one marked viewed.
+    pub(crate) fn scene_scm_turn(&mut self) {
+        self.scene_scm_base();
+        let session = self.active_session().map(|session| session.id.clone());
+        let Some(session) = session else {
+            return;
+        };
+        let cwd = self.cwd.clone();
+        self.checkpoints.begin_turn(&session, 0, &cwd);
+        for (path, before, after) in [
+            (
+                "crates/provider/src/backoff.rs",
+                None,
+                "pub const CAP_MS: u64 = 30_000;\n",
+            ),
+            (
+                "crates/provider/src/retry.rs",
+                Some("sleep(1000);\n"),
+                "sleep(delay(attempt));\n",
+            ),
+        ] {
+            self.checkpoints.record_change(lumen_provider::FileChange {
+                path: path.into(),
+                before: before.map(|text: &str| text.as_bytes().to_vec()),
+                after: Some(after.as_bytes().to_vec()),
+                added: 1,
+                removed: u32::from(before.is_some()),
+            });
+        }
+        self.checkpoints.commit_turn();
+        self.scm_set_scope(super::ChangeScope::LastTurn);
+        self.scm_toggle_viewed(ScmArea::Branch, "crates/provider/src/backoff.rs");
+    }
+
     pub(crate) fn scene_scm_menu(&mut self) {
         self.scene_scm_base();
         self.scm.message.set_text("Add jitter to the retry backoff");
@@ -746,6 +780,13 @@ mod depth_scenes {
 
         pub(crate) fn scene_scm_pr(&mut self) {
             self.scene_depth(ScmView::Changes);
+            // A request can be opened from here: nothing is in conflict.
+            if let Some(snapshot) = self.scm.snapshot.as_mut() {
+                snapshot
+                    .entries
+                    .retain(|entry| entry.area != ScmArea::Conflicts);
+                snapshot.operation = None;
+            }
             self.scm.depth.pr = Some(PrDialog {
                 base_open: false,
                 title: "Add jitter to the retry backoff".to_owned(),
@@ -763,6 +804,7 @@ mod depth_scenes {
                     "crates/provider/src/openai.rs".to_owned(),
                     "docs/retry.md".to_owned(),
                 ],
+                loaded: true,
                 busy: false,
                 error: None,
                 created: None,

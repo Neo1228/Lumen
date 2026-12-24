@@ -119,7 +119,15 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     if toasts.is_empty() {
         return None;
     }
-    let w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
+    let widths = state.layout_widths();
+    let main_left = widths.rail + widths.sidebar;
+    let mut w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
+    // Where the column right of the chat (the inspector) holds a readable toast, the stack
+    // narrows into it and stays at the bottom right instead of floating above the composer.
+    let beside_chat = width - (main_left + widths.main) - 2.0 * TOAST_RIGHT;
+    if chat_up && beside_chat >= 240.0 {
+        w = w.min(beside_chat);
+    }
     let inner_w = (w - PAD_LEFT - PAD_RIGHT).max(80.0);
     // A question needs an answer, not an "Approve": its toast only offers Open.
     let pending: Vec<u64> = state
@@ -134,8 +142,6 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     let stack_h = front_h + behind_count as f32 * SLIVER_STEP;
     let x = (width - TOAST_RIGHT - w).max(8.0);
     // Over the chat column the stack sits above the composer, never on it.
-    let widths = state.layout_widths();
-    let main_left = widths.rail + widths.sidebar;
     let over_chat = chat_up && x + w > main_left && x < main_left + widths.main;
     let lift = if over_chat {
         crate::view::shell::panes::chat_bottom_reserve(state, widths.main, height) + 8.0

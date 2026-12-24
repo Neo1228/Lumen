@@ -886,6 +886,8 @@ impl State {
         } else {
             SettingsField::AccountKeys
         });
+        // The form sits far down the pane: bring the field the person asked for into view.
+        self.settings_reveal("accounts-keys");
     }
 
     /// Whether the Accounts form is editing an existing profile.

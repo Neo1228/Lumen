@@ -376,6 +376,15 @@ impl State {
                 .into_owned()
         });
         let remote = self.terminal_remote();
+        let agent =
+            self.term
+                .agent
+                .as_ref()
+                .map(|agent| lumen_terminal::terminal_store::RestoredAgent {
+                    id: agent.agent.to_owned(),
+                    session: agent.session.as_ref().map(|session| session.id.clone()),
+                    pane_key: agent.pane_key.clone(),
+                });
         let store = {
             let store = self
                 .term
@@ -393,6 +402,7 @@ impl State {
                     pid: None,
                     now_unix: now,
                     remote: remote.as_ref(),
+                    agent: agent.as_ref(),
                 },
             );
             if let Some(key) = &session_key {
@@ -700,6 +710,12 @@ impl State {
         self.mark_dirty();
     }
 
+    /// The agent the Restart button of a stopped screen would resume.
+    pub fn terminal_resume_agent(&self) -> Option<&str> {
+        let agent = self.term.restored.as_ref()?.agent.as_ref()?;
+        self.agent_cli(&agent.id).map(|cli| cli.name)
+    }
+
     pub fn terminal_restart(&mut self) {
         self.sync_terminal_pane();
         if let Some(remote) = self.terminal_remote() {
@@ -713,6 +729,23 @@ impl State {
             }
             None => false,
         };
+        // A stopped agent screen restarts the agent, in its own conversation when it had one.
+        let stopped_agent = self
+            .term
+            .restored
+            .as_ref()
+            .filter(|snapshot| snapshot.source != "daemon")
+            .and_then(|snapshot| snapshot.agent.clone())
+            .filter(|_| self.term.session.is_none());
+        if let Some(agent) = stopped_agent {
+            self.term.forget_restored();
+            self.terminal_error = None;
+            match &agent.session {
+                Some(session) => self.resume_agent_session(&agent.id, session),
+                None => self.launch_agent_cli(&agent.id),
+            };
+            return;
+        }
         // "Restart" on a restored screen must not end a daemon shell that is still running.
         let rejoin = !had_session
             && self
@@ -1614,6 +1647,11 @@ impl State {
         self.term.remote.clone_from(&snapshot.remote);
         if let Some(remote) = &snapshot.remote {
             self.term.title = Some(self.remote_terminal_title(remote));
+        }
+        if let Some(agent) = &snapshot.agent {
+            // Its process ended with the last run: nothing is working any more.
+            self.agent_status.store.clear_pane(&agent.pane_key);
+            self.term.title = self.agent_cli(&agent.id).map(|cli| cli.name.to_owned());
         }
         self.term.restored = Some(snapshot);
     }

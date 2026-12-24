@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use lumen_framework::Image;
 
-use super::viewer::{IMAGE_BAR_H, IMAGE_TOOL_H, image_tool, image_tool_row};
+use super::viewer::{IMAGE_BAR_H, IMAGE_TOOL_H, image_tool, image_tool_icon, image_tool_row};
+use crate::icons::{self, AppIcon};
 use crate::state::PdfZoom;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
@@ -82,7 +83,6 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     let pages = pdf.pages.unwrap_or(1);
     let tool_h = IMAGE_TOOL_H + 1.0;
     let bar_h = IMAGE_BAR_H + 1.0;
-    let content_h = (body_h - tool_h * 2.0 - bar_h).max(60.0);
     let narrow = width < 420.0;
 
     // Toolbar row 1: navigation.
@@ -99,16 +99,22 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             pdf.thumbs,
         )
         .on_press(|s: &mut State| s.pdf_toggle_thumbs()),
-        image_tool("◀", "viewer.pdf.prev", false)
-            .label(tr("inspector.pdf.previous"))
-            .on_press(|s: &mut State| s.pdf_prev()),
+        image_tool_icon(
+            icons::svg(AppIcon::ChevronLeft),
+            &tr("inspector.pdf.previous"),
+            "viewer.pdf.prev",
+        )
+        .on_press(|s: &mut State| s.pdf_prev()),
         El::text(counter, FS_SMALL, fg_text())
             .key("viewer.pdf.counter")
             .medium()
             .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
-        image_tool("▶", "viewer.pdf.next", false)
-            .label(tr("inspector.pdf.next"))
-            .on_press(|s: &mut State| s.pdf_next()),
+        image_tool_icon(
+            icons::svg(AppIcon::ChevronRight),
+            &tr("inspector.pdf.next"),
+            "viewer.pdf.next",
+        )
+        .on_press(|s: &mut State| s.pdf_next()),
     ];
     let zoom = pdf.zoom;
     let zooms = vec![
@@ -124,29 +130,49 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             zoom == PdfZoom::FitPage,
         )
         .on_press(|s: &mut State| s.pdf_zoom_fit_page()),
-        image_tool("-", "viewer.pdf.zoom_out", false)
-            .label(tr("inspector.pdf.zoom_out"))
-            .on_press(|s: &mut State| s.pdf_zoom_out()),
-        image_tool("+", "viewer.pdf.zoom_in", false)
-            .label(tr("inspector.pdf.zoom_in"))
-            .on_press(|s: &mut State| s.pdf_zoom_in()),
+        image_tool_icon(
+            icons::svg(AppIcon::Minus),
+            &tr("inspector.pdf.zoom_out"),
+            "viewer.pdf.zoom_out",
+        )
+        .on_press(|s: &mut State| s.pdf_zoom_out()),
+        image_tool_icon(
+            icons::svg(AppIcon::Plus),
+            &tr("inspector.pdf.zoom_in"),
+            "viewer.pdf.zoom_in",
+        )
+        .on_press(|s: &mut State| s.pdf_zoom_in()),
     ];
-    let mut tools = vec![image_tool_row(state, "viewer.pdf.nav", nav)];
-    let zoom_sum: f32 = zooms
-        .iter()
-        .map(|el| match el.style.width {
-            Size::Fixed(w) => w,
-            _ => 26.0,
-        })
-        .sum();
-    let ext_budget = (width - 16.0 - 4.0 * (zooms.len() as f32 + 1.0) - zoom_sum - 32.0).max(26.0);
-    let ext_label = fit_text(
-        &tr("inspector.pdf.open_external"),
-        FS_SMALL,
-        ext_budget,
-        true,
-    );
-    let mut zoom_row = zooms;
+    let sum = |items: &[El]| -> f32 {
+        items
+            .iter()
+            .map(|el| match el.style.width {
+                Size::Fixed(w) => w + 4.0,
+                _ => 30.0,
+            })
+            .sum()
+    };
+    let zoom_sum = sum(&zooms);
+    let external = tr("inspector.pdf.open_external");
+    let external_w = crate::view::text::text_width_px(&external, FS_SMALL, true) + 16.0;
+    // One toolbar when navigation, zoom and the external button fit side by side.
+    let one_row = sum(&nav) + zoom_sum + external_w + 40.0 <= width;
+    let ext_budget = if one_row {
+        external_w
+    } else {
+        (width - 16.0 - zoom_sum - 36.0).max(26.0)
+    };
+    let ext_label = fit_text(&external, FS_SMALL, ext_budget, true);
+    let mut tools = Vec::new();
+    let mut zoom_row = if one_row {
+        let mut joined = nav;
+        joined.push(row().size(Size::Fixed(12.0), Size::Fixed(1.0)));
+        joined.extend(zooms);
+        joined
+    } else {
+        tools.push(image_tool_row(state, "viewer.pdf.nav", nav));
+        zooms
+    };
     zoom_row.push(spacer());
     zoom_row.push(
         image_tool(ext_label, "viewer.pdf.external", false).on_press(|s: &mut State| {
@@ -154,6 +180,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         }),
     );
     tools.push(image_tool_row(state, "viewer.pdf.zoom", zoom_row));
+    let content_h = (body_h - tool_h * tools.len() as f32 - bar_h).max(60.0);
 
     let thumbs_w = if pdf.thumbs && !narrow {
         THUMB_STRIP_W

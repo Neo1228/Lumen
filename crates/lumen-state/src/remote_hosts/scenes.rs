@@ -191,23 +191,10 @@ impl State {
                     worktree("/srv/storefront-fix-totals", "fix/totals", false, true),
                 ]);
             }
-            RemoteTab::Model => {
-                let spec = |provider: &str, label: &str, id: &str, model: &str| ModelSpec {
-                    provider: provider.to_owned(),
-                    provider_label: label.to_owned(),
-                    id: id.to_owned(),
-                    label: model.to_owned(),
-                    efforts: vec![Effort::Low, Effort::Medium, Effort::High],
-                    available: true,
-                    note: String::new(),
-                    agentic: true,
-                };
-                panel.models = Some(vec![
-                    spec("claude-cli", "Claude Code", "opus", "Opus"),
-                    spec("claude-cli", "Claude Code", "sonnet", "Sonnet"),
-                    spec("codex-cli", "Codex", "gpt-codex", "GPT Codex"),
-                ]);
+            RemoteTab::Folders => {
+                fill_folders(&mut panel.folder, &mut panel.query, &mut panel.folders)
             }
+            RemoteTab::Model => panel.models = Some(scene_models()),
             RemoteTab::Setup => {
                 panel.setup = Some(RemoteSetup {
                     reachable: true,
@@ -240,4 +227,31 @@ impl State {
             reply,
         ));
     }
+}
+
+fn scene_models() -> Vec<ModelSpec> {
+    let spec = |provider: &str, label: &str, id: &str, model: &str| ModelSpec {
+        provider: provider.to_owned(),
+        provider_label: label.to_owned(),
+        id: id.to_owned(),
+        label: model.to_owned(),
+        efforts: vec![Effort::Low, Effort::Medium, Effort::High],
+        available: true,
+        note: String::new(),
+        agentic: true,
+    };
+    vec![
+        spec("claude-cli", "Claude Code", "opus", "Opus"),
+        spec("claude-cli", "Claude Code", "sonnet", "Sonnet"),
+        spec("codex-cli", "Codex", "gpt-codex", "GPT Codex"),
+    ]
+}
+
+fn fill_folders(folder: &mut String, query: &mut String, folders: &mut Option<Vec<String>>) {
+    "/srv".clone_into(folder);
+    "/srv".clone_into(query);
+    *folders = Some(vec![
+        "/srv/billing".to_owned(),
+        "/srv/storefront".to_owned(),
+    ]);
 }

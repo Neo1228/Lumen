@@ -15,8 +15,6 @@ pub(super) const HEADER_CHIP_HOVER_ALPHA: u8 = 12;
 /// Width of a header chip: text + horizontal chrome, never below the minimum.
 pub(super) const INBOX_CHIP_CHROME_PX: f32 = 36.0;
 pub(super) const INBOX_CHIP_MIN_W_PX: f32 = 64.0;
-pub(super) const INSPECTOR_CHIP_CHROME_PX: f32 = 38.0;
-pub(super) const INSPECTOR_CHIP_MIN_W_PX: f32 = 80.0;
 /// Collapsed-sidebar toggle (`30x24`, 16px glyph).
 pub(super) const SIDEBAR_TOGGLE_W_PX: f32 = 32.0;
 pub(super) const SIDEBAR_TOGGLE_H_PX: f32 = 24.0;

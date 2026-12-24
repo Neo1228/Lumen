@@ -669,7 +669,10 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             return;
         }
         let (title, description) = match title.split_once('\u{1f}') {
-            Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
+            Some((title, description)) => (
+                title.to_owned(),
+                (!description.is_empty()).then(|| description.to_owned()),
+            ),
             None => (title, None),
         };
         let mut slug = slug(&title);
@@ -795,9 +798,18 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
 /// Heading, optional description and the rows of a bare group, with the group spacing after.
 fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<El>, outer_w: f32) {
     let (title, description) = match title.split_once('\u{1f}') {
-        Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
+        Some((title, description)) => (
+            title.to_owned(),
+            (!description.is_empty()).then(|| description.to_owned()),
+        ),
         None => (title.to_owned(), None),
     };
+    // An untitled bare group only ends the card above it.
+    if title.is_empty() {
+        out.extend(rows);
+        out.push(blank(GROUP_SPACING_PX));
+        return;
+    }
     out.push(
         row()
             .key(format!("{key_prefix}settings.group.{}", slug(&title)))

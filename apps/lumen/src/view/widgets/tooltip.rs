@@ -18,7 +18,14 @@ fn picker_row_tooltip(state: &State, key: &str) -> Option<String> {
             .picker()
             .jump_results
             .get(index)
-            .map(|entry| format!("{} — {}", entry.label, entry.detail)),
+            // The row already names the entry; the tooltip reads its second line whole.
+            .map(|entry| {
+                if entry.detail.is_empty() {
+                    entry.label.clone()
+                } else {
+                    entry.detail.clone()
+                }
+            }),
         _ => None,
     }
 }

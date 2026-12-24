@@ -16,6 +16,7 @@ fn snapshot(tab_id: &str, updated_unix: u64) -> TerminalSnapshot {
         daemon_socket: String::new(),
         updated_unix,
         remote: None,
+        agent: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn restore_keeps_daemon_source_only_when_socket_connects() {
             pid: None,
             now_unix: 50,
             remote: None,
+            agent: None,
         },
     );
     if let Some(snapshot) = store.snapshots.first_mut() {

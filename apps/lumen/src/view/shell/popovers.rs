@@ -9,7 +9,7 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, format_tokens, text_width_px};
+use crate::view::text::{fit_text, format_tokens, text_width_px, wrap_to_width};
 use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, ICON_3XL, RADIUS_CHIP};
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
@@ -627,9 +627,6 @@ fn coarse_span(seconds: u64) -> String {
 }
 /// Section caption row height in the usage popover.
 const USAGE_GROUP_H: f32 = 24.0;
-/// The note and button that turn plan limits on.
-const OFFER_H: f32 = 48.0;
-
 /// One line of the usage popover: a section caption or a label/value row.
 enum UsageLine {
     Section(String),
@@ -840,13 +837,23 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
     }
     let panel_w = USAGE_W.min(width - 16.0);
     let inner = panel_w - 2.0 * (PAD + 1.0);
+    // The offer's explanation is read whole, on as many lines as the language needs.
+    let note = wrap_to_width(
+        &tr("sidebar_home.usage_limits.offer_desc"),
+        FS_TINY,
+        inner - 16.0,
+        false,
+    );
+    let note_h = 16.0 * note.len().max(1) as f32;
+    // Padding, the gap and the 24px button under the note.
+    let offer_h = note_h + 36.0;
     let body_h: f32 = lines
         .iter()
         .map(|line| match line {
             UsageLine::Section(_) => USAGE_GROUP_H,
             UsageLine::Row(..) => ROW_H,
             UsageLine::Bar(_) => 14.0,
-            UsageLine::OfferLimits => OFFER_H,
+            UsageLine::OfferLimits => offer_h,
         })
         .sum();
     let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
@@ -898,19 +905,17 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
             }
             UsageLine::OfferLimits => {
                 let label = tr("sidebar_home.usage_limits.show");
-                let note = tr("sidebar_home.usage_limits.offer_desc");
+                let mut note_col = col().size(Size::Grow(1.0), Size::Fixed(note_h)).gap(0.0);
+                for line in &note {
+                    note_col = note_col.child(fixed_label(line, FS_TINY, muted(), 16.0));
+                }
                 menu = menu.child(
                     col()
                         .key("usage.offer_limits")
-                        .size(Size::Grow(1.0), Size::Fixed(OFFER_H))
+                        .size(Size::Grow(1.0), Size::Fixed(offer_h))
                         .padding(Edges::xy(8.0, 2.0))
-                        .gap(2.0)
-                        .child(fixed_label(
-                            &fit_text(&note, FS_TINY, inner - 16.0, false),
-                            FS_TINY,
-                            muted(),
-                            16.0,
-                        ))
+                        .gap(8.0)
+                        .child(note_col)
                         .child(
                             Button::new(
                                 ButtonSpec::new("usage.show_limits", &label)
