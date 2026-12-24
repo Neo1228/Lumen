@@ -166,6 +166,7 @@ ChatAgents	crates/lumen-state/src/agent_hibernate.rs
 ChatAgents	crates/lumen-state/src/agent_history.rs
 ChatAgents	crates/lumen-state/src/agent_keys.rs
 ChatAgents	crates/lumen-state/src/agent_launch.rs
+ChatAgents	crates/lumen-state/src/agent_session_list.rs
 ChatAgents	crates/lumen-state/src/agent_launch_detect.rs
 ChatAgents	crates/lumen-state/src/agent_launch_plan.rs
 ChatAgents	crates/lumen-state/src/agent_launch_sessions.rs

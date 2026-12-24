@@ -17,16 +17,19 @@ use crate::view::widgets::{
     thumb_len,
 };
 
-pub(in crate::view) fn inspector_files_header(state: &State) -> El {
+pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     let controls_inset = if cfg!(not(target_os = "macos")) {
         crate::view::theme::WINDOW_CONTROLS_W
     } else {
         0.0
     };
+    // What the strip leaves the tabs: both insets, a gap either side of the spacer and the
+    // 24px close button.
+    let tabs_w = width - 9.0 - 10.0 - controls_inset - 12.0 - 24.0;
     // `right-sidebar-top-activity-bar.tsx:95-170` + `activity-bar-buttons.tsx:228-262`: a 36px
     // strip (`border-b`), `pl-2` + 4px inset, 28px `rounded-md` active pill (`bg-pill-active-bg`)
     // around a 14px icon (measured pill x+13/y3.5, icon centre x+27), close toggle at the far end.
-    let pill = super::source_control::activity_tabs(state, state.inspector_tab());
+    let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())

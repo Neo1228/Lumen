@@ -229,6 +229,7 @@ pub(crate) struct AgentLaunchState {
     editing: Option<(String, AgentField)>,
     edit_field: TextField,
     catalog_scroll: f32,
+    pub(crate) list: crate::agent_session_list::SessionList,
     sessions: Vec<AgentSessionEntry>,
     sessions_loading: bool,
     sessions_job: Option<Job<Vec<AgentSessionEntry>>>,
@@ -287,6 +288,7 @@ impl AgentLaunchState {
             editing: None,
             edit_field: TextField::new(Lines::Single).with_limit(MAX_FIELD_CHARS),
             catalog_scroll: 0.0,
+            list: crate::agent_session_list::SessionList::default(),
             sessions: Vec::new(),
             sessions_loading: false,
             sessions_job: None,
@@ -595,6 +597,10 @@ impl State {
             return;
         };
         let workspace = self.cwd.clone();
+        if self.agent_launch.sessions_workspace.as_ref() != Some(&workspace) {
+            // Another workspace lists other sessions: start at its newest.
+            self.agent_launch.list.rewind();
+        }
         self.agent_launch.sessions_workspace = Some(workspace.clone());
         self.agent_launch.sessions_loading = true;
         self.agent_launch.sessions_job = Some(Job::spawn(move || {
@@ -1446,6 +1452,14 @@ impl State {
         if let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) {
             row.status = status;
         }
+    }
+
+    /// Hand the list its sessions: scenes and tests never scan the account's home.
+    pub(crate) fn set_agent_sessions_for_scene(&mut self, sessions: Vec<AgentSessionEntry>) {
+        self.agent_launch.sessions = sessions;
+        self.agent_launch.sessions_job = None;
+        self.agent_launch.sessions_loading = false;
+        self.agent_launch.sessions_workspace = Some(self.cwd.clone());
     }
 
     #[cfg(any(test, feature = "test-support"))]

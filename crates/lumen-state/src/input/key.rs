@@ -68,6 +68,9 @@ impl State {
             self.picker_key(key);
             return;
         }
+        if self.agent_session_nav_key(&key) {
+            return;
+        }
         if self.scm_key(&key) || self.diff_key(&key) {
             return;
         }
@@ -284,6 +287,9 @@ impl State {
         self.browser_focus_changed(key);
         self.nav_focus_key_changed(key);
         self.settings_focus_key_changed(key);
+        if let Some(key) = key {
+            self.agent_session_reveal(key);
+        }
         if let Some(key) = key
             && key.starts_with("resize.")
         {

@@ -4,12 +4,14 @@
 //! [`SCENES`] and write the `impl State` helper below the table.
 
 use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lumen_core::dock::SplitAxis;
 
 use super::super::SceneBuilder;
+use crate::agent_launch_sessions::AgentSessionEntry;
 use crate::git::{DiffLayout, DiffSource};
-use crate::{OnboardingStep, State};
+use crate::{InspectorTab, OnboardingStep, State};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("onboarding-folder", |state| {
@@ -31,6 +33,34 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("split-chat-browser", |state| {
         state.scene_split_chat_browser();
     }),
+    ("split-chat-editable-diff", |state| {
+        state.scene_split_chat_editable_diff();
+    }),
+    ("inspector-sessions", |state| {
+        state.scene_inspector_sessions(24)
+    }),
+    ("dark-inspector-sessions", |state| {
+        state.set_theme(true);
+        state.scene_inspector_sessions(24);
+    }),
+    ("light-inspector-sessions", |state| {
+        state.set_theme(false);
+        state.scene_inspector_sessions(24);
+    }),
+    ("ko-inspector-sessions", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_inspector_sessions(24);
+    }),
+    ("inspector-sessions-empty", |state| {
+        state.scene_inspector_sessions(0);
+    }),
+    ("inspector-tabs-narrow", |state| {
+        state.scene_inspector_tabs_narrow();
+    }),
+    ("inspector-tabs-menu", |state| {
+        state.scene_inspector_tabs_narrow();
+        state.open_inspector_tabs_menu(&["checks", "search", "notes"]);
+    }),
 ];
 
 impl State {
@@ -39,6 +69,46 @@ impl State {
         let source = DiffSource::All(Box::new(DiffSource::Unstaged));
         self.scene_scm_diff(DiffLayout::Inline, false, false, source);
         self.split_tab_by_key("tab.diff", SplitAxis::Horizontal);
+    }
+
+    /// The chat on the left and one file's unstaged diff, with line selection, on the right.
+    fn scene_split_chat_editable_diff(&mut self) {
+        self.scene_scm_diff(DiffLayout::Inline, false, false, DiffSource::Unstaged);
+        self.split_tab_by_key("tab.diff", SplitAxis::Horizontal);
+        self.diff_rebuild();
+    }
+
+    /// The inspector's sessions tab listing `count` past agent sessions.
+    fn scene_inspector_sessions(&mut self, count: usize) {
+        const TITLES: [&str; 6] = [
+            "Retry the upload when the connection drops",
+            "Add a dark theme to the settings page",
+            "Why does the release build take twelve minutes?",
+            "Rename the worker pool and update every caller in the workspace",
+            "Write tests for the date parser",
+            "",
+        ];
+        self.set_inspector_tab(InspectorTab::Agents);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let sessions = (0..count)
+            .map(|n| AgentSessionEntry {
+                agent: if n % 3 == 1 { "codex" } else { "claude" },
+                id: format!("session-{n}"),
+                title: TITLES[n % TITLES.len()].to_owned(),
+                updated: now.saturating_sub(600 + n as u64 * 7_200),
+                tokens: 12_000,
+                model: String::new(),
+            })
+            .collect();
+        self.set_agent_sessions_for_scene(sessions);
+    }
+
+    /// The sessions tab in the narrowest inspector: the tabs that do not fit are behind a button.
+    fn scene_inspector_tabs_narrow(&mut self) {
+        self.scene_inspector_sessions(24);
+        self.inspector_width = 220.0;
     }
 
     /// The chat on the left and the browser page in its own pane on the right.

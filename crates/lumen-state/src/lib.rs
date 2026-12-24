@@ -26,6 +26,8 @@ mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agent_maintain;
 mod agent_scenes;
+mod agent_session_list;
+pub use agent_session_list::{AGENT_SESSION_PAD_Y, AGENT_SESSION_ROW_H};
 pub mod agent_status;
 mod agent_surface;
 mod agents;

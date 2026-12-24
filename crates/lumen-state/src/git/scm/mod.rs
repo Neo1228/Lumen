@@ -25,6 +25,7 @@ mod graph;
 mod input;
 pub(crate) mod ops;
 mod poll;
+mod presence;
 pub(crate) mod read;
 mod scene;
 mod scope;
@@ -342,6 +343,7 @@ pub(crate) struct AiCommitPending {
 /// Everything the Source Control panel and the diff viewer keep.
 pub struct ScmState {
     pub(crate) tab: InspectorTab,
+    probe: presence::RepoProbe,
     pub(crate) load: ScmLoad,
     pub(crate) snapshot: Option<ScmSnapshot>,
     pub(crate) compare: Option<BranchCompare>,
@@ -476,6 +478,7 @@ impl Default for ScmState {
     fn default() -> Self {
         Self {
             tab: InspectorTab::Files,
+            probe: presence::RepoProbe::default(),
             load: ScmLoad::Idle,
             snapshot: None,
             compare: None,
@@ -563,9 +566,14 @@ impl State {
         &self.scm.depth
     }
 
-    /// The tab of the right inspector that is showing.
+    /// The tab of the right inspector that is showing. Source Control has no tab outside a
+    /// repository: the files show there, and the chosen tab returns with a repository.
     pub fn inspector_tab(&self) -> InspectorTab {
-        self.scm.tab
+        if self.scm.tab == InspectorTab::SourceControl && !self.workspace_has_repo() {
+            InspectorTab::Files
+        } else {
+            self.scm.tab
+        }
     }
 
     /// The workspace's repository as last read.
@@ -589,13 +597,16 @@ impl State {
         }
         if tab == InspectorTab::SourceControl {
             self.scm_refresh();
+            if !self.workspace_has_repo() {
+                self.status = crate::status::StatusMessage::info(crate::i18n::tr("scm.not_repo"));
+            }
         }
         self.save();
     }
 
     /// Cmd+Shift+G: show Source Control, or go back to the files when it already shows.
     pub fn toggle_source_control(&mut self) {
-        let open = self.inspector_shown() && self.scm.tab == InspectorTab::SourceControl;
+        let open = self.inspector_shown() && self.inspector_tab() == InspectorTab::SourceControl;
         if open {
             self.set_inspector_tab(InspectorTab::Files);
         } else {
@@ -807,7 +818,7 @@ impl State {
 
     /// The Source Control tab is the one the inspector shows.
     pub(crate) fn panel_has_inspector_focus(&self) -> bool {
-        self.inspector_open && self.scm.tab == InspectorTab::SourceControl
+        self.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
     }
 
     pub fn scm_toggle_section(&mut self, area: ScmArea) {

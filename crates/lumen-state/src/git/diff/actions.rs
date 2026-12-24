@@ -7,7 +7,10 @@ use std::time::Duration;
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_input::KeyInput;
 
-use super::{DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, parse_diff};
+use super::{
+    DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, TARGET_LINE_H,
+    parse_diff,
+};
 use crate::State;
 use crate::git::GitError;
 use crate::git::conflict::{ConflictChoice, ConflictError, ConflictLoad, ConflictView};
@@ -371,10 +374,23 @@ impl State {
     }
 
     /// Lay the open diff's rows out again (layout, notes or draft changed).
+    /// The code row height `diff` needs where it is shown now.
+    fn diff_line_h(&self, diff: &DiffView) -> f32 {
+        if self.dock().is_split() && !matches!(diff.source, DiffSource::All(_)) {
+            TARGET_LINE_H
+        } else {
+            LINE_H
+        }
+    }
+
     pub(crate) fn diff_rebuild(&mut self) {
+        let Some(line_h) = self.scm.diff.as_ref().map(|diff| self.diff_line_h(diff)) else {
+            return;
+        };
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
+        diff.line_h = line_h;
         let editing = diff.draft.and_then(|d| d.edit);
         let notes: Vec<_> = self
             .scm
@@ -432,7 +448,8 @@ impl State {
         };
         let cols = diff.active_cols();
         let rewrap = diff.wrap && cols != 0 && cols != diff.layout_cols;
-        if !rewrap && !diff.layout_stale() {
+        let resized = self.diff_line_h(diff) != diff.line_h;
+        if !rewrap && !resized && !diff.layout_stale() {
             return false;
         }
         self.diff_rebuild();

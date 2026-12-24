@@ -755,7 +755,7 @@ impl State {
             return;
         }
         if x >= self.viewport.0 - widths.inspector && widths.inspector > 0.0 {
-            if self.search_wheel(delta) {
+            if self.search_wheel(delta) || self.agent_session_wheel(delta) {
                 return;
             }
             if self.plugin_dock_wheel(delta) {

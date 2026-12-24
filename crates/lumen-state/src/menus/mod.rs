@@ -193,6 +193,9 @@ pub enum MenuAction {
     OpenAgentCatalog,
     ToggleSidebar,
     ToggleInspector,
+    /// A tab of the inspector's activity bar that did not fit in it.
+    ShowInspectorTab(crate::InspectorTab),
+    ShowInspectorChecks,
     OpenSettings,
     OpenSetupGuide,
     OpenShortcutsSheet,
@@ -395,6 +398,8 @@ impl State {
             MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
+            MenuAction::ShowInspectorTab(tab) => self.set_inspector_tab(tab),
+            MenuAction::ShowInspectorChecks => self.show_checks_tab(),
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
             MenuAction::MoveDashboardCard { path, lane } => {
