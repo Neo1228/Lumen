@@ -185,6 +185,14 @@ Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
 
 ## Continuous integration
 
-Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when both `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). `windows (1/2)` and `windows (2/2)` run the whole suite in two slices and fail on any test failure (profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` and `-2`; the `fit_*` sweeps, which only report outside macOS, are skipped). Slice 1 also runs clippy and slice 2 a launch smoke. They are not required checks. Documentation-only changes skip the Rust jobs.
+Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when the three `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy and a launch smoke) and the six `windows-shard` test slices pass (profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` to `-6`; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check.
 
-macOS tests and release budgets run on pushes to `main` (`.github/workflows/extended.yml`). Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+
+### Keeping CI fast
+
+- **Documentation-only changes** skip the Rust jobs (`scripts/ci/changed-paths.sh`). Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
+- **Slices** use nextest `slice:` partitioning, which deals the tests round-robin over all binaries. Each slice compiles for itself. A build job that hands a nextest archive to the slices saves runner minutes but not wall time, because the compile then runs before the tests instead of beside them.
+- **Add a slice** when the test step of a slice takes more than about twice its compile step. Change the matrix list and the `slice:n/N` argument together; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.
+- **Every test binary is compiled and run for every code change.** Selecting only the affected crates (`rdeps()`) is not used: most of the test time is in the app crate, which depends on all others, and a skipped test would first run after the merge.
+- **Caches** are written by `main` only; pull requests restore them. `.github/workflows/cache-cleanup.yml` deletes entries of closed pull requests, removed branches and older lock files (`scripts/ci/cache_sweep.sh`; `DRY_RUN=1` lists them), so the live entries stay under the 10 GB repository limit.

@@ -75,6 +75,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-preflight
+          # A cache saved on a tag is never restored: tags cannot read each other's caches.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
@@ -124,6 +126,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Add macOS targets
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -333,6 +336,8 @@ jobs:
           test -f "$CHECK/version.txt"
           "$CHECK/lumen.exe" --version
           if [ -n "${WINDOWS_CERTIFICATE_PFX:-}" ]; then
+            # The single quotes keep PowerShell's variables from bash.
+            # shellcheck disable=SC2016
             SIGNED_EXE="$CHECK_WIN\\lumen.exe" powershell -NoProfile -Command '$sig = Get-AuthenticodeSignature $env:SIGNED_EXE; if ($sig.Status -ne "Valid") { throw "invalid Authenticode signature: $($sig.Status)" }'
           fi
           rm -rf "$CHECK"
