@@ -423,7 +423,6 @@ impl TurnMachine {
     }
 }
 
-
 #[cfg(test)]
 impl TurnMachine {
     /// The running turn's cancel flag.
