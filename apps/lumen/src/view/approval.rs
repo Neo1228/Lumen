@@ -180,7 +180,7 @@ pub(super) fn approval_detail_lines(
 const PREVIEW_MAX_LINES: usize = 14;
 /// Preview files shown in one approval card.
 const PREVIEW_MAX_FILES: usize = 4;
-const PREVIEW_FILE_H: f32 = 24.0;
+const PREVIEW_FILE_H: f32 = 28.0;
 const PREVIEW_NOTE_H: f32 = 18.0;
 
 enum PreviewItem<'a> {
@@ -790,6 +790,12 @@ fn approval_card_preview(
         .gap(0.0)
         .clip();
     let editable = !preview.truncated;
+    // One width per button column, so the file and hunk rows line up on both edges.
+    let column_w = |file_key: &str, hunk_key: &str| {
+        crate::view::widgets::column_width(&[&tr(file_key), &tr(hunk_key)], mini_label_width)
+    };
+    let deny_w = column_w("chat.approval.deny_file", "chat.approval.skip");
+    let allow_w = column_w("chat.approval.allow_file", "shell_ux.approval.allow_hunk");
     for entry in items {
         match entry {
             PreviewItem::File { index, file } => {
@@ -812,8 +818,7 @@ fn approval_card_preview(
                 let compact_file = inner_w < 360.0;
                 let has_file_buttons = editable && !hunk_ids.is_empty();
                 let buttons_sum = if has_file_buttons {
-                    mini_label_width(&tr("chat.approval.deny_file"))
-                        + mini_label_width(&tr("chat.approval.allow_file"))
+                    deny_w + allow_w
                 } else {
                     0.0
                 };
@@ -821,7 +826,11 @@ fn approval_card_preview(
                     + if compact_file { 0.0 } else { 2.0 }
                     + if has_file_buttons { 2.0 } else { 0.0 };
                 let gaps_w = (child_count - 1.0).max(0.0) * 6.0;
-                let fixed_w = if compact_file { 0.0 } else { 48.0 + 64.0 } + buttons_sum;
+                let fixed_w = if compact_file {
+                    0.0
+                } else {
+                    48.0 + diff_preview::PREVIEW_COUNTS_W
+                } + buttons_sum;
                 let path_w = (inner_w - 10.0 - gaps_w - fixed_w).max(0.0);
                 let mut file_row = row()
                     .key(format!("approval.path.{id}.{index}"))
@@ -845,10 +854,10 @@ fn approval_card_preview(
                             El::text(crate::state::i18n::tr_source(kind_label), FS_MICRO, muted())
                                 .size(Size::Fixed(48.0), Size::Fixed(16.0)),
                         )
-                        .child(
-                            El::text(counts, FS_MICRO, muted())
-                                .size(Size::Fixed(64.0), Size::Fixed(16.0)),
-                        );
+                        .child(El::text(counts, FS_MICRO, muted()).size(
+                            Size::Fixed(diff_preview::PREVIEW_COUNTS_W),
+                            Size::Fixed(16.0),
+                        ));
                 }
                 if editable && !hunk_ids.is_empty() {
                     let deny_key = format!("approval.file.{id}.{index}.deny");
@@ -860,8 +869,12 @@ fn approval_card_preview(
                         &tr("chat.approval.deny_file"),
                         all_denied,
                         true,
-                        mini_label_width(&tr("chat.approval.deny_file")),
+                        deny_w,
                         is_hovered(state, &deny_key),
+                    )
+                    .size(
+                        Size::Fixed(deny_w),
+                        Size::Fixed(diff_preview::PREVIEW_BUTTON_H),
                     )
                     .on_press(move |s: &mut State| s.set_approval_file(id, &deny_ids, false));
                     let allow_btn = diff_preview::mini_button(
@@ -869,8 +882,12 @@ fn approval_card_preview(
                         &tr("chat.approval.allow_file"),
                         !any_denied,
                         false,
-                        mini_label_width(&tr("chat.approval.allow_file")),
+                        allow_w,
                         is_hovered(state, &allow_key),
+                    )
+                    .size(
+                        Size::Fixed(allow_w),
+                        Size::Fixed(diff_preview::PREVIEW_BUTTON_H),
                     )
                     .on_press(move |s: &mut State| s.set_approval_file(id, &allow_ids, true));
                     file_row = file_row.child(deny_btn).child(allow_btn);
@@ -894,17 +911,19 @@ fn approval_card_preview(
                     let allow_key = format!("approval.hunk.{id}.{}.allow", hunk.id);
                     let skip_label = tr("chat.approval.skip");
                     let allow_label = tr("shell_ux.approval.allow_hunk");
-                    let skip_w = mini_label_width(&skip_label);
-                    let allow_w = mini_label_width(&allow_label);
-                    let action_w = skip_w + allow_w + 4.0;
+                    let action_w = deny_w + allow_w + 6.0;
                     let hunk_id = hunk.id.clone();
                     let skip = diff_preview::mini_button(
                         skip_key.clone(),
                         &skip_label,
                         denied,
                         true,
-                        skip_w,
+                        deny_w,
                         is_hovered(state, &skip_key),
+                    )
+                    .size(
+                        Size::Fixed(deny_w),
+                        Size::Fixed(diff_preview::PREVIEW_BUTTON_H),
                     )
                     .on_press(move |s: &mut State| {
                         s.set_approval_hunk_denied(id, &hunk_id, true);
@@ -918,6 +937,10 @@ fn approval_card_preview(
                         allow_w,
                         is_hovered(state, &allow_key),
                     )
+                    .size(
+                        Size::Fixed(allow_w),
+                        Size::Fixed(diff_preview::PREVIEW_BUTTON_H),
+                    )
                     .on_press(move |s: &mut State| {
                         s.set_approval_hunk_denied(id, &allow_id, false);
                     });
@@ -926,7 +949,7 @@ fn approval_card_preview(
                             Size::Fixed(action_w),
                             Size::Fixed(diff_preview::PREVIEW_HUNK_H),
                         )
-                        .gap(4.0)
+                        .gap(6.0)
                         .align(Align::Center)
                         .child(skip)
                         .child(allow);

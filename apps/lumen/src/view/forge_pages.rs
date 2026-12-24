@@ -1561,8 +1561,7 @@ fn avatar_row_with_state(key: &str, name: &str, word: &str, tone: Color, width: 
         )
         .child(spacer())
         .child(
-            El::text(fit_text(word, FS_SMALL, word_w, false), FS_SMALL, tone)
-                .size(Size::Fixed(word_w), Size::Fixed(16.0)),
+            El::text(word.to_owned(), FS_SMALL, tone).size(Size::Fixed(word_w), Size::Fixed(16.0)),
         )
 }
 

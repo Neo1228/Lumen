@@ -1245,8 +1245,16 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
         );
     let mut used_h = 2.0 + 2.0 * PANEL_PAD + header_h;
     if let Some(warning) = &confirm.warning {
-        content = content.child(confirm_warning_row(warning, inner_w));
-        used_h += 12.0 + 20.0;
+        // A plugin's warning is a sentence about what it may do, so it is read whole; the other
+        // dialogs name a folder, which fits one row.
+        if matches!(confirm.kind, ConfirmKind::PluginConsent { .. }) {
+            let (el, h) = wrapped_lines(warning, FS_BODY, yellow(), inner_w, desc_line_h);
+            content = content.child(el);
+            used_h += 12.0 + h;
+        } else {
+            content = content.child(confirm_warning_row(warning, inner_w));
+            used_h += 12.0 + 20.0;
+        }
     }
     if let Some(input) = &confirm.input {
         let focused = focus == ConfirmFocus::Input;
