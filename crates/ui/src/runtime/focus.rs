@@ -496,7 +496,8 @@ fn visible_ring(theme: &Theme) -> Color {
 /// 2px muted outline.
 pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
     let role = role.unwrap_or_default().trim().to_ascii_lowercase();
-    if role == "tab" || role == "tab-role" {
+    // A text field already draws its own focused border; a thin ring completes it.
+    if role == "tab" || role == "tab-role" || role == "textbox" {
         (RING_TAB_PX, visible_ring(theme))
     } else if role == "separator" || role.contains("splitter") {
         (RING_SEPARATOR_PX, theme.muted)
@@ -515,6 +516,7 @@ mod tests {
         let (width, color) = focus_ring_style(Some("tab"), &dark);
         assert_eq!(width, 1.0);
         assert!(contrast(color, dark.bg) >= RING_MIN_CONTRAST);
+        assert_eq!(focus_ring_style(Some("textbox"), &dark), (1.0, color));
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
             (2.0, dark.muted)

@@ -253,7 +253,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::State => api::state(inner, req),
         Route::Transcript => api::transcript(inner, req),
         Route::Events => api::events(inner, req),
-        Route::Devices => api::devices(inner),
+        Route::Devices => api::devices(inner, device.as_deref().unwrap_or_default()),
         Route::Reply => api::reply(inner, req),
         Route::Task => api::task(inner, req),
         Route::Changes => api::changes(inner, req),

@@ -29,6 +29,9 @@ fn keep_reasons(entry: &WorktreeEntry, evidence: &Evidence) -> Vec<&'static str>
     if evidence.dirty > 0 {
         keep.push("uncommitted changes");
     }
+    if evidence.ignored_unknown || !evidence.ignored.is_empty() {
+        keep.push("ignored files");
+    }
     if evidence.ahead.is_some_and(|ahead| ahead > 0) {
         keep.push("unpushed commits");
     }

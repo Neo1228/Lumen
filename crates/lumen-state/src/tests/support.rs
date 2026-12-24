@@ -124,6 +124,7 @@ pub(super) fn running_agent(id: u32) -> AgentRun {
         cancel: Arc::new(AtomicBool::new(false)),
         started: Instant::now(),
         finished_secs: None,
+        writes_in: None,
     }
 }
 

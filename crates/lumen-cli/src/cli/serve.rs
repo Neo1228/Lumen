@@ -212,7 +212,7 @@ pub(super) fn serve(
 ) -> Result<(), CliError> {
     state.set_external_polling(true);
     state.set_approval_mode(options.approvals);
-    state.set_headless_workspace(options.workspace.clone());
+    state.serve_workspace(options.workspace.clone());
     let server = pwa::start(CompanionConfig {
         bind: options.bind.clone(),
         data_dir: data_dir.to_path_buf(),

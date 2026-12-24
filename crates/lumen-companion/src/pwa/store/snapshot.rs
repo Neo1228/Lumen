@@ -126,9 +126,46 @@ fn parse_stored(path: &Path) -> Option<Sessions> {
     })
 }
 
+#[cfg(test)]
+mod preview_tests {
+    #[test]
+    fn links_read_as_their_label() {
+        assert_eq!(
+            super::preview_of("See [the docs](https://x.invalid/a) and ![a plot](p.png)."),
+            "See the docs and a plot."
+        );
+        assert_eq!(
+            super::preview_of("See [the docs](https://x.inv"),
+            "See the docs"
+        );
+        assert_eq!(super::preview_of("a](b) [c]"), "a](b) [c]");
+    }
+}
+
+/// `[label](target)` and `![alt](target)` read as their label. A link the text breaks off inside
+/// its target keeps the label too.
+fn link_labels(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, link)) = rest.split_once("](") {
+        let Some((head, label)) = before.rsplit_once('[') else {
+            out.push_str(before);
+            out.push_str("](");
+            rest = link;
+            continue;
+        };
+        out.push_str(head.strip_suffix('!').unwrap_or(head));
+        out.push_str(label);
+        rest = link.split_once(')').map_or("", |(_target, after)| after);
+    }
+    out.push_str(rest);
+    out
+}
+
 /// One line of plain text: Markdown marks dropped, white space collapsed.
 fn preview_of(text: &str) -> String {
     let mut out = String::new();
+    let text = link_labels(text);
     let words = text
         .split_whitespace()
         .filter(|word| !word.chars().all(|c| "#>*-`|".contains(c)));

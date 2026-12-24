@@ -840,6 +840,10 @@ impl Orchestrator {
                 continue;
             }
             let branch = (!task.branch.is_empty()).then_some(task.branch.as_str());
+            // A worktree holding ignored files of its own waits for a person to remove it.
+            if !worktree_scan::ignored_losses(path).is_ok_and(|lost| lost.is_empty()) {
+                continue;
+            }
             let _ = worktree_scan::remove_with_branch(Path::new(repo), path, branch, false, false);
         }
     }

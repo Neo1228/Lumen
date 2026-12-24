@@ -47,7 +47,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
     let agent_gate = Arc::clone(&gate);
     let agent = std::thread::spawn(move || {
         agent_gate.request(
-            7,
+            Owner::Agent(7),
             ApprovalRequest {
                 tool: "run_command".into(),
                 detail: "cargo test".into(),
@@ -122,6 +122,7 @@ fn agent_completion_routes_to_originating_session() {
         cancel: Arc::new(AtomicBool::new(false)),
         started: Instant::now(),
         finished_secs: None,
+        writes_in: None,
     });
     state.agent_sessions.insert(id, origin.clone());
     let _ = tx.send(ChatEvent::Done {

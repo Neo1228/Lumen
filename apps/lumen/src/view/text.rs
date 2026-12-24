@@ -129,6 +129,11 @@ pub(super) fn fit_text_exact(text: &str, size: f32, max_width: f32, bold: bool) 
 }
 
 pub(super) fn humanize_tool(name: &str) -> String {
+    let id = format!("tool.name.{name}");
+    let known = crate::view::i18n::tr(&id);
+    if known != id {
+        return known.to_string();
+    }
     let mut out = String::new();
     for (index, part) in name
         .split(['_', '-'])

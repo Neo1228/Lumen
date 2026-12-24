@@ -163,6 +163,8 @@ impl State {
         self.browser_ui.preedit.clear();
         self.browser_ui.notice = None;
         self.browser_ui.downloads.clear();
+        // Every desktop the app ships on has a file dialog; the scene shows that upload card.
+        self.browser_ui.file_chooser = true;
         self.browser_ui.prompt = Some(PagePrompt {
             id: 1,
             kind,

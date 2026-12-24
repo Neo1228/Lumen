@@ -227,15 +227,18 @@ impl State {
                 "sleep(delay(attempt));\n",
             ),
         ] {
-            self.checkpoints.record_change(lumen_provider::FileChange {
-                path: path.into(),
-                before: before.map(|text: &str| text.as_bytes().to_vec()),
-                after: Some(after.as_bytes().to_vec()),
-                added: 1,
-                removed: u32::from(before.is_some()),
-            });
+            self.checkpoints.record_change(
+                &session,
+                lumen_provider::FileChange {
+                    path: path.into(),
+                    before: before.map(|text: &str| text.as_bytes().to_vec()),
+                    after: Some(after.as_bytes().to_vec()),
+                    added: 1,
+                    removed: u32::from(before.is_some()),
+                },
+            );
         }
-        self.checkpoints.commit_turn();
+        self.checkpoints.commit_turn(&session);
         self.scm_set_scope(super::ChangeScope::LastTurn);
         self.scm_toggle_viewed(ScmArea::Branch, "crates/provider/src/backoff.rs");
     }

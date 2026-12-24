@@ -435,6 +435,7 @@ impl State {
                             }
                         }
                         s.load_pr_reactions();
+                        s.fix_failed_checks_if_asked();
                         if s.forge.pr.kind == TaskKind::PullRequest {
                             s.load_pr_threads();
                             if s.forge.pr.tab == super::PrTab::Files {

@@ -337,6 +337,27 @@ impl State {
         let Some(meta) = self.agent_history.sessions.get(index).cloned() else {
             return false;
         };
+        // Claude and Codex are launched like any agent tab: with the permission preference, a
+        // Resume after restart and a place "Send to agent" can find.
+        let agent = match meta.source {
+            Source::Claude => Some("claude"),
+            Source::Codex => Some("codex"),
+            _ => None,
+        };
+        if let Some(agent) = agent {
+            // The tab belongs to the workspace the conversation ran in.
+            if let Some(folder) = meta.cwd.as_deref().filter(|path| path.is_dir()) {
+                let folder = lumen_common::paths::canonicalize(folder)
+                    .unwrap_or_else(|_| folder.to_path_buf());
+                if folder != lumen_common::paths::canonicalize(&self.cwd).unwrap_or_default() {
+                    self.set_workspace(&folder);
+                    if lumen_common::paths::canonicalize(&self.cwd).unwrap_or_default() != folder {
+                        return false;
+                    }
+                }
+            }
+            return self.resume_agent_session(agent, &meta.id);
+        }
         let recipe = resume_recipe(&meta);
         let cwd = recipe
             .cwd

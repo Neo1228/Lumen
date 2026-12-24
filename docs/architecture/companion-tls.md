@@ -37,7 +37,7 @@ A corrupt or missing CA regenerates the CA and the leaf; the fingerprint changes
 
 ## Fingerprint pinning
 
-The pairing QR code encodes `https://<host>:<port>/pair?fp=<leaf-sha256>`. The pair page reads `fp`, fetches `/api/tls`, and compares the values before enabling the form:
+The pairing QR code encodes `https://<host>:<port>/pair?fp=<leaf-sha256>#k=<one-time secret>`. The secret pairs the phone without typing. It follows `#`, so the browser never sends it in a request URL, and the pair page removes it from the address bar and history before it loads anything else. It works once, for 10 minutes; whoever scans first is paired, so do not share a picture of the code. The pair page reads `fp`, fetches `/api/tls`, and compares the values before enabling the form:
 
 - match: shows `Certificate verified` and the SHA-256;
 - mismatch: shows an error naming both fingerprints and disables pairing;

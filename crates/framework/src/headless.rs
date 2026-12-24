@@ -46,6 +46,9 @@ pub(crate) fn run_headless<S: 'static>(
         scale: options.scale,
     };
     let runtime = prepare_headless((spec.state)(), spec, options)?;
+    if let Some(failure) = spec.scene_failure.and_then(|check| check(runtime.state())) {
+        return Err(RunError::SceneFailed(failure));
+    }
     write_headless_outputs(spec, &runtime, options, env)
 }
 

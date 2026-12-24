@@ -251,8 +251,12 @@ pub fn line_count(text: &str) -> usize {
     text.lines().count()
 }
 RS
-cp "$ROOT/crates/lumen-editor/tests/fixtures/photo.jpg" \
-  "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
+for fixture in photo.jpg photo.webp tiles.gif tiles.png; do
+  cp "$ROOT/crates/lumen-editor/tests/fixtures/$fixture" \
+    "$WS/crates/lumen-editor/tests/fixtures/$fixture"
+done
+mkdir -p "$WS/assets"
+cp "$ROOT/assets/lumen-mark.svg" "$WS/assets/lumen-mark.svg"
 
 export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
 # Bundled fonts only: text widths (and so every layout rect) must not depend on the fonts

@@ -1345,7 +1345,10 @@ pub(in crate::view) fn shortcut_row(
         (inner_w - used).max(0.0),
         false,
     );
-    if inner_w - used > 48.0 {
+    // The "Anywhere" chip already says what "Global shortcut" would.
+    let repeats_scope =
+        shortcut.scope == ShortcutScope::Global && shortcut.category == ShortcutCategory::Global;
+    if inner_w - used > 48.0 && !repeats_scope {
         chips =
             chips.child(El::text(desc, FS_TINY, dim()).size(Size::Grow(1.0), Size::Fixed(16.0)));
     }
@@ -1420,7 +1423,8 @@ pub(in crate::view) fn shortcut_row(
                     move |s: &mut State| s.start_shortcut_recording(id, count),
                 ));
             }
-        } else {
+        } else if shortcut.pending.is_none() {
+            // A pending conflict brings its own Cancel beside Swap and Reassign.
             let label = tr("common.cancel");
             let width = (text_width_px(&label, FS_SMALL, false).ceil() + 24.0).max(46.0);
             controls.push(

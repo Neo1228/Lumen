@@ -22,7 +22,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, sized_label,
+    TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
+    sized_label, text_button, text_button_metrics,
 };
 use lumen_framework::FontWeight;
 use lumen_provider::{
@@ -103,7 +104,7 @@ fn kind_of(state: &State, id: u64, tool: &str, detail: &str) -> ApprovalKind {
 
 fn first_kind(state: &State) -> Option<ApprovalKind> {
     state
-        .pending_approvals()
+        .visible_approvals()
         .first()
         .map(|item| kind_of(state, item.id, &item.tool, &item.detail))
 }
@@ -113,7 +114,61 @@ pub(super) fn approval_is_full(state: &State) -> bool {
 }
 
 pub(super) fn approval_card_height(state: &State, chat_w: f32) -> f32 {
-    approval_metrics(state, chat_w).outer_h
+    approval_metrics(state, chat_w).outer_h + foreign_height(state)
+}
+
+/// Rows that name other chats waiting for an answer, and the most of them shown.
+const FOREIGN_ROW_H: f32 = 40.0;
+const FOREIGN_ROWS_MAX: usize = 3;
+
+fn foreign_height(state: &State) -> f32 {
+    state.foreign_approval_chats().len().min(FOREIGN_ROWS_MAX) as f32 * FOREIGN_ROW_H
+}
+
+/// Another chat's request: named, with a way there. It takes no answer and no key from here.
+fn foreign_row(state: &State, chat_w: f32, session: String, title: &str) -> El {
+    let key = format!("approval.foreign.{session}");
+    let open = tr("chat.approval.open_chat");
+    let (button_w, _) = text_button_metrics(&open, FS_SMALL, 0.0);
+    let text_w = (chat_w - button_w - 40.0).max(40.0);
+    let text = fit_text(
+        &tr_args("chat.approval.other_chat", &[("title", Arg::Str(title))]),
+        FS_SMALL,
+        text_w,
+        false,
+    );
+    let card = row()
+        .size(Size::Fixed(chat_w), Size::Fixed(FOREIGN_ROW_H - 6.0))
+        .fill(t().card)
+        .border(t().border, 1.0)
+        .radius(RADIUS_LG)
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(shield_icon(muted(), 14.0))
+        .child(sized_label(
+            &text,
+            FS_SMALL,
+            fg_body(),
+            text_w,
+            FontWeight::Regular,
+            false,
+        ))
+        .child(text_button(
+            state,
+            &key,
+            &open,
+            TextButtonTone::Outline,
+            FS_SMALL,
+            24.0,
+            0.0,
+            move |s: &mut State| s.open_waiting_chat(&session),
+        ));
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(FOREIGN_ROW_H))
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .child(card)
 }
 
 /// `NativeChatApprovalCard` cancel button: a `size-6` ghost icon button at the end of the header
@@ -345,7 +400,7 @@ pub(super) struct ApprovalMetrics {
 }
 
 pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
-    let pending = state.pending_approvals();
+    let pending = state.visible_approvals();
     let Some(item) = pending.first() else {
         return ApprovalMetrics {
             card_h: 0.0,
@@ -604,7 +659,23 @@ pub(super) fn footer_spec(
 }
 
 pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
-    let pending = state.pending_approvals();
+    let foreign = state.foreign_approval_chats();
+    if foreign.is_empty() {
+        return own_approval_row(state, chat_w, height);
+    }
+    let own_h = (height - foreign_height(state)).max(0.0);
+    let mut stack = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
+    if !state.visible_approvals().is_empty() {
+        stack = stack.child(own_approval_row(state, chat_w, own_h));
+    }
+    for (session, title) in foreign.into_iter().take(FOREIGN_ROWS_MAX) {
+        stack = stack.child(foreign_row(state, chat_w, session, &title));
+    }
+    stack
+}
+
+fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
+    let pending = state.visible_approvals();
     let Some(item) = pending.first() else {
         return row().size(Size::Grow(1.0), Size::Fixed(height));
     };

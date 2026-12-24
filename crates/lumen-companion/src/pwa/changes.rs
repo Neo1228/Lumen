@@ -46,6 +46,31 @@ pub(crate) struct FileDiff {
     pub diff: String,
     pub binary: bool,
     pub truncated: bool,
+    /// A credential file: its content never leaves the computer.
+    pub blocked: bool,
+}
+
+impl FileDiff {
+    fn blocked() -> Self {
+        Self {
+            diff: String::new(),
+            binary: false,
+            truncated: false,
+            blocked: true,
+        }
+    }
+
+    /// Mask credential-shaped values. A private key is withheld whole: in a diff its lines carry
+    /// `+`/`-` prefixes, and a hunk may show only part of it.
+    fn redacted(self) -> Self {
+        if self.diff.contains("PRIVATE KEY-----") {
+            return Self::blocked();
+        }
+        Self {
+            diff: lumen_share::redact_text(&self.diff, None).0,
+            ..self
+        }
+    }
 }
 
 /// Run `git -C dir args`; the exit status and stdout, `Err` when git could not run or hung.
@@ -194,6 +219,11 @@ pub(crate) fn file_diff(changes: &Changes, path: &str) -> Result<Option<FileDiff
     let Some(file) = changes.files.iter().find(|file| file.path == path) else {
         return Ok(None);
     };
+    // The viewer and the agent tools refuse these files; so does the phone.
+    let secret = |name: &str| lumen_common::secret_paths::is_secret_path(Path::new(name));
+    if secret(&file.path) || file.old_path.as_deref().is_some_and(secret) {
+        return Ok(Some(FileDiff::blocked()));
+    }
     if file.status != "untracked" {
         let mut args = vec![
             "--literal-pathspecs",
@@ -213,15 +243,21 @@ pub(crate) fn file_diff(changes: &Changes, path: &str) -> Result<Option<FileDiff
         if ok {
             let diff = text(&stdout);
             let binary = diff.lines().any(|line| line.starts_with("Binary files "));
-            return Ok(Some(FileDiff {
-                diff,
-                binary,
-                truncated,
-            }));
+            return Ok(Some(
+                FileDiff {
+                    diff,
+                    binary,
+                    truncated,
+                    blocked: false,
+                }
+                .redacted(),
+            ));
         }
         // No commit yet: nothing to compare with, so show the file as it is.
     }
-    Ok(Some(new_file_diff(&changes.top.join(&file.path))))
+    Ok(Some(
+        new_file_diff(&changes.top.join(&file.path)).redacted(),
+    ))
 }
 
 /// An untracked file as one added hunk. A symbolic link shows its target, never the content
@@ -231,6 +267,7 @@ fn new_file_diff(path: &Path) -> FileDiff {
         diff: String::new(),
         binary,
         truncated: false,
+        blocked: false,
     };
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return empty(false);
@@ -243,6 +280,7 @@ fn new_file_diff(path: &Path) -> FileDiff {
             diff: format!("@@ -0,0 +1 @@\n+{target}\n"),
             binary: false,
             truncated: false,
+            blocked: false,
         };
     }
     if !meta.is_file() {
@@ -266,12 +304,39 @@ fn new_file_diff(path: &Path) -> FileDiff {
         diff,
         binary: false,
         truncated,
+        blocked: false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_files_and_values_never_leave_in_a_diff() -> Result<(), String> {
+        let dir = crate::test_dir::TestDir::new("changes-secret")?;
+        let key = format!("sk-{}", "b2".repeat(16));
+        std::fs::write(dir.join(".env"), format!("API_KEY={key}\n")).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("main.rs"), format!("let k = \"{key}\";\n"))
+            .map_err(|e| e.to_string())?;
+        let file = |path: &str| ChangedFile {
+            path: path.to_owned(),
+            old_path: None,
+            status: "untracked",
+            added: None,
+            removed: None,
+        };
+        let changes = Changes {
+            top: dir.to_path_buf(),
+            files: vec![file(".env"), file("main.rs")],
+            truncated: false,
+        };
+        let env = file_diff(&changes, ".env")?.ok_or("no .env diff")?;
+        assert!(env.blocked && env.diff.is_empty(), "{env:?}");
+        let code = file_diff(&changes, "main.rs")?.ok_or("no code diff")?;
+        assert!(!code.blocked && !code.diff.contains(&key), "{code:?}");
+        Ok(())
+    }
 
     #[test]
     fn status_entries_are_classified_and_renames_keep_the_old_path() {

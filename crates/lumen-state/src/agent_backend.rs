@@ -500,7 +500,8 @@ impl State {
     /// Route composer text into the pending request: the typed answer of a question card, or the
     /// feedback of a plan review ("keep planning"). True when the text was consumed.
     pub(crate) fn answer_pending_with_draft(&mut self, text: &str) -> bool {
-        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+        // Words typed in one chat are never another chat's answer: they are its next prompt.
+        let Some(item) = self.visible_approvals().into_iter().next() else {
             return false;
         };
         let text = text.trim();
@@ -561,7 +562,7 @@ impl State {
         if !self.draft.is_empty() || !self.preedit.is_empty() {
             return false;
         }
-        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+        let Some(item) = self.visible_approvals().into_iter().next() else {
             return false;
         };
         match self.approval.gate.extra(item.id).kind {

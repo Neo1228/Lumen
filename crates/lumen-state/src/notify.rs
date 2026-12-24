@@ -9,7 +9,7 @@ mod os;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_core::timeutil::now_secs;
@@ -288,6 +288,8 @@ pub(crate) struct LastDelivery {
     kind: &'static str,
     delivered: bool,
     blocked: Option<DeliveryBlock>,
+    /// Set by the banner worker when no helper took the banner.
+    failed: Arc<AtomicBool>,
 }
 
 /// Per-state notification data that is not persisted in the store or preferences.
@@ -559,6 +561,7 @@ impl State {
             kind,
             delivered: decision.desktop,
             blocked: decision.blocked,
+            failed: Arc::default(),
         });
     }
 
@@ -574,6 +577,12 @@ impl State {
         }
         let running = Arc::clone(&self.approval.hooks_running);
         running.fetch_add(1, Ordering::SeqCst);
+        let failed = self
+            .notify
+            .last_delivery
+            .as_ref()
+            .map(|last| Arc::clone(&last.failed))
+            .unwrap_or_default();
         // The banner is silent; the sound is played here so the volume and a custom file apply.
         let sound_file = sound.and_then(|sound| {
             crate::os::notification_sound_path(
@@ -594,11 +603,13 @@ impl State {
         };
         std::thread::spawn(crate::i18n::inherit(move || {
             #[cfg(target_os = "macos")]
-            if !notifier::deliver(&click.0, &click.1, &title, &body) {
-                let _ = deliver_desktop(&title, &body, None);
-            }
+            let handed = notifier::deliver(&click.0, &click.1, &title, &body)
+                || deliver_desktop(&title, &body, None);
             #[cfg(not(target_os = "macos"))]
-            let _ = deliver_desktop(&title, &body, None);
+            let handed = deliver_desktop(&title, &body, None);
+            if !handed {
+                failed.store(true, Ordering::SeqCst);
+            }
             if let Some(path) = sound_file {
                 crate::os::play_sound_blocking(&path, volume);
             }
@@ -674,7 +685,9 @@ impl State {
             .notify
             .toasts
             .first()
-            .map(|toast| toast.session_id.clone());
+            .map(|toast| toast.session_id.clone())
+            // Only a chat can be opened on the phone.
+            .filter(|target| !crate::pr_notice::is_pr_target(target));
         self.push_to_phones(kind, decision, title, body, session.as_deref());
         if decision.desktop {
             self.send_banner(kind, decision, title, body);
@@ -1119,24 +1132,10 @@ impl State {
     }
 
     fn record_approval_needed(&mut self, pending: &PendingApproval) {
-        let active = self
-            .turn_session_index()
-            .and_then(|index| self.sessions.get(index))
-            .map(|session| session.id.clone())
-            .unwrap_or_default();
-        let session_id = if pending.owner == MAIN_TURN_OWNER {
-            active
-        } else {
-            self.agent_sessions
-                .get(&pending.owner)
-                .cloned()
-                .unwrap_or(active)
-        };
-        let cwd = self
-            .agent_workspaces
-            .get(&pending.owner)
-            .cloned()
-            .unwrap_or_else(|| self.turn_folder());
+        let session_id = self
+            .approval_session(pending)
+            .unwrap_or_else(|| self.active_session_id());
+        let cwd = self.approval_cwd(pending);
         let title = crate::i18n::tr_args(
             "state.msg.approval_needed_tool",
             &[(
@@ -1198,12 +1197,14 @@ impl State {
 
     /// [`State::record_job_done`] for work that belongs to `cwd`.
     pub(crate) fn record_job_done_in(&mut self, cwd: &Path, title: &str, body: &str) {
-        let session_id = self
-            .active_session()
-            .map(|session| session.id.clone())
-            .unwrap_or_default();
-        self.push_inbox(title, body, "job", &session_id);
-        self.push_toast(ToastKind::Job, title, body, &session_id, None);
+        let session_id = self.active_session_id();
+        self.record_job_at(&session_id, cwd, title, body);
+    }
+
+    /// [`Self::record_job_done_in`] for a job with a place of its own to open (a pull request).
+    pub(crate) fn record_job_at(&mut self, target: &str, cwd: &Path, title: &str, body: &str) {
+        self.push_inbox(title, body, "job", target);
+        self.push_toast(ToastKind::Job, title, body, target, None);
         let _ = self.dispatch_desktop("job", cwd, title, body, false);
     }
 
@@ -1358,8 +1359,11 @@ impl State {
 }
 
 fn describe_last_delivery(last: &LastDelivery) -> String {
-    let outcome = if last.delivered {
-        "sent".to_owned()
+    // No system tells Lumen whether a banner appeared, so this never says "sent".
+    let outcome = if last.delivered && last.failed.load(Ordering::SeqCst) {
+        crate::i18n::tr("settings_a.notify.last_failed")
+    } else if last.delivered {
+        crate::i18n::tr("settings_a.notify.last_handed")
     } else if let Some(block) = last.blocked {
         crate::i18n::tr_with(
             "korean.msg.suppressed",
@@ -1394,5 +1398,21 @@ mod tests {
         assert_eq!(parse_minutes_of_day("7"), Some(420));
         assert_eq!(parse_minutes_of_day("24:00"), None);
         assert_eq!(parse_minutes_of_day("12:60"), None);
+    }
+
+    #[test]
+    fn a_banner_handed_to_the_system_is_never_reported_as_sent() {
+        let dir = lumen_core::testutil::TestDir::new("notify-unconfirmed");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.notifications = true;
+        state.send_test_notification();
+        let status = state.notification_status();
+        if status.desktop_supported {
+            assert_eq!(
+                status.last_delivery.as_deref(),
+                Some("test · handed to the system, not confirmed")
+            );
+        }
+        assert!(!status.last_delivery.unwrap_or_default().contains("sent"));
     }
 }

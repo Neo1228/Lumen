@@ -112,7 +112,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     let chat_up = crate::view::shell::panes::chat_on_screen(state);
     let asked_inline: Vec<u64> = if chat_up {
         state
-            .pending_approvals()
+            .visible_approvals()
             .into_iter()
             .map(|item| item.id)
             .collect()
@@ -312,6 +312,17 @@ fn toast_card(
             move |s: &mut State| {
                 s.dismiss_toast(toast_id);
                 s.show_settings_pane(pane);
+            },
+        ));
+    }
+    if state.toast_offers_fix(toast_id) {
+        actions = actions.child(action_button(
+            state,
+            &format!("toast.fix.{toast_id}"),
+            &tr("review_loop.check.fix"),
+            true,
+            move |s: &mut State| {
+                s.fix_toast_checks(toast_id);
             },
         ));
     }

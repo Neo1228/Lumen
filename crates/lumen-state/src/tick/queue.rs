@@ -16,7 +16,7 @@ impl State {
             changed = true;
             self.apply_cli_request(request);
         }
-        if !self.busy() && self.drain_pending_prompt() {
+        if self.drain_pending_prompt() {
             changed = true;
         }
         changed
@@ -54,12 +54,11 @@ impl State {
                 }
             }
             CliRequest::StopTurn { session } => {
-                let running = self
-                    .turn
-                    .slot()
-                    .and_then(|(index, _)| self.sessions.get(index));
-                if running.is_some_and(|running| running.id == session) {
-                    self.stop();
+                if self.session_on_screen(&session) {
+                    self.stop_turn_here();
+                } else if self.turn.busy_in(&session) {
+                    self.stop_chat_turn(&session);
+                    self.save();
                 }
             }
             CliRequest::OpenLink { url } => self.open_deep_link(&url),
@@ -103,6 +102,7 @@ impl State {
             remote: None,
             notes: Vec::new(),
             held: false,
+            terminal: None,
         });
         self.status = StatusMessage::from(label);
         if self.turn.queue.len() > MAX_PENDING_PROMPTS {

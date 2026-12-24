@@ -336,7 +336,7 @@ impl State {
 
     /// Ask the agent to write the title and description from the branch's diff.
     pub fn scm_pr_draft_with_ai(&mut self) {
-        if self.busy() {
+        if self.turn_is_here() {
             if let Some(dialog) = self.scm.depth.pr.as_mut() {
                 dialog.error = Some(tr("git.forge.pr.ai.busy"));
             }
@@ -411,12 +411,13 @@ impl State {
         }
         let index = self.active_index();
         let started = self.start_chat(index, prompt);
+        let session = self.active_session_id();
         let message = self
             .sessions
             .get(index)
             .map_or(0, |session| session.messages.len().saturating_sub(1));
         if let Some(dialog) = self.scm.depth.pr.as_mut() {
-            dialog.drafting = started.then_some(Some((index, message)));
+            dialog.drafting = started.then_some(Some((session, message)));
             if !started {
                 dialog.error = Some(tr("git.forge.pr.ai.start_failed"));
             }
@@ -425,16 +426,19 @@ impl State {
 
     /// Fill the dialog from the drafting turn once it ended. `true` when something changed.
     pub(crate) fn scm_poll_ai_pr(&mut self) -> bool {
-        let Some(Some((index, message))) = self.scm.depth.pr.as_ref().and_then(|d| d.drafting)
+        let Some(Some((session, message))) =
+            self.scm.depth.pr.as_ref().and_then(|d| d.drafting.as_ref())
         else {
             return false;
         };
-        if self.busy() {
+        let message = *message;
+        if self.turn.busy_in(session) {
             return false;
         }
         let reply = self
             .sessions
-            .get(index)
+            .iter()
+            .find(|known| known.id == *session)
             .and_then(|session| session.messages.get(message))
             .filter(|msg| !msg.error)
             .and_then(|msg| parse_ai_pr_reply(&msg.text));
@@ -800,7 +804,7 @@ mod tests {
             error: None,
             created: None,
             generated: true,
-            drafting: Some(Some((index, 0))),
+            drafting: Some(Some((state.sessions[index].id.clone(), 0))),
         });
         assert!(state.scm_poll_ai_pr());
         let dialog = state.scm.depth.pr.as_ref();

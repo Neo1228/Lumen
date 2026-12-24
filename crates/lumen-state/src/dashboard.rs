@@ -11,7 +11,7 @@ use lumen_provider::{ApprovalDecision, ApprovalKind};
 
 pub use self::agent_rows::{DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow};
 
-use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
+use crate::approvals::{MAIN_TURN_OWNER, Owner, PendingApproval};
 use crate::types::{FocusArea, PickerKind};
 use crate::workspaces::AgentMarkState;
 use crate::workspaces::cleanup::age_label;
@@ -259,12 +259,17 @@ impl State {
         approvals: &[PendingApproval],
         now: u64,
     ) -> (Option<CardApproval>, Option<u64>) {
-        let waiting = approvals.iter().filter(|pending| {
-            (pending.owner == MAIN_TURN_OWNER && self.turn_shown_on(Path::new(path), active))
-                || self
-                    .agent_workspaces
-                    .get(&pending.owner)
-                    .is_some_and(|at| at.as_path() == Path::new(path))
+        let waiting = approvals.iter().filter(|pending| match pending.owner {
+            Owner::Turn(id) => self
+                .turn
+                .turn(id)
+                .map(|(_, run)| run.cwd.as_path())
+                .filter(|at| self.lists_worktree(at))
+                .map_or(active, |at| at == Path::new(path)),
+            Owner::Agent(id) => self
+                .agent_workspaces
+                .get(&id)
+                .is_some_and(|at| at.as_path() == Path::new(path)),
         });
         let approval = waiting.clone().next().map(|pending| CardApproval {
             id: pending.id,

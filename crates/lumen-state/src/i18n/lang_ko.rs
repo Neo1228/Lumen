@@ -613,7 +613,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.composer.placeholder", "무엇이든 물어보세요. @로 파일 언급, /로 명령 실행"),
     ("chat.composer.plan", "계획"),
     ("chat.composer.queue", "메시지 대기열에 추가"),
-    ("chat.composer.queue_hint", "Enter 대기열 · ⌘Enter 즉시 전송"),
+    ("chat.composer.queue_hint", "Enter는 대기열 · ⌘Enter는 중지 후 전송"),
     ("chat.composer.remove_image", "이미지 {name} 삭제"),
     ("chat.composer.send", "보내기"),
     ("chat.composer.stop_agent", "에이전트 중지"),

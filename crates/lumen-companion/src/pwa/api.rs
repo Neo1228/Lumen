@@ -311,7 +311,7 @@ pub(crate) fn state(inner: &Inner, req: &Request) -> ApiResult {
 
 /// `GET /api/devices`: id, name and timestamps only. The token hash is a credential equivalent
 /// (it can be replayed), so it never leaves the server.
-pub(crate) fn devices(inner: &Inner) -> ApiResult {
+pub(crate) fn devices(inner: &Inner, caller: &str) -> ApiResult {
     let devices: Vec<serde_json::Value> = inner
         .devices
         .snapshot()
@@ -320,6 +320,8 @@ pub(crate) fn devices(inner: &Inner) -> ApiResult {
             serde_json::json!({
                 "id": device.id,
                 "name": device.name,
+                // Only this one can be unpaired from here; see `revoke`.
+                "current": device.id == caller,
                 "created_unix": device.created_unix,
                 "last_seen_unix": device.last_seen_unix,
             })
@@ -400,6 +402,16 @@ const MAX_TOOL_ROWS: usize = 60;
 const MAX_TOOL_DETAIL_BYTES: usize = 300;
 const MAX_TOOL_RESULT_BYTES: usize = 2000;
 
+/// Stands for the output of a call on a credential file; the phone shows it in its own language.
+const HIDDEN_RESULT: &str = "[hidden]";
+
+/// Whether a tool call's one-line description names a file the viewer and the agent tools block.
+fn names_secret_file(detail: &str) -> bool {
+    detail
+        .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
+        .any(|word| lumen_common::secret_paths::is_secret_path(std::path::Path::new(word)))
+}
+
 /// The tool calls of a reply, each bounded; they share the transcript's total byte budget.
 fn tool_rows(message: &serde_json::Value, kept_bytes: &mut usize) -> Vec<serde_json::Value> {
     let calls = message
@@ -411,21 +423,30 @@ fn tool_rows(message: &serde_json::Value, kept_bytes: &mut usize) -> Vec<serde_j
         .iter()
         .take(MAX_TOOL_ROWS)
         .map(|call| {
-            let text = |key: &str, max: usize| {
-                let full = call
-                    .get(key)
+            let raw = |key: &str| {
+                call.get(key)
                     .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
+                    .unwrap_or("")
+            };
+            // A call that names a credential file shows none of what it returned.
+            let hidden = names_secret_file(raw("detail"));
+            let text = |key: &str, max: usize| {
+                let full = match key {
+                    "result" if hidden && !raw(key).is_empty() => HIDDEN_RESULT.to_owned(),
+                    // Before truncation: a cut credential would no longer be recognised.
+                    "detail" | "result" => lumen_share::redact_text(raw(key), None).0,
+                    _ => raw(key).to_owned(),
+                };
                 let mut end = full.len().min(max);
                 while !full.is_char_boundary(end) {
                     end -= 1;
                 }
-                &full[..end]
+                full[..end].to_owned()
             };
             let detail = text("detail", MAX_TOOL_DETAIL_BYTES);
             let mut result = text("result", MAX_TOOL_RESULT_BYTES);
             if kept_bytes.saturating_add(result.len()) > MAX_TRANSCRIPT_BYTES {
-                result = "";
+                result.clear();
             }
             *kept_bytes += result.len();
             serde_json::json!({
@@ -673,6 +694,23 @@ pub(crate) fn logout(inner: &Inner, req: &Request, device_id: &str) -> ApiResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_rows_carry_no_secrets() {
+        let key = format!("sk-{}", "a1".repeat(16));
+        let message = serde_json::json!({"tools": [
+            {"name": "read_file", "detail": "read_file app/.env", "result": "PASSWORD=hunter2hunter2"},
+            {"name": "run_command", "detail": format!("run_command curl -H 'Authorization: Bearer {key}'"),
+             "result": format!("token {key}")},
+            {"name": "read_file", "detail": "read_file src/environment.rs", "result": "fn main() {}"},
+        ]});
+        let rows = serde_json::to_string(&tool_rows(&message, &mut 0)).unwrap_or_default();
+        assert!(!rows.contains("hunter2") && !rows.contains(&key), "{rows}");
+        assert!(
+            rows.contains(HIDDEN_RESULT) && rows.contains("fn main() {}"),
+            "{rows}"
+        );
+    }
 
     #[test]
     fn transcript_total_text_is_bounded_not_just_each_message() -> Result<(), String> {

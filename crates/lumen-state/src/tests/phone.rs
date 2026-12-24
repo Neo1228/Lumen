@@ -169,9 +169,11 @@ fn a_refused_phone_request_says_why_and_changes_nothing() {
         messages
     );
     let mirror = mirror(&mut state);
-    for request in ["gone", "nowhere"] {
+    // The code lets the phone say why in its own language.
+    for (request, code) in [("gone", "session_gone"), ("nowhere", "workspace")] {
         let result = result_of(&mirror, request);
         assert_eq!(result["status"], "refused", "{mirror}");
+        assert_eq!(result["code"], code, "{mirror}");
         assert!(
             result["message"]
                 .as_str()

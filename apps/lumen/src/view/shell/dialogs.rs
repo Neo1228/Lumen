@@ -865,6 +865,33 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
             16.0,
         ));
     }
+    if !view.ignored.is_empty() {
+        const SHOWN: usize = 6;
+        let mut lines = vec![tr("git.ignored.cleanup_heading")];
+        lines.extend(view.ignored.iter().take(SHOWN).cloned());
+        if view.ignored.len() > SHOWN {
+            lines.push(tr_args(
+                "git.ignored.more",
+                &[("n", Arg::Usize(view.ignored.len() - SHOWN))],
+            ));
+        }
+        let height = 18.0 * lines.len() as f32;
+        let mut list = col()
+            .key("cleanup.ignored")
+            .role("list")
+            .label(tr("git.ignored.cleanup_heading"))
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .gap(0.0);
+        for line in lines {
+            list = list.child(fixed_label(
+                &fit_text(&line, FS_SMALL, inner, false),
+                FS_SMALL,
+                yellow(),
+                18.0,
+            ));
+        }
+        blocks.push((list, height));
+    }
     if view.discarding > 0 {
         blocks.push(error_block(
             &tr_args("cleanup.discarding", &[("n", Arg::Usize(view.discarding))]),

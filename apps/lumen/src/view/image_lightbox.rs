@@ -13,13 +13,18 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, muted};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 
 /// Scrim darkness behind the picture.
-const SCRIM_A: u8 = 200;
+pub(in crate::view) const SCRIM_A: u8 = 200;
 /// Margin kept free around the picture.
 const MARGIN: f32 = 48.0;
+/// Text and icons drawn straight on the scrim. The scrim darkens the window in both themes, so
+/// these do not follow the theme's foreground.
+pub(in crate::view) const ON_SCRIM: Color = Color::rgb(255, 255, 255); // token-ignore: the scrim is dark in both themes
+/// The secondary line (dimensions, position, zoom) on the scrim.
+pub(in crate::view) const ON_SCRIM_MUTED: Color = Color::rgb(200, 200, 200); // token-ignore: the scrim is dark in both themes
 /// Caption bar height.
 const BAR_H: f32 = 36.0;
 
@@ -85,7 +90,7 @@ pub(in crate::view) fn image_lightbox_overlay(
             .justify(Justify::Center)
             .gap(10.0)
             .child(
-                El::text(message, FS_SMALL, fg_text())
+                El::text(message, FS_SMALL, ON_SCRIM)
                     .key("lightbox.error")
                     .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
             )
@@ -102,7 +107,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                             .radius(RADIUS_MD)
                             .padding(edges(8.0, 0.0, 8.0, 0.0))
                             .align(Align::Center)
-                            .border(muted(), 1.0)
+                            .border(ON_SCRIM_MUTED, 1.0)
                             .child(
                                 El::text(
                                     retry_label,
@@ -110,7 +115,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                                     if retry_hovered {
                                         t().accent_foreground
                                     } else {
-                                        fg_text()
+                                        ON_SCRIM
                                     },
                                 )
                                 .medium()
@@ -161,7 +166,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 ((avail_w - w) / 2.0 + pan_x).floor(),
                 ((avail_h - h) / 2.0 + pan_y).floor(),
             ),
-        None => El::text(tr("chat.lightbox.unreadable"), FS_SMALL, muted())
+        None => El::text(tr("chat.lightbox.unreadable"), FS_SMALL, ON_SCRIM_MUTED)
             .key("lightbox.error")
             .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
     };
@@ -210,15 +215,19 @@ pub(in crate::view) fn image_lightbox_overlay(
             El::text(
                 fit_text(&view.name, FS_SMALL, name_w, false),
                 FS_SMALL,
-                fg_text(),
+                ON_SCRIM,
             )
             .medium()
             .size(Size::Fixed(name_w), Size::Fixed(16.0)),
         )
         .child(spacer())
         .child(
-            El::text(fit_text(&meta, FS_SMALL, meta_w, false), FS_SMALL, muted())
-                .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+            El::text(
+                fit_text(&meta, FS_SMALL, meta_w, false),
+                FS_SMALL,
+                ON_SCRIM_MUTED,
+            )
+            .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
         );
     // Zoom, rotate and fit controls (`NativeChatMediaViewer` pan-zoom dock): a percent readout
     // between the out and in buttons.
@@ -232,11 +241,14 @@ pub(in crate::view) fn image_lightbox_overlay(
                 "lightbox.zoom_out",
                 &tr("chat_agents.lightbox.zoom_out"),
                 14.0,
-                fg_text(),
+                ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.0 / 1.25)),
         )
-        .child(El::text(percent, FS_SMALL, muted()).size(Size::Fixed(percent_w), Size::Fixed(16.0)))
+        .child(
+            El::text(percent, FS_SMALL, ON_SCRIM_MUTED)
+                .size(Size::Fixed(percent_w), Size::Fixed(16.0)),
+        )
         .child(
             icon_button(
                 state,
@@ -244,7 +256,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 "lightbox.zoom_in",
                 &tr("chat_agents.lightbox.zoom_in"),
                 14.0,
-                fg_text(),
+                ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.25)),
         )
@@ -255,7 +267,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 "lightbox.rotate",
                 &tr("chat_agents.lightbox.rotate"),
                 14.0,
-                fg_text(),
+                ON_SCRIM,
             )
             .on_press(|s: &mut State| s.rotate_image_lightbox(true)),
         )
@@ -266,7 +278,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 "lightbox.fit",
                 &tr("chat_agents.lightbox.fit"),
                 14.0,
-                fg_text(),
+                ON_SCRIM,
             )
             .on_press(|s: &mut State| s.fit_image_lightbox()),
         );
@@ -279,7 +291,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     "lightbox.prev",
                     &tr("chat.lightbox.prev"),
                     14.0,
-                    fg_text(),
+                    ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(-1)),
             )
@@ -290,7 +302,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     "lightbox.next",
                     &tr("chat.lightbox.next"),
                     14.0,
-                    fg_text(),
+                    ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(1)),
             );
@@ -302,7 +314,7 @@ pub(in crate::view) fn image_lightbox_overlay(
             "lightbox.close",
             &tr("chat.lightbox.close"),
             14.0,
-            fg_text(),
+            ON_SCRIM,
         )
         .on_press(|s: &mut State| s.close_image_lightbox()),
     );

@@ -189,7 +189,11 @@ const BASE_COMMANDS: &[Command] = &[
             valued("--name", None, "NAME", "Worktree name"),
             valued("--path", None, "DIR", "Worktree directory"),
             switch("--delete-branch", None, "Also delete its branch"),
-            switch("--force", Some("-f"), "Remove even with local changes"),
+            switch(
+                "--force",
+                Some("-f"),
+                "Remove even with local changes or ignored files",
+            ),
             JSON,
         ],
         summary: "Remove a linked git worktree",

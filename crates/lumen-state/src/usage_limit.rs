@@ -231,11 +231,8 @@ impl UsageLimitNotice {
 impl State {
     /// Remember that the provider refused the failing turn for a limit. Called with the raw
     /// provider error; a non-limit error leaves the banner alone.
-    pub(crate) fn note_usage_limit(&mut self, raw: &str) {
+    pub(crate) fn note_usage_limit(&mut self, session_id: &str, agent: &str, raw: &str) {
         let Some(kind) = classify_limit(raw) else {
-            return;
-        };
-        let Some(session_id) = self.active_session().map(|session| session.id.clone()) else {
             return;
         };
         let headers = self
@@ -244,8 +241,8 @@ impl State {
             .map(|(headers, received)| (headers.clone(), received));
         let now = self.display_now_secs();
         let mut notice = UsageLimitNotice::new(
-            session_id,
-            self.provider_agent_label(),
+            session_id.to_owned(),
+            agent.to_owned(),
             raw,
             kind,
             headers
@@ -255,7 +252,7 @@ impl State {
             crate::notify::local_utc_offset_minutes(),
         );
         notice.auto_continue = self.pane_prefs().continue_after_limit;
-        self.provider_headers.notice = Some(notice);
+        self.put_usage_notice(notice);
         if self.pane_prefs().auto_switch_account && self.accounts_profile_count() >= 2 {
             self.accounts_cycle_profile();
         }
@@ -267,7 +264,7 @@ impl State {
             return;
         };
         let agent = self.provider_agent_label();
-        self.provider_headers.notice = Some(UsageLimitNotice::fixed(
+        self.put_usage_notice(UsageLimitNotice::fixed(
             session_id,
             agent,
             "HTTP 429: rate limit reached",
@@ -277,15 +274,43 @@ impl State {
         ));
     }
 
+    fn put_usage_notice(&mut self, notice: UsageLimitNotice) {
+        self.drop_usage_notice(&notice.session_id);
+        self.provider_headers.notices.push(notice);
+    }
+
+    /// Forget the limit of chat `session`: it moved on.
+    pub(crate) fn drop_usage_notice(&mut self, session: &str) {
+        self.provider_headers
+            .notices
+            .retain(|notice| notice.session_id != session);
+    }
+
+    fn notice_here(&self) -> Option<&UsageLimitNotice> {
+        let id = &self.active_session()?.id;
+        self.provider_headers
+            .notices
+            .iter()
+            .find(|notice| notice.session_id == *id)
+    }
+
+    fn notice_here_mut(&mut self) -> Option<&mut UsageLimitNotice> {
+        let id = self.active_session_id();
+        self.provider_headers
+            .notices
+            .iter_mut()
+            .find(|notice| notice.session_id == id)
+    }
+
     /// The banner to draw: only while the failed turn is still the last thing in the chat that
-    /// raised it, so a new message (or another chat) hides it.
+    /// raised it, so a new message hides it and another chat never shows it.
     pub fn usage_limit(&self) -> Option<UsageLimitView> {
-        let notice = self.provider_headers.notice.as_ref()?;
+        let notice = self.notice_here()?;
         if notice.dismissed {
             return None;
         }
         let session = self.active_session()?;
-        if session.id != notice.session_id || !session.messages.last().is_some_and(|m| m.error) {
+        if !session.messages.last().is_some_and(|m| m.error) {
             return None;
         }
         Some(notice.view(i18n::current(), self.display_now_secs()))
@@ -303,7 +328,7 @@ impl State {
 
     /// Hide the banner until the next limit hit.
     pub fn dismiss_usage_limit(&mut self) {
-        if let Some(notice) = self.provider_headers.notice.as_mut() {
+        if let Some(notice) = self.notice_here_mut() {
             notice.dismissed = true;
             notice.menu_open = false;
             self.mark_dirty();
@@ -312,15 +337,12 @@ impl State {
 
     /// Whether the banner's More menu is open.
     pub fn usage_limit_menu_open(&self) -> bool {
-        self.provider_headers
-            .notice
-            .as_ref()
-            .is_some_and(|notice| notice.menu_open)
+        self.notice_here().is_some_and(|notice| notice.menu_open)
     }
 
     /// Open or close the banner's More menu.
     pub fn toggle_usage_limit_menu(&mut self) {
-        if let Some(notice) = self.provider_headers.notice.as_mut() {
+        if let Some(notice) = self.notice_here_mut() {
             notice.menu_open = !notice.menu_open;
             self.mark_dirty();
         }
@@ -328,7 +350,7 @@ impl State {
 
     /// Close the banner's More menu.
     pub fn close_usage_limit_menu(&mut self) {
-        if let Some(notice) = self.provider_headers.notice.as_mut() {
+        if let Some(notice) = self.notice_here_mut() {
             notice.menu_open = false;
             self.mark_dirty();
         }
@@ -336,7 +358,7 @@ impl State {
 
     /// Switch "continue when the limit lifts" on or off.
     pub fn toggle_usage_limit_auto_continue(&mut self) {
-        if let Some(notice) = self.provider_headers.notice.as_mut() {
+        if let Some(notice) = self.notice_here_mut() {
             notice.auto_continue = !notice.auto_continue;
             self.mark_dirty();
         }
@@ -344,36 +366,81 @@ impl State {
 
     /// Copy the provider's raw error text.
     pub fn copy_usage_limit_error(&mut self) {
-        if let Some(raw) = self.provider_headers.notice.as_ref().map(|n| n.raw.clone()) {
+        if let Some(raw) = self.notice_here().map(|n| n.raw.clone()) {
             self.copy_text(&raw, "error");
         }
     }
 
-    /// Send "continue" now (the banner's Continue, or the schedule firing).
+    /// Send "continue" now (the banner's Continue).
     pub fn continue_after_usage_limit(&mut self) -> bool {
         if self.usage_limit().is_none() {
             return false;
         }
+        let id = self.active_session_id();
         let prompt = i18n::tr("chat.usage_limit.continue_prompt");
-        if self.send_prompt_text(&prompt) {
-            self.provider_headers.notice = None;
-            true
-        } else {
-            false
+        let sent = self.send_prompt_text(&prompt);
+        if sent {
+            self.drop_usage_notice(&id);
         }
+        sent
     }
 
-    /// Fire a scheduled continue once the limit has lifted and the agent is free.
+    /// The folder a scheduled continue of chat `id` runs in.
+    fn continue_folder(&self, id: &str) -> std::path::PathBuf {
+        self.session_home(id)
+            .map_or_else(|| self.cwd.clone(), std::path::PathBuf::from)
+    }
+
+    /// Fire a scheduled continue, in the chat that hit the limit, once it has lifted and that
+    /// chat may start a turn.
     pub(crate) fn usage_limit_tick(&mut self) -> bool {
-        let due = self.provider_headers.notice.as_ref().is_some_and(|notice| {
-            notice.auto_continue
-                && !notice.dismissed
-                && notice.phase(self.display_now_secs()) == UsageLimitPhase::Ready
-        });
-        if !due || self.busy() {
+        let now = self.display_now_secs();
+        let Some(id) = self
+            .provider_headers
+            .notices
+            .iter()
+            .filter(|notice| {
+                notice.auto_continue
+                    && !notice.dismissed
+                    && notice.phase(now) == UsageLimitPhase::Ready
+            })
+            .map(|notice| notice.session_id.clone())
+            .find(|id| {
+                let folder = (!self.session_on_screen(id)).then(|| self.continue_folder(id));
+                self.turn_admission(id, folder.as_deref()).is_ok()
+            })
+        else {
             return false;
+        };
+        let index = self.session_position(&id).filter(|index| {
+            self.sessions
+                .get(*index)
+                .and_then(|session| session.messages.last())
+                .is_some_and(|message| message.error)
+        });
+        let Some(index) = index else {
+            self.drop_usage_notice(&id);
+            return false;
+        };
+        let prompt = i18n::tr("chat.usage_limit.continue_prompt");
+        let sent = if self.session_on_screen(&id) {
+            self.send_prompt_text(&prompt)
+        } else {
+            let folder = self.continue_folder(&id);
+            self.start_remote_chat(index, prompt, folder)
+        };
+        if sent {
+            self.drop_usage_notice(&id);
+        } else if let Some(notice) = self
+            .provider_headers
+            .notices
+            .iter_mut()
+            .find(|notice| notice.session_id == id)
+        {
+            // Sending failed for a reason waiting will not fix: stop retrying every tick.
+            notice.auto_continue = false;
         }
-        self.continue_after_usage_limit()
+        sent
     }
 }
 

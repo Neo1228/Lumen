@@ -153,6 +153,12 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ));
     }
+    if notify.desktop_supported {
+        rows.push(settings_info_row(
+            "settings_a.notify.permission_title",
+            tr("settings_a.notify.permission_unknown"),
+        ));
+    }
     if !notify.permission_note.is_empty() {
         rows.push(settings_info_row(
             "settings.notification_backend",

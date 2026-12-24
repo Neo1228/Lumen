@@ -8,7 +8,7 @@ use lumen_provider::{
 };
 
 use super::support::*;
-use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
+use crate::approvals::{MAIN_TURN_OWNER, Owner, PendingApproval};
 use crate::workspaces::AgentMarkState;
 use crate::*;
 
@@ -30,7 +30,7 @@ fn a_session_row_says_waiting_or_failed_and_nothing_when_idle() {
             tool: "Bash".into(),
             detail: "ls".into(),
             preview: None,
-            owner: 7,
+            owner: Owner::Agent(7),
         });
     }
     assert_eq!(state.session_state(index), Some(AgentMarkState::Waiting));

@@ -131,7 +131,7 @@ pub(in crate::view) fn button(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key) && enabled;
-    let (fill, text, border) = if primary {
+    let colors = if primary {
         let fill = if hovered {
             over(wash(t().primary, 230), t().background)
         } else {
@@ -146,6 +146,32 @@ pub(in crate::view) fn button(
         };
         (fill, fg_text(), over(t().border, fill))
     };
+    sized_button(key, label, colors, enabled, press)
+}
+
+/// A `size="sm"` button that destroys something: filled in the destructive colour.
+pub(in crate::view) fn danger_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let fill = if is_hovered(state, key) {
+        over(wash(t().destructive, 230), t().background)
+    } else {
+        t().destructive
+    };
+    let colors = (fill, t().destructive_foreground, Color::TRANSPARENT);
+    sized_button(key, label, colors, true, press)
+}
+
+fn sized_button(
+    key: &str,
+    label: &str,
+    (fill, text, border): (Color, Color, Color),
+    enabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
     let width = (text_width_px(label, FS_SMALL, true) + 26.0).ceil();
     let alpha = if enabled { 255 } else { 128 };
     let faded = |c: Color| wash(c, (u16::from(c.a) * alpha / 255) as u8);
