@@ -197,6 +197,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         | DiffSource::Commit(_)
         | DiffSource::Range { .. }
         | DiffSource::Compare(_)
+        | DiffSource::Turn(_)
         | DiffSource::All(_) => None,
     };
     let mut row2 = row()
@@ -265,7 +266,11 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
             .on_press(|s: &mut State| s.diff_toggle_wrap())
         })
         .children(
-            (!matches!(diff.source, DiffSource::Untracked | DiffSource::Compare(_))).then(|| {
+            (!matches!(
+                diff.source,
+                DiffSource::Untracked | DiffSource::Compare(_) | DiffSource::Turn(_)
+            ))
+            .then(|| {
                 let label = if diff.ignore_ws {
                     tr("editor_files.diff.show_whitespace")
                 } else {
@@ -283,17 +288,19 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
             }),
         )
         .children(
-            (!all && !matches!(diff.source, DiffSource::Compare(_))).then(|| {
-                icon_button(
-                    state,
-                    AppIcon::Files,
-                    "scm.diff.all",
-                    &tr("editor_files.diff.show_all_files"),
-                    HEADER_ICON_PX,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.diff_show_all())
-            }),
+            (!all && !matches!(diff.source, DiffSource::Compare(_) | DiffSource::Turn(_))).then(
+                || {
+                    icon_button(
+                        state,
+                        AppIcon::Files,
+                        "scm.diff.all",
+                        &tr("editor_files.diff.show_all_files"),
+                        HEADER_ICON_PX,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.diff_show_all())
+                },
+            ),
         )
         .children((!all).then(|| {
             let full_label = if diff.full_file {
@@ -421,7 +428,13 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
         DiffLoad::Ready => {}
     }
     let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
-    let scroll = diff.scroll.clamp(0.0, (diff.content_h() - height).max(0.0));
+    let max_scroll = (diff.content_h() - height).max(0.0);
+    let mut scroll = diff.scroll.clamp(0.0, max_scroll);
+    // A diff barely taller than the pane would clamp the jump to its first change into the hunk
+    // header: show the header whole. Scrolling further still reaches the end.
+    if scroll < diff.row_top(1) && (scroll..=diff.row_top(1)).contains(&diff.scroll) {
+        scroll = 0.0;
+    }
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
     let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
     let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
@@ -860,15 +873,21 @@ impl Ctx<'_> {
 
     fn selection_bar(&self, line: usize, height: f32) -> Option<El> {
         let ranged = self.diff.in_draft_range(line) || self.in_note_range(line);
-        (self.selected(line) || ranged).then(|| {
-            row()
+        let cursor = self.selected(line);
+        (cursor || ranged).then(|| {
+            let bar = row()
                 .size(Size::Fixed(2.0), Size::Fixed(height))
-                .fill(if self.selected(line) {
+                .fill(if cursor {
                     t().ring
                 } else {
                     mix_alpha(t().primary, 70.0, 255)
-                })
-                .absolute(0.0, 0.0)
+                });
+            // The cursor tints its whole row; a bar alone reads as a stray mark.
+            let mut mark = row().size(Size::Fixed(self.width), Size::Fixed(height));
+            if cursor {
+                mark = mark.fill(fg_u8(crate::view::theme::ALPHA_HOVER));
+            }
+            mark.child(bar).absolute(0.0, 0.0)
         })
     }
 
@@ -966,13 +985,13 @@ impl Ctx<'_> {
                 ),
             )
             .child(self.code(line_index, chunks, (self.width - text_x - 8.0).max(20.0)));
+        if let Some(mark) = self.selection_bar(line_index, height) {
+            el = el.child(mark);
+        }
         if line.kind != LineKind::Meta
             && let Some(add) = self.add_button(index, line_index, 1.0)
         {
             el = el.child(add);
-        }
-        if let Some(bar) = self.selection_bar(line_index, height) {
-            el = el.child(bar);
         }
         el
     }
@@ -1046,15 +1065,15 @@ impl Ctx<'_> {
                 self.width - half_w - 1.0,
                 height,
             ));
+        if let Some(mark) = line.and_then(|l| self.selection_bar(l, height)) {
+            el = el.child(mark);
+        }
         let removed_only = right.is_none();
         if let Some(l) = line.filter(|l| self.diff.lines[*l].kind != LineKind::Meta) {
             let x = if removed_only { 1.0 } else { half_w + 2.0 };
             if let Some(add) = self.add_button(index, l, x) {
                 el = el.child(add);
             }
-        }
-        if let Some(bar) = line.and_then(|l| self.selection_bar(l, height)) {
-            el = el.child(bar);
         }
         el
     }

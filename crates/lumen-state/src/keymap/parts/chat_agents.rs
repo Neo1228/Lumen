@@ -37,4 +37,15 @@ pub(super) const ACTIONS: &[PartAction] = &[
         .palette("deny_pending"),
         run: |state| state.decide_pending_approval(false),
     },
+    PartAction {
+        def: bindable(
+            "attention.next",
+            "Go to next agent that needs you",
+            Category::Global,
+            &["Mod+Alt+U"],
+            &["Mod+Alt+U"],
+        )
+        .palette("next_waiting"),
+        run: |state| state.next_waiting_agent(),
+    },
 ];

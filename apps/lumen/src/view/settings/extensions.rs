@@ -6,12 +6,12 @@ use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::action_button;
+use crate::view::settings::fields::{action_button, outline_button};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchor_first_row, anchored, settings_action_row, settings_group_marker,
-    settings_group_marker_desc, settings_info_row,
+    SettingsCols, anchor_first_row, anchored, settings_action_row, settings_bare_group_marker_desc,
+    settings_group_marker, settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
 use crate::view::theme::ALPHA_SOFT;
@@ -99,14 +99,15 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     }
     tab_group.style.width = Size::Fixed(tab_group_w);
     filter_row = filter_row.child(tab_group);
-    let plugin_search_w = (content_w - tab_group_w - 32.0 - 16.0).clamp(140.0, 900.0);
+    // The toolbar ends on the same edge as the cards below, 42px past their content.
+    let plugin_search_w = (content_w + 42.0 - tab_group_w - 36.0 - 16.0).clamp(140.0, 900.0);
     filter_row = filter_row.child(crate::view::settings::fields::search_field(
         state,
         kp,
         SettingsField::PluginSearch,
         "settings.search_plugins",
         plugin_search_w,
-        32.0,
+        36.0,
     ));
     let refresh_key = format!("{kp}settings.plugins.refresh");
     let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
@@ -118,7 +119,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                 &tr("agents.refresh"),
                 icons::svg(AppIcon::Refresh),
             )
-            .size(32.0)
+            .size(36.0)
             .icon_size(ICON_LG)
             .ink(crate::view::theme::muted())
             .fill(if refresh_hovered {
@@ -183,6 +184,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         State::set_plugin_sort,
     ));
     if plugins.is_empty() {
+        rows.push(settings_group_marker(""));
         rows.push(settings_info_row(
             if search.is_empty() {
                 "settings_a.plugins.empty_title"
@@ -201,6 +203,23 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         ));
         return rows;
     }
+    // One width per button column, from the longest label either state shows.
+    let column = |labels: &[&str]| {
+        crate::view::widgets::column_width(labels, |label| {
+            (crate::view::text::text_width_px(&tr(label), FS_LABEL, true) + 24.0)
+                .ceil()
+                .max(76.0)
+        })
+    };
+    let details_btn_w = column(&["plugins.row.hide", "plugins.row.details"]);
+    // Trust and enable share one width so the pair reads as one control group in every language.
+    let trust_w = column(&[
+        "settings.untrust",
+        "settings.trust",
+        "settings.disable",
+        "settings.enable",
+    ]);
+    let enable_w = trust_w;
     for plugin in plugins {
         let id = plugin.id.clone();
         let id_trust = plugin.id.clone();
@@ -247,11 +266,13 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         } else {
             64.0
         };
-        let details_w = if is_v2 { 64.0 + 6.0 } else { 0.0 };
+        let details_w = if is_v2 { details_btn_w + 6.0 } else { 0.0 };
+        // The list is not boxed in a card: its rows start on the headings' edge.
         let mut line = extension_row()
+            .padding(Edges::xy(0.0, 0.0))
             .child(extension_title(
                 &format!("{} {}", plugin.id, plugin.manifest.version),
-                (content_w - 222.0 - (status_w - 64.0) - details_w).max(24.0),
+                (content_w - 106.0 - trust_w - enable_w - (status_w - 64.0) - details_w).max(24.0),
             ))
             .child(
                 El::text(
@@ -269,7 +290,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             let selected = state.plugin_selected() == Some(plugin.id.as_str());
             let details_id = plugin.id.clone();
             line = line.child(
-                small_button(
+                outline_button(
                     state,
                     &tr(if selected {
                         "plugins.row.hide"
@@ -277,28 +298,28 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                         "plugins.row.details"
                     }),
                     &format!("{kp}settings.plugin.details.{details_id}"),
-                    64.0,
+                    details_btn_w,
                 )
                 .on_press(move |s: &mut State| s.toggle_plugin_selected(&details_id)),
             );
         }
         rows.push(
             line.child(
-                small_button(
+                outline_button(
                     state,
                     &tr(trust_label),
                     &format!("{kp}settings.plugin.trust.{id}"),
-                    58.0,
+                    trust_w,
                 )
                 .label(trust_a11y)
                 .on_press(move |s: &mut State| s.toggle_plugin_trusted(&id)),
             )
             .child(
-                small_button(
+                outline_button(
                     state,
                     &tr(enable_label),
                     &format!("{kp}settings.plugin.toggle.{id_trust}"),
-                    58.0,
+                    enable_w,
                 )
                 .label(enable_a11y)
                 .on_press(move |s: &mut State| s.toggle_plugin_enabled(&id_trust)),
@@ -307,9 +328,12 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         if state.plugin_selected() == Some(plugin.id.as_str())
             && let Some(detail) = state.plugin_detail(&plugin.id)
         {
+            // The open plugin's facts and controls sit in their own card under its name.
+            rows.push(settings_group_marker(&plugin.manifest.name));
             rows.extend(crate::view::settings::plugin_detail::detail_rows(
                 state, cols, &detail, kp,
             ));
+            rows.push(settings_bare_group_marker_desc("", ""));
         }
     }
     rows.extend(crate::view::settings::plugin_detail::gallery_rows(

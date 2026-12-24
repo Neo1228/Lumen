@@ -25,6 +25,7 @@ pub(in crate::view) struct ResizeHandle<'a> {
     y: f32,
     active: bool,
     visible: bool,
+    rest: Option<Color>,
     press: Option<Box<dyn Fn(&mut State) + 'static>>,
 }
 
@@ -45,8 +46,15 @@ impl<'a> ResizeHandle<'a> {
             y: 0.0,
             active: false,
             visible: true,
+            rest: None,
             press: None,
         }
+    }
+
+    /// Line colour while neither hovered nor dragged; the split divider colour otherwise.
+    pub(in crate::view) fn rest_color(mut self, color: Color) -> Self {
+        self.rest = Some(color);
+        self
     }
 
     pub(in crate::view) fn position(mut self, x: f32, y: f32) -> Self {
@@ -81,7 +89,7 @@ impl<'a> ResizeHandle<'a> {
                 if t().dark { 100.0 } else { 85.0 },
             )
         } else {
-            t().split_divider
+            self.rest.unwrap_or(t().split_divider)
         };
         let line_w = if self.active { 2.0 } else { 1.0 };
         let band_alpha: u8 = if t().dark { 36 } else { 15 };

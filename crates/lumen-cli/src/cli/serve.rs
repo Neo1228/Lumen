@@ -260,8 +260,13 @@ pub(super) fn serve(
             }
         }
         if !options.no_pairing {
-            match scannable.as_deref().and_then(qr_block) {
-                Some(block) => write!(out, "Scan to open the pair page:\n{block}")?,
+            // The QR carries the one-time secret; the printed URL never does.
+            match scannable
+                .as_deref()
+                .map(|url| server.with_pairing_secret(url))
+                .and_then(|url| qr_block(&url))
+            {
+                Some(block) => write!(out, "Scan to pair a phone:\n{block}")?,
                 None => writeln!(
                     out,
                     "No QR code: only this computer can reach that address. Use --tailscale or --bind 0.0.0.0:<port>."

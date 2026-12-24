@@ -103,7 +103,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
 pub(super) const CONNECT_EMPTY_H: f32 = 72.0;
 
 fn mode_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
-    let modes = [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full];
+    let modes = HarnessMode::ALL;
     let count = modes.len();
     let start = picker_window_start(state, count, max_rows);
     let items = modes
@@ -621,15 +621,13 @@ fn jump_option_row(
     inner_w: f32,
 ) -> El {
     let key = format!("jump.{index}");
-    let aria = if entry.detail.is_empty() {
-        entry.label.clone()
-    } else {
-        format!("{} · {}", entry.label, entry.detail)
-    };
     let row_inner = (inner_w - 2.0 - 24.0).max(120.0);
     let (chip, chip_w) = jump_chip(&entry.meta.project, row_inner * 0.28).unzip();
     let chip_w = chip_w.unwrap_or(0.0);
-    let text_budget = (row_inner - 16.0 - 12.0 - chip_w - 12.0).max(80.0);
+    // The first six rows carry the chord that opens them.
+    let chord = (index < 6).then(|| format!("\u{2318}{}", index + 1));
+    let chord_w = chord.as_ref().map_or(0.0, |_| 30.0);
+    let text_budget = (row_inner - 16.0 - 12.0 - chip_w - 12.0 - chord_w).max(80.0);
     // Name first (up to 62% of the line), then age and the second text in what is left.
     let name = fit_text(&entry.label, FS_BODY + 1.0, text_budget * 0.62, true);
     let mut used = text_width_px(&name, FS_BODY + 1.0, true) + 2.0;
@@ -677,7 +675,8 @@ fn jump_option_row(
     let mut item = row()
         .key(key)
         .role("option")
-        .label(aria)
+        .label(entry.label.clone())
+        .access(AccessInfo::default().with_description(entry.detail.clone()))
         .selected(selected)
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(jump_row_h(entry.kind())))
@@ -700,6 +699,21 @@ fn jump_option_row(
         .child(line.size(Size::Grow(1.0), Size::Fixed(20.0)));
     if let Some(chip) = chip {
         item = item.child(chip);
+    }
+    if let Some(chord) = chord {
+        item = item.child(
+            row()
+                .size(Size::Fixed(26.0), Size::Fixed(20.0))
+                .radius(RADIUS_SM)
+                .border(over(t().border, t().dialog_surface), 1.0)
+                .center()
+                .child(fixed_label(
+                    &crate::state::localize_keys(&chord, crate::state::DesktopOs::current()),
+                    FS_TINY,
+                    muted(),
+                    16.0,
+                )),
+        );
     }
     let _ = state;
     item

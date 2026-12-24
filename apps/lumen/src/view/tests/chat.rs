@@ -97,6 +97,8 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
             thought: String::new(),
             images: Vec::new(),
             thought_secs: None,
+            worked_secs: None,
+            decisions: Vec::new(),
             tools: Vec::new(),
             error: false,
             tokens: 0,
@@ -155,6 +157,43 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
 }
 
 #[test]
+fn a_finished_turn_folds_under_worked_for_and_a_running_one_shows_its_step() {
+    let dir = temp_dir("worked");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let call = |status: &str| crate::state::ToolNote {
+        id: "a".into(),
+        parent: String::new(),
+        name: "run_command".into(),
+        detail: "cargo test".into(),
+        status: status.into(),
+        result: String::new(),
+    };
+    let mut done = Msg::assistant("Done.");
+    done.tools = vec![call("done")];
+    done.worked_secs = Some(154);
+    let mut running = Msg::assistant("Running.");
+    running.tools = vec![call("running")];
+    let index = state.active_index();
+    if let Some(session) = state.raw().sessions.get_mut(index) {
+        session.messages = vec![Msg::user("go"), done, Msg::user("again"), running];
+    }
+    state.simulate_turn(Some((index, 3)));
+    let text = tree(state, 1512.0, 948.0);
+    assert!(text.contains("Worked for 2m 34s"), "{text}");
+    assert_eq!(text.matches("key=thread.worked.").count(), 1);
+    assert!(text.contains("run_command cargo test"), "{text}");
+}
+
+#[test]
+fn an_empty_project_list_says_why_and_offers_to_add_one() {
+    let dir = temp_dir("noprojects");
+    let state = State::new_with_data_dir(dir.to_path_buf());
+    let text = tree(state, 1512.0, 948.0);
+    assert!(text.contains("No projects yet"), "{text}");
+    assert!(text.contains("key=workspaces.empty.add"), "{text}");
+}
+
+#[test]
 fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
     let dir = temp_dir("retry");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
@@ -169,6 +208,8 @@ fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
                 thought: String::new(),
                 images: Vec::new(),
                 thought_secs: None,
+                worked_secs: None,
+                decisions: Vec::new(),
                 tools: Vec::new(),
                 error,
                 tokens: 0,

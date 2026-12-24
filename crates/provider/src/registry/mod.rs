@@ -20,20 +20,6 @@ use self::retry::{
     is_auth_message, parse_retry_base_ms, random_unit, sleep_with_cancel,
 };
 
-pub(crate) fn select_fallback<'a>(
-    models: &'a [ModelSpec],
-    provider: &str,
-    model: &str,
-) -> Option<&'a ModelSpec> {
-    let usable =
-        |spec: &&ModelSpec| spec.available && !(spec.provider == provider && spec.id == model);
-    models
-        .iter()
-        .filter(usable)
-        .find(|spec| spec.provider == provider)
-        .or_else(|| models.iter().find(usable))
-}
-
 struct EmitState<'a> {
     emit: &'a mut dyn FnMut(ChatEvent),
     output_emitted: bool,
@@ -430,6 +416,7 @@ impl ProviderRegistry {
                     .filter(usable)
                     .find(|spec| spec.provider == *cli)
             })
+            .or_else(|| self.models.iter().find(|spec| usable(spec) && spec.agentic))
             .or_else(|| self.models.iter().find(usable))
     }
 
@@ -496,14 +483,13 @@ impl ProviderRegistry {
         request: &ChatRequest,
         emit: &mut dyn FnMut(ChatEvent),
     ) -> Result<(), ProviderError> {
-        self.send_inner(request, emit, true)
+        self.send_inner(request, emit)
     }
 
     fn send_inner(
         &self,
         request: &ChatRequest,
         emit: &mut dyn FnMut(ChatEvent),
-        allow_fallback: bool,
     ) -> Result<(), ProviderError> {
         if is_cancelled(request) {
             emit(ChatEvent::Error(cancelled_message()));
@@ -534,7 +520,7 @@ impl ProviderRegistry {
         }
 
         let pricing = spec.model_info().pricing;
-        let (result, output_emitted, buffered_error) = {
+        let (result, buffered_error) = {
             let mut state = EmitState {
                 emit,
                 output_emitted: false,
@@ -542,7 +528,7 @@ impl ProviderRegistry {
                 pricing,
             };
             let result = self.dispatch(request, &mut state);
-            (result, state.output_emitted, state.buffered_error.take())
+            (result, state.buffered_error.take())
         };
 
         let Err(err) = result else {
@@ -554,24 +540,7 @@ impl ProviderRegistry {
             return Err(ProviderError::Cancelled);
         }
 
-        let retryable_provider = matches!(
-            request.provider.as_str(),
-            "opengateway" | "lumen-native" | "anthropic" | "gemini" | "openai"
-        );
-        if allow_fallback && retryable_provider && !output_emitted {
-            let fallback = select_fallback(&self.models, &request.provider, &request.model)
-                .map(|candidate| (candidate.provider.clone(), candidate.id.clone()));
-            if let Some((provider, model)) = fallback {
-                emit(ChatEvent::Status(format!(
-                    "Primary failed; falling back to {provider}/{model}"
-                )));
-                let mut fallback_request = request.clone();
-                fallback_request.provider = provider;
-                fallback_request.model = model;
-                return self.send_inner(&fallback_request, emit, false);
-            }
-        }
-
+        // Never answer from a model the person did not pick: show the error and let them choose.
         let message = buffered_error.unwrap_or_else(|| err.to_string());
         emit(ChatEvent::Error(message));
         Err(err)

@@ -117,6 +117,8 @@ pub(crate) struct PrCache {
     /// When each repository was last requested (successful or not), so failures wait a full TTL.
     attempted: HashMap<String, Instant>,
     job: Option<Job<PrScan>>,
+    /// Requests whose checks just finished: repository, head branch and the new badge.
+    finished: Vec<(PathBuf, String, WorkspacePr)>,
 }
 
 /// Fetch the open requests of one repository; a missing remote, unsupported forge or missing CLI
@@ -159,6 +161,19 @@ impl PrCache {
         let key = root.to_string_lossy().into_owned();
         if self.repos.get(&key) == Some(&branches) {
             return false;
+        }
+        if let Some(before) = self.repos.get(&key) {
+            for (branch, pr) in &branches {
+                let tone = pr.checks_tone();
+                if matches!(tone, Some("success" | "failure"))
+                    && before
+                        .get(branch)
+                        .is_some_and(|old| old.checks_tone() != tone)
+                {
+                    self.finished
+                        .push((root.to_path_buf(), branch.clone(), pr.clone()));
+                }
+            }
         }
         self.repos.insert(key, branches);
         true
@@ -246,8 +261,37 @@ impl State {
         if changed {
             let vanished = self.note_workspace_prs();
             self.check_vanished_prs(vanished);
+            self.announce_finished_checks();
         }
         changed
+    }
+
+    /// One toast, inbox entry and banner per request whose checks passed or failed.
+    pub(crate) fn announce_finished_checks(&mut self) {
+        for (root, branch, pr) in std::mem::take(&mut self.nav.pr.finished) {
+            let folder = self
+                .nav
+                .list
+                .repos
+                .iter()
+                .find(|repo| repo.root == root)
+                .and_then(|repo| {
+                    repo.items
+                        .iter()
+                        .find(|item| item.entry.branch.as_deref() == Some(branch.as_str()))
+                })
+                .map_or_else(|| root.clone(), |item| item.entry.path.clone());
+            let number = pr.number.to_string();
+            let title = crate::i18n::tr_args(
+                if pr.checks_tone() == Some("failure") {
+                    "state.msg.checks_failed_on_pr"
+                } else {
+                    "state.msg.checks_passed_on_pr"
+                },
+                &[("n", crate::i18n::Arg::Str(&number))],
+            );
+            self.record_job_done_in(&folder, &title, &branch);
+        }
     }
 
     pub(super) fn prs_pending(&self) -> bool {
@@ -296,6 +340,19 @@ mod tests {
             mergeable: "MERGEABLE".into(),
             checks: String::new(),
         }
+    }
+
+    #[test]
+    fn checks_finishing_are_reported_once() {
+        let mut cache = PrCache::default();
+        let root = Path::new("repo");
+        let mut request = pr(7, "topic", "OPEN");
+        request.checks = "pending".into();
+        cache.seed(root, std::slice::from_ref(&request));
+        request.checks = "failing".into();
+        cache.seed(root, std::slice::from_ref(&request));
+        cache.seed(root, std::slice::from_ref(&request));
+        assert_eq!(cache.finished.len(), 1);
     }
 
     #[test]

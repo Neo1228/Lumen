@@ -839,14 +839,15 @@ fn scene_run_lines(workspace: &str, now: u64) -> [String; 6] {
         })
         .to_string()
     };
+    use crate::scenes::{
+        RUN_AUDIT_PROMPT as AUDIT, RUN_RELEASE_PROMPT as RELEASE, RUN_TRIAGE_PROMPT as TRIAGE,
+    };
     [
         run(
             "nightly-audit",
             now - 30 * 3600,
             "ready",
-            &format!(
-                "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-            ),
+            &format!("workspace={workspace} prompt={AUDIT}"),
         ),
         run(
             "triage-issues",
@@ -858,15 +859,13 @@ fn scene_run_lines(workspace: &str, now: u64) -> [String; 6] {
             "weekly-release-notes",
             now - 3 * 86_400,
             "ready",
-            &format!("workspace={workspace} prompt=Draft release notes from merged pull requests."),
+            &format!("workspace={workspace} prompt={RELEASE}"),
         ),
         run(
             "nightly-audit",
             now - 7 * 3600,
             "ready",
-            &format!(
-                "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-            ),
+            &format!("workspace={workspace} prompt={AUDIT}"),
         ),
         run(
             "triage-issues",
@@ -878,9 +877,7 @@ fn scene_run_lines(workspace: &str, now: u64) -> [String; 6] {
             "triage-issues",
             now - 42 * 60,
             "ready",
-            &format!(
-                "workspace={workspace} prompt=Label new issues and route them to the right owner."
-            ),
+            &format!("workspace={workspace} prompt={TRIAGE}"),
         ),
     ]
 }

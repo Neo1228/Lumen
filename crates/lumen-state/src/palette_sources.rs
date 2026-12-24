@@ -136,6 +136,21 @@ impl State {
         self.set_jump_filter(next);
     }
 
+    /// Cmd+1…6 opens that row of the jump palette; the rows show the same digits.
+    pub(crate) fn jump_row_chord(&mut self, chord: lumen_input::Chord) -> bool {
+        if self.picker != crate::types::PickerKind::Jump || !chord.mods.cmd || chord.mods.alt {
+            return false;
+        }
+        let lumen_input::ChordKey::Char(key @ '1'..='6') = chord.key else {
+            return false;
+        };
+        let row = key as usize - '1' as usize;
+        if row < self.jump_results.len() {
+            self.picker_pick(row);
+        }
+        true
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one pass over every Jump source keeps the ranking in one place"
@@ -209,12 +224,32 @@ impl State {
             }
         }
         for (index, session) in self.sessions.iter().enumerate() {
-            let preview = session
-                .messages
-                .iter()
-                .rev()
-                .find(|message| !message.text.trim().is_empty())
-                .map(|message| shorten(&message.text.replace('\n', " "), 64))
+            // The line that matched the query, else what the user last asked: the agent's
+            // closing sentence reads alike from one session to the next.
+            let needle = query.trim().to_lowercase();
+            let matched = (!needle.is_empty())
+                .then(|| {
+                    session
+                        .messages
+                        .iter()
+                        .rev()
+                        .flat_map(|message| message.text.lines())
+                        .find(|line| line.to_lowercase().contains(&needle))
+                })
+                .flatten();
+            let preview = matched
+                .or_else(|| {
+                    session
+                        .messages
+                        .iter()
+                        .rev()
+                        .find(|message| {
+                            message.role == lumen_core::session::RoleKind::User
+                                && !message.text.trim().is_empty()
+                        })
+                        .map(|message| message.text.as_str())
+                })
+                .map(|text| shorten(&text.trim().replace('\n', " "), 64))
                 .or_else(|| {
                     self.cold_preview(&session.id)
                         .filter(|text| !text.is_empty())

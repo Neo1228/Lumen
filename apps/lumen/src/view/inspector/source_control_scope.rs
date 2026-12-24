@@ -60,6 +60,7 @@ pub(super) fn scope_title(state: &State) -> String {
     match state.scm_scope() {
         ChangeScope::All => tr("scm.scope.title.all"),
         ChangeScope::Uncommitted => tr("scm.scope.title.uncommitted"),
+        ChangeScope::LastTurn => tr("git.scope.last_turn"),
         ChangeScope::LastCommit => tr("scm.scope.title.last"),
         ChangeScope::Commit(id) => subject_of(state, id),
         ChangeScope::Range { from, to } => format!("{}..{}", short(from), short(to)),
@@ -170,7 +171,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
         // Right 10: the last tool's 24px target holds a 20px chip that sits 12px from the edge.
-        .padding(edges(12.0, 0.0, 10.0, 0.0))
+        .padding(edges(10.0, 0.0, 10.0, 0.0))
         .gap(0.0)
         .align(Align::Center)
         .child(trigger);
@@ -312,7 +313,7 @@ fn commit_detail(state: &State, commit: &CommitRow) -> String {
 /// Menu height for the rows it lists (used to place it).
 fn menu_height(commits: usize, note: bool) -> f32 {
     let list = commits.min(MENU_COMMITS) as f32 * ITEM_H;
-    let base = 4.0 + 3.0 * ITEM_H + 5.0 + 22.0;
+    let base = 4.0 + 4.0 * ITEM_H + 5.0 + 22.0;
     base + list.max(if note { 26.0 } else { 0.0 }) + 3.0 + OLDER_H + 18.0 + 4.0 + 2.0
 }
 
@@ -345,6 +346,10 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .first()
         .map(|commit| commit.subject.clone())
         .unwrap_or_default();
+    let turn_detail = state.last_changed_turn().map_or_else(
+        || tr("git.scope.no_turn"),
+        |turn| count_text(turn.files.len()),
+    );
     let note = match depth.history_load() {
         HistoryLoad::Failed(_) => Some(tr("git.history.failed")),
         _ if commits.is_empty() => Some(if matches!(depth.history_load(), HistoryLoad::Ready) {
@@ -377,6 +382,12 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
             tr("scm.scope.title.uncommitted"),
             uncommitted_detail,
             ChangeScope::Uncommitted,
+        ),
+        (
+            "scm.scope.turn",
+            tr("git.scope.last_turn"),
+            turn_detail,
+            ChangeScope::LastTurn,
         ),
         (
             "scm.scope.last",

@@ -188,7 +188,7 @@ fn buttons_stacked_over_rows_share_a_column_when_their_labels_differ() {
 }
 
 #[test]
-fn toast_close_button_sits_on_the_corner_by_42_percent() {
+fn toast_close_button_sits_inside_the_top_right_corner() {
     let runtime = scene("toasts");
     let text = runtime.tree_text();
     let close_line = line_with(text, "key=toast.dismiss.");
@@ -201,17 +201,14 @@ fn toast_close_button_sits_on_the_corner_by_42_percent() {
     let card = rect_of(line_with(text, &format!("key=toast.card.{id} ")));
     assert_eq!(close.2, 24.0, "close width");
     assert_eq!(close.3, 24.0, "close height");
+    // The button never leaves the card.
     assert!(
-        (close.0 - (card.0 - 24.0 * 0.42)).abs() <= 0.75,
-        "close x {} vs card x {}",
-        close.0,
-        card.0
+        ((card.0 + card.2) - (close.0 + close.2) - 10.0).abs() <= 0.75,
+        "close {close:?} vs card {card:?}"
     );
     assert!(
-        (close.1 - (card.1 - 24.0 * 0.42)).abs() <= 0.75,
-        "close y {} vs card y {}",
-        close.1,
-        card.1
+        (close.1 - card.1 - 12.0).abs() <= 1.0,
+        "close {close:?} vs card {card:?}"
     );
 }
 

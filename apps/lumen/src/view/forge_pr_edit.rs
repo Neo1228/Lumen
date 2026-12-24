@@ -374,7 +374,7 @@ pub(super) fn reaction_bar(
     for reaction in reactions {
         let word = crate::state::i18n::tr_source(reaction_word(&reaction.content));
         let word = word.as_str();
-        let text = format!("{word} {}", reaction.count);
+        let text = format!("{word} \u{b7} {}", reaction.count);
         let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
         let mut chip = if can_react {
             let content = reaction.content.clone();

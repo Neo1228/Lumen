@@ -13,7 +13,7 @@ use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_mono_head, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash,
+    FS_BODY, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash,
 };
 use crate::view::theme::{ICON_MD, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
@@ -27,6 +27,8 @@ const CARD_PAD: f32 = 8.0;
 const BORDER: f32 = 1.0;
 /// Header `px-1 pb-1` around one 16px text line.
 const HEADER_H: f32 = 24.0;
+/// Space between the header's actions and the first file row.
+const HEADER_GAP: f32 = 8.0;
 const HEADER_PAD_X: f32 = 4.0;
 /// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
 const ROW_H: f32 = 24.0;
@@ -351,7 +353,7 @@ fn file_row(
     let row_w = width - CHEVRON_W - ROW_GAP;
     let open_key = format!("msg.roll.{turn_id}.file.{n}");
     let hovered = is_hovered(state, &open_key);
-    let (counts_el, counts_w) = counts(file.added, file.removed, FS_MICRO, 16.0, 2.0);
+    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
     let tag = if file.action == FileAction::Deleted {
         tr("chat.turn_diff.deleted")
     } else {
@@ -482,9 +484,9 @@ pub(in crate::view) fn rollup_item(
     let (totals, totals_w) = counts(
         turn.added_total(),
         turn.removed_total(),
-        FS_MICRO,
+        FS_SMALL,
         16.0,
-        2.0,
+        0.0,
     );
     let review_key = format!("msg.roll.{}.review", turn.id);
     let restore_key = format!("msg.changes.{}.restore", turn.id);
@@ -556,8 +558,8 @@ pub(in crate::view) fn rollup_item(
         .child(hide);
 
     let mut body = col().size(Size::Fixed(inner_w), Size::Fixed(0.0)).gap(0.0);
-    let mut total = HEADER_H;
-    body = body.child(header);
+    let mut total = HEADER_H + HEADER_GAP;
+    body = body.child(header).child(blank(HEADER_GAP));
     for (n, file) in turn.files.iter().take(shown).enumerate() {
         let key = file_key(session_id, index, n);
         let open = state.is_detail_expanded(&key);

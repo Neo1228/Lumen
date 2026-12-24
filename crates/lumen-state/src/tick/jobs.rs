@@ -464,7 +464,6 @@ const BASE_JOBS: &[JobSlot] = &[
         &[
             "poll_nav",
             "poll_create",
-            "poll_prompt_queue",
             "poll_cleanup",
             "poll_add_repo",
             "poll_setup_guide",
@@ -535,6 +534,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "poll_vocab",
             "poll_askpass",
             "poll_remote_turns",
+            "poll_remote_mentions",
         ],
         Some(context_pending),
         poll_context,

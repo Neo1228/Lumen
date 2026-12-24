@@ -37,6 +37,8 @@ pub(super) fn dock_seam(state: &State, seam: &crate::dock::DockSeam) -> El {
     crate::view::widgets::drag::ResizeHandle::new(&key, orientation, seam.rect.w, seam.rect.h)
         .position(seam.rect.x, seam.rect.y)
         .active(active)
+        // At rest a pane seam is the same hairline as every other border.
+        .rest_color(t().sidebar_border)
         .on_press(move |s: &mut State| s.focus_resize_seam(&key_for_press))
         .build()
 }

@@ -146,9 +146,9 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                 } else {
                     Color::TRANSPARENT
                 })
-                .child(El::text(
-                    "×",
-                    FS_SMALL,
+                .child(El::icon(
+                    crate::icons::svg(crate::icons::AppIcon::Close),
+                    crate::view::theme::ICON_SM,
                     if close_hovered { fg_text() } else { muted() },
                 ))
                 .on_press(move |s: &mut State| s.close_editor_tab(close_index)),

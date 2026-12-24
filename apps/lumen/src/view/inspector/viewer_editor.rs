@@ -2,6 +2,7 @@
 //! mode, position, format and problem counts, the problems list, and the hover and completion
 //! popups.
 
+use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
 use crate::state::{
     BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, EditorStatusPicker,
@@ -275,6 +276,11 @@ pub(super) fn fold_placeholder(lines: usize, first_line: &str) -> String {
     )
 }
 
+/// An icon button of the find bar.
+fn bar_icon(state: &State, icon: AppIcon, key: &str, label: &str) -> El {
+    crate::view::widgets::icon_button(state, icon, key, label, 14.0, muted())
+}
+
 /// The bar above the text: one row for find, go to line and rename, two for replace.
 pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
     let bar = &view.bar;
@@ -381,26 +387,42 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                     .size(Size::Fixed(count_w), Size::Fixed(16.0)),
                 )
                 .child(
-                    small_button(state, "\u{2191}", "bar.prev", 26.0)
-                        .label(tr("inspector.editor.prev_match"))
-                        .on_press(|s: &mut State| s.bar_action(BarAction::Previous)),
+                    bar_icon(
+                        state,
+                        AppIcon::ArrowUp,
+                        "bar.prev",
+                        &tr("inspector.editor.prev_match"),
+                    )
+                    .on_press(|s: &mut State| s.bar_action(BarAction::Previous)),
                 )
                 .child(
-                    small_button(state, "\u{2193}", "bar.next", 26.0)
-                        .label(tr("inspector.editor.next_match"))
-                        .on_press(|s: &mut State| s.bar_action(BarAction::Next)),
+                    bar_icon(
+                        state,
+                        AppIcon::ArrowDown,
+                        "bar.next",
+                        &tr("inspector.editor.next_match"),
+                    )
+                    .on_press(|s: &mut State| s.bar_action(BarAction::Next)),
                 )
                 .child(
-                    small_button(state, "\u{2261}", "bar.select_all", 26.0)
-                        .label(tr("inspector.editor.select_all_matches"))
-                        .on_press(|s: &mut State| s.bar_action(BarAction::SelectAllMatches)),
+                    bar_icon(
+                        state,
+                        AppIcon::ListChecks,
+                        "bar.select_all",
+                        &tr("inspector.editor.select_all_matches"),
+                    )
+                    .on_press(|s: &mut State| s.bar_action(BarAction::SelectAllMatches)),
                 );
         }
     }
     first = first.child(spacer()).child(
-        small_button(state, "\u{00d7}", "bar.close", 26.0)
-            .label(tr("inspector.editor.close"))
-            .on_press(|s: &mut State| s.bar_action(BarAction::Close)),
+        bar_icon(
+            state,
+            AppIcon::Close,
+            "bar.close",
+            &tr("inspector.editor.close"),
+        )
+        .on_press(|s: &mut State| s.bar_action(BarAction::Close)),
     );
     let mut bar_col = col()
         .key("editor.bar")

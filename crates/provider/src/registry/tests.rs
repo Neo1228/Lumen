@@ -192,27 +192,6 @@ fn retry_delay_backs_off_exponentially_and_caps() {
     assert_eq!(parse_retry_base_ms(None), 150);
 }
 
-#[test]
-fn fallback_prefers_same_provider_then_any_available() {
-    let models = vec![
-        spec("opengateway", "primary", true),
-        spec("opengateway", "down", false),
-        spec("opengateway", "secondary", true),
-        spec("claude-cli", "claude", true),
-        spec("ollama", "local", true),
-    ];
-    let same = select_fallback(&models, "opengateway", "primary");
-    assert_eq!(same.map(|m| m.id.as_str()), Some("secondary"));
-
-    let other = select_fallback(&models, "codex-cli", "codex");
-    assert_eq!(other.map(|m| m.provider.as_str()), Some("opengateway"));
-    let other_id = other.map(|m| m.id.as_str());
-    assert_eq!(other_id, Some("primary"));
-
-    let no_other = vec![spec("opengateway", "only", true)];
-    assert!(select_fallback(&no_other, "opengateway", "only").is_none());
-}
-
 // --- key rotation against a loopback gateway ----------------------------------------------------
 
 mod rotation {
@@ -362,6 +341,40 @@ mod rotation {
 
     fn tokens(seen: &Mutex<Vec<String>>) -> Vec<String> {
         seen.lock().map(|log| log.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_default_model_can_work_on_the_project() {
+        let mut registry = registry(&["good"], "http://127.0.0.1:9");
+        registry.models = vec![
+            spec("opengateway", "m", true),
+            spec("lumen-native", "m", true),
+        ];
+        registry.models[0].agentic = false;
+        registry.models[1].agentic = true;
+        assert_eq!(
+            registry.default_model().map(|spec| spec.provider.as_str()),
+            Some("lumen-native")
+        );
+    }
+
+    #[test]
+    fn a_failed_request_is_never_answered_by_another_model() {
+        let (base, seen) = gateway();
+        let mut registry = registry(&["bad"], &base);
+        let mut other = spec("opengateway", "other", true);
+        other.agentic = false;
+        registry.models.push(other);
+        let (result, events) = send(&registry);
+        assert!(result.is_err());
+        assert_eq!(
+            tokens(&seen).len(),
+            1,
+            "a rejected key is not retried elsewhere"
+        );
+        assert!(!events.iter().any(
+            |event| matches!(event, ChatEvent::Status(text) if text.contains("falling back"))
+        ));
     }
 
     #[test]

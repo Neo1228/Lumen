@@ -33,6 +33,8 @@ const MERGE_HOLE: f32 = 4.0;
 const HEAD_NODE: f32 = 13.0;
 const HEAD_DOT: f32 = 3.0;
 const FILE_ROW_H: f32 = 26.0;
+/// Space between a commit's author line and its actions.
+const PILL_GAP: f32 = 8.0;
 
 /// Colour of lane colour index `i`.
 pub(super) fn lane_color(i: usize) -> Color {
@@ -162,7 +164,11 @@ fn age(state: &State, time: i64) -> String {
     crate::state::i18n::relative_time(lang(), time, state.scm_depth().now_secs())
 }
 
-fn commit_row(state: &State, width: f32, columns: usize, commit: &CommitRow) -> El {
+fn age_width(state: &State, commit: &CommitRow) -> f32 {
+    text_width(&age(state, commit.time), FS_MICRO, false).ceil() + 1.0
+}
+
+fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &CommitRow) -> El {
     let key = format!("scm.commit.{}", commit.id);
     let hovered = is_hovered(state, &key);
     let head = commit.refs.iter().any(|r| r.kind == RefKind::Head);
@@ -176,7 +182,6 @@ fn commit_row(state: &State, width: f32, columns: usize, commit: &CommitRow) -> 
     let hash = commit.short().to_owned();
     let hash_w = mono_width(&hash, FS_MICRO).ceil() + 1.0;
     let when = age(state, commit.time);
-    let when_w = text_width(&when, FS_MICRO, false).ceil() + 1.0;
     let right_w = hash_w + 8.0 + when_w;
     let inner = (width - graph_w - 12.0 - right_w - 8.0).max(60.0);
     // Chips first (at most two), then the subject takes the rest.
@@ -184,8 +189,8 @@ fn commit_row(state: &State, width: f32, columns: usize, commit: &CommitRow) -> 
     let mut chips_w = 0.0_f32;
     let mut shown = 0;
     for r in commit.refs.iter().take(2) {
-        let (chip, w) = ref_chip(&r.name, r.kind, (inner * 0.45).max(48.0));
-        if chips_w + w + 4.0 > inner * 0.6 {
+        let (chip, w) = ref_chip(&r.name, r.kind, (inner * 0.55).max(48.0));
+        if chips_w + w + 4.0 > inner * 0.65 {
             break;
         }
         chips = chips.child(chip);
@@ -279,7 +284,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
         tr("git.history.all")
     };
     let refresh_tip = tr("git.history.refresh");
-    let scope_w = (text_width(&title, FS_SMALL, false).ceil() + 28.0).min(width - 60.0);
+    let scope_w = (text_width(&title, FS_SMALL, false).ceil() + 36.0).min(width - 60.0);
     let scope_hover = is_hovered(state, "scm.history.scope");
     body = body.child(
         row()
@@ -305,15 +310,22 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                             1.0,
                         )
                         .radius(RADIUS_MD)
-                        .center()
+                        .padding(edges(8.0, 0.0, 6.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
                         .child(
                             El::text(
-                                fit_text(&title, FS_SMALL, scope_w - 16.0, false),
+                                fit_text(&title, FS_SMALL, scope_w - 30.0, false),
                                 FS_SMALL,
                                 fg_text(),
                             )
-                            .size(Size::Fixed(scope_w - 16.0), Size::Fixed(16.0)),
-                        ),
+                            .size(Size::Fixed(scope_w - 30.0), Size::Fixed(16.0)),
+                        )
+                        .child(El::icon(
+                            crate::icons::svg(AppIcon::ChevronDown),
+                            crate::view::theme::ICON_SM,
+                            muted(),
+                        )),
                     |s: &mut State| s.scm_history_toggle_scope(),
                 ),
             )
@@ -367,13 +379,18 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
         heights.push(40.0);
     }
     let commits = depth.commits();
+    // One width for the age column, so the hashes before it line up.
+    let when_w = commits
+        .iter()
+        .map(|commit| age_width(state, commit))
+        .fold(0.0_f32, f32::max);
     body.child(windowed(
         state,
         width,
         list_h,
         &heights,
         &|index| match commits.get(index) {
-            Some(commit) => commit_row(state, width, columns, commit),
+            Some(commit) => commit_row(state, width, columns, when_w, commit),
             None => row()
                 .size(Size::Fixed(width), Size::Fixed(40.0))
                 .center()
@@ -532,6 +549,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                     El::text(fit_text(&by, FS_TINY, inner, false), FS_TINY, muted())
                         .size(Size::Fixed(inner), Size::Fixed(16.0)),
                 )
+                .child(row().size(Size::Fixed(1.0), Size::Fixed(PILL_GAP)))
                 .child(
                     row()
                         .size(Size::Fixed(inner), Size::Fixed(26.0))
@@ -655,7 +673,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
 }
 
 fn heights_first(subject_lines: &[String]) -> f32 {
-    8.0 + subject_lines.len() as f32 * 19.0 + 4.0 + 16.0 + 8.0
+    8.0 + subject_lines.len() as f32 * 19.0 + 4.0 + 16.0 + PILL_GAP + 8.0
 }
 
 fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEntry) -> El {
@@ -674,7 +692,8 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
                 if !s.is_empty() {
                     s.push(' ');
                 }
-                s.push_str(&format!("-{r}"));
+                s.push('\u{2212}');
+                s.push_str(&r.to_string());
             }
             s
         })
@@ -717,27 +736,37 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
             .padding(edges(12.0, 0.0, 12.0, 0.0))
             .gap(4.0)
             .align(Align::Center)
-            .child(
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(24.0))
-                    .center()
-                    .child(
-                        El::text(letter, FS_3XS, color)
-                            .bold()
-                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
-                    ),
-            )
             .child(label),
         move |s: &mut State| s.scm_open_commit_file(index),
     );
     if hovered {
         el = el.fill(mix_alpha(t().accent, 40.0, 255));
     }
-    if counts_w > 0.0 {
-        el = el.child(
-            El::text(counts, FS_3XS, muted()).size(Size::Fixed(counts_w), Size::Fixed(14.0)),
-        );
+    if let Some((added, removed)) = entry.counts.filter(|(a, r)| a + r > 0) {
+        for (count, sign, kind) in [
+            (added, "+", ScmKind::Added),
+            (removed, "\u{2212}", ScmKind::Deleted),
+        ] {
+            if count == 0 {
+                continue;
+            }
+            let text = format!("{sign}{count}");
+            let w = text_width(&text, 10.0, false).ceil() + 1.0;
+            el = el.child(
+                El::text(text, FS_3XS, git_color(kind)).size(Size::Fixed(w), Size::Fixed(14.0)),
+            );
+        }
     }
+    el = el.child(
+        row()
+            .size(Size::Fixed(16.0), Size::Fixed(24.0))
+            .center()
+            .child(
+                El::text(letter, FS_3XS, color)
+                    .bold()
+                    .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+            ),
+    );
     el
 }
 

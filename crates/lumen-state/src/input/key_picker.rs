@@ -177,7 +177,7 @@ impl State {
     /// Labels of the rows of a choice picker, in row order.
     fn picker_choice_labels(&self) -> Vec<String> {
         match self.picker {
-            PickerKind::Modes => [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full]
+            PickerKind::Modes => HarnessMode::ALL
                 .iter()
                 .map(|mode| mode.label().to_owned())
                 .collect(),

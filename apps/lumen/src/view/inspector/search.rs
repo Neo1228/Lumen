@@ -729,8 +729,8 @@ fn match_row(
                 .size(Size::Fixed(line_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(highlighted_line(
-            line_content,
-            display_column,
+            line_content.trim_start(),
+            display_column.saturating_sub(indent_of(line_content)),
             display_length,
             content_w,
         ));
@@ -775,21 +775,53 @@ fn match_row(
         .on_press(move |s: &mut State| s.search_open_match(&open_path, line, column))
         .child(match_line);
     if let Some(preview) = preview {
-        let text = tr_args(
-            "inspector.search.preview_arrow",
-            &[("preview", Arg::Str(&preview))],
-        );
-        body = body.child(
-            El::text(
-                fit_text(&text, FS_TINY, (width - 46.0).max(40.0), false),
-                FS_TINY,
-                t().code_string,
-            )
-            .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
-            .padding(edges(38.0, 0.0, 4.0, 0.0)),
-        );
+        body = body.child(preview_line(line_content, &preview, content_w, width));
     }
     body
+}
+
+/// Leading white space of a result line, in chars; result rows drop it.
+fn indent_of(content: &str) -> u32 {
+    u32::try_from(content.chars().take_while(|c| c.is_whitespace()).count()).unwrap_or(u32::MAX)
+}
+
+/// The replaced line, under the matched one: the arrow sits in the line number column, the text
+/// starts where the code starts.
+fn preview_line(original: &str, preview: &str, content_w: f32, width: f32) -> El {
+    let arrow = tr_args(
+        "inspector.search.preview_arrow",
+        &[("preview", Arg::Str(""))],
+    );
+    let (old, new) = (original.trim_start(), preview.trim_start());
+    // The replaced stretch is what is left between the two lines' common start and end.
+    let head = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let tail = old
+        .chars()
+        .rev()
+        .zip(new.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(new.chars().count().saturating_sub(head));
+    let changed = new.chars().count().saturating_sub(head + tail);
+    row()
+        .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
+        .padding(edges(4.0, 0.0, 2.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            El::mono(arrow.trim().to_owned(), FS_TINY, dim())
+                .size(Size::Fixed(SEARCH_LINE_NO_W_PX), Size::Fixed(LINE_H_SMALL)),
+        )
+        .child(highlighted_line(
+            new,
+            u32::try_from(head + 1).unwrap_or(u32::MAX),
+            u32::try_from(changed).unwrap_or(u32::MAX),
+            content_w,
+        ))
 }
 
 /// Split the match line into before / match / after segments at the match's char column and length.

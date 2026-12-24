@@ -69,7 +69,7 @@ pub(crate) fn models(
 pub(crate) fn permission_mode(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => "plan",
-        HarnessMode::Build => "acceptEdits",
+        HarnessMode::Build | HarnessMode::AcceptEdits => "acceptEdits",
         HarnessMode::Full => "bypassPermissions",
     }
 }

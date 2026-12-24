@@ -528,17 +528,38 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             field_w,
         )],
     ));
-    out.push(settings_action_row(
-        cols,
-        "settings.api_keys",
-        "settings.comma_or_newline_separated_keys_only_the_count_is_shown_after_sa",
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::AccountKeys,
-            "settings.key_one_key_two",
-            field_w,
-        )],
+    let reveal = if state.settings_ui().keys_revealed() {
+        tr("settings.hide_keys")
+    } else {
+        tr("settings.show_keys")
+    };
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-keys",
+        settings_action_row(
+            cols,
+            "settings.api_keys",
+            "settings.comma_or_newline_separated_keys_only_the_count_is_shown_after_sa",
+            vec![
+                text_field(
+                    state,
+                    kp,
+                    SettingsField::AccountKeys,
+                    "settings.key_one_key_two",
+                    field_w,
+                ),
+                action_button(
+                    state,
+                    kp,
+                    "accounts.keys.reveal",
+                    &reveal,
+                    |s: &mut State| {
+                        s.settings_toggle_keys();
+                    },
+                ),
+            ],
+        ),
     ));
     out.push(settings_action_row(
         cols,

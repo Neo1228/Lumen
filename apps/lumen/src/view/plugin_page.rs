@@ -470,7 +470,7 @@ fn list(
         }
         let mut line = row()
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
-            .padding(Edges::xy(12.0, 4.0))
+            .padding(Edges::xy(0.0, 4.0))
             .gap(8.0)
             .align(Align::Center)
             .radius(RADIUS_SM)
@@ -508,7 +508,7 @@ fn table(columns: &[Column], rows: &[Vec<String>], empty: &str, width: f32) -> (
         };
         row()
             .size(Size::Fixed(col_w), Size::Fixed(TABLE_ROW_H))
-            .padding(Edges::xy(6.0, 0.0))
+            .padding(Edges::xy(0.0, 0.0))
             .align(Align::Center)
             .justify(if right { Justify::End } else { Justify::Start })
             .child(inner.size(Size::Fixed(w + 1.0), Size::Fixed(LINE_H_SMALL)))
@@ -530,7 +530,7 @@ fn table(columns: &[Column], rows: &[Vec<String>], empty: &str, width: f32) -> (
         el = el.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(TABLE_ROW_H))
-                .padding(Edges::xy(6.0, 0.0))
+                .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(empty, FS_SMALL, width - 12.0, false),

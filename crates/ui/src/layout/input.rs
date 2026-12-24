@@ -87,6 +87,19 @@ fn scroll_for(requested: f32, focused: bool, (total, caret_x): (f32, f32), width
     scroll
 }
 
+/// The 1px caret at `x`, and how far it leans left of the text: before the first character it
+/// stands beside it, not on top of its ink. Text advances are fractional, so it sits on the
+/// half-pixel grid.
+fn caret_rect((caret_at, scroll): (usize, f32), x: f32, top: f32, line: f32) -> (Rect, f32) {
+    let lead = if caret_at == 0 && scroll <= 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let left = ((x - lead) * 2.0).round() / 2.0;
+    (Rect::new(left, top, 1.0, line), lead)
+}
+
 pub(super) fn push_input(
     el: &El,
     spec: &InputSpec,
@@ -194,12 +207,12 @@ pub(super) fn push_input(
             ));
         }
     }
-    // Text advances are fractional; the caret sits on the half-pixel grid.
-    let caret_left = ((origin + caret_x) * 2.0).round() / 2.0;
-    let caret = Rect::new(caret_left, top, 1.0, line);
+    let (caret, lead) = caret_rect((caret_at, scroll), origin + caret_x, top, line);
     if focused && selection.is_none() {
         // Always laid out and marked: the runtime shows and hides it on the blink clock.
-        scene.rects.push(solid(caret, spec.color));
+        let mut bar = solid(caret, spec.color);
+        bar.clip = Some(Rect::new(clip.x - lead, clip.y, clip.w + lead, clip.h));
+        scene.rects.push(bar);
         super::mark_blinker(scene);
     }
     if let Some(offset) = drop {

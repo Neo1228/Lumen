@@ -1,5 +1,5 @@
 //! Full text behind chat controls whose drawn label may be shortened with an ellipsis: the model
-//! name, staged image names, the queued prompt and the workspace footer.
+//! name, staged image names, queued prompts and the workspace footer.
 
 use crate::view::prelude::*;
 
@@ -7,7 +7,6 @@ use crate::view::prelude::*;
 pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
     match key {
         "ctrl.model" => state.has_connection().then(|| state.model_label()),
-        "composer.queued" => state.chat_queued_preview(),
         "composer.footer.folder" => Some(state.cwd_display()),
         "composer.footer.branch" => state.workspace_branch(),
         _ => {

@@ -111,6 +111,8 @@ pub(crate) struct AddRepoState {
     picker: Option<(AddRepoField, Receiver<Option<PathBuf>>)>,
     /// The chooser came from `File > Open Folder…`: its answer opens without a second press.
     open_on_pick: bool,
+    /// The chooser was opened by first-run setup: its answer fills that step's folder field.
+    pick_for_onboarding: bool,
 }
 
 impl AddRepoState {
@@ -136,6 +138,7 @@ impl Default for AddRepoState {
             run: None,
             picker: None,
             open_on_pick: false,
+            pick_for_onboarding: false,
         }
     }
 }
@@ -694,6 +697,15 @@ impl State {
         }
     }
 
+    /// First-run setup: the same chooser, answering into the onboarding folder field.
+    pub fn onboarding_browse(&mut self) {
+        if self.nav.add_repo.picker.is_some() {
+            return;
+        }
+        self.add_repo_browse(AddRepoField::Path);
+        self.nav.add_repo.pick_for_onboarding = self.nav.add_repo.picker.is_some();
+    }
+
     fn land_add_repo_picker(&mut self) -> bool {
         let Some((target, rx)) = self.nav.add_repo.picker.take() else {
             return false;
@@ -706,6 +718,12 @@ impl State {
             }
             Err(TryRecvError::Disconnected) => None,
         };
+        if std::mem::take(&mut self.nav.add_repo.pick_for_onboarding) {
+            if let Some(path) = picked {
+                self.onboarding_folder_picked(&path.to_string_lossy());
+            }
+            return true;
+        }
         if let Some(path) = picked {
             let add = &mut self.nav.add_repo;
             let text = field(&path.to_string_lossy());

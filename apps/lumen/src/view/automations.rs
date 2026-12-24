@@ -10,16 +10,16 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER, FS_XL, ICON_SM};
 use crate::view::theme::{ALPHA_HOVER_STRONG, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, divider, edges,
-    fg_text, green, muted, red, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted,
+    red, yellow,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
-    dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    icon_button, is_hovered, modal_overlay, overlay_root, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
+    is_hovered, modal_overlay, scrim, spacer,
 };
 
 const HEADER_H: f32 = 48.0;
@@ -126,14 +126,8 @@ fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) 
         } else {
             Color::TRANSPARENT
         })
-        .border(
-            if active {
-                Color::TRANSPARENT
-            } else {
-                divider()
-            },
-            1.0,
-        )
+        // One shape for both states; only the fill and the ink change.
+        .border(divider(), 1.0)
         .radius(RADIUS_SM)
         .center()
         .child(fixed_label_medium(
@@ -142,6 +136,29 @@ fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) 
             if active { fg_text() } else { muted() },
             17.0,
         ))
+}
+
+/// Explanatory text on as many lines as `width` needs, so no language loses its ending.
+fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
+    let lines = crate::view::text::wrap_to_width(text, size, width, false);
+    let height = lines.len().max(1) as f32 * line_h;
+    let mut column = col().size(Size::Fixed(width), Size::Fixed(height)).gap(0.0);
+    for line in lines {
+        column = column.child(fixed_label(
+            &fit_text(&line, size, width, false),
+            size,
+            color,
+            line_h,
+        ));
+    }
+    (column, height)
+}
+
+/// The width a button label asks for, never under `min` and never past `max`.
+fn button_width(label: &str, min: f32, max: f32) -> f32 {
+    (text_width_px(label, FS_SMALL, true) + 28.0)
+        .max(min)
+        .min(max)
 }
 
 pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
@@ -267,8 +284,8 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
                 .gap(6.0)
                 .padding(Edges::xy(10.0, 0.0))
                 .radius(RADIUS_MD)
-                .fill(t().input)
-                .border(divider(), 1.0)
+                .fill(crate::view::settings::fields::control_fill())
+                .border(crate::view::theme::control_border(), 1.0)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(
                     El::text(
@@ -320,8 +337,11 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         );
         total += 26.0 + GAP;
         if rows.is_empty() {
-            blocks.push(empty_automations(state, width));
-            total += 390.0 + GAP;
+            let empty = empty_automations(state, width);
+            if let Size::Fixed(height) = empty.style.height {
+                total += height + GAP;
+            }
+            blocks.push(empty);
         } else {
             for (enabled, group_key, group_label) in [
                 (true, "active", tr("automations.group.active")),
@@ -420,27 +440,42 @@ fn empty_automations(state: &State, width: f32) -> El {
             "settings_a.automations.tpl.queue",
         ),
     ];
+    // Each card says what its automation does, on as many lines as the language needs.
+    let text_w = card_w - 24.0;
+    let described = |title: &str| {
+        crate::view::text::wrap_to_width(&tr(&format!("{title}_desc")), FS_TINY, text_w, false)
+    };
+    let lines = templates
+        .iter()
+        .map(|(_, title)| described(title).len())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let card_h = 61.0 + 16.0 * lines as f32;
     let card = |index: usize, cat: &str, title: &str| {
         let key = format!("automations.template.{index}");
         crate::view::widgets::press::Pressable::new(key.clone(), tr(title))
             .rest(t().card)
             .build(
                 row()
-                    .size(Size::Fixed(card_w), Size::Fixed(78.0))
+                    .size(Size::Fixed(card_w), Size::Fixed(card_h))
                     .padding(Edges::xy(12.0, 10.0))
                     .radius(RADIUS_MD)
                     .border(divider(), 1.0)
                     .child(
-                        col()
-                            .size(Size::Fixed(card_w - 24.0), Size::Fixed(58.0))
-                            .gap(6.0)
-                            .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
-                            .child(fixed_label_medium(
-                                &fit_text(&tr(title), FS_SMALL, card_w - 24.0, true),
-                                FS_SMALL,
-                                fg_text(),
-                                18.0,
-                            )),
+                        described(title).iter().fold(
+                            col()
+                                .size(Size::Fixed(text_w), Size::Fixed(card_h - 20.0))
+                                .gap(2.0)
+                                .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
+                                .child(fixed_label_medium(
+                                    &fit_text(&tr(title), FS_SMALL, text_w, true),
+                                    FS_SMALL,
+                                    fg_text(),
+                                    18.0,
+                                )),
+                            |words, line| words.child(fixed_label(line, FS_TINY, muted(), 16.0)),
+                        ),
                     ),
                 |s: &mut State| s.automation_editor_open_create(),
             )
@@ -449,7 +484,7 @@ fn empty_automations(state: &State, width: f32) -> El {
     let mut rows = col()
         .size(
             Size::Fixed((card_w * 2.0 + 8.0).min(width)),
-            Size::Fixed(164.0),
+            Size::Fixed(2.0 * card_h + 8.0),
         )
         .gap(8.0);
     rows = rows
@@ -457,7 +492,7 @@ fn empty_automations(state: &State, width: f32) -> El {
             row()
                 .size(
                     Size::Fixed((card_w * 2.0 + 8.0).min(width)),
-                    Size::Fixed(78.0),
+                    Size::Fixed(card_h),
                 )
                 .gap(8.0)
                 .child(card(0, templates[0].0, templates[0].1))
@@ -467,7 +502,7 @@ fn empty_automations(state: &State, width: f32) -> El {
             row()
                 .size(
                     Size::Fixed((card_w * 2.0 + 8.0).min(width)),
-                    Size::Fixed(78.0),
+                    Size::Fixed(card_h),
                 )
                 .gap(8.0)
                 .child(card(2, templates[2].0, templates[2].1))
@@ -475,7 +510,7 @@ fn empty_automations(state: &State, width: f32) -> El {
         );
     col()
         .key("automations.empty")
-        .size(Size::Fixed(width), Size::Fixed(390.0))
+        .size(Size::Fixed(width), Size::Fixed(226.0 + 2.0 * card_h))
         .align(Align::Center)
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::CircleDot), ICON_XL, muted()))
@@ -508,8 +543,10 @@ fn empty_automations(state: &State, width: f32) -> El {
                 state,
                 &tr("settings_a.automations.add_new"),
                 "automations.empty.new",
-                140.0,
+                (text_width_px(&tr("settings_a.automations.add_new"), FS_SMALL, true) + 28.0)
+                    .max(140.0),
             )
+            .border(divider(), 1.0)
             .on_press(|s: &mut State| s.automation_editor_open_create()),
         )
 }
@@ -641,7 +678,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
             row()
                 .size(Size::Fixed(28.0), Size::Fixed(28.0))
                 .fill(t().panel_surface)
-                .border(t().panel_border, 1.0)
+                .border(t().border, 1.0)
                 .radius(RADIUS_MD)
                 .center()
                 .child(El::icon(
@@ -865,6 +902,21 @@ fn schedule_summary(schedule: &str) -> String {
     }
 }
 
+/// The second line of a run: a launch record (`workspace=.. prompt=..`) reads as its prompt, the
+/// words the user wrote; any other detail (an error) reads as it is.
+fn run_summary(detail: &str) -> &str {
+    let launch = "workspace="; // i18n-ignore
+    let asked = " prompt="; // i18n-ignore
+    let branch = " worktree="; // i18n-ignore
+    let Some((_, rest)) = detail
+        .strip_prefix(launch)
+        .and_then(|rest| rest.split_once(asked))
+    else {
+        return detail;
+    };
+    rest.rsplit_once(branch).map_or(rest, |(prompt, _)| prompt)
+}
+
 fn run_row(
     state: &State,
     width: f32,
@@ -911,13 +963,13 @@ fn run_row(
         (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - RUN_STATUS_W)
             .max(80.0);
     let name = fit_text(&row_data.name, FS_BODY, name_w, true);
-    let detail = fit_text(&run.detail, FS_SMALL, name_w, false);
+    let detail = fit_text(run_summary(&run.detail), FS_SMALL, name_w, false);
     row()
         .key(format!("automation.run.row.{index}"))
         .size(Size::Fixed(width), Size::Fixed(RUN_ROW_H))
         .radius(RADIUS_MD)
         .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .border(t().border, 1.0)
         .padding(edges(10.0, 0.0, 6.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
@@ -1062,19 +1114,14 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(20.0, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
+        .child(fixed_label_semibold(&title, FS_XL, fg_text(), 24.0))
         .child(spacer())
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                "automations.editor.close",
-                &tr("automations.editor.close"),
-                14.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.automation_editor_close()),
-        );
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "automations.editor.close",
+            &tr("automations.editor.close"),
+            |s: &mut State| s.automation_editor_close(),
+        ));
 
     let mut main_blocks: Vec<(El, f32)> = Vec::new();
     let mut main_y = 0.0_f32;
@@ -1145,8 +1192,9 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 4.0, 10.0, 10.0))
-        .gap(4.0)
+        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .child(prompt_body)
+        // The press target lies over the card's first line and takes no room above the text.
         .child(
             crate::view::widgets::press::Pressable::new(
                 "automation.field.prompt",
@@ -1155,11 +1203,11 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             .build(
                 row()
                     .role("text")
-                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0)),
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0))
+                    .absolute(10.0, 7.0),
                 |_s: &mut State| {},
             ),
-        )
-        .child(prompt_body);
+        );
     let prompt_label = tr("automations.editor.prompt");
     let prompt_block = col()
         .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
@@ -1213,18 +1261,11 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         ),
         62.0,
     ));
-    main_blocks.push((
-        fixed_label(
-            &fit_text(
-                &tr("automations.editor.precheck_hint"),
-                FS_SMALL,
-                main_inner,
-                false,
-            ),
-            FS_SMALL,
-            muted(),
-            17.0,
-        ),
+    main_blocks.push(wrapped_text(
+        &tr("automations.editor.precheck_hint"),
+        FS_SMALL,
+        muted(),
+        main_inner,
         17.0,
     ));
     if let Some(error) = draft.error.as_deref() {
@@ -1268,41 +1309,33 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             .child(editor_sidebar(state, sidebar_w, body_h));
     }
 
+    let cancel = tr("automations.editor.cancel");
+    let save = tr("automations.editor.save");
+    let cancel_w = button_width(&cancel, 76.0, dialog_w / 3.0);
+    let save_w = button_width(&save, 108.0, dialog_w / 2.0);
+    // Padding, the spacer's two gaps and the gap between the buttons.
+    let note_w = (dialog_w - 36.0 - cancel_w - save_w - 32.0).max(80.0);
+    let (note, _) = wrapped_text(
+        &tr("automations.editor.footer_note"),
+        FS_SMALL,
+        muted(),
+        note_w,
+        17.0,
+    );
     let footer = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
         .padding(edges(20.0, 0.0, 16.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(fixed_label(
-            &fit_text(
-                &tr("automations.editor.footer_note"),
-                FS_SMALL,
-                dialog_w - 240.0,
-                false,
-            ),
-            FS_SMALL,
-            muted(),
-            17.0,
-        ))
+        .child(note)
         .child(spacer())
         .child(
-            outline_button(
-                state,
-                &tr("automations.editor.cancel"),
-                "automations.editor.cancel",
-                76.0,
-            )
-            .on_press(|s: &mut State| s.automation_editor_close()),
+            outline_button(state, &cancel, "automations.editor.cancel", cancel_w)
+                .on_press(|s: &mut State| s.automation_editor_close()),
         )
         .child(
-            primary_button(
-                state,
-                &tr("automations.editor.save"),
-                "automations.editor.save",
-                None,
-                108.0,
-            )
-            .on_press(|s: &mut State| s.automation_editor_save()),
+            primary_button(state, &save, "automations.editor.save", None, save_w)
+                .on_press(|s: &mut State| s.automation_editor_save()),
         );
 
     let panel = dialog_surface("automations.editor")
@@ -1316,28 +1349,6 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .child(hairline(divider(), 1.0))
         .child(footer);
     report_editor_fields(state, left, top - offset, header_h, pad, main_w);
-    let mut root = overlay_root(width, height);
-    for layer in drop_shadow(
-        left,
-        top,
-        dialog_w,
-        dialog_h,
-        RADIUS_LG,
-        12.0,
-        32.0,
-        (0.45, 0.22),
-    ) {
-        root = root.child(layer);
-    }
-    let scrim_el = scrim(
-        "automations.editor.scrim",
-        &tr("automations.editor.cancel"),
-        width,
-        height,
-        140,
-        |s: &mut State| s.automation_editor_close(),
-    );
-    let _ = scrim_el;
     modal_overlay(
         width,
         height,
@@ -1346,7 +1357,7 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             &tr("automations.editor.cancel"),
             width,
             height,
-            120,
+            crate::view::theme::SCRIM_ALPHA,
             |s: &mut State| s.automation_editor_close(),
         ),
         panel,
@@ -1538,6 +1549,20 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(true)),
             ),
     );
+    let option_w = inner - 24.0;
+    let option_lines = crate::view::text::wrap_to_width(
+        &tr("automations.editor.fresh_worktree_option"),
+        FS_SMALL,
+        option_w,
+        true,
+    );
+    let option_h = option_lines.len().max(1) as f32 * 17.0;
+    let mut option = col()
+        .size(Size::Fixed(option_w), Size::Fixed(option_h))
+        .gap(0.0);
+    for line in option_lines {
+        option = option.child(fixed_label_medium(&line, FS_SMALL, fg_text(), 17.0));
+    }
     rows.push(
         crate::view::widgets::press::Pressable::new(
             "automations.editor.fresh_worktree",
@@ -1546,7 +1571,7 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         .frame(row().key("automations.editor.fresh_worktree"))
         .role("checkbox")
         .checked(draft.fresh_worktree)
-        .size(Size::Fixed(inner), Size::Fixed(30.0))
+        .size(Size::Fixed(inner), Size::Fixed((option_h + 13.0).max(30.0)))
         .align(Align::Center)
         .gap(8.0)
         .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
@@ -1576,24 +1601,18 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     ))
                 }),
         )
-        .child(fixed_label_medium(
-            &tr("automations.editor.fresh_worktree_option"),
-            FS_SMALL,
-            fg_text(),
-            17.0,
-        )),
+        .child(option),
     );
-    rows.push(fixed_label(
-        &fit_text(
+    rows.push(
+        wrapped_text(
             &tr("automations.editor.fresh_worktree_hint"),
             FS_TINY,
+            muted(),
             inner,
-            false,
-        ),
-        FS_TINY,
-        muted(),
-        16.0,
-    ));
+            16.0,
+        )
+        .0,
+    );
     rows.push(hairline(divider(), 1.0));
 
     // Schedule preset.
@@ -1603,36 +1622,47 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         fg_text(),
         17.0,
     ));
-    let pill_w = (inner - 8.0) / 3.0;
-    let mut preset_col = col().size(Size::Fixed(inner), Size::Fixed(60.0)).gap(4.0);
-    let preset_rows: [&[AutomationPreset]; 2] = [
-        &[
-            AutomationPreset::Hourly,
-            AutomationPreset::Daily,
-            AutomationPreset::Weekdays,
-        ],
-        &[AutomationPreset::Weekly, AutomationPreset::Custom],
-    ];
-    for line_presets in preset_rows {
-        let mut line_row = row().size(Size::Fixed(inner), Size::Fixed(28.0)).gap(4.0);
-        for preset in line_presets.iter().copied() {
+    // Chips take their label's width and wrap, then each line shares what is left over, so
+    // the group keeps both edges and no label is cut.
+    let mut lines: Vec<Vec<(AutomationPreset, String, f32)>> = Vec::new();
+    let mut used = 0.0_f32;
+    for preset in [
+        AutomationPreset::Hourly,
+        AutomationPreset::Daily,
+        AutomationPreset::Weekdays,
+        AutomationPreset::Weekly,
+        AutomationPreset::Custom,
+    ] {
+        let label = preset_label(preset);
+        let chip_w = button_width(&label, 72.0, inner);
+        match lines.last_mut() {
+            Some(line) if used + 4.0 + chip_w <= inner => {
+                used += 4.0 + chip_w;
+                line.push((preset, label, chip_w));
+            }
+            _ => {
+                used = chip_w;
+                lines.push(vec![(preset, label, chip_w)]);
+            }
+        }
+    }
+    let preset_h = lines.len() as f32 * 30.0 - 4.0;
+    let mut preset_col = col()
+        .size(Size::Fixed(inner), Size::Fixed(preset_h))
+        .gap(4.0);
+    for line in lines {
+        let count = line.len() as f32;
+        let natural: f32 = line.iter().map(|(_, _, w)| w).sum();
+        let extra = ((inner - natural - 4.0 * (count - 1.0)) / count)
+            .max(0.0)
+            .floor();
+        let mut line_row = row().size(Size::Fixed(inner), Size::Fixed(26.0)).gap(4.0);
+        for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
-            let label = preset_label(preset);
             line_row = line_row.child(
-                chip_button(
-                    state,
-                    &label,
-                    &key,
-                    draft.preset == preset,
-                    // The longest label takes the rest of its row.
-                    if preset == AutomationPreset::Custom {
-                        inner - pill_w - 4.0
-                    } else {
-                        pill_w
-                    },
-                )
-                .role("radio")
-                .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
+                chip_button(state, &label, &key, draft.preset == preset, chip_w + extra)
+                    .role("radio")
+                    .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
         }
         preset_col = preset_col.child(line_row);
@@ -1886,22 +1916,12 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         crate::state::CatchUp::Once => tr("automations.editor.catchup.once_hint"),
         crate::state::CatchUp::All => tr("automations.editor.catchup.all_hint"),
     };
-    rows.push(fixed_label(
-        &fit_text(&catchup_hint, FS_TINY, inner, false),
-        FS_TINY,
-        muted(),
-        16.0,
-    ));
+    rows.push(wrapped_text(&catchup_hint, FS_TINY, muted(), inner, 16.0).0);
 
     // Live schedule preview.
-    let schedule_text = draft.schedule_text();
+    let schedule_text = schedule_summary(&draft.schedule_text());
     rows.push(hairline(divider(), 1.0));
-    rows.push(fixed_label(
-        &fit_text(&schedule_text, FS_TINY, inner, false),
-        FS_TINY,
-        dim(),
-        16.0,
-    ));
+    rows.push(wrapped_text(&schedule_text, FS_TINY, dim(), inner, 16.0).0);
 
     col()
         .key("automations.editor.sidebar")
@@ -1957,7 +1977,7 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
     let target = state.automation_delete_target().unwrap_or_default();
     let name = state.automation_name(target);
     let dialog_w = 420.0_f32.min(width - 48.0);
-    let dialog_h = 184.0;
+    let dialog_h = 190.0;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let inner = dialog_w - 40.0;
@@ -1970,9 +1990,9 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         .gap(8.0)
         .child(fixed_label_semibold(
             &tr("automations.delete.title"),
-            FS_LABEL,
+            FS_XL,
             fg_text(),
-            18.0,
+            24.0,
         ))
         .child(fixed_label(
             &fit_text(

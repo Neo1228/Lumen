@@ -199,6 +199,8 @@ impl State {
                 workspace: Some(workspace).filter(|path| !path.is_empty()),
                 session: Some(session).filter(|id| !id.is_empty()),
                 remote: Some(request),
+                notes: Vec::new(),
+                held: false,
             });
         }
         self.save();

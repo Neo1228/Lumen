@@ -773,7 +773,8 @@ mod tests {
         );
         let start = std::time::Instant::now();
         let mut got = Vec::new();
-        while start.elapsed() < Duration::from_secs(3) {
+        // A cold Python start on a hosted Windows runner takes several seconds.
+        while start.elapsed() < Duration::from_secs(30) {
             got.extend(c.poll());
             if !got.is_empty() {
                 break;

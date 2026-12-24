@@ -414,18 +414,23 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
                 remote_host_row(state, width, *index, &name, *status, folder, *files_open)
             }
             RemoteSidebarRow::File { index, entry } => remote_file_row(state, width, *index, entry),
-            RemoteSidebarRow::More { index, count } => row()
-                .key(format!("sidebar.remote.more.{index}"))
-                .role("listitem")
-                .size(Size::Grow(1.0), Size::Fixed(height))
-                .align(Align::Center)
-                .padding(edges(28.0, 0.0, 8.0, 0.0))
-                .child(fixed_label(
-                    &tr_args("terminal_browser.remote.more", &[("n", Arg::Usize(*count))]),
-                    FS_TINY,
-                    muted(),
-                    16.0,
-                )),
+            RemoteSidebarRow::More { index, count } => {
+                let index = *index;
+                let text = tr_args("terminal_browser.remote.more", &[("n", Arg::Usize(*count))]);
+                let name = text.clone();
+                crate::view::widgets::press::Pressable::new(
+                    format!("sidebar.remote.more.{index}"),
+                    name,
+                )
+                .build(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(height))
+                        .align(Align::Center)
+                        .padding(edges(28.0, 0.0, 8.0, 0.0))
+                        .child(fixed_label(&text, FS_TINY, muted(), 16.0)),
+                    move |s: &mut State| s.remote_show_more_files(index),
+                )
+            }
         });
     }
     let mut out = vec![inset(section_header(&title, ""))];
@@ -636,26 +641,33 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     }
     if filtered.is_empty() {
         let has_clear = !state.input().search.is_empty();
-        let budget =
-            (width - 2.0 * SIDEBAR_INSET - 16.0 - if has_clear { 34.0 } else { 0.0 } - 2.0)
-                .max(24.0);
-        let shown = fit_text(&tr("shell.sidebar.no_sessions"), FS_LABEL, budget, false);
-        let shown_w = text_width_px(&shown, FS_LABEL, false) + 1.0;
-        let mut empty = row()
-            .size(
-                Size::Grow(1.0),
-                Size::Fixed(crate::theme_tokens::dense(38.0, 32.0)),
-            )
+        // The clear action sits under the sentence, which wraps and is read whole.
+        let budget = (width - 2.0 * SIDEBAR_INSET - 16.0 - 2.0).max(24.0);
+        let lines = crate::view::text::wrap_to_width(
+            &tr("shell.sidebar.no_sessions"),
+            FS_LABEL,
+            budget,
+            false,
+        );
+        let action_h = if has_clear { 30.0 } else { 0.0 };
+        let height = (18.0 * lines.len().max(1) as f32 + action_h + 12.0)
+            .max(crate::theme_tokens::dense(38.0, 32.0));
+        let mut empty = col()
+            .size(Size::Grow(1.0), Size::Fixed(height))
             .padding(Edges::xy(8.0, 6.0))
-            .gap(6.0)
-            .align(Align::Center)
-            .child(
-                El::text(shown, FS_LABEL, muted()).size(Size::Fixed(shown_w), Size::Fixed(18.0)),
+            .justify(Justify::Center);
+        for line in lines {
+            empty = empty.child(
+                El::text(line, FS_LABEL, muted()).size(Size::Fixed(budget), Size::Fixed(18.0)),
             );
+        }
         if has_clear {
-            empty = empty
-                .child(spacer())
-                .child(clear_search_button(state, "sessions.clear_search"));
+            empty = empty.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(30.0))
+                    .align(Align::End)
+                    .child(clear_search_button(state, "sessions.clear_search")),
+            );
         }
         out.push(inset(empty));
         return out;

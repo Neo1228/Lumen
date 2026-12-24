@@ -174,7 +174,8 @@ fn header(state: &State, title: &str, rows: &[BotRow], collapsed: bool) -> El {
                 .heading(2)
                 .label(title.to_owned())
                 .size(Size::Grow(1.0), Size::Fixed(BOTS_HEAD_H))
-                .padding(edges(ROW_PAD, 0.0, ROW_PAD, 0.0))
+                // 2px past the row padding: the title starts where the rows' glyphs do.
+                .padding(edges(ROW_PAD + 2.0, 0.0, ROW_PAD, 0.0))
                 .align(Align::Center)
                 .gap(6.0)
                 .radius(RADIUS_MD)

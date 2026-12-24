@@ -32,26 +32,24 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
         tr("inspector.notes.split_off")
     };
     let toolbar_w = (width - 16.0).max(120.0);
+    // Buttons as wide as their content, so the toolbar keeps the panel's side inset.
+    let new_label = tr("inspector.notes.new");
+    let new_w = crate::view::text::text_width_px(&new_label, FS_SMALL, false) + ICON_SM + 18.0;
+    let split_w = crate::view::text::text_width_px(&split_label, FS_SMALL, true) + 10.0;
     body = body.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H))
             .padding(edges(0.0, 2.0, 0.0, 2.0))
             .align(Align::Center)
             .child(
-                small_button_with_icon(
-                    state,
-                    &tr("inspector.notes.new"),
-                    AppIcon::Plus,
-                    "notes.new",
-                    92.0,
-                )
-                .on_press(|s: &mut State| {
-                    s.new_note();
-                }),
+                small_button_with_icon(state, &new_label, AppIcon::Plus, "notes.new", new_w)
+                    .on_press(|s: &mut State| {
+                        s.new_note();
+                    }),
             )
             .child(spacer())
             .child(
-                small_button(state, &split_label, "notes.split", 66.0)
+                small_button(state, &split_label, "notes.split", split_w)
                     .label(if state.notes_split() {
                         tr("inspector.notes.split_off_aria")
                     } else {

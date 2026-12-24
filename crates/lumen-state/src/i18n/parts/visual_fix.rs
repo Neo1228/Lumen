@@ -9,8 +9,6 @@ use super::PartMessage;
 pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("shell_ux.approval.allow_all_many",
         en: "Allow all {n} files", ko: "파일 {n}개 모두 허용", zh: "全部允许 {n} 个文件", zh_hant: "全部允許 {n} 個檔案", ja: "{n} 件のファイルをすべて許可", es: "Permitir los {n} archivos", fr: "Autoriser les {n} fichiers", pt: "Permitir os {n} arquivos", ru: "Разрешить все файлы ({n})", tr: "{n} dosyanın tümüne izin ver", de: "Alle {n} Dateien zulassen"),
-    msg!("shell_ux.approval.allow_all_one",
-        en: "Allow all 1 file", ko: "파일 1개 모두 허용", zh: "全部允许 1 个文件", zh_hant: "全部允許 1 個檔案", ja: "1 件のファイルをすべて許可", es: "Permitir 1 archivo", fr: "Autoriser 1 fichier", pt: "Permitir 1 arquivo", ru: "Разрешить 1 файл", tr: "1 dosyaya izin ver", de: "1 Datei zulassen"),
     msg!("shell_ux.approval.allow_hunk",
         en: "Allow hunk", ko: "이 부분 허용", zh: "允许此段", zh_hant: "允許此段", ja: "この箇所を許可", es: "Permitir bloque", fr: "Autoriser le bloc", pt: "Permitir trecho", ru: "Разрешить блок", tr: "Bloğa izin ver", de: "Block zulassen"),
     msg!("shell_ux.browser.clear_body",

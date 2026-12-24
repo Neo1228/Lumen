@@ -214,7 +214,22 @@ fn primary_tab_pill(
     } else {
         lumen_framework::FontWeight::Regular
     };
-    let title = fit_text_weight(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), title_weight);
+    let mark = match &kind {
+        TabKind::Session(id) => state
+            .sessions()
+            .iter()
+            .position(|session| &session.id == id)
+            .and_then(|index| state.session_state(index))
+            .and_then(crate::view::shell::workspaces::mark_dot),
+        _ => None,
+    };
+    let mark_w = if mark.is_some() { 10.0 } else { 0.0 };
+    let title = fit_text_weight(
+        &raw_title,
+        FS_SMALL,
+        (tab_w - 60.0 - mark_w).max(0.0),
+        title_weight,
+    );
     let close_id = key_id;
     let close_key = format!("tab.close.{close_id}");
     let hovered = is_hovered(state, &tab_key);
@@ -287,6 +302,14 @@ fn primary_tab_pill(
             s.close_tab(&close_id)
         })
     };
+    if let Some(color) = mark {
+        tab = tab.child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .fill(color)
+                .radius(crate::view::theme::RADIUS_CHIP),
+        );
+    }
     tab.child(tab_label_row_styled(leading, &title, active, preview))
         .child(trailing)
 }

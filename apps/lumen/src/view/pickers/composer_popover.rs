@@ -3,8 +3,9 @@
 //! permission-mode menu over the mode chip (`NativeChatPermissionModePicker`).
 
 use crate::icons::{self, AppIcon};
-use crate::state::PickerKind;
+use crate::state::ApprovalMode;
 use crate::state::i18n::Arg;
+use crate::state::{PickerKind, ProviderFix};
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -25,6 +26,8 @@ const MODEL_W: f32 = 440.0;
 const SEARCH_H: f32 = 48.0;
 const ROW_H: f32 = 32.0;
 const HEADER_H: f32 = 24.0;
+/// A header that carries the button to connect its provider.
+const HEADER_FIX_H: f32 = 28.0;
 /// `CommandList` cap (`max-h-[233px]`) and the list's `p-1`.
 const LIST_MAX_H: f32 = 233.0;
 const LIST_PAD: f32 = 4.0;
@@ -132,7 +135,11 @@ fn agent_rail(state: &State, h: f32) -> El {
 
 /// One entry of the model list: a provider header or a model (index into `filtered_models`).
 enum Item {
-    Header(String),
+    Header {
+        label: String,
+        /// Set when nothing in the group can answer: the provider to set up.
+        missing: Option<(String, Option<ProviderFix>)>,
+    },
     Model(usize),
 }
 
@@ -152,21 +159,14 @@ fn items(state: &State, models: &[ModelSpec]) -> Vec<Item> {
     let mut last: Option<&str> = None;
     for (index, model) in models.iter().enumerate() {
         if grouped && last != Some(model.provider.as_str()) {
-            // A provider without its key names the variable once, here, not on every row.
-            // A provider with an action on its rows needs no reason in its header.
-            let header = if model.available
-                || model.note.is_empty()
-                || state.provider_fix(&model.provider).is_some()
-            {
-                model.provider_label.clone()
-            } else {
-                format!(
-                    "{} · {}",
-                    model.provider_label,
-                    crate::state::localized_error(&model.note)
-                )
-            };
-            out.push(Item::Header(header));
+            // A provider that cannot answer says so once, here, with the way to fix it beside
+            // it; the reason stays in each row's accessible name.
+            let missing = (!model.available)
+                .then(|| (model.provider.clone(), state.provider_fix(&model.provider)));
+            out.push(Item::Header {
+                label: model.provider_label.clone(),
+                missing,
+            });
         }
         last = Some(model.provider.as_str());
         out.push(Item::Model(index));
@@ -174,9 +174,31 @@ fn items(state: &State, models: &[ModelSpec]) -> Vec<Item> {
     out
 }
 
+/// Whether the header above model `index` already says the provider is not set up.
+fn grouped_missing(items: &[Item], index: usize) -> bool {
+    let at = items
+        .iter()
+        .position(|item| matches!(item, Item::Model(i) if *i == index))
+        .unwrap_or(0);
+    items[..at]
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            Item::Header { missing, .. } => Some(missing.is_some()),
+            Item::Model(_) => None,
+        })
+        .unwrap_or(false)
+}
+
 fn item_h(item: &Item) -> f32 {
     match item {
-        Item::Header(_) => HEADER_H,
+        Item::Header { missing, .. } => {
+            if missing.as_ref().is_some_and(|(_, fix)| fix.is_some()) {
+                HEADER_FIX_H
+            } else {
+                HEADER_H
+            }
+        }
         Item::Model(_) => ROW_H,
     }
 }
@@ -210,7 +232,7 @@ fn window(items: &[Item], active: usize, cap: f32) -> (usize, usize, f32) {
         }
     }
     // A header whose models were cut off the end is left out.
-    while end > start + 1 && matches!(items[end - 1], Item::Header(_)) {
+    while end > start + 1 && matches!(items[end - 1], Item::Header { .. }) {
         end -= 1;
     }
     let h = items[start..end].iter().map(item_h).sum();
@@ -356,8 +378,11 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     let row_w = list_w - 2.0 * LIST_PAD;
     for item in &list[start..end] {
         listbox = listbox.child(match item {
-            Item::Header(label) => header_row(label, row_w),
-            Item::Model(i) => model_item(state, &models[*i], *i, *i == active, row_w),
+            Item::Header { label, missing } => header_row(state, label, missing.as_ref(), row_w),
+            Item::Model(i) => {
+                let listed = grouped_missing(&list, *i);
+                model_item(state, &models[*i], *i, *i == active, listed, row_w)
+            }
         });
     }
     if rail {
@@ -503,20 +528,71 @@ fn account_chip(state: &State) -> Option<El> {
     )
 }
 
-fn header_row(label: &str, w: f32) -> El {
-    row()
-        .size(Size::Fixed(w), Size::Fixed(HEADER_H))
+fn header_row(
+    state: &State,
+    label: &str,
+    missing: Option<&(String, Option<ProviderFix>)>,
+    w: f32,
+) -> El {
+    let text = if missing.is_some() {
+        format!("{label} · {}", tr("bots.not_connected"))
+    } else {
+        label.to_owned()
+    };
+    let fix = missing.and_then(|(provider, fix)| fix.map(|fix| (provider.clone(), fix)));
+    let button_w = fix.as_ref().map_or(0.0, |(_, fix)| {
+        text_width_px(&tr(fix.label_id()), FS_SMALL, true) + 17.0
+    });
+    let height = if fix.is_some() {
+        HEADER_FIX_H
+    } else {
+        HEADER_H
+    };
+    let mut line = row()
+        .size(Size::Fixed(w), Size::Fixed(height))
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .align(Align::End)
+        .gap(8.0)
         .child(fixed_label_semibold(
-            &fit_text(label, FS_TINY, w - 16.0, true),
+            &fit_text(&text, FS_TINY, w - 24.0 - button_w, true),
             FS_TINY,
             dim(),
             16.0,
-        ))
+        ));
+    if let Some((provider, fix)) = fix {
+        let title = tr(fix.label_id());
+        let key = format!("pick.group.fix.{provider}");
+        line = line.child(spacer()).child(
+            crate::view::widgets::press::Pressable::new(
+                key.clone(),
+                format!("{title}: {label}"), // i18n-ignore
+            )
+            .rest(if is_hovered(state, &key) {
+                crate::theme_tokens::fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(fixed_label_medium(&title, FS_SMALL, fg_text(), 16.0)),
+                move |s: &mut State| s.apply_provider_fix(&provider, fix),
+            ),
+        );
+    }
+    line
 }
 
-fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f32) -> El {
+fn model_item(
+    state: &State,
+    model: &ModelSpec,
+    index: usize,
+    active: bool,
+    under_header: bool,
+    w: f32,
+) -> El {
     let key = format!("pick.{}::{}", model.provider, model.id);
     let hovered = is_hovered(state, &key);
     let selected =
@@ -525,6 +601,8 @@ fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f
     // selectable and offers "Sign in" beside the name.
     let fix = state.provider_fix(&model.provider);
     let note = match fix {
+        // The group header already says it, once.
+        _ if under_header && !model.available => String::new(),
         Some(fix) => tr(fix.label_id()),
         None if !model.available => tr("visual_fix.picker.no_key"),
         None => String::new(),
@@ -735,9 +813,14 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
 
 /// `PermissionChoiceRadioItem`: glyph, name over a faint description, check on the current one.
 fn mode_panel(state: &State) -> (El, f32) {
-    let modes = [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full];
-    let h = 2.0 + 8.0 + MODE_ROW_H * modes.len() as f32;
+    let modes = HarnessMode::ALL;
     let inner = MODE_W - 2.0 - 8.0;
+    // Glyph, check, gaps and padding leave this much for the words.
+    let text_w = inner - 20.0 - 16.0 - 20.0 - 16.0;
+    let lines =
+        |mode| crate::view::text::wrap_to_width(&mode_text(state, mode).1, FS_SMALL, text_w, false);
+    let row_h = |mode| MODE_ROW_H + 16.0 * lines(mode).len().saturating_sub(1) as f32;
+    let h = 2.0 + 8.0 + modes.into_iter().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
         .padding(Edges::all(4.0))
         .role("menu");
@@ -745,14 +828,15 @@ fn mode_panel(state: &State) -> (El, f32) {
         let key = format!("mode.{mode:?}");
         let current = state.settings().mode == mode;
         let hovered = is_hovered(state, &key) || state.picker().index == index;
-        let (name, desc) = mode_text(mode);
+        let (name, _) = mode_text(state, mode);
+        let desc = lines(mode);
         let mut item = row()
             .key(key)
             .role("menuitemradio")
             .label(name.clone())
             .checked(current)
             .focusable(state.picker().index == index)
-            .size(Size::Fixed(inner), Size::Fixed(MODE_ROW_H))
+            .size(Size::Fixed(inner), Size::Fixed(row_h(mode)))
             .radius(RADIUS_MD)
             .padding(edges(10.0, 0.0, 10.0, 0.0))
             .gap(10.0)
@@ -768,16 +852,13 @@ fn mode_panel(state: &State) -> (El, f32) {
                 },
             ))
             .child(
-                col()
-                    .size(Size::Grow(1.0), Size::Fixed(34.0))
-                    .gap(2.0)
-                    .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
-                    .child(fixed_label(
-                        &fit_text(&desc, FS_SMALL, inner - 20.0 - 16.0 - 20.0 - 16.0, false),
-                        FS_SMALL,
-                        dim(),
-                        16.0,
-                    )),
+                desc.iter().fold(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(row_h(mode) - 12.0))
+                        .gap(2.0)
+                        .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0)),
+                    |words, line| words.child(fixed_label(line, FS_SMALL, dim(), 16.0)),
+                ),
             );
         item = item.child(if current {
             El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())
@@ -792,10 +873,19 @@ fn mode_panel(state: &State) -> (El, f32) {
     (panel, h)
 }
 
-fn mode_text(mode: HarnessMode) -> (String, String) {
+fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
+    let build_desc = match state.approval_policy() {
+        ApprovalMode::Ask => "picker.mode.build_desc",
+        ApprovalMode::Auto => "picker.mode.build_desc_auto",
+        ApprovalMode::Deny => "picker.mode.build_desc_deny",
+    };
     match mode {
         HarnessMode::Plan => (tr("picker.mode.plan"), tr("picker.mode.plan_desc")),
-        HarnessMode::Build => (tr("picker.mode.build"), tr("picker.mode.build_desc")),
+        HarnessMode::Build => (tr("picker.mode.build"), tr(build_desc)),
+        HarnessMode::AcceptEdits => (
+            tr("picker.mode.accept_edits"),
+            tr("picker.mode.accept_edits_desc"),
+        ),
         HarnessMode::Full => (tr("picker.mode.full"), tr("picker.mode.full_desc")),
     }
 }

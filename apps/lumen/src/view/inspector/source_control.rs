@@ -454,8 +454,13 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
             ));
         }
     } else {
-        panel = panel.child(subview_header(state, width));
-        let body_h = (height - BRANCH_H - SUBVIEW_HEAD_H).max(60.0);
+        // A commit's own header already has the back arrow: one back row, not two.
+        let commit_open = view == ScmView::History && state.scm_depth().selected_commit().is_some();
+        let head_h = if commit_open { 0.0 } else { SUBVIEW_HEAD_H };
+        if !commit_open {
+            panel = panel.child(subview_header(state, width));
+        }
+        let body_h = (height - BRANCH_H - head_h).max(60.0);
         panel = panel.child(match view {
             ScmView::History => super::source_control_history::history_body(state, width, body_h),
             ScmView::Stashes => super::source_control_refs::stashes_body(state, width, body_h),
@@ -972,12 +977,14 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
             NoticeKind::Error => t().destructive,
             NoticeKind::Info => muted(),
         };
-        let lines: Vec<String> = wrap_to_width(&notice.text, FS_TINY, inner - 22.0, false)
+        // The dismiss button stands 6px in, in one column with the recovery card's.
+        let text_w = inner - 28.0;
+        let lines: Vec<String> = wrap_to_width(&notice.text, FS_TINY, text_w, false)
             .into_iter()
             .take(6)
             .collect();
         let notice_h = lines.len() as f32 * 15.0;
-        let mut text = col().size(Size::Fixed(inner - 22.0), Size::Fixed(notice_h));
+        let mut text = col().size(Size::Fixed(text_w), Size::Fixed(notice_h));
         for line in lines {
             text =
                 text.child(El::text(line, FS_TINY, color).size(Size::Grow(1.0), Size::Fixed(15.0)));

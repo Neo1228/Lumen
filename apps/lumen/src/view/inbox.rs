@@ -10,7 +10,7 @@ use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL};
+use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL, LINE_H_SMALL};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
     muted, red, yellow,
@@ -104,7 +104,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .size(Size::Grow(1.0), Size::Fixed(240.0))
                 .center()
                 // ActivityInboxEmpty.tsx:16 `flex-col items-center gap-1.5 px-6 py-10 text-center`:
-                // 20px muted glyph, 13px medium title, 12px/19.5px muted detail.
+                // 20px muted glyph, 13px medium title, 12px muted detail at the app's small line height.
                 .gap(6.0)
                 .child(El::icon(icons::svg(AppIcon::CheckCheck), ICON_XL, muted()))
                 .child(
@@ -113,19 +113,22 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .fit_content()
                         .height(Size::Fixed(19.5)),
                 )
-                .children(
-                    wrap_to_width(
-                        &tr("inbox.empty_detail"),
-                        FS_SMALL,
-                        content_w.min(360.0),
-                        false,
-                    )
-                    .into_iter()
-                    .map(|line| {
-                        El::text(line, FS_SMALL, muted())
-                            .fit_content()
-                            .height(Size::Fixed(19.5))
-                    }),
+                // The paragraph's lines sit together: the column gap is between blocks only.
+                .child(
+                    col().gap(0.0).align(Align::Center).children(
+                        wrap_to_width(
+                            &tr("inbox.empty_detail"),
+                            FS_SMALL,
+                            content_w.min(360.0),
+                            false,
+                        )
+                        .into_iter()
+                        .map(|line| {
+                            El::text(line, FS_SMALL, muted())
+                                .fit_content()
+                                .height(Size::Fixed(LINE_H_SMALL))
+                        }),
+                    ),
                 ),
         );
         let viewport = scrollable_page(
@@ -151,7 +154,8 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     page = page.child(
         row()
             .key(format!("{key_prefix}inbox.search"))
-            .size(Size::Grow(1.0), Size::Fixed(36.0))
+            // The field and 8px under it, clear of the detail card.
+            .size(Size::Grow(1.0), Size::Fixed(44.0))
             .child(crate::view::settings::fields::search_field(
                 state,
                 key_prefix,
@@ -185,7 +189,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     } else {
         (content_w - left_w - 12.0).max(180.0)
     };
-    let body_h = (height - 230.0).max(240.0);
+    let body_h = (height - 238.0).max(240.0);
     let list_h = if stacked {
         (body_h - 230.0).max(150.0)
     } else {
@@ -211,6 +215,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let bucket = inbox_bucket(entry);
         (bucket, *index)
     });
+    left = working_group(state, left, left_w, key_prefix);
     let mut current_bucket: Option<u8> = None;
     for (index, entry) in bucket_entries {
         let bucket = inbox_bucket(entry);
@@ -503,6 +508,59 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .align(Align::Start)
         .justify(Justify::Center)
         .child(page)
+}
+
+/// Chats whose turn is running now: not an inbox entry, but the first thing people look for.
+fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> El {
+    let working: Vec<(usize, String)> = state
+        .sessions()
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            state.session_state(*index) == Some(crate::state::AgentMarkState::Working)
+        })
+        .map(|(index, session)| (index, State::display_session_title(&session.title)))
+        .collect();
+    if working.is_empty() {
+        return list;
+    }
+    let label = tr("settings_a.inbox.bucket.working");
+    list = list.child(
+        row()
+            .key(format!("{key_prefix}inbox.bucket.working"))
+            .heading(2)
+            .label(label.clone())
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .padding(edges(4.0, 0.0, 4.0, 0.0))
+            .align(Align::End)
+            .gap(6.0)
+            .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
+            .child(fixed_label(
+                &working.len().to_string(),
+                FS_TINY,
+                dim(),
+                16.0,
+            )),
+    );
+    for (index, title) in working {
+        let text = fit_text(&title, FS_SMALL, width - 16.0, false);
+        list = list.child(
+            crate::view::widgets::press::Pressable::new(
+                format!("{key_prefix}inbox.working.{index}"),
+                title,
+            )
+            .build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label(&text, FS_SMALL, fg_text(), 17.0)),
+                move |s: &mut State| s.select_session(index),
+            ),
+        );
+    }
+    list
 }
 
 /// Bucket of an inbox entry: 0 = needs you (unread approval/error), 1 = unread, 2 = read.
@@ -799,8 +857,8 @@ fn inbox_icon(kind: &str) -> AppIcon {
     match kind {
         "agent" => AppIcon::Bot,
         "approval" => AppIcon::ShieldQuestion,
-        "error" => AppIcon::Stop,
-        "job" => AppIcon::Wrench,
+        "error" => AppIcon::CircleAlert,
+        "job" => AppIcon::SquareTerminal,
         "test" => AppIcon::Inbox,
         _ => AppIcon::MessageSquare,
     }
@@ -925,7 +983,10 @@ pub(in crate::view) fn shown_title(title: &str) -> String {
     ]
     .iter()
     .any(|kind| kind.label() == title);
-    if built_in {
+    // The one built-in title that is not a toast kind.
+    let failed_job = "Background command failed"; // i18n-ignore
+    if built_in || title == failed_job {
+        // i18n-ignore
         crate::state::i18n::tr_source(title)
     } else {
         title.to_owned()

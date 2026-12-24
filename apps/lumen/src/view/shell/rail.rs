@@ -18,7 +18,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -725,7 +725,14 @@ pub(in crate::view) fn session_row(
 ) -> El {
     let selected = state.active_index() == index;
     let unread = session.unread && !selected;
-    let title_budget = (width - 32.0 - if unread { 18.0 } else { 0.0 }).max(60.0);
+    let status = state.session_state(index);
+    let dot = status.and_then(crate::view::shell::workspaces::mark_dot);
+    let age = crate::view::shell::workspaces::elapsed_label(
+        (session.updated > 0).then_some(session.updated),
+    );
+    let age_w = text_width_px(&age, FS_TINY, false) + 4.0;
+    let marks = [unread, dot.is_some()].iter().filter(|on| **on).count();
+    let title_budget = (width - 40.0 - age_w - 14.0 * marks as f32).max(60.0);
     let shown = State::display_session_title(&session.title);
     let title = fit_text(&shown, FS_BODY, title_budget, selected);
     let row_key = format!("session.{index}");
@@ -752,6 +759,17 @@ pub(in crate::view) fn session_row(
     } else if hovered {
         row_el = row_el.fill(fg_u8(if dark { 14 } else { 11 }));
     }
+    if let (Some(color), Some(status)) = (dot, status) {
+        row_el = row_el.child(
+            row()
+                .key(format!("session.{index}.state"))
+                .role("img")
+                .label(crate::view::shell::workspaces::mark_state_label(status))
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .fill(color)
+                .radius(RADIUS_CHIP),
+        );
+    }
     row_el = row_el.child(sized_label(
         title,
         FS_BODY,
@@ -768,13 +786,16 @@ pub(in crate::view) fn session_row(
         },
         selected,
     ));
+    row_el = row_el.child(spacer());
     if unread {
-        row_el = row_el.child(spacer()).child(
+        row_el = row_el.child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(t().chat_unread)
                 .radius(RADIUS_CHIP),
         );
     }
-    row_el
+    row_el.child(
+        fixed_label(&age, FS_TINY, muted(), 16.0).size(Size::Fixed(age_w), Size::Fixed(16.0)),
+    )
 }

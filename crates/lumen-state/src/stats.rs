@@ -340,10 +340,12 @@ impl State {
         {
             return;
         }
-        let (session_id, workspace) = match self.active_session() {
-            Some(session) => (session.id.clone(), self.cwd.display().to_string()),
-            None => (String::new(), self.cwd.display().to_string()),
-        };
+        // The turn that spent this may belong to a chat and folder other than the ones on screen.
+        let workspace = self.turn.cwd().unwrap_or(&self.cwd).display().to_string();
+        let session_id = self
+            .turn_session_index()
+            .and_then(|index| self.sessions.get(index))
+            .map_or_else(String::new, |session| session.id.clone());
         let entry = UsageEntry {
             ts: now_secs(),
             session_id,

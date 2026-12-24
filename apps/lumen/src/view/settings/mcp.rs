@@ -6,7 +6,8 @@ use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, Work
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, column_button, danger_button, muted_line, named_button, status_word, text_field,
+    action_button, action_button_width, column_button, danger_button, muted_line, named_button,
+    status_word, status_word_width, text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
@@ -15,10 +16,8 @@ use crate::view::settings::rows::{
     settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT};
-use crate::view::theme::{
-    ALPHA_SOFT, FS_BODY, FS_LG, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD,
-};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_XL};
+use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
@@ -61,11 +60,15 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
     ));
     let title = entry.name.clone();
     let mut trailing = sign_in_controls(state, kp, entry);
+    let enabled_w = crate::view::widgets::column_width(
+        &["settings.enabled", "settings.disabled"],
+        status_word_width,
+    );
     trailing.extend([
         if entry.enabled {
-            status_word("settings.enabled", green(), 56.0)
+            status_word("settings.enabled", green(), enabled_w)
         } else {
-            status_word("settings.disabled", dim(), 56.0)
+            status_word("settings.disabled", dim(), enabled_w)
         },
         named_button(
             state,
@@ -146,27 +149,60 @@ fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec<El> {
             },
         )
     };
+    // Every row reserves the same two columns, so rows wrap alike and their buttons line up.
+    let status_w = crate::view::widgets::column_width(&AUTH_WORDS, status_word_width);
+    let button_w = crate::view::widgets::column_width(&AUTH_ACTIONS, action_button_width);
+    let slot = |width: f32| row().size(Size::Fixed(width), Size::Fixed(24.0));
+    let word = |text: &str, color: Color| status_word(text, color, status_w);
+    let sized = |control: El| slot(button_w).child(control);
     match state.mcp_auth(&entry.name) {
-        McpAuth::NotNeeded => Vec::new(),
-        McpAuth::NeedsKey => vec![status_word("chat_agents.mcp.needs_key", yellow(), 96.0)],
+        McpAuth::NotNeeded => vec![slot(status_w), slot(button_w)],
+        McpAuth::NeedsKey => vec![word("chat_agents.mcp.needs_key", yellow()), slot(button_w)],
         McpAuth::NeedsSignIn => vec![
-            status_word("chat_agents.mcp.needs_sign_in", yellow(), 96.0),
-            button("signin", "chat_agents.mcp.sign_in", State::mcp_sign_in),
+            word("chat_agents.mcp.needs_sign_in", yellow()),
+            sized(button(
+                "signin",
+                "chat_agents.mcp.sign_in",
+                State::mcp_sign_in,
+            )),
         ],
         McpAuth::Failed(_) => vec![
-            status_word("chat_agents.mcp.failed", yellow(), 96.0),
-            button("signin", "chat_agents.mcp.sign_in", State::mcp_sign_in),
+            word("chat_agents.mcp.failed", yellow()),
+            sized(button(
+                "signin",
+                "chat_agents.mcp.sign_in",
+                State::mcp_sign_in,
+            )),
         ],
         McpAuth::SigningIn => vec![
-            status_word("chat_agents.mcp.waiting", dim(), 140.0),
-            button("cancel", "settings.cancel", |s, _| s.mcp_sign_in_cancel()),
+            word("chat_agents.mcp.waiting", dim()),
+            sized(button("cancel", "settings.cancel", |s, _| {
+                s.mcp_sign_in_cancel()
+            })),
         ],
         McpAuth::SignedIn => vec![
-            status_word("chat_agents.mcp.signed_in", green(), 72.0),
-            button("signout", "chat_agents.mcp.sign_out", State::mcp_sign_out),
+            word("chat_agents.mcp.signed_in", green()),
+            sized(button(
+                "signout",
+                "chat_agents.mcp.sign_out",
+                State::mcp_sign_out,
+            )),
         ],
     }
 }
+
+const AUTH_WORDS: [&str; 5] = [
+    "chat_agents.mcp.needs_key",
+    "chat_agents.mcp.needs_sign_in",
+    "chat_agents.mcp.failed",
+    "chat_agents.mcp.waiting",
+    "chat_agents.mcp.signed_in",
+];
+const AUTH_ACTIONS: [&str; 3] = [
+    "chat_agents.mcp.sign_in",
+    "chat_agents.mcp.sign_out",
+    "settings.cancel",
+];
 
 fn field_row(
     state: &State,
@@ -566,7 +602,6 @@ fn catalog_entry_row(
 
 /// The "Add an MCP server" catalog dialog: search, category chips, catalog rows and custom server.
 pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
     use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     let ui = state.settings_ui().mcp();
     if !ui.catalog_open() {
@@ -589,7 +624,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         })
         .gap(8.0)
         .child(
-            El::text(tr("settings_a.mcp.add_title"), FS_LG, fg_text())
+            El::text(tr("settings_a.mcp.add_title"), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(24.0)),
         )
@@ -620,15 +655,10 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                     .child(El::text(label, FS_SMALL, fg_body()).medium().fit_content())
             })
         })
-        .child(icon_button(
+        .child(crate::view::widgets::controls::dialog_close(
             state,
-            IconButtonSpec::new(
-                &format!("{kp}settings.mcp.catalog.close"),
-                &tr("settings_a.mcp.close"),
-                crate::icons::svg(crate::icons::AppIcon::Close),
-            )
-            .tone(IconButtonTone::Ghost)
-            .size(28.0),
+            &format!("{kp}settings.mcp.catalog.close"),
+            &tr("settings_a.mcp.close"),
             |s: &mut State| s.mcp_catalog_close(),
         ));
     let custom_w = 152.0;

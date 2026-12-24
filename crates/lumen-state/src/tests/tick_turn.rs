@@ -132,6 +132,20 @@ fn done_fills_an_empty_reply_and_ends_the_turn() {
 }
 
 #[test]
+fn a_running_turn_reports_its_step_and_a_finished_one_keeps_its_duration() {
+    let (mut state, _dir, tx) = streaming_state("tt-worked");
+    let _ = tx.send(tool("run_command", "cargo test", ToolStatus::Running));
+    state.tick();
+    let (_, step) = state.turn_activity().expect("running turn");
+    assert_eq!(step.as_deref(), Some("run_command cargo test"));
+    let _ = tx.send(tool("run_command", "cargo test", ToolStatus::Done));
+    let _ = tx.send(ChatEvent::Done { text: "ok".into() });
+    state.tick();
+    assert!(state.turn_activity().is_none());
+    assert!(last_msg(&state).worked_secs.is_some());
+}
+
+#[test]
 fn done_keeps_streamed_text_and_ignores_later_events() {
     let (mut state, _dir, tx) = streaming_state("tt-done-keep");
     let _ = tx.send(ChatEvent::Delta("streamed".into()));

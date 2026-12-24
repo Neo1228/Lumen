@@ -1146,15 +1146,6 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-bell",
             State::set_notify_terminal_bell,
         ),
-        anchored(
-            state,
-            kp,
-            "notify-machines",
-            settings_info_row(
-                "settings_a.notify.machines",
-                tr("settings_a.notify.machines_desc"),
-            ),
-        ),
         event_row(
             Some(AppIcon::EyeOff),
             "settings_a.notify.hidden_workspaces",
@@ -1353,6 +1344,25 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 )
             }),
     ));
+    if cfg!(target_os = "macos") {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-system",
+            settings_action_row(
+                cols,
+                "settings_a.notify.system_title",
+                "settings_a.notify.system_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    "notify.system",
+                    "settings_a.notify.open_system",
+                    State::open_notification_settings,
+                )],
+            ),
+        ));
+    }
     rows.push(anchored(
         state,
         kp,

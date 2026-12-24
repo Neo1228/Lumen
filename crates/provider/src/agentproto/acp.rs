@@ -22,7 +22,9 @@ use super::ask;
 use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
-use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::config::{
+    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars,
+};
 use crate::emit::{cancelled, fail};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::types::{
@@ -591,7 +593,7 @@ impl Turn<'_> {
         let wanted_mode = match self.request.mode {
             HarnessMode::Plan => Some(&["plan"][..]),
             HarnessMode::Full => Some(&["bypass", "yolo", "full"][..]),
-            HarnessMode::Build => None,
+            HarnessMode::Build | HarnessMode::AcceptEdits => None,
         };
         let current_mode = self
             .session_info
@@ -657,7 +659,7 @@ impl Turn<'_> {
         };
         let wanted = match self.request.mode {
             HarnessMode::Plan => return Ok(()),
-            HarnessMode::Build => Some(config.ask),
+            HarnessMode::Build | HarnessMode::AcceptEdits => Some(config.ask),
             HarnessMode::Full => config.full,
         };
         let Some(wanted) = wanted else {
@@ -1301,7 +1303,11 @@ impl Turn<'_> {
             .get("content")
             .and_then(Value::as_array)
             .and_then(|items| self.diff_preview(items));
-        let detail = if title.is_empty() {
+        // The title may only describe the call; the user approves the command itself.
+        let command = call.pointer("/rawInput/command").and_then(Value::as_str);
+        let detail = if let Some(command) = command.filter(|command| !title.contains(command)) {
+            truncate_chars(command, APPROVAL_TEXT_CHARS)
+        } else if title.is_empty() {
             truncate_chars(
                 &call
                     .get("rawInput")
@@ -1610,7 +1616,10 @@ impl Turn<'_> {
             .and_then(Value::as_array)
             .map(|list| list.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        let detail = truncate_chars(&format!("{command} {}", args.join(" ")), DETAIL_TEXT_CHARS);
+        let detail = truncate_chars(
+            &format!("{command} {}", args.join(" ")),
+            APPROVAL_TEXT_CHARS,
+        );
         let token = self.token();
         self.asks.insert(
             token,

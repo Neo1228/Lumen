@@ -1376,7 +1376,8 @@ impl State {
         };
         let summary = summarize(&v2);
         let name = v2.manifest.name.clone();
-        let mut body = format!("{name}\n\n{}", profile_line(summary.profile));
+        // The title names the plugin; the body starts with how it runs.
+        let mut body = profile_line(summary.profile);
         if summary.capabilities.is_empty() {
             body.push_str("\n\n");
             body.push_str(&tr("plugins.consent.no_permissions"));

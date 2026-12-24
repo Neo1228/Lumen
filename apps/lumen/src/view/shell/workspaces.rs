@@ -160,19 +160,36 @@ fn empty_text(section: &WorkspaceSection) -> String {
 fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
     let searching = !state.input().search.trim().is_empty();
     let filtered = !searching && section.view.view != ViewFilter::Active;
+    // Nothing was ever added: say that, and offer the one action that fixes it.
+    let none_added = !searching && !filtered && !section.view.scanning && !state.has_projects();
     let action_label = if searching {
         tr("shell.rail.clear_search")
     } else if filtered {
         tr("sidebar_home.workspaces.clear_filters")
+    } else if none_added {
+        tr("sidebar_home.workspaces.add")
     } else {
         tr("shell.workspaces.new")
     };
     let action_w = text_width_px(&action_label, FS_TINY, false) + 14.0;
-    let text = fit_text(
-        &empty_text(section),
-        FS_CAPTION,
-        (inner - 16.0 - action_w - 8.0).max(40.0),
-        false,
+    let said = if none_added {
+        tr("sidebar_home.workspaces.no_projects")
+    } else {
+        empty_text(section)
+    };
+    // Two lines beside the action, which is the room the row already has.
+    let text_w = (inner - 16.0 - action_w - 8.0).max(40.0);
+    let mut lines = crate::view::text::wrap_to_width(&said, FS_CAPTION, text_w, false);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(fit_text(&rest, FS_CAPTION, text_w, false));
+    }
+    let words = lines.iter().fold(
+        col().size(
+            Size::Fixed(text_w),
+            Size::Fixed(16.0 * lines.len().max(1) as f32),
+        ),
+        |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), 16.0)),
     );
     let action = if searching {
         clear_search_button(state, "workspaces.clear_search")
@@ -185,6 +202,10 @@ fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
                 s.set_workspace_view(ViewFilter::Active);
             },
         )
+    } else if none_added {
+        sidebar_text_button(state, "workspaces.empty.add", &action_label, |s| {
+            s.open_add_repo();
+        })
     } else {
         sidebar_text_button(state, "workspaces.empty.new", &action_label, |s| {
             s.open_new_workspace();
@@ -196,7 +217,7 @@ fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
         .padding(Edges::xy(8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(fixed_label(&text, FS_CAPTION, muted(), 16.0))
+        .child(words)
         .child(spacer())
         .child(action)
 }
@@ -362,10 +383,10 @@ fn section_header(state: &State, grouped: bool, sort_label: &str, width: f32) ->
         state,
         icons::svg(AppIcon::Plus),
         "workspaces.new",
-        tr("shell.workspaces.new"),
+        tr("shell.workspaces.add_menu"),
         14.0,
         false,
-        |s| s.open_new_workspace(),
+        State::open_projects_add_menu,
     ));
     section_head(
         state,
@@ -632,7 +653,7 @@ fn attention_fill() -> Color {
 }
 
 /// The status dot of an agent mark; `None` while it sits done (the glyph stands alone).
-fn mark_dot(state: AgentMarkState) -> Option<Color> {
+pub(super) fn mark_dot(state: AgentMarkState) -> Option<Color> {
     match state {
         AgentMarkState::Working => Some(rt::AGENT_WORKING_DOT),
         AgentMarkState::Waiting => Some(rt::AGENT_WAITING_DOT.get()),
@@ -671,7 +692,7 @@ fn sleeping_moon_ink() -> Color {
 }
 
 /// Compact elapsed time (`now`, `40m`, `2h`, `3d`) since the last activity.
-fn elapsed_label(activity: Option<u64>) -> String {
+pub(super) fn elapsed_label(activity: Option<u64>) -> String {
     let Some(stamp) = activity else {
         return String::new();
     };
@@ -767,7 +788,7 @@ pub(in crate::view) fn glyph_name(glyph: &str) -> String {
     .to_owned()
 }
 
-fn mark_state_label(state: AgentMarkState) -> String {
+pub(super) fn mark_state_label(state: AgentMarkState) -> String {
     tr(match state {
         AgentMarkState::Working => "shell.workspaces.mark_working",
         AgentMarkState::Waiting => "shell.workspaces.mark_waiting",

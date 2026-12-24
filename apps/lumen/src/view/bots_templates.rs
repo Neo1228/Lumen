@@ -16,7 +16,6 @@ use crate::view::theme::{
 use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
 use crate::view::widgets::ElExt as _;
-use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
@@ -178,13 +177,10 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         .trim()
         .to_owned();
     let title = tr("New bot");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new("bots.new.close", &tr("Close"), icons::svg(AppIcon::Close))
-            .size(30.0)
-            .icon_size(15.0)
-            .ink(muted())
-            .radius(RADIUS_MD),
+        "bots.new.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_new(),
     );
     let header = row()
@@ -349,17 +345,10 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     let title = tr("settings_a.bot_import.title");
     let source_index = state.bots_import_source();
     let source = State::BOT_IMPORT_SOURCES[source_index];
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "bots.import.close",
-            &tr("Close"),
-            icons::svg(AppIcon::Close),
-        )
-        .size(30.0)
-        .icon_size(15.0)
-        .ink(muted())
-        .radius(RADIUS_MD),
+        "bots.import.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_import(),
     );
     let header = row()
@@ -544,13 +533,10 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_share.title");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new("bots.share.close", &tr("Close"), icons::svg(AppIcon::Close))
-            .size(30.0)
-            .icon_size(15.0)
-            .ink(muted())
-            .radius(RADIUS_MD),
+        "bots.share.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_share(),
     );
     let header = row()
@@ -770,17 +756,10 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
 
 fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "bots.templates.close",
-            &tr("Close"),
-            icons::svg(AppIcon::Close),
-        )
-        .size(32.0)
-        .icon_size(ICON_LG)
-        .ink(muted())
-        .radius(RADIUS_MD),
+        "bots.templates.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_templates(),
     );
     row()
@@ -1017,7 +996,10 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
     let hovered = is_hovered(state, &key);
     let title = name(template);
     let id = template.id;
-    let text_w = w - 16.0 - 32.0 - 12.0 - 60.0;
+    let use_label = tr("Use");
+    let use_w = (text_width_px(&use_label, FS_SMALL, true) + 2.0).ceil();
+    let button_w = (use_w + 20.0).max(44.0);
+    let text_w = w - 16.0 - 32.0 - 12.0 - 16.0 - button_w;
     let mut title_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .align(Align::Center)
@@ -1073,19 +1055,18 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         );
     if selected || hovered {
         let use_key = format!("bots.templates.use.{}", template.id);
-        let use_label = tr("Use");
         item = item.child(
             crate::view::widgets::press::Pressable::new(use_key, use_label.clone())
                 .build(
                     row()
-                        .size(Size::Fixed(44.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(button_w), Size::Fixed(24.0))
                         .border(control_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
                         .child(
                             El::text(use_label, FS_SMALL, fg_text())
                                 .medium()
-                                .size(Size::Fixed(24.0), Size::Fixed(16.0)),
+                                .size(Size::Fixed(use_w), Size::Fixed(16.0)),
                         ),
                     move |s: &mut State| {
                         s.bots_select_template(id);

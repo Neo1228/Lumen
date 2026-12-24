@@ -2,7 +2,7 @@
 //! create worktrees, choose a remote chat's model, and test or set up the host.
 
 use crate::state::i18n::Arg;
-use crate::state::{RemotePanel, RemoteTab, State};
+use crate::state::{RemoteChange, RemotePanel, RemoteTab, State};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -138,6 +138,7 @@ fn tabs(state: &State, panel: &RemotePanel, width: f32) -> El {
             (RemoteTab::Text, "text", "tab_text"),
             (RemoteTab::Changes, "changes", "tab_changes"),
             (RemoteTab::Worktrees, "worktrees", "tab_worktrees"),
+            (RemoteTab::Folders, "folders", "tab_folders"),
         ]);
     }
     if state.remote_panel_has_chat() {
@@ -262,6 +263,49 @@ fn controls(state: &State, panel: &RemotePanel, width: f32) -> Vec<(El, f32)> {
                 (button_row(width, buttons), BUTTON_H),
             ]
         }
+        RemoteTab::Folders => {
+            let input = field(
+                state,
+                "remote.panel.folder_path",
+                &label("folder_path"),
+                &panel.query,
+                "",
+                width,
+                |s, value| s.remote_panel_set_query(value),
+                |s| s.remote_panel_browse_typed(),
+            );
+            let at = panel.folder.clone();
+            let buttons = vec![
+                button(
+                    state,
+                    "remote.panel.folder.go",
+                    &label("folder_go"),
+                    true,
+                    idle && !panel.query.trim().is_empty(),
+                    |s: &mut State| s.remote_panel_browse_typed(),
+                ),
+                button(
+                    state,
+                    "remote.panel.folder.up",
+                    &label("folder_up"),
+                    false,
+                    idle && panel.folder != "/",
+                    |s: &mut State| s.remote_panel_browse_up(),
+                ),
+                button(
+                    state,
+                    "remote.panel.folder.open_this",
+                    &label("folder_open_this"),
+                    false,
+                    idle && !panel.folder.is_empty(),
+                    move |s: &mut State| s.remote_panel_open_folder(&at),
+                ),
+            ];
+            vec![
+                (input, FIELD_BLOCK_H),
+                (button_row(width, buttons), BUTTON_H),
+            ]
+        }
         RemoteTab::Worktrees => {
             let input = field(
                 state,
@@ -350,33 +394,52 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
             width,
         ));
     }
-    for (at, file) in repo.files.iter().enumerate() {
-        let mut actions = Vec::new();
-        for (unstage, shown, key, id) in [
-            (false, file.unstaged(), "stage", "stage"),
-            (true, file.staged(), "unstage", "unstage"),
-        ] {
-            if shown {
-                actions.push(action(
+    for (staged, heading_id, key) in [
+        (true, "group_staged", "unstage"),
+        (false, "group_changes", "stage"),
+    ] {
+        let group = |file: &RemoteChange| {
+            if staged {
+                file.staged()
+            } else {
+                file.unstaged()
+            }
+        };
+        if !repo.files.iter().any(group) {
+            continue;
+        }
+        rows.push(heading(&label(heading_id), width));
+        for (at, file) in repo
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| group(file))
+        {
+            let letter = file
+                .code
+                .chars()
+                .nth(usize::from(!staged))
+                // Untracked reads `U`, as in Source Control; git's porcelain prints `?`.
+                .map(|code| if code == '?' { 'U' } else { code }.to_string())
+                .unwrap_or_default();
+            rows.push(item(
+                &format!("remote.panel.change.{key}.{at}"),
+                &file.path,
+                &letter,
+                width,
+                vec![action(
                     state,
                     format!("remote.panel.{key}.{at}"),
-                    &label(id),
+                    &label(key),
                     idle,
-                    move |s| s.remote_panel_stage(Some(at), unstage),
-                ));
-            }
+                    move |s| s.remote_panel_stage(Some(at), staged),
+                )],
+                Some((
+                    file.path.clone(),
+                    Box::new(move |s: &mut State| s.remote_panel_open_change(at)),
+                )),
+            ));
         }
-        rows.push(item(
-            &format!("remote.panel.change.{at}"),
-            &file.path,
-            file.code.trim(),
-            width,
-            actions,
-            Some((
-                file.path.clone(),
-                Box::new(move |s: &mut State| s.remote_panel_open_change(at)),
-            )),
-        ));
     }
     if repo.truncated {
         rows.push(line(&label("more_results"), muted(), width));
@@ -386,7 +449,10 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
     } else {
         repo.current.clone()
     };
-    rows.push(heading(&current, width));
+    rows.push(heading(
+        &label_with("on_branch", &[("branch", &current)]),
+        width,
+    ));
     for (at, branch) in repo.branches.iter().enumerate() {
         if *branch == repo.current {
             continue;
@@ -431,6 +497,37 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
             move |s| s.remote_panel_switch(&name, true),
         )],
     ));
+}
+
+fn folder_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>) {
+    let Some(folders) = &panel.folders else {
+        return;
+    };
+    if folders.is_empty() {
+        rows.push(line(&label("no_folders"), muted(), width));
+    }
+    for (at, path) in folders.iter().enumerate() {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let open = path.clone();
+        let enter = path.clone();
+        rows.push(item(
+            &format!("remote.panel.folder.{at}"),
+            name,
+            "",
+            width,
+            vec![action(
+                state,
+                format!("remote.panel.folder.open.{at}"),
+                &label("open"),
+                !panel.busy,
+                move |s| s.remote_panel_open_folder(&open),
+            )],
+            Some((
+                path.clone(),
+                Box::new(move |s: &mut State| s.remote_panel_browse(Some(enter.clone()))),
+            )),
+        ));
+    }
 }
 
 fn worktree_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>) {
@@ -699,6 +796,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     match panel.tab {
         RemoteTab::Files | RemoteTab::Text => search_rows(panel, inner, &mut rows),
         RemoteTab::Changes => change_rows(state, panel, inner, &mut rows),
+        RemoteTab::Folders => folder_rows(state, panel, inner, &mut rows),
         RemoteTab::Worktrees => worktree_rows(state, panel, inner, &mut rows),
         RemoteTab::Model => model_rows(state, panel, inner, &mut rows),
         RemoteTab::Setup => setup_rows(state, panel, inner, &mut rows),

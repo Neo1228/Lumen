@@ -707,6 +707,11 @@ impl State {
         self.cleanup_refresh_candidates();
     }
 
+    /// Whether any project is listed, whatever the current view or search hides.
+    pub fn has_projects(&self) -> bool {
+        !self.nav.list.repos.is_empty()
+    }
+
     pub(super) fn workspace_list_pending(&self) -> bool {
         self.nav.list.scanning()
     }
@@ -733,6 +738,24 @@ impl State {
             .map(|item| item.entry.path.as_path())
             .filter(|path| self.cwd.starts_with(path))
             .max_by_key(|path| path.as_os_str().len())
+    }
+
+    /// Whether the sidebar has a row for `path`.
+    pub(crate) fn lists_worktree(&self, path: &Path) -> bool {
+        self.nav
+            .list
+            .repos
+            .iter()
+            .any(|repo| repo.items.iter().any(|item| item.entry.path == path))
+    }
+
+    /// Whether the chat turn's status and approvals belong to the card at `path`: its own
+    /// folder, or the open card when no listed worktree matches (a seeded scene).
+    pub(crate) fn turn_shown_on(&self, path: &Path, active: bool) -> bool {
+        self.turn
+            .cwd()
+            .filter(|at| self.lists_worktree(at))
+            .map_or(active, |at| at == path)
     }
 
     pub(super) fn running_agents_in(&self, path: &Path) -> usize {
@@ -801,7 +824,8 @@ impl State {
             .map(|meta| meta.status.clone())
             .unwrap_or_default();
         let approvals = self.pending_approvals();
-        let main_waiting = is_active && approvals.iter().any(|a| a.owner == 0);
+        let turn_here = self.turn_shown_on(path, is_active);
+        let main_waiting = turn_here && approvals.iter().any(|a| a.owner == 0);
         let external_needs_you =
             self.agent_status_workspace_dot(&key) == Some(crate::DotState::NeedsYou);
         let needs_you = main_waiting
@@ -814,12 +838,8 @@ impl State {
                     && self.agent_workspaces.get(&run.id) == Some(&item.entry.path)
                     && self.agent_run_waiting(run.id)
             });
-        let busy = is_active && self.busy();
-        let unread_mark = if is_active {
-            None
-        } else {
-            self.nav.list.unread.get(&key)
-        };
+        let busy = turn_here && self.busy();
+        let unread_mark = self.nav.list.unread.get(&key).filter(|_| !is_active);
         let mut marks = self.workspace_marks(path, is_active, main_waiting, unread_mark);
         if let Some(seeded) = self.nav.list.scene_marks.get(&key) {
             marks.extend(seeded.iter().cloned());

@@ -11,7 +11,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
-use crate::view::theme::{FS_LABEL, FS_LG, FS_TINY};
+use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL};
 
 /// Most remote folders listed for one host; the rest are counted.
 const WORKSPACE_ROWS: usize = 40;
@@ -55,10 +55,16 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ));
     }
     for (index, host) in hosts.iter().enumerate() {
+        // An idle host's status sits under its address; a session has rows of its own.
+        let address = if state.remote_session(index).is_some() {
+            host.ssh_command()
+        } else {
+            format!("{} \u{b7} {}", host.ssh_command(), tr("Not connected"))
+        };
         let row = settings_action_row(
             cols,
             &host.label,
-            &host.ssh_command(),
+            &address,
             vec![
                 named_button(
                     state,
@@ -101,8 +107,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         });
         if let Some(session) = state.remote_session(index) {
             rows.extend(session_rows(state, cols, kp, index, host, session));
-        } else {
-            rows.push(settings_info_row("Status", "Not connected".to_owned()));
         }
     }
     rows.push(anchored(
@@ -387,7 +391,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     use crate::view::terminal_browser_parts::dialog_kit::{
         FIELD_BLOCK_H, PAD, button, field, footer, frame, panel_height, stacked,
     };
-    use crate::view::theme::{FS_MD, FS_SMALL, fg_text, muted};
+    use crate::view::theme::{FS_SMALL, fg_text, muted};
     let question = state.askpass_prompt()?;
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
     let inner = panel_w - 2.0 * PAD - 2.0;
@@ -396,14 +400,14 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let lines = crate::view::text::wrap_to_width(&question.prompt, FS_SMALL, inner, false);
     let shown = lines.len().clamp(1, 10);
     let line_h = (FS_SMALL * 1.35).ceil();
-    let text_h = 24.0 + line_h * shown as f32;
+    let text_h = 30.0 + line_h * shown as f32;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
         .gap(4.0)
         .child(
-            El::text(title.clone(), FS_MD, fg_text())
+            El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner), Size::Fixed(26.0)),
         )
         .child(
             El::text(question.prompt.clone(), FS_SMALL, muted())
@@ -469,7 +473,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         return None;
     }
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 516.0_f32.min(height - 32.0).max(220.0);
+    let panel_h = 532.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
@@ -485,10 +489,16 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(title.clone(), FS_LG, fg_text())
+            El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(22.0)),
-        );
+                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+        )
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "settings.remote.dialog.close",
+            &tr("Close"),
+            |s| s.settings_remote_dialog_close(),
+        ));
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
         let mut col_el = col()
@@ -555,7 +565,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             &tr("terminal_browser.ssh.jump_desc"),
         ));
     let footer = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(48.0))
+        .size(Size::Fixed(panel_w), Size::Fixed(64.0))
         .align(Align::Center)
         .justify(Justify::End)
         .padding(Edges::xy(20.0, 0.0))

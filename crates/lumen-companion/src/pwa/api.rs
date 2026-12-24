@@ -1,5 +1,6 @@
 //! JSON API handlers behind `/api/*`. Authentication and CSRF are enforced by the router.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lumen_platform::ipc::Client;
@@ -9,6 +10,7 @@ use super::auth::clearing_cookie;
 use super::auth::token::hash_token;
 use super::http::{Header, HttpError, Request, Response};
 use super::inner::Inner;
+use super::store::snapshot::Sessions;
 use super::store::{Decision, append_approval, state_body};
 use super::types::{CompanionAction, PairedDevice};
 use crate::cli_queue::{CliRequest, enqueue};
@@ -345,7 +347,11 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
         .clamp(1, MAX_TRANSCRIPT_MESSAGES);
     let sessions = read_sessions(&inner.config.data_dir)?;
     let value = sessions
-        .iter()
+        .value
+        .get("sessions")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
         .find(|entry| entry.get("id").and_then(serde_json::Value::as_str) == Some(session.as_ref()))
         .ok_or_else(|| HttpError::new(404, "session not found"))?;
     let messages = value
@@ -367,10 +373,15 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
             break;
         }
         kept_bytes += text.len();
+        let tools = tool_rows(message, &mut kept_bytes);
+        let number = |key: &str| message.get(key).and_then(serde_json::Value::as_u64);
         body.push(serde_json::json!({
             "role": message.get("role").cloned().unwrap_or(serde_json::Value::Null),
             "text": text,
             "error": message.get("error").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            "tools": tools,
+            "timestamp": number("timestamp").unwrap_or(0),
+            "worked_secs": number("worked_secs").unwrap_or(0),
         }));
     }
     let body = serde_json::to_vec(&serde_json::json!({
@@ -382,6 +393,49 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
     }))
     .map_err(|err| HttpError::internal(format!("encode transcript: {err}")))?;
     Ok(with_etag(req, body))
+}
+
+/// Most tool calls shown per message, and most bytes of one call's target and output.
+const MAX_TOOL_ROWS: usize = 60;
+const MAX_TOOL_DETAIL_BYTES: usize = 300;
+const MAX_TOOL_RESULT_BYTES: usize = 2000;
+
+/// The tool calls of a reply, each bounded; they share the transcript's total byte budget.
+fn tool_rows(message: &serde_json::Value, kept_bytes: &mut usize) -> Vec<serde_json::Value> {
+    let calls = message
+        .get("tools")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    calls
+        .iter()
+        .take(MAX_TOOL_ROWS)
+        .map(|call| {
+            let text = |key: &str, max: usize| {
+                let full = call
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                let mut end = full.len().min(max);
+                while !full.is_char_boundary(end) {
+                    end -= 1;
+                }
+                &full[..end]
+            };
+            let detail = text("detail", MAX_TOOL_DETAIL_BYTES);
+            let mut result = text("result", MAX_TOOL_RESULT_BYTES);
+            if kept_bytes.saturating_add(result.len()) > MAX_TRANSCRIPT_BYTES {
+                result = "";
+            }
+            *kept_bytes += result.len();
+            serde_json::json!({
+                "name": text("name", 80),
+                "detail": detail,
+                "status": text("status", 24),
+                "result": result,
+            })
+        })
+        .collect()
 }
 
 /// `GET /api/events`: the keys of the current state the client does not have yet, as one SSE
@@ -525,17 +579,8 @@ fn query_param<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str
     super::http::url::query_param(query, key)
 }
 
-fn read_sessions(data_dir: &std::path::Path) -> Result<Vec<serde_json::Value>, HttpError> {
-    let path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
-    let bytes = super::store::fsio::read_capped(&path, super::store::MAX_STATE_BYTES)
-        .ok_or_else(|| HttpError::new(404, "no sessions yet"))?;
-    let value: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|_err| HttpError::new(404, "no sessions yet"))?;
-    Ok(value
-        .get("sessions")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default())
+fn read_sessions(data_dir: &std::path::Path) -> Result<Arc<Sessions>, HttpError> {
+    super::store::snapshot::stored(data_dir).ok_or_else(|| HttpError::new(404, "no sessions yet"))
 }
 
 fn etag_of(body: &[u8]) -> String {

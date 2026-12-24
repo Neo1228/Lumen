@@ -125,7 +125,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(rgb, outer * clip_cov);
     }
 
-    let rgb = mix(in.border_color.rgb, in.color.rgb, t);
-    let alpha = mix(in.border_color.a, in.color.a, t) * outer * clip_cov;
+    // Mix premultiplied: a transparent fill must not pull the border colour towards black in the
+    // partly covered pixels of a rounded corner.
+    let border_part = in.border_color.a * (1.0 - t);
+    let fill_part = in.color.a * t;
+    let mixed = border_part + fill_part;
+    let rgb = (in.border_color.rgb * border_part + in.color.rgb * fill_part) / max(mixed, 0.00001);
+    let alpha = mixed * outer * clip_cov;
     return vec4<f32>(rgb, alpha);
 }

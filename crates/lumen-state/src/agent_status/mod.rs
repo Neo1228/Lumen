@@ -458,17 +458,26 @@ impl State {
                     };
                     self.push_inbox(&title, &body, "approval", &target);
                     self.push_toast(ToastKind::Approval, &title, &body, &target, None);
-                    let _ = self.dispatch_desktop(
+                    let workspace = Path::new(&workspace);
+                    let _ = self.dispatch_scoped(
                         "approval",
-                        Path::new(&workspace),
+                        workspace,
                         &title,
-                        &body,
+                        &crate::attention::folder_name(workspace),
                         false,
+                        &target,
                     );
                 }
                 StatusTransition::TurnFinished | StatusTransition::Errored => {
                     let finished = notice.transition == StatusTransition::TurnFinished;
-                    let title = format!("{agent} {}", if finished { "finished" } else { "failed" });
+                    let title = crate::i18n::tr_with(
+                        if finished {
+                            "settings_a.inbox.agent_finished"
+                        } else {
+                            "settings_a.inbox.agent_failed"
+                        },
+                        &[("agent", &agent)],
+                    );
                     let body = if detail.is_empty() {
                         crate::i18n::tr_with(
                             "korean.msg.stopped_in_the_terminal",

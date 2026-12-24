@@ -738,8 +738,13 @@ impl Builder {
     }
 
     fn assistant(&mut self, msg: &Msg, expanded: bool, streaming: bool) {
+        let folded = crate::view::chat::messages::worked_fold(msg, streaming).is_some();
+        if folded {
+            self.fixed += META_TOGGLE_H;
+        }
+        let shown = !folded || expanded;
         let has_label = msg.thought_secs.is_some() || streaming;
-        if has_label || !msg.thought.is_empty() {
+        if shown && (has_label || !msg.thought.is_empty()) {
             self.fixed += META_TOGGLE_H;
             if expanded && !msg.thought.trim().is_empty() {
                 self.fixed += 4.0 + 6.0;
@@ -752,12 +757,13 @@ impl Builder {
                 }
             }
         }
-        if !msg.tools.is_empty() {
+        if shown && !msg.tools.is_empty() {
             self.fixed += META_TOGGLE_H;
             if expanded {
                 self.fixed += crate::view::chat::subagents::estimated_rows_height(&msg.tools) + 6.0;
             }
         }
+        self.fixed += crate::view::chat::messages::DECISION_H * msg.decisions.len() as f32;
         if msg.text.trim().is_empty() && streaming {
             self.fixed += 30.0;
         } else {

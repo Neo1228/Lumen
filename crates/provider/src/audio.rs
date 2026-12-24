@@ -126,7 +126,7 @@ fn default_endpoint(
                 ));
             }
             Err(format!(
-                "The {provider} API does not offer OpenAI-compatible transcription. Enter a transcription endpoint in Settings > Voice."
+                "The {provider} API does not offer OpenAI-compatible transcription. Enter a transcription endpoint in Settings > Agents."
             ))
         }
         _ => {
