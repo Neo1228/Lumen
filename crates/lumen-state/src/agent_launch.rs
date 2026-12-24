@@ -243,6 +243,8 @@ pub(crate) struct AgentLaunchState {
     pub(crate) running: Option<&'static str>,
     /// A prompt waiting for the started TUI's composer, then pasted and submitted.
     pub(crate) post_start: Option<PostStartRun>,
+    /// The launch in progress must not change what the window shows.
+    pub(crate) background: bool,
     pub(crate) hibernate: HibernateState,
     pub(crate) maintain: crate::agent_maintain::MaintainState,
     /// Test override of the PATH detection searches.
@@ -299,6 +301,7 @@ impl AgentLaunchState {
             failure: None,
             running: None,
             post_start: None,
+            background: false,
             hibernate: HibernateState::default(),
             maintain: crate::agent_maintain::MaintainState::new(data_dir),
             #[cfg(test)]
@@ -1153,14 +1156,18 @@ impl State {
             }
             return false;
         }
-        self.agent_launch.running =
-            crate::agent_launch_detect::agent_spec(row.id).map(|spec| spec.id);
+        let background = self.agent_launch.background;
+        if !background {
+            self.agent_launch.running =
+                crate::agent_launch_detect::agent_spec(row.id).map(|spec| spec.id);
+        }
         let process_id = self
             .term
             .session
             .as_ref()
             .and_then(|session| session.process_id());
-        if track_failure {
+        // The quick-failure watch follows the terminal on screen.
+        if track_failure && !background {
             self.agent_launch.track = Some(LaunchTrack {
                 agent_id: row.id.to_owned(),
                 name: row.name.to_owned(),
@@ -1170,10 +1177,67 @@ impl State {
             });
         }
         if let Some(post) = planned.post_start {
-            self.agent_launch.post_start = Some(PostStartRun::new(post, process_id));
+            let hidden_run = self
+                .agent_launch
+                .hibernate
+                .spawned_run
+                .filter(|_| background);
+            self.agent_launch.post_start = Some(PostStartRun::new(post, process_id, hidden_run));
         }
-        self.close_agent_catalog();
+        if !background {
+            self.close_agent_catalog();
+        }
         true
+    }
+
+    /// Start a CLI agent in a terminal tab of `folder` and leave the window as it is: the shown
+    /// workspace, tab and focus stay, and another folder's tab waits with its other terminals.
+    pub(crate) fn launch_agent_cli_in_background(
+        &mut self,
+        folder: &Path,
+        id: &str,
+        prompt: &str,
+    ) -> bool {
+        self.sync_terminal_pane();
+        let group = self.term.group;
+        let elsewhere = folder != self.cwd;
+        let shown = elsewhere.then(|| {
+            let mut pane = self
+                .parked_terminals
+                .workspaces
+                .get_mut(&crate::persist::ws_key(folder))
+                .and_then(|panes| panes.remove(&group))
+                .unwrap_or_default();
+            pane.group = group;
+            (
+                std::mem::replace(&mut self.term, pane),
+                std::mem::replace(&mut self.cwd, folder.to_path_buf()),
+                self.terminal_error.take(),
+            )
+        });
+        let active = self.term.active_tab_index();
+        let tabs = self.term.tab_count();
+        let had_session = self.term.session.is_some();
+        self.agent_launch.background = true;
+        let started = self.launch_agent_cli_with(id, None, Some(prompt));
+        self.agent_launch.background = false;
+        // A new tab was opened beside a live one: the one that was shown stays shown.
+        if had_session && self.term.tab_count() > tabs {
+            self.term.show_stashed_tab(active);
+        }
+        if let Some((pane, cwd, error)) = shown {
+            let filled = std::mem::replace(&mut self.term, pane);
+            self.cwd = cwd;
+            self.terminal_error = error;
+            if filled.session.is_some() || !filled.tabs.is_empty() {
+                self.parked_terminals
+                    .workspaces
+                    .entry(crate::persist::ws_key(folder))
+                    .or_default()
+                    .insert(group, filled);
+            }
+        }
+        started
     }
 
     /// Apply finished detection and session scans, and watch a launched agent for a quick

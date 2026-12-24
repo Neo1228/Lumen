@@ -249,15 +249,6 @@ impl State {
         }
     }
 
-    /// Run background work that switches workbench tabs (a scheduled run, a queued prompt)
-    /// without pulling the user off their page.
-    pub(crate) fn keeping_route<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
-        let route = self.pages.open.take();
-        let result = work(self);
-        self.pages.open = route;
-        result
-    }
-
     /// Close whichever page is open (the page header's close button and Escape).
     pub fn close_open_page(&mut self) {
         self.close_page();

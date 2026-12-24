@@ -12,7 +12,6 @@ use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalKind};
 /// How long a tool call waits for the owner before it is denied.
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const POLL: Duration = Duration::from_millis(250);
-const DETAIL_MAX: usize = 300;
 
 struct Slot {
     user: String,
@@ -43,6 +42,11 @@ impl std::fmt::Debug for PendingApprovals {
     }
 }
 
+/// Whether `text` reads as a yes or a no.
+pub(crate) fn is_answer(text: &str) -> bool {
+    verdict(text).is_some()
+}
+
 fn verdict(text: &str) -> Option<bool> {
     match text
         .trim()
@@ -56,23 +60,14 @@ fn verdict(text: &str) -> Option<bool> {
     }
 }
 
-fn clip(text: &str) -> String {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= DETAIL_MAX {
-        flat
-    } else {
-        format!("{}…", flat.chars().take(DETAIL_MAX).collect::<String>())
-    }
-}
-
 impl PendingApprovals {
-    /// A hook that asks `user` through `ask` (which posts into their chat) and waits up to
-    /// `timeout`. Every kind of request except a tool call is denied.
+    /// A hook that asks `user` through `ask` (which posts into their chat, and says whether the
+    /// whole question arrived) and waits up to `timeout`. Every kind of request except a tool call is denied.
     pub fn hook(
         self: &Arc<Self>,
         key: String,
         user: String,
-        ask: Box<dyn Fn(&str) + Send + Sync>,
+        ask: Box<dyn Fn(&str) -> bool + Send + Sync>,
         cancel: Arc<AtomicBool>,
         timeout: Duration,
     ) -> ApprovalHook {
@@ -95,13 +90,13 @@ impl PendingApprovals {
                 .push_back(Arc::clone(&slot));
             drop(slots);
             let allowed = pending.await_turn(&key, &slot, &cancel, timeout) && {
+                // Never clipped: a yes approves all of it, so all of it has to be shown.
                 ask(&format!(
                     "Allow {}? {}\nReply yes or no. No answer in {} minutes means no.",
                     request.tool,
-                    clip(&request.detail),
+                    request.detail,
                     timeout.as_secs().div_ceil(60)
-                ));
-                wait(&slot, &cancel, timeout)
+                )) && wait(&slot, &cancel, timeout)
             };
             pending.leave(&key, &slot);
             if allowed {
@@ -205,10 +200,33 @@ mod tests {
         pending.hook(
             "c1".into(),
             "u1".into(),
-            Box::new(|_| {}),
+            Box::new(|_| true),
             Arc::new(AtomicBool::new(false)),
             timeout,
         )
+    }
+
+    #[test]
+    fn the_question_shows_the_whole_command_and_an_undelivered_one_denies() {
+        let pending = Arc::new(PendingApprovals::default());
+        let asked = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::clone(&asked);
+        let hook = pending.hook(
+            "c1".into(),
+            "u1".into(),
+            Box::new(move |text| {
+                if let Ok(mut asked) = seen.lock() {
+                    asked.push_str(text);
+                }
+                false
+            }),
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_secs(10),
+        );
+        let command = format!("echo {}\nrm -rf build", "a".repeat(600));
+        let request = ApprovalRequest::tool("run_command", command.clone());
+        assert_eq!(hook(request), ApprovalDecision::Deny);
+        assert!(asked.lock().is_ok_and(|asked| asked.contains(&command)));
     }
 
     #[test]
@@ -266,7 +284,7 @@ mod tests {
         let hook = pending.hook(
             "c".into(),
             "u".into(),
-            Box::new(|_| {}),
+            Box::new(|_| true),
             cancel,
             Duration::from_secs(10),
         );

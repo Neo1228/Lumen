@@ -72,6 +72,7 @@ impl State {
         self.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
         self.terminal_context_opened(x, y, key.as_deref());
+        let key = key.map(|key| self.stable_menu_key(&key));
         self.context_menu = Some(ContextMenuState { x, y, key });
     }
 
@@ -81,10 +82,11 @@ impl State {
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
+        let key = self.stable_menu_key(key);
         self.context_menu = Some(ContextMenuState {
             x,
             y,
-            key: Some(key.to_owned()),
+            key: Some(key),
         });
     }
 

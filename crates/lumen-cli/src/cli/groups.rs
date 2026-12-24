@@ -735,11 +735,6 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
             let mut installed = Vec::new();
             let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
             for source in &sources {
-                let name = Path::new(source)
-                    .file_name()
-                    .map(|value| value.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| source.clone());
-                let target = root.join(&name);
                 let fetched = source.contains("://") || source.starts_with("git@");
                 if !fetched && !Path::new(source).exists() {
                     return Err(CliError::coded(
@@ -747,6 +742,7 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                         format!("no bundled skill or file '{source}'"),
                     ));
                 }
+                let (name, target) = skill_target(&root, source)?;
                 if target.exists() && !force && !dry_run {
                     return Err(CliError::coded(
                         "already_exists",
@@ -1193,6 +1189,33 @@ fn terminal_daemon(
     }
 }
 
+/// Folder name and destination for installing `source` under `root`.
+///
+/// `.` and `..` have no file name of their own, so the source is resolved first: otherwise
+/// `--force` would delete the skills folder or its parent.
+fn skill_target(root: &Path, source: &str) -> Result<(String, PathBuf), CliError> {
+    let resolved = Path::new(source).canonicalize().ok();
+    let path = resolved.as_deref().unwrap_or(Path::new(source));
+    let name = path
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .filter(|name| name != "." && name != "..")
+        .ok_or_else(|| invalid_argument(format!("'{source}' does not name a skill folder")))?;
+    // Copying a folder that holds the destination would copy into itself.
+    if let Some(resolved) = &resolved
+        && root
+            .ancestors()
+            .find_map(|dir| dir.canonicalize().ok())
+            .is_some_and(|dir| dir.starts_with(resolved))
+    {
+        return Err(invalid_argument(format!(
+            "'{source}' contains the folder skills are installed into"
+        )));
+    }
+    let target = root.join(&name);
+    Ok((name, target))
+}
+
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), CliError> {
     std::fs::create_dir_all(dst).map_err(|err| CliError::coded("io", err.to_string()))?;
     for entry in std::fs::read_dir(src).map_err(|err| CliError::coded("io", err.to_string()))? {
@@ -1425,4 +1448,31 @@ fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError
     }
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     out.emit(&json!({"text": text}), || print!("{text}"))
+}
+
+#[cfg(test)]
+mod skill_target_tests {
+    use super::skill_target;
+    use lumen_core::testutil::TestDir;
+
+    #[test]
+    fn dot_sources_never_target_the_skills_folder_or_its_parent() {
+        let dir = TestDir::with_prefix("lumen-cli", "skill-target");
+        let root = dir.join("home").join("skills");
+        let skill = dir.join("mine");
+        std::fs::create_dir_all(skill.join("sub")).expect("skill");
+        std::fs::create_dir_all(&root).expect("root");
+        for source in [skill.join("sub").join(".."), skill.join(".")] {
+            let (name, target) = skill_target(&root, &source.to_string_lossy()).expect("target");
+            assert_eq!(name, "mine");
+            assert_eq!(target, root.join("mine"));
+        }
+        for source in [".", ".."] {
+            let (_, target) = skill_target(&root, source).expect("target");
+            assert_eq!(target.parent(), Some(root.as_path()), "{source}");
+        }
+        let home = dir.join("home");
+        assert!(skill_target(&root, &home.to_string_lossy()).is_err());
+        assert!(skill_target(&root, "https://host.invalid/x/..").is_err());
+    }
 }

@@ -47,6 +47,8 @@ pub struct PagePrompt {
 /// The user's answer to the head prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PromptReply {
+    /// The [`PagePrompt::id`] the user saw; `0` answers whatever is at the head.
+    pub id: u64,
     pub accept: bool,
     /// `prompt()` text, or file paths (`;` separated) for a file chooser.
     pub text: String,
@@ -212,12 +214,18 @@ pub(super) struct PromptQueue {
 }
 
 impl PromptQueue {
-    pub(super) fn head(&self) -> Option<&QueuedPrompt> {
-        self.items.front()
+    /// Take the head if `reply` answers it: the page may have closed the prompt the user saw,
+    /// and a password typed for one origin must not reach another.
+    pub(super) fn pop_answered(&mut self, reply: &PromptReply) -> Option<QueuedPrompt> {
+        let head = self.items.front()?;
+        if reply.id != 0 && reply.id != head.prompt.id {
+            return None;
+        }
+        self.items.pop_front()
     }
 
-    pub(super) fn pop(&mut self) -> Option<QueuedPrompt> {
-        self.items.pop_front()
+    pub(super) fn head(&self) -> Option<&QueuedPrompt> {
+        self.items.front()
     }
 
     /// Whether this auth request id was already challenged (credentials refused).
@@ -354,6 +362,21 @@ mod tests {
         assert!(!queue.auth_is_retry("1"));
         assert!(queue.auth_is_retry("1"));
         assert!(!queue.auth_is_retry("2"));
+    }
+
+    #[test]
+    fn a_late_answer_does_not_reach_the_next_prompt() {
+        let mut queue = PromptQueue::default();
+        queue.push(dialog_from_event(&json!({})));
+        queue.push(dialog_from_event(&json!({})));
+        let late = PromptReply {
+            id: 1,
+            accept: true,
+            ..PromptReply::default()
+        };
+        queue.close_dialog();
+        assert!(queue.pop_answered(&late).is_none());
+        assert_eq!(queue.head().map(|queued| queued.prompt.id), Some(2));
     }
 
     #[test]

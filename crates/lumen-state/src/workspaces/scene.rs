@@ -425,8 +425,9 @@ index 2f1c9a0..b7e4d21 100644\n\
             msg.tokens = 12_400;
             msg.cached_tokens = 3_200;
             msg.cost_usd = 0.42;
+            // `updated` keeps the wall clock the sidebar ages it against: a fixed date
+            // would read one day older every day.
             session.messages.push(msg);
-            session.updated = SCENE_NOW;
         }
         self.total_tokens = 64_600;
         self.total_cost = 1.84;

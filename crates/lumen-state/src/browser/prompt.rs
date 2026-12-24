@@ -39,6 +39,7 @@ impl State {
         };
         ui.prompt_answered = Some(prompt.id);
         let reply = PromptReply {
+            id: prompt.id,
             accept,
             text: std::mem::take(&mut ui.prompt_input),
             username: std::mem::take(&mut ui.prompt_user),
