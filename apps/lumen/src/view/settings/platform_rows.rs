@@ -205,7 +205,7 @@ pub(super) fn privacy_extra_rows(state: &State, cols: SettingsCols, kp: &str) ->
         (cols.content_w - 8.0 - 66.0).max(80.0)
     } else {
         // Holds the whole placeholder address with the widest platform font metrics.
-        200.0
+        232.0
     };
     let apply = |field: SettingsField, label: &'static str, action: fn(&mut State, &str)| {
         action_button(state, kp, label, "settings.apply", move |s| {
