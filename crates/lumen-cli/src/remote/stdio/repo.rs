@@ -142,6 +142,8 @@ fn paths_of(request: &Value) -> Result<Vec<String>, String> {
     let outside = |path: &String| {
         path.is_empty()
             || path.contains('\0')
+            // `has_root`: on Windows `/x` is not absolute, yet it leaves the repository.
+            || Path::new(path).has_root()
             || Path::new(path).is_absolute()
             || path.split(['/', '\\']).any(|part| part == "..")
     };
