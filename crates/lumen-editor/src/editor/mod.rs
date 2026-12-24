@@ -60,6 +60,8 @@ const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// Attempts to create a unique sibling temp file before giving up.
 const TEMP_FILE_ATTEMPTS: u32 = 16;
+/// How old an mtime must be before an equal one proves the content is unchanged.
+const MTIME_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Stable FNV-1a 64-bit hash rendered as 16 lowercase hex digits.
 pub fn content_hash(text: &str) -> String {
@@ -266,7 +268,10 @@ impl EditorState {
         let Ok((target, _)) = resolve_path(cwd, &self.path) else {
             return true;
         };
-        if modified(&target) == self.disk_mtime && self.disk_mtime.is_some() {
+        // A write in the same clock tick as the read keeps the mtime (NTFS ticks are coarse),
+        // so a freshly written file is compared by content too.
+        let settled = |time: SystemTime| time.elapsed().is_ok_and(|age| age >= MTIME_SETTLE);
+        if modified(&target) == self.disk_mtime && self.disk_mtime.is_some_and(settled) {
             return false;
         }
         hash_file(&target).map_or(true, |hash| hash != self.original_hash)
