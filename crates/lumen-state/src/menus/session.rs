@@ -70,6 +70,7 @@ impl State {
         }
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
+        self.load_agent_sessions();
         self.terminal_context_opened(x, y, key.as_deref());
         self.context_menu = Some(ContextMenuState { x, y, key });
     }
@@ -79,6 +80,7 @@ impl State {
     pub(crate) fn open_context_menu_at(&mut self, x: f32, y: f32, key: &str) {
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
+        self.load_agent_sessions();
         self.context_menu = Some(ContextMenuState {
             x,
             y,

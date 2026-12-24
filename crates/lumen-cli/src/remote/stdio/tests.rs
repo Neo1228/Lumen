@@ -6,10 +6,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_core::testutil::TestDir;
-use lumen_provider::{ApprovalDecision, ApprovalRequest, ChatEvent};
+use lumen_provider::{
+    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, QuestionAnswer,
+    QuestionOption,
+};
 use lumen_state::{RemoteLink, TurnEnd, TurnHooks};
 
 use super::*;
+
+mod repo_ops;
 
 fn run_session(workspace: &Path, data_dir: &Path, requests: &[Value]) -> Vec<Value> {
     let mut input = String::new();
@@ -46,43 +51,94 @@ fn setup(label: &str) -> (TestDir, PathBuf, PathBuf) {
 }
 
 /// The scripted model: asks to run a tool, then reports what it was told. `wait` keeps the
-/// turn open until it is cancelled.
+/// turn open until it is cancelled, `which` names the model and effort, `ask me` asks a
+/// question and `plan it` puts a plan up for review.
+fn scripted(request: &lumen_provider::ChatRequest, emit: &mut dyn FnMut(ChatEvent)) {
+    let prompt = request
+        .messages
+        .last()
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let done = || ChatEvent::Done {
+        text: String::new(),
+    };
+    let decide = |ask: ApprovalRequest| {
+        request
+            .approval
+            .as_ref()
+            .map_or(ApprovalDecision::Deny, |hook| hook(ask))
+    };
+    if prompt.contains("wait") {
+        emit(ChatEvent::Delta("waiting".to_owned()));
+        while !request.cancel.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        emit(ChatEvent::Error("cancelled".to_owned()));
+        return;
+    }
+    if prompt.contains("which") {
+        emit(ChatEvent::Delta(format!(
+            "{} {}",
+            request.model,
+            request.effort.as_str()
+        )));
+        emit(done());
+        return;
+    }
+    if prompt.contains("ask me") {
+        let mut ask = ApprovalRequest::tool("AskUserQuestion", "");
+        ask.kind = ApprovalKind::Questions(vec![AgentQuestion {
+            id: "q1".to_owned(),
+            question: "Which database?".to_owned(),
+            options: vec![QuestionOption {
+                label: "SQLite".to_owned(),
+                ..QuestionOption::default()
+            }],
+            allow_other: true,
+            ..AgentQuestion::default()
+        }]);
+        let text = match decide(ask) {
+            ApprovalDecision::Answers(answers) => answers
+                .iter()
+                .flat_map(|answer| answer.answers.clone())
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => "No answer.".to_owned(),
+        };
+        emit(ChatEvent::Delta(text));
+        emit(done());
+        return;
+    }
+    if prompt.contains("plan it") {
+        let mut ask = ApprovalRequest::tool("ExitPlanMode", "");
+        ask.kind = ApprovalKind::PlanReview {
+            markdown: "1. Add the table".to_owned(),
+        };
+        let approved = decide(ask).is_approved();
+        emit(ChatEvent::Delta(
+            if approved { "Building." } else { "Planning." }.to_owned(),
+        ));
+        emit(done());
+        return;
+    }
+    emit(ChatEvent::Delta("Looking. ".to_owned()));
+    let decision = decide(ApprovalRequest::tool("run_command", "cargo test"));
+    let text = if decision.is_approved() {
+        "Ran it."
+    } else {
+        "Refused."
+    };
+    emit(ChatEvent::Delta(text.to_owned()));
+    emit(done());
+}
+
 fn headless(workspace: &Path, data_dir: &Path) -> State {
     let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_headless_workspace(workspace.to_path_buf());
-    assert!(state.add_fake_model("fake", "scripted", |request, emit| {
-        let prompt = request
-            .messages
-            .last()
-            .map(|message| message.content.clone())
-            .unwrap_or_default();
-        if prompt.contains("wait") {
-            emit(ChatEvent::Delta("waiting".to_owned()));
-            while !request.cancel.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            emit(ChatEvent::Error("cancelled".to_owned()));
-            return;
-        }
-        emit(ChatEvent::Delta("Looking. ".to_owned()));
-        let decision = request
-            .approval
-            .as_ref()
-            .map_or(ApprovalDecision::Deny, |hook| {
-                hook(ApprovalRequest::tool("run_command", "cargo test"))
-            });
-        let text = if decision.is_approved() {
-            "Ran it."
-        } else {
-            "Refused."
-        };
-        emit(ChatEvent::Delta(text.to_owned()));
-        emit(ChatEvent::Done {
-            text: String::new(),
-        });
-    }));
+    assert!(state.add_fake_model("fake", "other", scripted));
+    assert!(state.add_fake_model("fake", "scripted", scripted));
     state.select_model("fake", "scripted");
     state
 }

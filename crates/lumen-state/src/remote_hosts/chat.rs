@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use lumen_core::session::{Msg, ToolStatus};
 use lumen_core::timeutil::now_secs;
 use lumen_provider::{
-    ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ImageAttachment, ToolActivity,
+    AgentQuestion, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent,
+    ImageAttachment, ToolActivity,
 };
 use serde_json::{Value, json};
 
-use super::store::{HostKey, RemoteChat};
+use super::store::{HostKey, RemoteChat, RemoteModel};
 use super::upload;
 use super::{RemoteConnect, RemoteLink, RemoteStatus};
 use crate::State;
@@ -27,6 +28,9 @@ use crate::turn_machine::Run;
 
 /// Events queued between the worker and `tick`.
 const EVENT_QUEUE: usize = 256;
+/// A host's agent is an external one: its questions and plans reach the user in every
+/// approval mode, and only its tool calls follow the mode.
+const HOST_AGENT: &str = "acp-remote-host";
 /// How often the worker looks at Stop and Disconnect while the host is quiet.
 const POLL: Duration = Duration::from_millis(100);
 /// How long a stopped turn may take to answer before it is given up on.
@@ -93,8 +97,9 @@ fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
 
 fn decision_request(approval: u64, decision: &ApprovalDecision) -> (&'static str, Value) {
     match decision {
-        ApprovalDecision::Approve | ApprovalDecision::Answers(_) => {
-            ("approve", json!({"approval": approval}))
+        ApprovalDecision::Approve => ("approve", json!({"approval": approval})),
+        ApprovalDecision::Answers(answers) => {
+            ("approve", json!({"approval": approval, "answers": answers}))
         }
         ApprovalDecision::ApproveAlways => {
             ("approve", json!({"approval": approval, "always": true}))
@@ -193,6 +198,20 @@ impl RemoteLink {
                     request.preview = message
                         .get("preview")
                         .and_then(|preview| serde_json::from_value(preview.clone()).ok());
+                    let questions = message.get("questions").and_then(|questions| {
+                        serde_json::from_value::<Vec<AgentQuestion>>(questions.clone()).ok()
+                    });
+                    if let Some(questions) = questions {
+                        request.kind = ApprovalKind::Questions(questions);
+                    } else if let Some(plan) = message.get("plan").and_then(Value::as_str) {
+                        request.kind = ApprovalKind::PlanReview {
+                            markdown: plan.to_owned(),
+                        };
+                    }
+                    request.always_label = message
+                        .get("always_label")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
                     let decision = (hooks.approve)(request);
                     // Stop answers the card with a denial; the `stop` request above ends the turn.
                     if !hooks.cancel.load(Ordering::SeqCst) {
@@ -238,6 +257,7 @@ struct TurnJob {
     images: Vec<ImageAttachment>,
     /// Plan, build or full, as selected here.
     mode: &'static str,
+    model: Option<RemoteModel>,
     remote_session: Option<String>,
     approve: ApprovalHook,
     cancel: Arc<AtomicBool>,
@@ -271,6 +291,15 @@ impl TurnJob {
                     "mode": self.mode,
                 });
                 if let Some(object) = params.as_object_mut() {
+                    if let Some(model) = &self.model {
+                        object.insert(
+                            "model".to_owned(),
+                            json!({"provider": model.provider, "id": model.id}),
+                        );
+                        if let Some(effort) = model.effort {
+                            object.insert("effort".to_owned(), json!(effort));
+                        }
+                    }
                     match &self.remote_session {
                         Some(session) => object.insert("session".to_owned(), json!(session)),
                         None => object.insert("new_session".to_owned(), json!(true)),
@@ -384,6 +413,7 @@ impl State {
             store.chats.insert(
                 id,
                 RemoteChat {
+                    model: None,
                     host: HostKey::of(&host),
                     label: host.label.clone(),
                     workspace,
@@ -475,7 +505,7 @@ impl State {
             done: false,
         }));
         let approve: ApprovalHook = self
-            .approval_hook(MAIN_TURN_OWNER)
+            .approval_hook_for(MAIN_TURN_OWNER, HOST_AGENT)
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
         let job = TurnJob {
             connect,
@@ -484,6 +514,7 @@ impl State {
             text,
             images,
             mode: self.mode.as_str(),
+            model: chat.model,
             remote_session: chat.remote_session,
             approve,
             cancel: Arc::clone(&cancel),

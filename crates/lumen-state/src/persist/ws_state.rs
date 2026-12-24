@@ -24,6 +24,9 @@ pub(crate) struct WorkspaceSession {
     pub(crate) tabs: Option<TabModel>,
     /// Split layout (non-primary groups and ratios).
     pub(crate) dock: Option<SplitDock>,
+    /// The diff a split pane showed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) split_diff: Option<crate::panes::SplitDiff>,
     /// Open editor buffers with their scroll and caret positions.
     pub(crate) open_buffers: Vec<OpenBufferRecord>,
     /// Viewer file relative to the workspace, when one was open.
@@ -75,6 +78,7 @@ impl WorkspaceSession {
         Self {
             tabs: Some(state.tabs().clone()),
             dock: Some(state.dock().clone()),
+            split_diff: state.split_diff_record(),
             open_buffers: state.open_buffer_records(),
             viewer_path,
             viewer_scroll: state.viewer_scroll.max(0.0),
@@ -113,6 +117,8 @@ impl WorkspaceSession {
             &session_ids,
         );
         state.drop_destination_tabs();
+        state.restore_split_diff(self.split_diff);
+        state.sync_browser_pane();
         state.inspector_open = self.inspector_open;
         if let Some(tab) = InspectorTab::parse(&self.inspector_tab) {
             state.scm.tab = tab;

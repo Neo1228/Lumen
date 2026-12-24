@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Neo1228/Lumen/main/docs/schemas/plugins/lumen-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "git-shortcuts",
+  "name": "Git shortcuts",
+  "version": "1.0.0",
+  "description": "Terminal quick commands for status, recent history and fetching every remote.",
+  "author": {
+    "name": "Lumen"
+  },
+  "license": "MIT OR Apache-2.0",
+  "execution": "declarative",
+  "engines": {
+    "lumen": ">=0.1.0"
+  },
+  "contributes": {
+    "quickCommands": [
+      {
+        "id": "status",
+        "title": "Git status",
+        "text": "git status --short --branch",
+        "enter": true
+      },
+      {
+        "id": "log",
+        "title": "Recent commits",
+        "text": "git log --oneline --decorate -20",
+        "enter": true
+      },
+      {
+        "id": "fetch",
+        "title": "Fetch all remotes",
+        "text": "git fetch --all --prune",
+        "enter": true
+      }
+    ]
+  }
+}

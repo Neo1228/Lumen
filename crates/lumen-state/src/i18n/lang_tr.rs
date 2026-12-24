@@ -2786,7 +2786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.menu_bar.native", "Yerel"),
     ("settings.menu_bar_mode_description", "File, Edit, View, Go, Window ve Help menülerinin nerede görüneceğini seçin: sistem menü çubuğu (macOS), pencere içinde veya hiçbir yerde."),
     ("settings.microphone_permission", "Mikrofon"),
-    ("settings.microphone_permission_note", "Dikte ilk başladığında sistem tarafından istenir; Lumen ffmpeg veya sox üzerinden kaydeder."),
+    ("settings.microphone_permission_note", "Sistem, sesle yazma ilk başladığında sorar."),
     ("settings.midnight", "Gece yarısı"),
     ("settings.missing", "Eksik"),
     ("settings.mobile", "Mobil"),

@@ -682,7 +682,15 @@ impl State {
         }
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
-        self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
+        let group = self
+            .viewer
+            .as_ref()
+            .and_then(|viewer| {
+                self.bench
+                    .group_of(&lumen_core::tabs::TabKind::Editor(viewer.path.clone()))
+            })
+            .unwrap_or(lumen_core::dock::PRIMARY_GROUP);
+        self.set_focused_group(group);
         if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
             self.show_editor_centre(&path);
         }
@@ -694,6 +702,71 @@ impl State {
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&(viewer.path))),
                 )],
             ));
+        }
+    }
+
+    /// Make the buffer `path` the live one without moving focus or the layout: a pane that
+    /// shows it took the keyboard, or the live one left the screen.
+    pub(crate) fn bring_buffer_forward(&mut self, path: &str) {
+        let Some(index) = self.editor_tab_for_path(path) else {
+            return;
+        };
+        if index == self.tools.tabs.active || self.tools.tabs.slots[index].id == 0 {
+            return;
+        }
+        if self.viewer.is_some() {
+            self.stash_active_buffer();
+        }
+        if self.restore_buffer_into_active(index) {
+            self.viewer_preview = false;
+        }
+    }
+
+    /// What a pane draws for the open buffer `path` while another buffer is the live one.
+    pub fn editor_peek(&self, path: &str) -> Option<crate::panes::PeekView<'_>> {
+        let payload = self
+            .tools
+            .tabs
+            .slots
+            .iter()
+            .filter_map(|slot| slot.payload.as_ref())
+            .find(|payload| payload.viewer.path == path)?;
+        Some(crate::panes::PeekView {
+            lines: &payload.viewer.lines,
+            scroll: payload.scroll,
+            dirty: payload.editor.as_ref().is_some_and(|editor| editor.dirty),
+        })
+    }
+
+    /// Scroll a pane whose buffer is not the live one; the buffer keeps the place.
+    pub(crate) fn scroll_peek(&mut self, path: &str, delta: f32) {
+        let row_h = self.editor_row_height();
+        let mut moved = false;
+        for slot in &mut self.tools.tabs.slots {
+            if let Some(payload) = slot.payload.as_mut()
+                && payload.viewer.path == path
+            {
+                let max = (payload.viewer.lines.len() as f32 - 1.0).max(0.0) * row_h;
+                let next = (payload.scroll - delta).clamp(0.0, max);
+                moved = (next - payload.scroll).abs() > f32::EPSILON;
+                payload.scroll = next;
+            }
+        }
+        if moved {
+            self.mark_dirty();
+        }
+    }
+
+    /// Give a stashed buffer that was being edited its lines back, for a pane that draws it.
+    pub(crate) fn fill_stashed_lines(&mut self, path: &str) {
+        for slot in &mut self.tools.tabs.slots {
+            if let Some(payload) = slot.payload.as_mut()
+                && payload.viewer.path == path
+                && payload.viewer.lines.is_empty()
+                && let Some(editor) = payload.editor.as_ref()
+            {
+                payload.viewer.lines = std::sync::Arc::new(super::editor_plain_lines(&editor.text));
+            }
         }
     }
 

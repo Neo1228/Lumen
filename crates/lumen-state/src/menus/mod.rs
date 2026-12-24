@@ -209,6 +209,12 @@ pub enum MenuAction {
     ReplyToMessage(usize),
     /// Quote the selected chat text into the composer.
     QuoteChatSelection,
+    /// Quote the editor selection (or viewer line `line`) into the composer.
+    AddSelectionToChat {
+        line: Option<usize>,
+    },
+    /// Resume the agent session behind a chat in a terminal tab.
+    ContinueInTerminal(usize),
     RewindToMessage(usize),
     ForkFromMessage(usize),
     CopyTerminalOutput,
@@ -439,6 +445,13 @@ impl State {
                     self.focus_composer();
                 }
             }
+            MenuAction::AddSelectionToChat { line } => {
+                if let (Some(line), Some(viewer)) = (line, self.viewer.as_mut()) {
+                    viewer.selected_line = Some(line);
+                }
+                self.editor_add_selection_to_chat();
+            }
+            MenuAction::ContinueInTerminal(index) => self.continue_chat_in_terminal(index),
             MenuAction::ReplyToMessage(index) => {
                 if self.reply_to_message(index) {
                     self.focus_composer();

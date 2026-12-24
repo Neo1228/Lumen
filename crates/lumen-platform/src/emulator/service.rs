@@ -1,7 +1,9 @@
 //! The emulator operations behind `lumen emulator …` and the settings pane.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -21,7 +23,23 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 const IOS_BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const AVD_BOOT_TIMEOUT: Duration = Duration::from_secs(240);
 const BOOT_POLL: Duration = Duration::from_secs(2);
+/// Where Android writes the screen before it is copied back.
+const REMOTE_SCREEN: &str = "/sdcard/lumen-screen.png";
+/// Largest screen picture read back.
+const MAX_SCREEN_BYTES: u64 = 24 * 1024 * 1024;
 const UIAUTOMATOR_DUMP: &str = "/sdcard/window_dump.xml";
+
+fn read_screen(file: &Path) -> Result<Vec<u8>, EmulatorError> {
+    let failed =
+        |err: std::io::Error| EmulatorError::failed(format!("cannot read the screen: {err}"));
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .map_err(failed)?
+        .take(MAX_SCREEN_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    Ok(bytes)
+}
 
 /// Which device a command acts on.
 #[derive(Clone, Copy, Debug, Default)]
@@ -32,13 +50,21 @@ pub struct Target<'a> {
     pub worktree: &'a str,
 }
 
-/// A running device a command was resolved to.
+/// A running device a command was resolved to. Hold one to drive a device repeatedly without
+/// listing the toolchains before every command.
 #[derive(Clone, Debug)]
-struct Live {
+pub struct Live {
     backend: Backend,
     /// UDID or adb serial.
     id: String,
     name: String,
+}
+
+impl Live {
+    #[must_use]
+    pub const fn backend(&self) -> Backend {
+        self.backend
+    }
 }
 
 /// Emulator control for one data directory.
@@ -712,6 +738,83 @@ impl Emulators {
     /// No target, iOS, text `adb` cannot type, or an `adb` failure.
     pub fn type_text(&self, target: &Target<'_>, text: &str) -> Result<(), EmulatorError> {
         let live = self.resolve(target)?;
+        self.type_into(&live, text)
+    }
+
+    /// The running device `target` names, for repeated screen and input calls.
+    ///
+    /// # Errors
+    /// Disabled, or no such running device.
+    pub fn connect(&self, target: &Target<'_>) -> Result<Live, EmulatorError> {
+        self.resolve(target)
+    }
+
+    /// What the device's screen shows, as PNG bytes.
+    ///
+    /// # Errors
+    /// A failing tool, or a picture that cannot be read back.
+    pub fn screenshot(&self, live: &Live) -> Result<Vec<u8>, EmulatorError> {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let file = self.data_dir.join(format!(
+            "emulator-screen-{}-{}.png",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&self.data_dir).map_err(|err| {
+            EmulatorError::failed(format!("cannot create the data folder: {err}"))
+        })?;
+        let target = file.to_string_lossy().into_owned();
+        let taken = match live.backend {
+            Backend::Ios => {
+                let args = [
+                    "simctl",
+                    "io",
+                    &live.id,
+                    "screenshot",
+                    "--type=png",
+                    &target,
+                ]
+                .map(str::to_owned);
+                let out = self.simctl(&args, TOOL_TIMEOUT)?;
+                ensure_ok(&out, "simctl screenshot")
+            }
+            Backend::Android => self
+                .shell_ok(
+                    &live.id,
+                    &["screencap", "-p", REMOTE_SCREEN],
+                    "adb screencap",
+                )
+                .and_then(|()| {
+                    let args = ["-s", &live.id, "pull", REMOTE_SCREEN, &target].map(str::to_owned);
+                    let out = self.adb_run(&args, TOOL_TIMEOUT)?;
+                    ensure_ok(&out, "adb pull")
+                }),
+        };
+        let bytes = taken.and_then(|()| read_screen(&file));
+        let _ = std::fs::remove_file(&file);
+        bytes
+    }
+
+    /// Tap a pixel of the screen as [`Self::screenshot`] shows it.
+    ///
+    /// # Errors
+    /// iOS, or an `adb` failure.
+    pub fn tap_on(&self, live: &Live, px: u32, py: u32) -> Result<(), EmulatorError> {
+        if live.backend == Backend::Ios {
+            return Err(ios::unsupported_input("Tapping"));
+        }
+        self.shell_ok(
+            &live.id,
+            &["input", "tap", &px.to_string(), &py.to_string()],
+            "adb tap",
+        )
+    }
+
+    /// Type text into a connected device.
+    ///
+    /// # Errors
+    /// iOS, text `adb` cannot type, or an `adb` failure.
+    pub fn type_into(&self, live: &Live, text: &str) -> Result<(), EmulatorError> {
         if live.backend == Backend::Ios {
             return Err(ios::unsupported_input("Typing"));
         }
@@ -761,6 +864,14 @@ impl Emulators {
     /// Unknown button, no target, iOS, or an `adb` failure.
     pub fn button(&self, target: &Target<'_>, name: &str) -> Result<(), EmulatorError> {
         let live = self.resolve(target)?;
+        self.press_on(&live, name)
+    }
+
+    /// A hardware or navigation button of a connected device.
+    ///
+    /// # Errors
+    /// iOS, an unknown button, or an `adb` failure.
+    pub fn press_on(&self, live: &Live, name: &str) -> Result<(), EmulatorError> {
         if live.backend == Backend::Ios {
             return Err(ios::unsupported_input("Pressing a button"));
         }

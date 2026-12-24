@@ -28,6 +28,7 @@ fn request_with(cwd: &std::path::Path, approval: Option<ApprovalHook>) -> ChatRe
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval,
         mcp_servers: Vec::new(),
+        budget: Default::default(),
         agent_session: None,
     }
 }

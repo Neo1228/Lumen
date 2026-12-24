@@ -2786,7 +2786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.menu_bar.native", "原生模式"),
     ("settings.menu_bar_mode_description", "选择“文件、编辑、视图、转到、窗口、帮助”菜单的显示位置：系统菜单栏（macOS）、窗口内部，或不显示。"),
     ("settings.microphone_permission", "麦克风"),
-    ("settings.microphone_permission_note", "首次启动听写时会由系统询问；Lumen 通过 ffmpeg 或 sox 录音。"),
+    ("settings.microphone_permission_note", "首次开始听写时由系统询问。"),
     ("settings.midnight", "Midnight"),
     ("settings.missing", "缺失"),
     ("settings.mobile", "移动端"),

@@ -5,7 +5,10 @@
 
 use std::fs;
 
+use lumen_core::dock::SplitAxis;
+
 use super::super::SceneBuilder;
+use crate::git::{DiffLayout, DiffSource};
 use crate::{OnboardingStep, State};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
@@ -24,9 +27,25 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_onboarding_step(OnboardingStep::Approval);
     }),
     ("home-landing", |state| state.scene_home_landing()),
+    ("split-chat-diff", |state| state.scene_split_chat_diff()),
+    ("split-chat-browser", |state| {
+        state.scene_split_chat_browser();
+    }),
 ];
 
 impl State {
+    /// The chat on the left and the all-changes diff in its own pane on the right.
+    fn scene_split_chat_diff(&mut self) {
+        let source = DiffSource::All(Box::new(DiffSource::Unstaged));
+        self.scene_scm_diff(DiffLayout::Inline, false, false, source);
+        self.split_tab_by_key("tab.diff", SplitAxis::Horizontal);
+    }
+
+    /// The chat on the left and the browser page in its own pane on the right.
+    fn scene_split_chat_browser(&mut self) {
+        self.scene_browser_live();
+        self.split_tab_by_key("tab.browser", SplitAxis::Horizontal);
+    }
     fn scene_onboarding_step(&mut self, step: OnboardingStep) {
         self.open_onboarding();
         self.onboarding_go(step);

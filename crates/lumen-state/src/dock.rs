@@ -253,12 +253,18 @@ impl State {
         if tab == TabKind::Terminal && !self.ensure_terminal_session() {
             return;
         }
+        let shown = tab.clone();
         if self.bench.split(tab, target_group, edge).is_none() {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.could_not_split_pane"));
             return;
         }
         self.drag = Drag::None;
         self.apply_active_tab();
+        // The pane just made takes the keyboard, whatever the primary strip turned to.
+        if let Some(group) = self.bench.group_of(&shown) {
+            self.focus_pane(group);
+        }
+        self.settle_panes();
         self.status = StatusMessage::from(match edge {
             DockEdge::Left | DockEdge::Right => {
                 crate::i18n::tr("state.msg.opened_split_pane_horizontally")
@@ -345,6 +351,7 @@ impl State {
         self.bench.merge_all();
         self.expanded_group = None;
         self.apply_active_tab();
+        self.settle_panes();
         self.release_terminal_if_closed();
         self.normalize_terminal_focus();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_terminal_closed"));
@@ -361,21 +368,48 @@ impl State {
         if self.group_has_terminal(group) && self.terminal_close_needs_confirm() {
             return;
         }
-        if self.bench.close_group(group) {
+        let Some(model) = self.bench.group(group) else {
+            return;
+        };
+        // Files, the diff and the page close what stands behind their tab too.
+        for tab in model.tabs.clone() {
+            if self.close_viewer_tab(&tab) && self.bench.contains(&tab) {
+                // Unsaved edits: the pane stays while the question is up.
+                return;
+            }
+        }
+        if self.bench.group(group).is_none() || self.bench.close_group(group) {
             if self.expanded_group == Some(group) {
                 self.expanded_group = None;
             }
             self.apply_active_tab();
+            self.settle_panes();
             self.release_terminal_if_closed();
             self.normalize_terminal_focus();
             self.save();
         }
     }
 
+    /// Close a file, diff or browser tab the way the centre strip does: the buffer (asking
+    /// about unsaved edits), the diff or the page goes with it. False for other kinds.
+    fn close_viewer_tab(&mut self, kind: &TabKind) -> bool {
+        match kind {
+            TabKind::Editor(path) => self.close_editor_centre_tab(path),
+            TabKind::Diff => self.close_diff_centre_tab(),
+            TabKind::Browser => self.browser_close_panel(),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn select_group_tab(&mut self, group: u32, kind: &TabKind) {
         if self.bench.select(group, kind) {
             if group == PRIMARY_GROUP {
                 self.apply_active_tab();
+            }
+            if self.dock().is_split() {
+                self.focus_pane(group);
+                self.settle_panes();
             }
             if *kind == TabKind::Terminal {
                 self.set_focus(FocusArea::Terminal);
@@ -430,8 +464,21 @@ impl State {
         if *kind == TabKind::Terminal && self.terminal_close_needs_confirm() {
             return;
         }
+        if self.bench.group_of(kind) == Some(group) && self.close_viewer_tab(kind) {
+            if !self.bench.contains(kind) {
+                self.note_tab_closed(kind.clone());
+                // Closing in a pane leaves the keyboard there.
+                if self.dock().group(group).is_some() {
+                    self.focus_pane(group);
+                }
+                self.settle_panes();
+                self.save();
+            }
+            return;
+        }
         if self.bench.close_in(group, kind).removed {
             self.note_tab_closed(kind.clone());
+            self.settle_panes();
             self.release_terminal_if_closed();
             self.normalize_terminal_focus();
             self.save();
@@ -453,6 +500,8 @@ impl State {
             if source_group == Some(PRIMARY_GROUP) || target_group == PRIMARY_GROUP {
                 self.apply_active_tab();
             }
+            self.focus_pane(target_group);
+            self.settle_panes();
             self.normalize_terminal_focus();
             self.save();
         }

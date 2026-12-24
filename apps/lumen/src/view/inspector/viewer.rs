@@ -1021,6 +1021,11 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     {
         return body;
     }
+    if state.inspector().viewer_preview
+        && let Some((_, book)) = state.open_notebook()
+    {
+        return super::viewer_notebook::viewer_notebook_body(state, &book, width, body_h);
+    }
     let notebook = state.viewer_notebook_lines();
     let markdown =
         notebook.is_some() || lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
@@ -1073,7 +1078,10 @@ fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h
             col()
                 .size(Size::Fixed(right_w), Size::Fixed(body_h))
                 .clip()
-                .child(viewer_markdown_preview(state, lines, right_w, body_h)),
+                .child(super::viewer_markdown::shifted_preview(
+                    left_w + 1.0,
+                    || viewer_markdown_preview(state, lines, right_w, body_h),
+                )),
         )
 }
 

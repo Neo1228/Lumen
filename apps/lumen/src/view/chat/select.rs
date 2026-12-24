@@ -223,9 +223,20 @@ pub(in crate::view) fn item_highlights(
     metas: &[LineMeta],
     item: usize,
 ) -> Vec<Highlight> {
+    highlights_by(metas, item, |meta| {
+        state.selection_columns(meta.msg, meta.start, meta.len)
+    })
+}
+
+/// Highlights of the lines of item `item`, with the selected columns of each line from `of`.
+pub(in crate::view) fn highlights_by(
+    metas: &[LineMeta],
+    item: usize,
+    of: impl Fn(&LineMeta) -> Option<(usize, usize)>,
+) -> Vec<Highlight> {
     let mut out = Vec::new();
     for meta in metas.iter().filter(|meta| meta.item == item) {
-        let Some((from, to)) = state.selection_columns(meta.msg, meta.start, meta.len) else {
+        let Some((from, to)) = of(meta) else {
             continue;
         };
         let (Some(left), Some(right)) = (meta.edges.get(from), meta.edges.get(to)) else {

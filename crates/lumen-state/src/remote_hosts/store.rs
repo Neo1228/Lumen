@@ -49,9 +49,22 @@ impl HostKey {
     }
 }
 
+/// A model of a host, chosen for a remote chat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteModel {
+    pub provider: String,
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<lumen_provider::Effort>,
+}
+
 /// A chat session whose turns run on a remote host.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteChat {
+    /// The host's model this chat runs on; its own choice without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<RemoteModel>,
     pub host: HostKey,
     /// Label of the saved host when the chat was created.
     pub label: String,

@@ -55,7 +55,12 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let card_h = paint.geometry.card_h();
     let banner_h = paint.geometry.banner_h;
     let field = composer_field(state, &paint);
-    let effort = crate::state::i18n::tr_source(state.settings().effort.label());
+    // A remote chat's label carries the effort chosen for its host's model.
+    let effort = if state.active_remote_chat().is_some() {
+        String::new()
+    } else {
+        crate::state::i18n::tr_source(state.settings().effort.label())
+    };
     let model_raw = state.model_label();
     // Border 1 + `p-1.5` 6 on each side.
     let inner_w = chat_w - 2.0 * CARD_BORDER_PAD_PX;
@@ -794,7 +799,7 @@ fn mic_button(state: &State) -> El {
         .border(if active { tint } else { Color::TRANSPARENT }, 1.0)
         .radius(RADIUS_2XL)
         .center()
-        .on_press(|s: &mut State| s.toggle_dictation())
+        .on_press(|s: &mut State| s.toggle_composer_dictation())
         .role("button")
         .label(label)
         .child(icon)

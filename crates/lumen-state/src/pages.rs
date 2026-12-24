@@ -208,6 +208,7 @@ impl State {
             TabKind::Terminal => self.set_focus(FocusArea::Terminal),
             _ => {}
         }
+        self.sync_browser_pane();
         self.normalize_terminal_focus();
         self.note_page_closed(kind);
         self.save();
@@ -215,10 +216,15 @@ impl State {
 
     /// Close the route without showing anything else; the caller shows a workbench tab next.
     pub(crate) fn drop_page(&mut self) {
-        if self.pages.open.take() == Some(PageKind::Settings) {
+        let dropped = self.pages.open.take();
+        if dropped == Some(PageKind::Settings) {
             self.settings_leave();
         }
         self.pages.extent.set((0.0, 0.0));
+        // A browser in a split pane was parked behind the page.
+        if dropped.is_some() {
+            self.sync_browser_pane();
+        }
     }
 
     /// Settings, Inbox and Tasks are routes, never tabs: a request for one as a tab shows the
@@ -325,6 +331,10 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
+        // The device screen takes typing while it is on show.
+        if kind == PageKind::Mobile && self.emulator_screen_key(key) {
+            return true;
+        }
         // These keep their own key handling, keyed on the centre tab they report.
         if kind.hosts_itself() {
             return false;

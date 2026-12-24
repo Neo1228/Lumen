@@ -467,10 +467,18 @@ impl State {
             || self.overlay_dialogs.any_open()
             || self.agent_status_consent_pending()
             || self.agent_command_prompt().is_some()
+            || self.remote_panel().is_some()
     }
 
     /// Route a key to the active modal dialog; true when one consumed it.
     pub fn modal_key(&mut self, key: &KeyInput) -> bool {
+        // The remote host dialog's fields take their own text; Escape closes it.
+        if self.remote_panel().is_some() {
+            if matches!(key, KeyInput::Escape) {
+                self.remote_panel_close();
+            }
+            return true;
+        }
         if self.agent_command_prompt().is_some() {
             match key {
                 KeyInput::Escape => self.agent_command_cancel(),

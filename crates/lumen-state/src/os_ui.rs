@@ -266,25 +266,60 @@ pub(crate) fn windows_toast_script(title: &str, body: &str) -> String {
 
 /// The native folder dialog for `os`, or `None` when no program that shows one is installed.
 pub(crate) fn folder_chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool) -> Option<Command> {
+    chooser_for(os, has, Chooser::Folder)
+}
+
+/// The native file dialog for `os`, or `None` when no program that shows one is installed.
+pub(crate) fn file_chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool) -> Option<Command> {
+    chooser_for(os, has, Chooser::File)
+}
+
+#[derive(Clone, Copy)]
+enum Chooser {
+    Folder,
+    File,
+}
+
+fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Option<Command> {
+    let folder = matches!(pick, Chooser::Folder);
     match os {
         DesktopOs::Mac => {
             let mut command = Command::new("osascript");
-            command.args(["-e", "POSIX path of (choose folder)"]);
+            command.args([
+                "-e",
+                if folder {
+                    "POSIX path of (choose folder)"
+                } else {
+                    "POSIX path of (choose file)"
+                },
+            ]);
             Some(command)
         }
         DesktopOs::Windows => has("powershell").then(|| {
-            powershell(
-                "Add-Type -AssemblyName System.Windows.Forms;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$d=New-Object System.Windows.Forms.FolderBrowserDialog;if($d.ShowDialog() -eq 'OK'){[Console]::Out.WriteLine($d.SelectedPath)}",
-            )
+            let (dialog, chosen) = if folder {
+                ("FolderBrowserDialog", "SelectedPath")
+            } else {
+                ("OpenFileDialog", "FileName")
+            };
+            powershell(&format!(
+                "Add-Type -AssemblyName System.Windows.Forms;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$d=New-Object System.Windows.Forms.{dialog};if($d.ShowDialog() -eq 'OK'){{[Console]::Out.WriteLine($d.{chosen})}}"
+            ))
         }),
         DesktopOs::Linux => {
             if has("zenity") {
                 let mut command = Command::new("zenity");
-                command.args(["--file-selection", "--directory"]);
+                command.arg("--file-selection");
+                if folder {
+                    command.arg("--directory");
+                }
                 Some(command)
             } else if has("kdialog") {
                 let mut command = Command::new("kdialog");
-                command.arg("--getexistingdirectory");
+                command.arg(if folder {
+                    "--getexistingdirectory"
+                } else {
+                    "--getopenfilename"
+                });
                 Some(command)
             } else {
                 None

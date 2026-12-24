@@ -289,7 +289,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::ToggleRailMobile
         | MenuAction::ToggleRailAutoHide => &LIST_CHECKS,
         MenuAction::ReplyToMessage(_) => &REPLY,
-        MenuAction::QuoteChatSelection => &CHAT_SQUARE,
+        MenuAction::QuoteChatSelection | MenuAction::AddSelectionToChat { .. } => &CHAT_SQUARE,
+        MenuAction::ContinueInTerminal(_) => &TERMINAL,
         MenuAction::RestartTerminal => &RESTART,
         MenuAction::Browser(action) => {
             use crate::state::BrowserMenuAction as B;
@@ -321,6 +322,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             | TerminalAction::CopyPaneId
             | TerminalAction::CopySessionId => &COPY,
             TerminalAction::ForkAgentSession => &FORK,
+            TerminalAction::ContinueInChat => &CHAT_SQUARE,
             TerminalAction::History => &HISTORY,
             TerminalAction::ToggleBroadcast => &LINK,
             TerminalAction::EqualizePanes | TerminalAction::ToggleExpandPane => &COLUMNS,

@@ -29,6 +29,13 @@ case "$*" in
     cat > "$dir/upload.bin"
     printf '/home/dev/.lumen/drops/1-shot'
     exit 0 ;;
+  *' -T '*'system=$(uname'*)
+    printf 'system=Linux x86_64\ngit=/usr/bin/git\n'
+    if [ ! -f "$dir/no_lumen" ]; then printf 'lumen=/usr/bin/lumen\ntmux=/usr/bin/tmux\n'; fi
+    exit 0 ;;
+  *' -T '*'kill-session'*) exit 0 ;;
+  *' -T '*'lumen remote --stdio'*)
+    if [ -f "$dir/no_lumen" ]; then echo "sh: lumen: not found" >&2; exit 127; fi ;;
 esac
 has_stdio=0
 has_tt=0
@@ -48,9 +55,35 @@ for arg in "$@"; do
 done
 if [ "$has_stdio" = 1 ]; then
   while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$dir/ops.log"
     id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
     path=$(printf '%s' "$line" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
     case "$line" in
+      *'"op":"search_files"'*)
+        printf '{"id":%s,"ok":true,"paths":["src/main.rs"],"truncated":false}\n' "$id" ;;
+      *'"op":"search_text"'*)
+        printf '{"id":%s,"ok":true,"matches":[{"path":"src/main.rs","line":1,"column":4,"text":"fn main() {}"}],"truncated":true}\n' "$id" ;;
+      *'"op":"git_stage"'*|*'"op":"git_unstage"'*)
+        printf '{"id":%s,"ok":true}\n' "$id" ;;
+      *'"op":"git_commit"'*)
+        printf '{"id":%s,"ok":true,"commit":"abc1234","subject":"round once"}\n' "$id" ;;
+      *'"op":"git_branches"'*)
+        printf '{"id":%s,"ok":true,"current":"main","branches":["main","feature/x"]}\n' "$id" ;;
+      *'"op":"git_switch"'*)
+        printf '{"id":%s,"ok":true,"branch":"feature/x"}\n' "$id" ;;
+      *'"op":"worktrees"'*)
+        printf '{"id":%s,"ok":true,"worktrees":[{"path":"%s","branch":"main","head":"1234abcd","main":true,"active":true}]}\n' "$id" "$dir/ws" ;;
+      *'"op":"worktree_create"'*)
+        printf '{"id":%s,"ok":true,"path":"%s","branch":"fix"}\n' "$id" "$dir/other" ;;
+      *'"op":"models"'*)
+        printf '{"id":%s,"ok":true,"models":[{"provider":"claude-cli","provider_label":"Claude Code","id":"opus","label":"Opus","efforts":["Low","High"],"available":true,"note":"","agentic":true}],"current":{"provider":"claude-cli","id":"opus"}}\n' "$id" ;;
+      *'"op":"prompt"'*'ask me'*)
+        printf '{"id":%s,"event":"started","turn":"a1","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"approval","approval":7,"tool":"AskUserQuestion","detail":"","questions":[{"id":"q1","question":"Which database?","options":[{"label":"SQLite"}],"allow_other":true}]}\n' "$id"
+        IFS= read -r answer
+        printf '%s\n' "$answer" >> "$dir/ops.log"
+        printf '{"id":%s,"event":"delta","text":"Noted."}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
       *'"op":"hello"'*)
         printf '{"id":%s,"ok":true,"version":"0.1.0-test","hostname":"build","workspace":"%s"}\n' "$id" "$dir/ws" ;;
       *'"op":"list_workspaces"'*)
@@ -184,7 +217,7 @@ fn unset_fields_are_left_to_ssh_and_set_ones_are_passed() {
     };
     for args in [
         stdio_args(&full, control),
-        terminal_args(&full, control, None),
+        terminal_args(&full, control, None, None),
         forward_args(&full, control, 41000, 7341),
     ] {
         let joined = args.join(" ");
@@ -245,7 +278,7 @@ fn a_saved_host_can_carry_its_own_login() {
         stdio.contains("-T -p 2222 -- deploy@build.internal lumen remote --stdio"),
         "{stdio}"
     );
-    let terminal = terminal_args(&host("deploy@build.internal", 22), control, None).join(" ");
+    let terminal = terminal_args(&host("deploy@build.internal", 22), control, None, None).join(" ");
     assert!(
         terminal.contains("-tt -p 22 -- deploy@build.internal"),
         "{terminal}"
@@ -791,6 +824,9 @@ fn a_dead_session_stops_reading_as_connected() {
         Some(RemoteStatus::Failed)
     );
 }
+
+#[cfg(unix)]
+mod panel;
 
 #[cfg(unix)]
 #[test]

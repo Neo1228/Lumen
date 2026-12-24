@@ -580,6 +580,17 @@ pub struct ChatRequest {
     pub agent_session: Option<Arc<AgentSession>>,
     /// Extra MCP servers supplied by the host (such as trusted local plugins).
     pub mcp_servers: Vec<crate::mcp::McpServerConfig>,
+    /// Token caps for delegated work.
+    pub budget: TokenBudget,
+}
+
+/// Token caps (input plus output) for delegated work; zero means no cap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TokenBudget {
+    /// This request is itself a subagent and stops at this many tokens.
+    pub own: u64,
+    /// Each subagent this turn starts stops at this many tokens.
+    pub subagent: u64,
 }
 
 impl std::fmt::Debug for ChatRequest {

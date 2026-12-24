@@ -92,20 +92,78 @@ impl AgentSessions {
         slot
     }
 
-    fn claude_slot(&self, session_id: &str) -> Option<&Arc<AgentSession>> {
-        self.live
-            .get(&key(session_id, "claude-cli"))
+    /// The agent conversation remembered for `session_id` on `provider`, and when it was last
+    /// written.
+    pub(crate) fn remembered(
+        &mut self,
+        dir: &Path,
+        session_id: &str,
+        provider: &str,
+    ) -> Option<(String, u64)> {
+        self.ensure_loaded(dir);
+        self.entries
+            .get(&key(session_id, provider))
+            .map(|stored| (stored.id.clone(), stored.updated))
+    }
+
+    /// Whether any provider remembers an agent conversation of `session_id` (of the entries
+    /// already read).
+    fn knows(&self, session_id: &str) -> bool {
+        let prefix = key(session_id, "");
+        self.entries
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(k, _)| k.starts_with(&prefix))
+    }
+
+    /// Tie `session_id` to a conversation the agent already has, whose transcript the chat
+    /// holds `history_len` messages of, so the next turn resumes it.
+    pub(crate) fn bind(
+        &mut self,
+        dir: &Path,
+        session_id: &str,
+        provider: &str,
+        id: &str,
+        history_len: usize,
+        now: u64,
+    ) {
+        self.ensure_loaded(dir);
+        self.entries.insert(
+            key(session_id, provider),
+            Stored {
+                id: id.to_owned(),
+                history_len,
+                updated: now,
+                cost: None,
+            },
+        );
+        self.persist();
+    }
+
+    fn persist(&self) {
+        if let Some(dir) = &self.dir
+            && let Ok(text) = serde_json::to_string(&self.entries)
+        {
+            let _ = lumen_core::fsutil::write_private(&dir.join(STORE_FILE), text);
+        }
+    }
+
+    /// The live turn of `session_id` on an agent that can stop one subagent.
+    fn stop_slot(&self, session_id: &str) -> Option<&Arc<AgentSession>> {
+        ["claude-cli", "codex-cli"]
+            .iter()
+            .find_map(|provider| self.live.get(&key(session_id, provider)))
             .map(|(slot, _)| slot)
     }
 
     /// Whether a live turn of `session_id` can stop single subagents.
     pub(crate) fn stoppable(&self, session_id: &str) -> bool {
-        self.claude_slot(session_id).is_some()
+        self.stop_slot(session_id).is_some()
     }
 
     /// Ask the live turn of `session_id` to stop the subagent call `call`.
     pub(crate) fn request_stop(&self, session_id: &str, call: &str) -> bool {
-        let Some(slot) = self.claude_slot(session_id) else {
+        let Some(slot) = self.stop_slot(session_id) else {
             return false;
         };
         slot.request_stop(call);
@@ -147,11 +205,8 @@ impl AgentSessions {
             }
             changed = true;
         }
-        if changed
-            && let Some(dir) = &self.dir
-            && let Ok(text) = serde_json::to_string(&self.entries)
-        {
-            let _ = lumen_core::fsutil::write_private(&dir.join(STORE_FILE), text);
+        if changed {
+            self.persist();
         }
         changed
     }
@@ -555,6 +610,17 @@ impl State {
             }
             _ => false,
         }
+    }
+
+    /// Read the remembered agent conversations, once, so menus can offer to continue them.
+    pub(crate) fn load_agent_sessions(&mut self) {
+        let dir = self.data_dir.clone();
+        self.approval.agent_sessions.ensure_loaded(&dir);
+    }
+
+    /// Whether chat `session_id` has an agent conversation a terminal could resume.
+    pub(crate) fn chat_has_agent_session(&self, session_id: &str) -> bool {
+        self.approval.agent_sessions.knows(session_id)
     }
 
     /// Persist external agent sessions after a turn.

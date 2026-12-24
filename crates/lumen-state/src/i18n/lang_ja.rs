@@ -2786,7 +2786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.menu_bar.native", "ネイティブ"),
     ("settings.menu_bar_mode_description", "ファイル、編集、表示、移動、ウィンドウ、ヘルプのメニューの表示場所を選択します。システムのメニューバー（macOS）、ウィンドウ内、または非表示。"),
     ("settings.microphone_permission", "マイクロフォン"),
-    ("settings.microphone_permission_note", "音声入力の初回開始時にシステムが確認します。Lumen は ffmpeg または sox で録音します。"),
+    ("settings.microphone_permission_note", "音声入力を初めて開始するときにシステムが確認します。"),
     ("settings.midnight", "ミッドナイト"),
     ("settings.missing", "不足"),
     ("settings.mobile", "モバイル"),

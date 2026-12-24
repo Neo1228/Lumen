@@ -232,6 +232,10 @@ fn run_task(
     let mut sub = ctx.request.clone();
     sub.mode = mode;
     sub.mcp_servers = Vec::new();
+    sub.budget = crate::TokenBudget {
+        own: ctx.request.budget.subagent,
+        subagent: 0,
+    };
     sub.system = if ctx.request.system.trim().is_empty() {
         format!("{role_prompt} Working directory: {}", ctx.root.display())
     } else {
@@ -245,6 +249,7 @@ fn run_task(
     let mut sub_text = String::new();
     let mut sub_error: Option<String> = None;
     let mut usages: Vec<(u64, u64, u64, f64)> = Vec::new();
+    let mut capped: Option<ToolActivity> = None;
     let result = {
         let mut forwarded = Vec::new();
         let mut collect = |event: ChatEvent| match event {
@@ -261,6 +266,9 @@ fn run_task(
                 cost_usd,
             } => usages.push((input_tokens, output_tokens, cached_input_tokens, cost_usd)),
             ChatEvent::FileChange(change) => forwarded.push(change),
+            ChatEvent::Tool(row) if row.name == crate::SUBAGENT_BUDGET => {
+                capped = Some(row);
+            }
             _ => {}
         };
         let result = send_native_depth(
@@ -284,6 +292,10 @@ fn run_task(
             cost_usd,
         });
     }
+    let stopped = capped.is_some();
+    if let Some(row) = capped {
+        emit(ChatEvent::Tool(row));
+    }
     if let Err(err) = result {
         return Err(format!("subagent failed: {err}"));
     }
@@ -291,9 +303,18 @@ fn run_task(
         return Err(format!("subagent failed: {error}"));
     }
     if sub_text.trim().is_empty() {
-        return Err("subagent returned an empty report".to_string());
+        return Err(if stopped {
+            "subagent reached its token budget before it wrote a report".to_string()
+        } else {
+            "subagent returned an empty report".to_string()
+        });
     }
-    Ok(truncate_chars(&sub_text, TASK_RESULT_CHARS))
+    let report = truncate_chars(&sub_text, TASK_RESULT_CHARS);
+    Ok(if stopped {
+        format!("{report}\n[stopped at the token budget; the work may be unfinished]")
+    } else {
+        report
+    })
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
@@ -625,6 +646,20 @@ fn send_native_depth(
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return cancelled(emit);
+        }
+        let cap = request.budget.own;
+        if cap > 0 && totals.input.saturating_add(totals.output) >= cap {
+            totals.emit(emit);
+            emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
+                name: crate::SUBAGENT_BUDGET.to_string(),
+                detail: cap.to_string(),
+                status: ToolStatus::Done,
+                result: String::new(),
+            }));
+            emit(ChatEvent::Done { text: last_content });
+            return Ok(());
         }
         let mcp_tools = mcp.tool_definitions();
         let mut body = json!({

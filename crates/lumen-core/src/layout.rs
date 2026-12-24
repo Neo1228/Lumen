@@ -10,6 +10,8 @@ pub const LEFT_SIDEBAR_MAX: f32 = 500.0;
 /// 46rem chat column.
 pub const CHAT_MAX_WIDTH: f32 = 736.0;
 pub const PANE_CARD_GAP: f32 = 6.0;
+/// Tab strip of a split pane.
+pub const TAB_STRIP_H: f32 = 36.0;
 
 // ---- Scroll geometry shared by `State` (clamps) and the view (rendering) -------------------
 

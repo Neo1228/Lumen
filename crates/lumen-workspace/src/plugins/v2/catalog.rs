@@ -60,6 +60,8 @@ pub enum Trust {
     Signed(String),
     /// No key was pinned: the index is whatever the location returned.
     Unsigned,
+    /// The plugins shipped inside this build.
+    Bundled,
 }
 
 impl Trust {
@@ -67,12 +69,17 @@ impl Trust {
         match self {
             Self::Signed(id) => format!("signed {id}"),
             Self::Unsigned => "unsigned".to_owned(),
+            Self::Bundled => "bundled".to_owned(),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EntrySource {
+    /// Files shipped inside this build, as (relative path, content).
+    Bundled {
+        files: &'static [(&'static str, &'static str)],
+    },
     Archive {
         url: String,
         sha256: String,
@@ -512,6 +519,85 @@ fn temp_archive(data_dir: &Path) -> Res<PathBuf> {
     Ok(dir.join(format!(".download-{}-{nanos}.zip", std::process::id())))
 }
 
+/// Name of the catalog of plugins shipped with Lumen.
+pub const BUNDLED_NAME: &str = "Lumen";
+
+macro_rules! bundled_file {
+    ($plugin:literal, $file:literal) => {
+        (
+            $file,
+            include_str!(concat!("../../../assets/plugins/", $plugin, "/", $file)),
+        )
+    };
+}
+
+const BUNDLED: [&[(&str, &str)]; 2] = [
+    &[bundled_file!("git-shortcuts", "lumen-plugin.json")],
+    &[
+        bundled_file!("review-skills", "lumen-plugin.json"),
+        bundled_file!("review-skills", "review.md"),
+        bundled_file!("review-skills", "commit.md"),
+    ],
+];
+
+/// The catalog a gallery starts with: what ships inside this build, installable offline. It
+/// stands in until the user adds a catalog of their own.
+#[must_use]
+pub fn bundled() -> Catalog {
+    let entries = BUNDLED
+        .iter()
+        .filter_map(|files| {
+            let (_, manifest) = files.first()?;
+            let value: Value = serde_json::from_str(manifest).ok()?;
+            let text = |pointer: &str| {
+                value
+                    .pointer(pointer)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            Some(CatalogEntry {
+                id: text("/id"),
+                name: text("/name"),
+                version: text("/version"),
+                description: text("/description"),
+                author: text("/author/name"),
+                homepage: text("/homepage"),
+                execution: text("/execution"),
+                capabilities: Vec::new(),
+                tags: Vec::new(),
+                source: EntrySource::Bundled { files },
+            })
+        })
+        .collect();
+    Catalog {
+        id: "lumen-bundled".to_owned(),
+        name: BUNDLED_NAME.to_owned(),
+        generated: 0,
+        trust: Trust::Bundled,
+        entries,
+    }
+}
+
+/// The catalog source the bundled plugins are listed under.
+#[must_use]
+pub fn bundled_source() -> CatalogSource {
+    CatalogSource {
+        name: BUNDLED_NAME.to_owned(),
+        location: String::new(),
+        key: None,
+    }
+}
+
+fn write_bundled(folder: &Path, files: &[(&str, &str)]) -> Res<()> {
+    fs::create_dir_all(folder).map_err(|err| format!("cannot create the plugin folder: {err}"))?;
+    for (name, content) in files {
+        fs::write(folder.join(name), content)
+            .map_err(|err| format!("cannot write the plugin: {err}"))?;
+    }
+    Ok(())
+}
+
 /// Download (and verify) or clone the entry, then install it. The plugin still needs consent.
 pub fn install_entry(
     data_dir: &Path,
@@ -532,6 +618,17 @@ pub fn install_entry(
         catalog: Some(catalog.provenance_label()),
     };
     match &entry.source {
+        EntrySource::Bundled { files } => {
+            // Beside the plugins folder, which only holds installed plugins.
+            let name = temp_archive(data_dir)?.with_extension("bundled");
+            let folder = data_dir.join(name.file_name().unwrap_or_default());
+            let result = write_bundled(&folder, files).and_then(|()| {
+                let source = Source::Path(folder.clone());
+                install_with(data_dir, &source, git, lumen, &options)
+            });
+            let _ = fs::remove_dir_all(&folder);
+            result
+        }
         EntrySource::Archive { url, sha256 } => {
             let bytes = fetch(net, url, MAX_ARCHIVE_BYTES)?;
             let actual = sha256_hex(&bytes);

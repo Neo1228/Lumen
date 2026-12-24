@@ -143,6 +143,9 @@ pub(crate) struct Store<'a, S> {
     pub(crate) split_ratio: f32,
     #[serde(default)]
     pub(crate) dock: Cow<'a, SplitDock>,
+    /// The diff a split pane shows, so the pane comes back with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) split_diff: Option<crate::panes::SplitDiff>,
     #[serde(default)]
     pub(crate) approval: Cow<'a, str>,
     #[serde(default)]

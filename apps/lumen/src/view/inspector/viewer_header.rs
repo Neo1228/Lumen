@@ -144,7 +144,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         0.0
     };
     let footer_note = viewer_meta_note(state);
-    let preview_markdown = state.viewer_notebook_lines().is_some()
+    let preview_markdown = state.open_notebook().is_some()
         || state.inspector().viewer.is_some_and(|viewer| {
             !viewer.is_binary && {
                 let lower = viewer.path.to_lowercase();
@@ -168,7 +168,11 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
     let row1_gaps = (row1_children - 1.0).max(0.0) * 6.0;
     let mode_w = if editable {
         if state.inspector().edit_mode {
-            150.0
+            if state.open_notebook().is_some() {
+                180.0
+            } else {
+                150.0
+            }
         } else {
             let group_w = if preview_markdown { 98.0 } else { 50.0 };
             let table_w = if show_table_button { 32.0 } else { 0.0 };
@@ -389,8 +393,9 @@ fn viewer_title_row(
 
 /// Mode controls: a segmented source / edit / preview / split group plus wrap, table and save actions.
 fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button: bool) -> El {
+    let cells = state.inspector().edit_mode && state.open_notebook().is_some();
     let cluster_w = if state.inspector().edit_mode {
-        150.0
+        if cells { 180.0 } else { 150.0 }
     } else if preview_markdown {
         98.0 + if show_table_button { 32.0 } else { 0.0 } + 32.0
     } else {
@@ -404,6 +409,19 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
     if state.inspector().edit_mode {
         let dirty = state.inspector().editor.is_some_and(|editor| editor.dirty);
         return cluster
+            .then_if(cells, |row_el| {
+                row_el.child(
+                    icon_button(
+                        state,
+                        AppIcon::Play,
+                        "viewer.notebook.run_cell",
+                        &tr("editor_files.notebook.run_cell"),
+                        14.0,
+                        muted(),
+                    )
+                    .on_press(State::notebook_run_at_caret),
+                )
+            })
             .child(
                 icon_button(
                     state,

@@ -230,8 +230,7 @@ pub(crate) fn is_dark() -> bool {
 }
 
 /// Geometry constants shared with `lumen_core::layout`: these re-export those the view uses.
-pub(crate) use lumen_core::layout::{APP_HEADER_H, CHAT_MAX_WIDTH, RAIL_W, STATUS_H};
-pub(crate) const TAB_STRIP_H: f32 = 36.0;
+pub(crate) use lumen_core::layout::{APP_HEADER_H, CHAT_MAX_WIDTH, RAIL_W, STATUS_H, TAB_STRIP_H};
 pub(crate) const PILL_H: f32 = 26.0;
 /// Corner radius scale (px): `rounded`, `rounded-sm`, `rounded-md`, `rounded-lg`,
 /// `rounded-xl` and `rounded-2xl`.

@@ -14,10 +14,17 @@
 //! - `write_file` (`path`, `content`, `expected` SHA-256 optional): replace a file, refusing
 //!   when it changed since it was read;
 //! - `git_status`, `git_diff` (`path` optional): the workspace's repository state and diff;
+//! - `search_files` (`query`), `search_text` (`query`; `regex`, `case_sensitive`, `whole_word`,
+//!   `include`, `exclude` optional): find files by name or lines by content;
+//! - `git_stage`, `git_unstage` (`paths` or `all`), `git_commit` (`message`), `git_branches`,
+//!   `git_switch` (`branch`, `create` optional): source control;
+//! - `worktrees`, `worktree_create` (`branch`, `base` optional): the repository's checkouts;
+//! - `models`: the models this host can run a turn with;
 //! - `ports`: TCP ports listening on this host;
-//! - `prompt` (`text`; `stream`, `approvals`, `session` optional): an agent turn or one of the
-//!   slash commands the SSH REPL allows;
-//! - `approve` / `deny` (`approval`) and `stop`: answer or end the running turn;
+//! - `prompt` (`text`; `stream`, `approvals`, `session`, `model`, `effort` optional): an agent
+//!   turn or one of the slash commands the SSH REPL allows;
+//! - `approve` (`approval`; `answers` to an agent's questions) / `deny` and `stop`: answer or
+//!   end the running turn;
 //! - `turns`, `attach` (`turn`, `from`): find and follow a turn started on another connection;
 //! - `quit`: end the session.
 //!
@@ -27,6 +34,7 @@
 //! connection can follow it with `attach` and answer its approvals.
 
 mod files;
+mod repo;
 mod turns;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -145,6 +153,7 @@ fn run(
 ) -> Result<(), String> {
     let mut server = Server {
         state,
+        data_dir: data_dir.to_path_buf(),
         turn_dir: turns::turn_dir(data_dir),
         turn: None,
         follow: None,
@@ -241,6 +250,7 @@ impl Output<'_> {
 
 struct Server<'a> {
     state: State,
+    data_dir: PathBuf,
     turn_dir: PathBuf,
     turn: Option<turns::Turn>,
     follow: Option<turns::Follow>,
@@ -354,7 +364,7 @@ impl Server<'_> {
             .unwrap_or_default();
         let mut hello = json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "protocol": 2,
+            "protocol": 3,
             "hostname": hostname,
             "home": files::home_dir().map(|path| path.display().to_string()),
             "workspace": self.state.cwd().display().to_string(),
@@ -365,6 +375,36 @@ impl Server<'_> {
             object.insert("shell".to_owned(), Value::Bool(false));
         }
         hello
+    }
+
+    fn models(&self) -> Value {
+        let settings = self.state.settings();
+        json!({
+            "models": self.state.filtered_models(),
+            "current": {"provider": settings.provider, "id": settings.model},
+        })
+    }
+
+    /// Apply the model and effort a prompt asks for.
+    fn choose_model(&mut self, request: &Value) -> Result<(), String> {
+        if let Some(model) = request.get("model").filter(|model| !model.is_null()) {
+            let text = |key: &str| model.get(key).and_then(Value::as_str).unwrap_or("");
+            let (provider, id) = (text("provider"), text("id"));
+            self.state.select_model(provider, id);
+            let settings = self.state.settings();
+            if settings.provider != provider || settings.model != id {
+                return Err(format!(
+                    "this host has no model {id} from {provider}; choose another model"
+                ));
+            }
+        }
+        if let Some(effort) = request
+            .get("effort")
+            .and_then(|effort| serde_json::from_value(effort.clone()).ok())
+        {
+            self.state.select_effort(effort);
+        }
+        Ok(())
     }
 
     fn prompt(&mut self, id: &Value, request: &Value) -> Handled {
@@ -413,6 +453,9 @@ impl Server<'_> {
             }
         } else if flag("new_session") {
             self.state.new_session();
+        }
+        if let Err(err) = self.choose_model(request) {
+            return refuse(err);
         }
         if let Some(mode) = request
             .get("mode")

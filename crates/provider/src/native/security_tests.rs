@@ -322,6 +322,7 @@ fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval,
         mcp_servers: Vec::new(),
+        budget: Default::default(),
         agent_session: None,
     };
     // Ask/Deny (a hook) in a mode that can write: the CLI would run unprompted. Refused.
@@ -367,6 +368,7 @@ fn plan_mode_never_spawns_an_mcp_server() {
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval: None,
         mcp_servers: vec![server.clone()],
+        budget: Default::default(),
         agent_session: None,
     };
     let agent = ureq::Agent::new_with_defaults();

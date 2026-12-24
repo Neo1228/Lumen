@@ -20,11 +20,6 @@ pub enum TabKind {
 }
 
 impl TabKind {
-    /// Tabs whose body is drawn only by the centre pane: they never move into a split pane.
-    pub fn is_centre_only(&self) -> bool {
-        matches!(self, TabKind::Editor(_) | TabKind::Diff | TabKind::Browser)
-    }
-
     /// The workspace path of an editor tab.
     pub fn editor_path(&self) -> Option<&str> {
         match self {

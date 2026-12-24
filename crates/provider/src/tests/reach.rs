@@ -126,3 +126,34 @@ fn settings_keys_are_read_without_an_environment_variable() {
         explicit
     );
 }
+
+#[test]
+fn a_claude_subagent_is_stopped_once_at_its_token_cap() {
+    let mut parser = ClaudeParser::new();
+    parser.budget = 100;
+    let message = |id: &str| {
+        json!({"type": "assistant", "parent_tool_use_id": "task1", "message": {"id": id,
+        "usage": {"input_tokens": 40, "cache_read_input_tokens": 9000, "output_tokens": 20},
+        "content": []}})
+        .to_string()
+    };
+    let mut rows = Vec::new();
+    let mut capped = Vec::new();
+    // The repeated id is the same message sent again for its next block.
+    for id in ["a", "a", "b", "c"] {
+        parser.parse_line(&message(id), &mut |event| {
+            if let ChatEvent::Tool(tool) = event {
+                rows.push(tool);
+            }
+        });
+        capped.push(parser.take_over_budget());
+    }
+    let none = Vec::<String>::new();
+    assert_eq!(
+        capped,
+        [none.clone(), none.clone(), vec!["task1".to_string()], none]
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, crate::SUBAGENT_BUDGET);
+    assert_eq!(rows[0].parent, "task1");
+}

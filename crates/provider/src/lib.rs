@@ -63,6 +63,8 @@ pub use mcp::{
 };
 /// The tool name of the rows that hold a subagent's own messages.
 pub const SUBAGENT_MESSAGE: &str = claude::SUBAGENT_TEXT;
+/// The tool name of the row saying a subagent stopped at its token budget; `detail` is the cap.
+pub const SUBAGENT_BUDGET: &str = claude::SUBAGENT_BUDGET_ROW;
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
     ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
@@ -83,7 +85,7 @@ pub use types::{
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
     ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment, ModelSpec, PreviewFile,
     PreviewHunk, PreviewLine, ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role,
-    ToolActivity, auto_approve_hook, deny_all_hook,
+    TokenBudget, ToolActivity, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

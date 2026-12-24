@@ -98,6 +98,8 @@ unicode-segmentation = "1"
 # Comment- and order-preserving edits of agent CLI TOML configs (folder trust); `lumen-agents`.
 keepawake = "0.6.1"
 portable-pty = "0.9.0"
+# In-process microphone capture for dictation (CoreAudio, WASAPI, ALSA).
+cpal = "0.18.2"
 # terminal emulation core (grid, reflow, scrollback, modes, SGR incl. underline styles, OSC 8); the PTY and event loop stay ours (portable-pty)
 alacritty_terminal = { version = "0.26.0", default-features = false }
 sha2 = "0.11"

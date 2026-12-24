@@ -3,9 +3,13 @@
 use std::cell::OnceCell;
 
 use lumen_core::session::{Msg, ToolNote};
+use lumen_provider::{Effort, ModelSpec};
 
-use super::store::{HostKey, RemoteChat, RemoteStore};
-use super::{AskpassPrompt, RemoteEntry, RemotePort, RemoteStatus};
+use super::store::{HostKey, RemoteChat, RemoteModel, RemoteStore};
+use super::{
+    AskpassPrompt, RemoteChange, RemoteEntry, RemoteFound, RemotePanel, RemotePort, RemoteRepo,
+    RemoteSetup, RemoteStatus, RemoteTab, RemoteWorktree,
+};
 use crate::State;
 use crate::settings::RemoteHost;
 
@@ -92,6 +96,7 @@ impl State {
         store.chats.insert(
             id,
             RemoteChat {
+                model: None,
                 host: HostKey::of(&self.settings_ui.workflow.remote_hosts[0]),
                 label: "Build machine".to_owned(),
                 workspace: "/srv/storefront".to_owned(),

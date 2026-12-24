@@ -11156,7 +11156,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.microphone_permission_note",
-        source: "Asked by the system the first time dictation starts; Lumen records through ffmpeg or sox.",
+        source: "Asked by the system the first time dictation starts.",
     },
     Message {
         id: "settings.midnight",

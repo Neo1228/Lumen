@@ -283,6 +283,7 @@ mod send_native_loop {
             cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
+            budget: Default::default(),
             agent_session: None,
         }
     }
@@ -355,6 +356,57 @@ mod send_native_loop {
         );
         assert!(matches!(result, Err(ProviderError::Other(_))));
         assert_eq!(lines, ["working directory is empty"]);
+    }
+
+    #[test]
+    fn a_subagent_stops_at_its_token_cap_and_hands_back_what_it_has() {
+        let root = temp_root("sn-budget");
+        let usage = json!({"prompt_tokens": 150, "completion_tokens": 60});
+        let Some(base) = stub_server(vec![
+            reply(
+                "",
+                vec![tool_call(
+                    "t1",
+                    "task",
+                    r#"{"role":"scout","prompt":"look"}"#,
+                )],
+                None,
+            ),
+            // The subagent's only turn: over its cap, so it never gets a second one.
+            reply(
+                "half done",
+                vec![tool_call("l1", "list_dir", r#"{"path":"."}"#)],
+                Some(usage),
+            ),
+            reply("all done", vec![], None),
+        ]) else {
+            return;
+        };
+        let mut request = request(root.to_path_buf(), HarnessMode::Build);
+        request.budget.subagent = 100;
+        let agent = ureq::Agent::new_with_defaults();
+        let mut rows = Vec::new();
+        let mut done = String::new();
+        let result =
+            super::super::agent_loop::send_native(&agent, &base, "k", &request, &mut |event| {
+                match event {
+                    ChatEvent::Tool(tool) => rows.push(tool),
+                    ChatEvent::Done { text } => done = text,
+                    _ => {}
+                }
+            });
+        let _ = fs::remove_dir_all(&root);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(done, "all done");
+        assert!(
+            rows.iter()
+                .any(|row| row.name == crate::SUBAGENT_BUDGET && row.detail == "100")
+        );
+        let task = rows
+            .iter()
+            .rfind(|row| row.name == "task")
+            .map(|row| &row.result);
+        assert!(task.is_some_and(|text| text.contains("half done") && text.contains("budget")));
     }
 
     #[test]

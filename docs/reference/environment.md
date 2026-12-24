@@ -91,6 +91,7 @@ Every terminal pane receives these when managed agent status hooks are enabled (
 | --- | --- |
 | `LUMEN_ORCHESTRATION_RUN_ID`, `LUMEN_ORCHESTRATION_TASK_ID`, `LUMEN_ORCHESTRATION_ROLE`, `LUMEN_ORCHESTRATION_WORKTREE`, `LUMEN_ORCHESTRATION_DISPATCH_ID`, `LUMEN_ORCHESTRATION_DEPTH`, `LUMEN_ORCHESTRATION_DATA_DIR` | Set for orchestration child agents (run/task identity, role, worktree, dispatch and data directory) |
 | `LUMEN_PROMPT` | Initial task prompt passed to an orchestration worker |
+| `LUMEN_NOTEBOOK_PYTHON` | Python interpreter that runs notebook cells |
 | `LUMEN_WHISPER_BIN`, `LUMEN_DICTATION_RECORDER` | Local dictation binary overrides (`whisper-cli`, recorder) |
 | `LUMEN_MDNS_BIN`, `LUMEN_MDNS_TOOL` | mDNS advertiser binary/tool override for companion discovery |
 | `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_PLUGIN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |

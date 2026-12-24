@@ -2858,6 +2858,7 @@ impl State {
         }
         changed |= self.poll_settings_mobile();
         changed |= self.poll_emulator();
+        changed |= self.poll_emulator_screen();
         changed |= self.poll_auto_fetch();
         changed |= self.land_folder_picker();
         changed

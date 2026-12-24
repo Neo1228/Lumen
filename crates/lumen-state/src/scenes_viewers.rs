@@ -127,6 +127,9 @@ fn card_image(
     }
 }
 
+/// A small bar chart, as a notebook cell would draw it.
+const CHART_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAUAAAACWCAYAAACvgFEsAAADjElEQVR42u3UsQ2AMBAEwa+SwBEFUAY1up0nduYM0M1KFLCcf6sBIJTyCwAIIAAIIACsHPf8xCeAAARQAAEIoAACEEABBCCAAghAAAUQgAAKIAABFEAAAiiAAATQtAAEEAAEEAAEEAAEEIAACiDg4OwhgICDs4cAAg7OHgIIODh7CCDg4OwhgICDs4cAAg7OHgIICKA9BBAQQHsIICCA9hBAQADtIYCAANpDAOHgBNAeAggHJ4D2EEA4OAG0hwDCwQmgPQQQDk4A7SGAcHACaA8BhIMTQHsIIBycANpDAOHgXjw4HgIICAcPAQSEg4cAAsLBQwAB4eAhgIBw8BBAQDh4CCAEUDh4CCAEUDh4CCAEUDh4CKCDs4dw8BBAB2cP4eAhgA7OHsLBQwANbA/h4CGABraHcPAQQAG0h3DwEEABtIdwuA8BFEB7CIf7EEABtIdwCCAE0B7CIYAOTgDtIRwC6OAE0B7CIYAOTgDtwUMAHZwA2oOHADo4AbQHDwF0cAJoDx4C6OAE0B48BNDBCaA9eAiggxNAe/AQQAcngMLBQwAdnIfKg4cACqCHyoOHAAqgh8qDhwAKoIfKg4cACqCHyoOHAAogDx48BFAAefDgIYACyIMHDwEUQB48eAigAPLgwUMABZAHDx4CaGAePHgIoIfKgwcPAfRQefDgIYAeKg8ePATQQ+XBQwAF0EPlwUMABdBD5cFDAOGh8uAhgALoofLgIYAG5sGDhwAamAcPHgJoYB48eAiggXnw4CGABubBg4cAGpgHDx4CaGAePHgIoIF58OAhgAbmwYOHABqYBw8eAmhgHjx4CKCBefDgIYAG5sGDhwAamAcPHgJoYB48eAiggXnw4CGABubBg4cAGpgHDx4CaGAePHgIoIF58OAhgDx48OAhgDx48OAhgDx48OAhgDx48OAhgDx48BBAAeTBg4cA+jE8ePAQQAPz4MFDAA3MgwcPATQwDx48BNDAPHjwEEAD8+DBQwANzIMHDwE0MA8ePATQwDx48BBAA/PgwUMADcyDBw8BNDAPHjwE0MA8ePAQQAPz4MFDAA3MgwcPATQwDx48BNDAPHjwEEAD8+DBQwANzIMHDwE0MA8ePATQwDx48BBAA/PgwUMADcyDBw8B5MGDB4/9AI7zap/P50v8BNDn8+UGsAEgFAEEIIAAIIAAIIAAIIAAIIAAIIAAIIAAIIAA8DsejuICSiVgwIwAAAAASUVORK5CYII=";
+
 fn plain_viewer(path: &str, binary: bool, size: u64, lines: Vec<String>) -> ViewerState {
     ViewerState {
         rev: 1,
@@ -152,6 +155,36 @@ impl State {
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
         self.scene_adopt_viewer();
+    }
+
+    /// A notebook with rendered Markdown, run code cells, a picture and a failing cell.
+    pub(crate) fn scene_viewer_notebook(&mut self) {
+        let book = serde_json::json!({
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+            "cells": [
+                {"cell_type": "markdown", "id": "a", "metadata": {},
+                 "source": "## Weekly retries\n\nRetries per day after the **backoff fix**."},
+                {"cell_type": "code", "id": "b", "metadata": {}, "execution_count": 1,
+                 "source": "retries = [50, 90, 70, 120, 100, 135]\nprint(sum(retries))",
+                 "outputs": [{"output_type": "stream", "name": "stdout", "text": "565\n"}]},
+                {"cell_type": "code", "id": "c", "metadata": {}, "execution_count": 2,
+                 "source": "plt.bar(range(6), retries)",
+                 "outputs": [{"output_type": "display_data", "metadata": {},
+                              "data": {"image/png": CHART_PNG}}]},
+                {"cell_type": "code", "id": "d", "metadata": {}, "execution_count": null,
+                 "source": "mean(retries)", "outputs": []},
+            ],
+        });
+        let text = serde_json::to_string_pretty(&book).unwrap_or_default();
+        self.scene_viewer_file(plain_viewer(
+            "analysis/retries.ipynb",
+            false,
+            text.len() as u64,
+            text.lines().map(str::to_owned).collect(),
+        ));
+        self.viewer_preview = true;
     }
 
     /// A PDF with thumbnails open on page 3 of 12; `rendered` false leaves no renderer.

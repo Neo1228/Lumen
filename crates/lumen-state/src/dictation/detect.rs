@@ -1,5 +1,6 @@
-//! Detection of external audio recorders and whisper-cli, and the per-platform recorder command
-//! lines used to capture a 16 kHz mono 16-bit WAV clip of bounded length.
+//! What can record: the built-in capture, external recorders (a fallback and an override) and
+//! whisper-cli, with the per-platform recorder command lines that write a 16 kHz mono 16-bit
+//! WAV clip of bounded length.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,8 @@ use std::path::{Path, PathBuf};
 /// External recorder implementations understood by the capture worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RecorderKind {
+    /// In-process capture; no program.
+    Native,
     Ffmpeg,
     Sox,
     Arecord,
@@ -16,6 +19,9 @@ pub enum RecorderKind {
 impl RecorderKind {
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Native if cfg!(target_os = "macos") => "CoreAudio",
+            Self::Native if cfg!(windows) => "WASAPI",
+            Self::Native => "ALSA",
             Self::Ffmpeg => "ffmpeg",
             Self::Sox => "sox",
             Self::Arecord => "arecord",
@@ -31,6 +37,7 @@ impl RecorderKind {
             .trim_end_matches(".exe")
             .to_ascii_lowercase();
         match stem.as_str() {
+            "built-in" => Some(Self::Native),
             "ffmpeg" => Some(Self::Ffmpeg),
             "sox" | "rec" => Some(Self::Sox),
             "arecord" => Some(Self::Arecord),
@@ -84,11 +91,22 @@ pub(crate) struct RecorderPlan {
 pub(crate) fn detect_current(path_var: &OsStr) -> DictationBackends {
     let recorder_override = std::env::var("LUMEN_DICTATION_RECORDER").ok();
     let whisper_override = std::env::var("LUMEN_WHISPER_BIN").ok();
-    detect_in(
+    let mut backends = detect_in(
         path_var,
         recorder_override.as_deref(),
         whisper_override.as_deref(),
-    )
+    );
+    // Without an override the built-in capture comes first; recorder programs stand behind it.
+    if recorder_override.is_none_or(|raw| raw.trim().is_empty()) {
+        backends.recorders.insert(
+            0,
+            Recorder {
+                kind: RecorderKind::Native,
+                program: PathBuf::new(),
+            },
+        );
+    }
+    backends
 }
 
 /// Detect recorders and whisper-cli under an explicit PATH, with optional program overrides.
@@ -131,6 +149,12 @@ fn detect_in(
 
 fn resolve_recorder_override(raw: &str, path_var: &OsStr) -> Option<Recorder> {
     let path = Path::new(raw);
+    if RecorderKind::from_program_name(raw) == Some(RecorderKind::Native) {
+        return Some(Recorder {
+            kind: RecorderKind::Native,
+            program: PathBuf::new(),
+        });
+    }
     let program = if path.components().count() > 1 {
         is_executable(path).then(|| path.to_path_buf())
     } else {
@@ -219,6 +243,8 @@ pub(crate) fn recorder_plan(
     let wav_text = wav.to_string_lossy().into_owned();
     let secs = max_seconds.to_string();
     let args = match recorder.kind {
+        // The built-in capture runs no program.
+        RecorderKind::Native => return Err(String::new()),
         RecorderKind::Ffmpeg => ffmpeg_args(recorder, &wav_text, &secs)?,
         RecorderKind::Sox => sox_args(&wav_text, &secs),
         RecorderKind::Arecord => vec![

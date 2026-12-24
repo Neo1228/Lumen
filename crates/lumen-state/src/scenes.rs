@@ -1168,6 +1168,24 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_plugin_page();
     }),
     ("plugin-gallery", |state| state.scene_plugin_gallery()),
+    ("viewer-notebook", |state| state.scene_viewer_notebook()),
+    ("ko-viewer-notebook", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_viewer_notebook();
+    }),
+    ("light-viewer-notebook", |state| {
+        state.set_theme(false);
+        state.scene_viewer_notebook();
+    }),
+    ("mobile-emulator", |state| state.scene_emulator_screen()),
+    ("ko-mobile-emulator", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_emulator_screen();
+    }),
+    ("light-mobile-emulator", |state| {
+        state.set_theme(false);
+        state.scene_emulator_screen();
+    }),
     ("ko-plugin-gallery", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_plugin_gallery();

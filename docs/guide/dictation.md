@@ -1,6 +1,6 @@
 # Voice dictation
 
-Lumen records the microphone through an external audio tool and transcribes the clip with a local whisper.cpp binary or an OpenAI-compatible endpoint. The transcript is inserted at the caret in the composer so it can be edited before sending.
+Lumen records the microphone itself and transcribes the clip with a local whisper.cpp binary or an OpenAI-compatible endpoint. The transcript is inserted where you are typing, so you can edit it before you send or run it.
 
 ## Start and stop
 
@@ -16,19 +16,23 @@ The status line reports the backend used, the character count inserted, or an ac
 - **Local partial results**: `whisper-cli` has no streaming input, so while a local recording runs Lumen re-transcribes a snapshot of the growing WAV about every 1.2 seconds on a helper thread (for clips up to 30 seconds). The newest words appear in the composer indicator. A partial that fails or times out is ignored and the final transcript is still inserted; endpoint transcription is final-only.
 - **Stop after silence** (off by default): turn on **Settings → Voice → Stop after silence**. After speech has been heard, about 1.2 seconds of quiet ends the recording and starts transcription. An energy detector on 16 kHz mono 16-bit PCM compares 20 ms frames against an adaptive room-noise floor; a silent microphone with no speech never stops on its own, and the hold shortcut still ends on release.
 
-## Capture tools
+## Capture
 
-Lumen does not link audio libraries. It looks for the first available recorder on `PATH`:
+Lumen records the default microphone itself (CoreAudio on macOS, WASAPI on Windows, ALSA on Linux, which PipeWire and PulseAudio provide). No recorder program is needed. Clips are 16 kHz mono 16-bit WAV, capped at 120 seconds, written to a unique file in the system temporary directory and deleted as soon as the clip is handed to the transcriber, on cancel and on failure.
 
-| Platform | Tools, in order | Capture device |
-| --- | --- | --- |
-| macOS | `ffmpeg`, `sox` | AVFoundation default audio input, CoreAudio default input |
-| Linux | `parecord`, `arecord`, `ffmpeg`, `sox` | PulseAudio/PipeWire default source, ALSA default, PipeWire/Pulse, ALSA default |
-| Windows | `ffmpeg`, `sox` | First DirectShow audio device, waveaudio default |
+When the device cannot be opened, Lumen falls back to the first recorder found on `PATH`:
 
-Clips are 16 kHz mono 16-bit WAV, capped at 120 seconds. The recorder receives the duration bound and the worker stops it at the same deadline. Audio is written to a unique file in the system temporary directory and deleted as soon as the clip is handed to the transcriber, on cancel and on failure.
+| Platform | Fallback tools, in order |
+| --- | --- |
+| macOS | `ffmpeg`, `sox` |
+| Linux | `parecord`, `arecord`, `ffmpeg`, `sox` |
+| Windows | `ffmpeg`, `sox` |
 
-Set `LUMEN_DICTATION_RECORDER` to force one recorder program and `LUMEN_WHISPER_BIN` to force one whisper binary.
+Set `LUMEN_DICTATION_RECORDER` to use one recorder program instead of the built-in capture (`built-in` names the built-in one) and `LUMEN_WHISPER_BIN` to force one whisper binary.
+
+## Where the words go
+
+The transcript goes where typing goes when the recording starts: a focused terminal (inserted like a paste and never run; several lines ask first), the file editor, a focused text field, or else the composer. The microphone button in the composer always targets the composer.
 
 ## Transcription engines
 

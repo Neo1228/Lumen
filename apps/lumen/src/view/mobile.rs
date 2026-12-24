@@ -197,6 +197,14 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                     132.0,
                     true,
                     |s| s.mobile_page_set_step(1),
+                ))
+                .child(button(
+                    state,
+                    "mobile.page.screen",
+                    &tr("settings_b.emulator.open_screen"),
+                    200.0,
+                    false,
+                    |s| s.show_emulator_screen(true),
                 )),
         );
     let _ = &mut body;
@@ -434,6 +442,9 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
 }
 
 pub(super) fn mobile_body(state: &State, width: f32) -> (El, f32) {
+    if state.emulator_screen_shown() {
+        return crate::view::mobile_screen::screen_body(state, width);
+    }
     match state.mobile_page_step() {
         0 => intro(state, width),
         _ => pair_step(state, width),

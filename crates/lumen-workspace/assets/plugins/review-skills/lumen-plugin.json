@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Neo1228/Lumen/main/docs/schemas/plugins/lumen-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "review-skills",
+  "name": "Review skills",
+  "version": "1.0.0",
+  "description": "Skills that tell the agent how to review a change and how to write a commit message.",
+  "author": {
+    "name": "Lumen"
+  },
+  "license": "MIT OR Apache-2.0",
+  "execution": "declarative",
+  "engines": {
+    "lumen": ">=0.1.0"
+  },
+  "contributes": {
+    "skills": [
+      {
+        "id": "review",
+        "title": "Review a change",
+        "description": "Use when asked to review a diff, branch or pull request.",
+        "path": "review.md"
+      },
+      {
+        "id": "commit",
+        "title": "Write a commit message",
+        "description": "Use when asked to write or improve a commit message.",
+        "path": "commit.md"
+      }
+    ]
+  }
+}

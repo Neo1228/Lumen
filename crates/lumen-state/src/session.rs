@@ -561,7 +561,13 @@ impl State {
         if quoted.is_empty() {
             return false;
         }
+        // Words from a file preview say which file, and need the composer on screen.
+        let from = self.preview_selection_path().map(str::to_owned);
         let mut text = format!("{}\n\n", quoted.join("\n"));
+        if let Some(path) = &from {
+            text.insert_str(0, &format!("`{path}`\n"));
+            self.show_chat_for_composer();
+        }
         text.push_str(&self.draft);
         self.cursor = text.len() - self.draft.len();
         self.draft = text;

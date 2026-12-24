@@ -101,10 +101,14 @@ SidebarHome	crates/lumen-state/src/tests/scroll_menus.rs
 SidebarHome	crates/lumen-state/src/tests/session_nav.rs
 SidebarHome	crates/lumen-state/src/tests/centre_tabs.rs
 SidebarHome	crates/lumen-state/src/tests/tab_invariants.rs
+SidebarHome	crates/lumen-state/src/tests/continue_in.rs
+SidebarHome	crates/lumen-state/src/tests/split_panes.rs
 SidebarHome	crates/lumen-state/src/tests/dock_layout.rs
 SidebarHome	crates/lumen-state/src/session_nav.rs
 SidebarHome	crates/lumen-state/src/tabs.rs
 SidebarHome	crates/lumen-state/src/dock.rs
+SidebarHome	crates/lumen-state/src/panes.rs
+SidebarHome	crates/lumen-state/src/continue_in.rs
 SidebarHome	!crates/lumen-state/src/workspaces/ports.rs
 SidebarHome	!crates/lumen-state/src/workspaces/pr.rs
 SidebarHome	docs/guide/workspaces-worktrees.md
@@ -938,3 +942,7 @@ ChatAgents	crates/lumen-state/src/tests/agent_reach.rs
 SettingsA	crates/lumen-state/src/settings/mcp_auth.rs
 PlatformCli	crates/lumen-state/src/tests/phone.rs
 SidebarHome	crates/lumen-state/src/spend_limit.rs
+ChatAgents	apps/lumen/src/view/mobile_screen.rs
+ChatAgents	crates/lumen-state/src/emulator_screen.rs
+PlatformCli	crates/lumen-workspace/assets/plugins/*
+EditorFiles	docs/guide/notebooks-and-emulator.md

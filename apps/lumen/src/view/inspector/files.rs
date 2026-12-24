@@ -4,7 +4,6 @@ use super::fit_path::fit_middle;
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
 use crate::view::i18n::tr;
-use crate::view::inspector::viewer_header::inspector_wide_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ICON_SM;
@@ -18,7 +17,7 @@ use crate::view::widgets::{
     thumb_len,
 };
 
-pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
+pub(in crate::view) fn inspector_files_header(state: &State) -> El {
     let controls_inset = if cfg!(not(target_os = "macos")) {
         crate::view::theme::WINDOW_CONTROLS_W
     } else {
@@ -28,7 +27,6 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     // strip (`border-b`), `pl-2` + 4px inset, 28px `rounded-md` active pill (`bg-pill-active-bg`)
     // around a 14px icon (measured pill x+13/y3.5, icon centre x+27), close toggle at the far end.
     let pill = super::source_control::activity_tabs(state, state.inspector_tab());
-    let show_wide = width >= 300.0 + controls_inset;
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())
@@ -37,7 +35,6 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
         .align(Align::Center)
         .child(pill)
         .child(spacer())
-        .child(inspector_wide_button(state, show_wide))
         .child(
             icon_button(
                 state,

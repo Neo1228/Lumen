@@ -154,7 +154,13 @@ impl State {
         let ui = &self.plugin_host.catalog;
         let mut sources = Vec::new();
         let mut rows = Vec::new();
-        for source in catalog::load_sources(&self.data_dir) {
+        let added = catalog::load_sources(&self.data_dir);
+        let seed = added.is_empty().then(catalog::bundled);
+        let mut listed: Vec<(String, &Catalog)> = seed
+            .iter()
+            .map(|found| (catalog::BUNDLED_NAME.to_owned(), found))
+            .collect();
+        for source in added {
             let loaded = ui
                 .loaded
                 .iter()
@@ -172,9 +178,11 @@ impl State {
                 error,
                 plugins,
             });
-            let Some((_, Ok(found))) = loaded else {
-                continue;
-            };
+            if let Some((_, Ok(found))) = loaded {
+                listed.push((source.name, found));
+            }
+        }
+        for (name, found) in listed {
             for entry in found.search(query) {
                 let installed = self
                     .plugins
@@ -182,8 +190,7 @@ impl State {
                     .find(|plugin| plugin.id == entry.id)
                     .map(|plugin| plugin.manifest.version.clone());
                 let latest = Version::parse(&entry.version);
-                let action = if ui.installing.as_deref()
-                    == Some(&format!("{}/{}", source.name, entry.id))
+                let action = if ui.installing.as_deref() == Some(&format!("{}/{}", name, entry.id))
                 {
                     GalleryAction::Installing
                 } else {
@@ -196,7 +203,7 @@ impl State {
                     }
                 };
                 rows.push(GalleryRow {
-                    catalog: source.name.clone(),
+                    catalog: name.clone(),
                     trust: found.trust.label(),
                     signed: matches!(found.trust, Trust::Signed(_)),
                     id: entry.id.clone(),
@@ -207,6 +214,7 @@ impl State {
                     execution: entry.execution.clone(),
                     capabilities: entry.capabilities.clone(),
                     origin: match &entry.source {
+                        EntrySource::Bundled { .. } => "bundled".to_owned(),
                         EntrySource::Archive { url, .. } => format!("archive {url}"),
                         EntrySource::Git { url, commit, .. } => {
                             format!("git {url}@{}", commit.chars().take(12).collect::<String>())
@@ -232,7 +240,12 @@ impl State {
             .iter()
             .find(|(source, _)| source.name == catalog_name)
             .and_then(|(_, result)| result.as_ref().ok())
-            .cloned();
+            .cloned()
+            .or_else(|| {
+                (catalog_name == catalog::BUNDLED_NAME
+                    && catalog::load_sources(&self.data_dir).is_empty())
+                .then(catalog::bundled)
+            });
         let Some(found) = found else {
             self.status = StatusMessage::error(tr_args(
                 "plugins.catalog.not_loaded",

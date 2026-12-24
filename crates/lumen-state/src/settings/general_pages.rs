@@ -759,10 +759,20 @@ impl State {
     /// Open the native folder chooser; its answer fills `field` (the workspace folder is saved,
     /// a worktree source root is added).
     pub fn pick_settings_folder(&mut self, field: SettingsField) {
+        self.pick_settings_path(field, folder_chooser());
+    }
+
+    /// Open the native file chooser; its answer fills `field` and applies it.
+    pub fn pick_settings_file(&mut self, field: SettingsField) {
+        let os = crate::os_ui::DesktopOs::current();
+        self.pick_settings_path(field, crate::os_ui::file_chooser_for(os, open_in::on_path));
+    }
+
+    fn pick_settings_path(&mut self, field: SettingsField, command: Option<Command>) {
         if self.settings_ui.general_pages.picker.is_some() {
             return;
         }
-        let Some(command) = folder_chooser() else {
+        let Some(command) = command else {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
             return;
@@ -791,15 +801,24 @@ impl State {
         };
         self.settings_ui.general_pages.picker = None;
         if let Some(path) = picked {
-            let text = path.to_string_lossy().into_owned();
-            self.settings_set_text(field, &text);
-            match field {
-                SettingsField::WorkspaceDir => self.commit_workspace_dir(),
-                SettingsField::WorktreeRoot => self.add_worktree_source_from_field(),
-                _ => {}
-            }
+            self.settings_path_picked(field, &path);
         }
         true
+    }
+
+    /// Fill `field` with a chosen path and do what its button would.
+    pub(crate) fn settings_path_picked(&mut self, field: SettingsField, path: &Path) {
+        let text = path.to_string_lossy().into_owned();
+        self.settings_set_text(field, &text);
+        match field {
+            SettingsField::WorkspaceDir => self.commit_workspace_dir(),
+            SettingsField::WorktreeRoot => self.add_worktree_source_from_field(),
+            SettingsField::BotAvatarPath => self.bots_apply_avatar_field(),
+            SettingsField::ColorSchemePath => {
+                self.import_color_scheme(&text);
+            }
+            _ => {}
+        }
     }
 
     /// Scenes: pretend this computer has every preset (the real probe depends on the machine).

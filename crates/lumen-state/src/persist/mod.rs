@@ -566,6 +566,8 @@ impl State {
         let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
         self.bench = Workbench::restore(primary, dock, area, &session_ids);
         self.drop_destination_tabs();
+        self.restore_split_diff(persisted.split_diff);
+        self.sync_browser_pane();
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
             self.approval_mode = mode;
         }

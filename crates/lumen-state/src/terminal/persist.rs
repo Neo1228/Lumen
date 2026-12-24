@@ -57,6 +57,39 @@ impl State {
         format!("{}-{}", workspace_prefix(&self.cwd), self.pane_name())
     }
 
+    /// The host session of every remote tab with a running connection, once per tab.
+    pub(crate) fn open_remote_shells(&self) -> Vec<String> {
+        let panes = std::iter::once(&self.term)
+            .chain(self.term_panes.values())
+            .chain(
+                self.parked_terminals
+                    .workspaces
+                    .values()
+                    .flat_map(std::collections::BTreeMap::values),
+            );
+        panes
+            .flat_map(|pane| {
+                std::iter::once((pane.session.as_ref(), pane.remote.as_ref())).chain(
+                    pane.tabs
+                        .iter()
+                        .map(|tab| (tab.session.as_ref(), tab.remote.as_ref())),
+                )
+            })
+            .filter_map(|(session, remote)| {
+                let session = session?;
+                // A tab joined from the daemon is looked up by its key.
+                let remote = remote.or_else(|| {
+                    self.term
+                        .store_cache
+                        .as_ref()?
+                        .remote_sessions
+                        .get(session.persistent_key()?)
+                })?;
+                remote.session.clone()
+            })
+            .collect()
+    }
+
     #[cfg(unix)]
     fn holds_key(&self, key: &str) -> bool {
         self.term.holds(key)

@@ -258,6 +258,9 @@ export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
 # Bundled fonts only: text widths (and so every layout rect) must not depend on the fonts
 # installed on the machine, or the runner and a developer Mac hash differently.
 export LUMEN_FONTS=bundled
+# System tools only: a render must not start the agent CLIs this machine happens to have. Their
+# presence changes the pictures, and one still writing into a scene's home breaks its cleanup.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export GATE_STRUCTURE="$STRUCTURE"
 export GATE_OUT="$TMP_OUT"
 # Portable parallel pool: each worker invocation renders one scene.
