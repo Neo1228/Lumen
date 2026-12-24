@@ -575,14 +575,36 @@ mod expiry_tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
+    /// Whether the headers and the body they announce have arrived.
+    fn whole_request(bytes: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(bytes);
+        let Some((head, body)) = text.split_once("\r\n\r\n") else {
+            return false;
+        };
+        let length = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse::<usize>().ok());
+        body.len() >= length.unwrap_or(0)
+    }
+
     #[test]
     fn a_forgotten_session_marks_the_client_for_reconnect() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let address = listener.local_addr().expect("address");
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
+            // Read the whole request first: closing with unread bytes resets the
+            // connection on Windows, and the client never sees the status.
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while !whole_request(&request) {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&chunk[..n]),
+                }
+            }
             let _ = stream.write_all(
                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             );
