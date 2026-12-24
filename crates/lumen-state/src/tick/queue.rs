@@ -103,6 +103,7 @@ impl State {
             notes: Vec::new(),
             held: false,
             terminal: None,
+            model: None,
         });
         self.status = StatusMessage::from(label);
         if self.turn.queue.len() > MAX_PENDING_PROMPTS {

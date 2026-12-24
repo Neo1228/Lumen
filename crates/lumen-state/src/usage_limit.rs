@@ -35,6 +35,8 @@ pub enum UsageLimitPhase {
 /// A limit hit on one chat session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UsageLimitNotice {
+    /// Provider and model of the turn that was refused.
+    model: Option<(String, String)>,
     session_id: String,
     agent: String,
     kind: UsageLimitKind,
@@ -155,6 +157,7 @@ impl UsageLimitNotice {
             noted_day: local_day(now, offset_minutes),
             dismissed: false,
             menu_open: false,
+            model: None,
         }
     }
 
@@ -179,6 +182,7 @@ impl UsageLimitNotice {
             noted_day: local_day(back_at, 0),
             dismissed: false,
             menu_open: false,
+            model: None,
         }
     }
 
@@ -235,10 +239,7 @@ impl State {
         let Some(kind) = classify_limit(raw) else {
             return;
         };
-        let headers = self
-            .provider_headers
-            .headers_with_age()
-            .map(|(headers, received)| (headers.clone(), received));
+        let headers = self.provider_headers.by_chat.get(session_id).cloned();
         let now = self.display_now_secs();
         let mut notice = UsageLimitNotice::new(
             session_id.to_owned(),
@@ -252,6 +253,11 @@ impl State {
             crate::notify::local_utc_offset_minutes(),
         );
         notice.auto_continue = self.pane_prefs().continue_after_limit;
+        notice.model = self
+            .turn
+            .chat(session_id)
+            .and_then(|machine| machine.current())
+            .map(|run| (run.provider.clone(), run.model.clone()));
         self.put_usage_notice(notice);
         if self.pane_prefs().auto_switch_account && self.accounts_profile_count() >= 2 {
             self.accounts_cycle_profile();
@@ -385,12 +391,6 @@ impl State {
         sent
     }
 
-    /// The folder a scheduled continue of chat `id` runs in.
-    fn continue_folder(&self, id: &str) -> std::path::PathBuf {
-        self.session_home(id)
-            .map_or_else(|| self.cwd.clone(), std::path::PathBuf::from)
-    }
-
     /// Fire a scheduled continue, in the chat that hit the limit, once it has lifted and that
     /// chat may start a turn.
     pub(crate) fn usage_limit_tick(&mut self) -> bool {
@@ -406,7 +406,7 @@ impl State {
             })
             .map(|notice| notice.session_id.clone())
             .find(|id| {
-                let folder = (!self.session_on_screen(id)).then(|| self.continue_folder(id));
+                let folder = (!self.session_on_screen(id)).then(|| self.turn_folder(id));
                 self.turn_admission(id, folder.as_deref()).is_ok()
             })
         else {
@@ -423,12 +423,20 @@ impl State {
             return false;
         };
         let prompt = i18n::tr("chat.usage_limit.continue_prompt");
-        let sent = if self.session_on_screen(&id) {
-            self.send_prompt_text(&prompt)
-        } else {
-            let folder = self.continue_folder(&id);
-            self.start_remote_chat(index, prompt, folder)
-        };
+        let pin = self
+            .provider_headers
+            .notices
+            .iter()
+            .find(|notice| notice.session_id == id)
+            .and_then(|notice| notice.model.clone());
+        let sent = self.with_pinned_model(pin.as_ref(), |state| {
+            if state.session_on_screen(&id) {
+                state.send_prompt_text(&prompt)
+            } else {
+                let folder = state.turn_folder(&id);
+                state.start_remote_chat(index, prompt, folder)
+            }
+        });
         if sent {
             self.drop_usage_notice(&id);
         } else if let Some(notice) = self

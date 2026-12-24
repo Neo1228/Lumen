@@ -749,17 +749,24 @@ impl State {
 
     /// An agent, a chat turn (running or queued) or a busy shell works in `path`.
     fn workspace_in_use(&self, path: &std::path::Path) -> bool {
-        self.workspace_terminals_busy(path)
-            || self.running_agents_in(path) > 0
-            || self
-                .turn
-                .running()
-                .any(|(_, run)| run.cwd.starts_with(path))
+        self.workspace_terminals_busy(path) || self.workspace_has_chat_work(path)
+    }
+
+    /// A subagent, or a chat turn running or queued, works in `path` or below it.
+    pub(crate) fn workspace_has_chat_work(&self, path: &std::path::Path) -> bool {
+        let real = |folder: &std::path::Path| {
+            lumen_common::paths::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+        };
+        let root = real(path);
+        let inside =
+            |folder: &std::path::Path| folder.starts_with(path) || real(folder).starts_with(&root);
+        self.running_agents_in(path) > 0
+            || self.turn.running().any(|(_, run)| inside(&run.cwd))
             || self.turn.queue.iter().any(|pending| {
                 pending
                     .workspace
                     .as_deref()
-                    .is_some_and(|folder| std::path::Path::new(folder).starts_with(path))
+                    .is_some_and(|folder| inside(std::path::Path::new(folder)))
             })
     }
 

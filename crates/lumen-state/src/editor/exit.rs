@@ -41,6 +41,13 @@ impl State {
             let mut body = Vec::new();
             if working {
                 body.push(tr("review_loop.quit.turn_body"));
+                let queued = self.turn.queue.len();
+                if queued > 0 {
+                    body.push(tr_args(
+                        "checkpoint.quit.queued",
+                        &[("n", Arg::Usize(queued))],
+                    ));
+                }
             }
             if lost > 0 {
                 body.push(tr("editor_files.quit.busy_body"));

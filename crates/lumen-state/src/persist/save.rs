@@ -545,7 +545,10 @@ impl State {
             .pending_approvals()
             .into_iter()
             .map(|item| {
+                let diff = item.preview.as_ref().and_then(phone_diff);
                 serde_json::json!({
+                    "diff": diff.as_ref().map(|(text, _)| text),
+                    "diff_truncated": diff.as_ref().is_some_and(|(_, cut)| *cut),
                     "id": item.id,
                     "tool": item.tool,
                     "detail": item.detail,
@@ -577,5 +580,54 @@ impl State {
             "approvals": approvals,
         });
         serde_json::to_string_pretty(&companion).ok()
+    }
+}
+
+/// Most bytes of an approval's diff sent to a phone.
+const PHONE_DIFF_BYTES: usize = 32 * 1024;
+
+/// An approval preview as unified diff text for the phone, and whether it was cut.
+fn phone_diff(preview: &lumen_provider::ApprovalPreview) -> Option<(String, bool)> {
+    use lumen_provider::ChangeKindLine;
+    let mut out = String::new();
+    let mut cut = preview.truncated;
+    'files: for file in &preview.files {
+        for hunk in &file.hunks {
+            // The file name sits on the hunk line, so several files stay apart.
+            let header = format!(
+                "@@ -{},{} +{},{} @@ {}\n",
+                hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count, file.path
+            );
+            out.push_str(&header);
+            for line in &hunk.lines {
+                if out.len() + line.text.len() > PHONE_DIFF_BYTES {
+                    cut = true;
+                    break 'files;
+                }
+                out.push(match line.kind {
+                    ChangeKindLine::Context => ' ',
+                    ChangeKindLine::Added => '+',
+                    ChangeKindLine::Removed => '-',
+                });
+                out.push_str(line.text.trim_end_matches(['\n', '\r']));
+                out.push('\n');
+            }
+        }
+    }
+    (!out.is_empty()).then_some((out, cut))
+}
+
+#[cfg(test)]
+mod phone_diff_tests {
+    #[test]
+    fn a_write_approval_reaches_the_phone_as_a_line_diff() {
+        let preview =
+            lumen_provider::text_diff_preview("a.py", Some("x = 1\ny = 2\n"), Some("x = 1\n"));
+        let (diff, cut) = super::phone_diff(&preview).expect("diff");
+        assert!(
+            diff.contains("\n-y = 2\n") && diff.contains(" x = 1\n"),
+            "{diff}"
+        );
+        assert!(diff.starts_with("@@ -1,") && !cut, "{diff}");
     }
 }

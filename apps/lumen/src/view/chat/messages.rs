@@ -856,6 +856,21 @@ pub(in crate::view) fn assistant_items(
             items.push((6.0, blank(6.0)));
         }
     }
+    // What was said before the first call introduces it, so it reads above the calls.
+    let lead = msg
+        .lead
+        .filter(|_| !msg.tools.is_empty())
+        .and_then(|lead| msg.text.get(..lead))
+        .map_or(0, |intro| {
+            state.markdown_blocks(intro).len().min(blocks.len())
+        });
+    let (intro, blocks) = blocks.split_at(lead);
+    if !intro.is_empty() {
+        let mark = select::mark();
+        let built = build_markdown_items(state, intro, chat_w, 13.0, fg_body());
+        select::shift(mark, items.len(), 0);
+        items.extend(built);
+    }
     if process_shown && !msg.tools.is_empty() {
         // A tool left "running" by a turn that has ended reads in the past tense.
         let live = streaming
@@ -947,8 +962,8 @@ pub(in crate::view) fn assistant_items(
         } else {
             "chat.decision.denied"
         };
-        let call = format!("{} {}", decision.tool, decision.detail);
-        let text = tr_args(key, &[("call", Arg::Str(call.trim()))]);
+        let call = decision_call(&decision.tool, &decision.detail);
+        let text = tr_args(key, &[("call", Arg::Str(&call))]);
         items.push((
             DECISION_H,
             row()
@@ -985,6 +1000,19 @@ pub(in crate::view) fn assistant_items(
     }
     items.push((22.0, blank(22.0)));
     items
+}
+
+/// "tool target" for the decision record; a detail that already starts with the tool's name
+/// (the approval text does) is not prefixed again.
+fn decision_call(tool: &str, detail: &str) -> String {
+    let rest = detail
+        .strip_prefix(tool)
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', ':', '\n']));
+    let target = rest.map_or(detail, |rest| rest.trim_start_matches([' ', ':', '\n']));
+    [tool, target.lines().next().unwrap_or_default()]
+        .join(" ")
+        .trim()
+        .to_owned()
 }
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
@@ -1167,4 +1195,18 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         toggle = toggle.child(counts);
     }
     (height, toggle)
+}
+
+#[cfg(test)]
+mod decision_tests {
+    #[test]
+    fn the_tool_name_is_said_once() {
+        let call = super::decision_call;
+        assert_eq!(
+            call("write_file", "write_file a.py (9 bytes)\nx = 1"),
+            "write_file a.py (9 bytes)"
+        );
+        assert_eq!(call("run_command", "ls"), "run_command ls");
+        assert_eq!(call("edit", "editor.rs"), "edit editor.rs");
+    }
 }

@@ -438,3 +438,35 @@ fn a_failed_turn_names_the_provider_that_ran_it() {
     let text = reply(&state, &a);
     assert!(text.contains("fake") && !text.contains("other"), "{text}");
 }
+
+#[test]
+fn words_said_before_the_first_call_are_marked_as_its_introduction() {
+    let (mut state, dir) = fresh_state("turns-intro");
+    assert!(state.add_fake_model("fake", "fake-model", move |_, emit| {
+        emit(ChatEvent::Delta("I will write it. ".into()));
+        emit(ChatEvent::Tool(lumen_provider::ToolActivity {
+            id: "c1".into(),
+            parent: String::new(),
+            name: "write_file".into(),
+            detail: "a.txt".into(),
+            status: lumen_core::session::ToolStatus::Done,
+            result: String::new(),
+        }));
+        emit(ChatEvent::Delta("Done.".into()));
+        emit(ChatEvent::Done {
+            text: String::new(),
+        });
+    }));
+    state.provider = "fake".into();
+    state.model = "fake-model".into();
+    let a = chat_in(&mut state, &dir, "a", "go");
+    wait_for(&mut state, |s| !s.turn.busy_in(&a));
+    let msg = state
+        .sessions
+        .iter()
+        .find(|session| session.id == a)
+        .and_then(|session| session.messages.last())
+        .expect("reply");
+    let intro = msg.lead.and_then(|lead| msg.text.get(..lead));
+    assert_eq!(intro, Some("I will write it. "));
+}

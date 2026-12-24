@@ -11,7 +11,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_mono_head, fit_text, mono_width, text_width_px};
+use crate::view::text::{
+    file_lang, fit_mono_head, fit_text, mono_width, text_width_px, wrap_to_width,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash,
 };
@@ -50,6 +52,7 @@ const MORE_ROW_H: f32 = 20.0;
 const MAX_BODY_LINES: usize = 60;
 const SHOW_MORE_H: f32 = 24.0;
 const CONFIRM_H: f32 = 28.0;
+const WARNING_LINE_H: f32 = 18.0;
 
 /// What the layout cache must see change: the turn, its file count, the restore prompt and every
 /// unfolded file.
@@ -63,6 +66,7 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
         .is_some_and(|pending| pending.target_turn == Some(turn.id))
     {
         hash ^= 1;
+        hash ^= (state.restore_changed_warning().map_or(0, |text| text.len()) as u64) << 33;
     }
     for n in 0..turn.files.len() {
         if state.is_detail_expanded(&file_key(session_id, index, n)) {
@@ -635,6 +639,23 @@ pub(in crate::view) fn rollup_item(
         .on_press(|s: &mut State| {
             s.cancel_file_rewind();
         });
+        // Every changed file is named before the confirm: the list wraps, never clips.
+        if let Some(warning) = state.restore_changed_warning() {
+            let lines = wrap_to_width(&warning, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false);
+            let height = lines.len() as f32 * WARNING_LINE_H;
+            total += height;
+            let mut block = col()
+                .size(Size::Fixed(inner_w), Size::Fixed(height))
+                .gap(0.0)
+                .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+            for line in lines {
+                block = block.child(
+                    El::text(line, FS_SMALL, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(WARNING_LINE_H)),
+                );
+            }
+            body = body.child(block);
+        }
         total += CONFIRM_H;
         body = body.child(
             row()

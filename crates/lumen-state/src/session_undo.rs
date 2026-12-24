@@ -6,6 +6,7 @@ use std::time::Duration;
 use lumen_core::tabs::TabKind;
 
 use crate::State;
+use crate::chat::PendingPrompt;
 use crate::i18n::{Arg, tr, tr_args};
 use crate::model::Session;
 use crate::notify::ToastKind;
@@ -18,21 +19,41 @@ pub(crate) struct DeletedSessions {
     /// Sessions with the index they held, in removal order.
     removed: Vec<(usize, Session)>,
     at: std::time::Instant,
+    /// Their queued prompts: they leave and come back with them.
+    queued: Vec<PendingPrompt>,
 }
 
 impl State {
+    /// Remove and return the prompts queued for chat `id`.
+    fn take_queued(&mut self, id: &str) -> Vec<PendingPrompt> {
+        let mut taken = Vec::new();
+        let mut kept = std::collections::VecDeque::new();
+        for pending in std::mem::take(&mut self.turn.queue) {
+            if pending.terminal.is_none() && pending.session.as_deref() == Some(id) {
+                taken.push(pending);
+            } else {
+                kept.push_back(pending);
+            }
+        }
+        self.turn.queue = kept;
+        taken
+    }
+
     /// Keep `session` for undo. `batch` adds to the previous removal (bulk delete).
     pub(crate) fn keep_deleted(&mut self, index: usize, session: Session, batch: bool) {
         let now = self.store.clock.now();
+        let queued = self.take_queued(&session.id);
         match self.deleted_sessions.as_mut() {
             Some(kept) if batch => {
                 kept.removed.push((index, session));
+                kept.queued.extend(queued);
                 kept.at = now;
             }
             _ => {
                 self.deleted_sessions = Some(DeletedSessions {
                     removed: vec![(index, session)],
                     at: now,
+                    queued,
                 });
             }
         }
@@ -84,6 +105,7 @@ impl State {
                 self.active += 1;
             }
         }
+        self.turn.queue.extend(kept.queued);
         self.drop_toasts(ToastKind::Deleted);
         self.sync_open_tabs();
         self.status = StatusMessage::success(tr("session.undo.restored"));

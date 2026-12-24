@@ -412,6 +412,15 @@ impl State {
         );
     }
 
+    /// `/clear` and the palette's clear: a running reply is not thrown away unasked.
+    pub(super) fn clear_unless_running(&mut self) {
+        if self.turn_is_here() {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            return;
+        }
+        self.clear_current();
+    }
+
     pub(super) fn clear_current(&mut self) {
         self.stop_turn_here();
         if let Some(session) = self.active_session_mut() {
@@ -617,10 +626,11 @@ impl State {
         let file_restore = self.checkpoints.request_message_rewind(&active_id, index);
         match file_restore {
             Ok(count) => {
-                self.status = StatusMessage::info(crate::i18n::tr_with(
+                let text = crate::i18n::tr_with(
                     "korean.msg.rewound_confirm_restoring_file_s_with_re",
                     &[("count", &count)],
-                ));
+                );
+                self.status = StatusMessage::info(self.with_restore_warning(text));
             }
             Err(_) => {
                 self.status = StatusMessage::info(crate::i18n::tr(
@@ -694,7 +704,12 @@ impl State {
         let index = self.active_index();
         if self.sessions.len() <= 1 {
             if let Some(kept) = self.active_session().cloned()
-                && !kept.messages.is_empty()
+                && (!kept.messages.is_empty()
+                    || self
+                        .turn
+                        .queue
+                        .iter()
+                        .any(|pending| pending.session.as_ref() == Some(&kept.id)))
             {
                 self.keep_deleted(index, kept, batch);
             }

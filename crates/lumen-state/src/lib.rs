@@ -134,6 +134,7 @@ mod reads;
 mod remote_hosts;
 mod remote_prompt;
 mod report;
+mod restore_guard;
 mod sample;
 mod scenes;
 mod scenes_chat;

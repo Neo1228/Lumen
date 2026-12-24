@@ -25,7 +25,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/retry"], "/retry", |s, _| {
         s.retry_last_turn();
     }),
-    slash(&["/clear"], "/clear", |s, _| s.clear_current()),
+    slash(&["/clear"], "/clear", |s, _| s.clear_unless_running()),
     slash(&["/undo"], "/undo", |s, _| s.undo_last()),
     slash(
         &["/rewind"],
