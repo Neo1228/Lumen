@@ -506,6 +506,10 @@ mod tests {
         let _guard = TEST_SERVICE_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        // Sibling tests in a shared process leave their services installed: start unset.
+        *CLIPBOARD.write().unwrap_or_else(PoisonError::into_inner) = None;
+        *MEASURE.write().unwrap_or_else(PoisonError::into_inner) = None;
+        invalidate_text_measure();
         assert!(!set_clipboard("x"));
         assert_eq!(clipboard_text(), None);
         let estimate = measure_text("abcd", 10.0, false, false);

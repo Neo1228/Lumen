@@ -1,0 +1,66 @@
+name: pages
+
+# Builds the documentation site (website/) from docs/. Pull requests only build;
+# main also deploys to GitHub Pages (Settings -> Pages -> Source: GitHub Actions).
+on:
+  pull_request:
+    paths:
+      - docs/**
+      - website/**
+      - assets/lumen-mark*.svg
+      - .github/workflows/pages.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - website/**
+      - assets/lumen-mark*.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || github.ref }}
+  # A newer push replaces a PR build; a running deployment is never cut off.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      # Fails on a broken link, asset or anchor.
+      - run: npm run build
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

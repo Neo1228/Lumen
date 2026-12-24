@@ -18,7 +18,7 @@ use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, control_border, dim, edges,
-    fg_text, green, muted, over, red,
+    fg_text, green, muted, over, red, yellow,
 };
 use crate::view::theme::{FS_3XS, FS_LG, ICON_LG, ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
@@ -90,7 +90,8 @@ fn wash() -> Color {
 }
 
 fn title_row(inner: f32) -> El {
-    let title = tr("newws.title_worktree");
+    // The menu item, the sidebar button and the dialog all say "New workspace".
+    let title = tr("newws.title");
     let title_w = text_width_px(&title, 16.0, true) + 1.0;
     row().size(Size::Fixed(inner), Size::Fixed(22.0)).child(
         El::text(title, FS_LG, fg_text())
@@ -952,6 +953,19 @@ pub(super) fn new_workspace_dialog(
             .child(value);
         let base_y = stack.push(base_row, ROW_H);
         fields.push(("newws.base", base_y, KEY_W, base_w));
+        if let Some(count) = view.base_behind {
+            let text = tr_args("review_loop.create.behind", &[("count", Arg::Usize(count))]);
+            let text = fit_text(&text, FS_TINY, inner - KEY_W, false);
+            stack.push(
+                row()
+                    .key("newws.base.behind")
+                    .size(Size::Grow(1.0), Size::Fixed(18.0))
+                    .padding(edges(KEY_W, 0.0, 0.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label(&text, FS_TINY, yellow(), 16.0)),
+                18.0,
+            );
+        }
         stack.push(rule(), 1.0);
         // Run setup.
         let (detail, enabled) = setup_detail(view);

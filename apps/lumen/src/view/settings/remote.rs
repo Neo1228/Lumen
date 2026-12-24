@@ -1,9 +1,9 @@
 //! Remote hosts pane: the machines running `lumen remote` that this workspace connects to over
 //! SSH. **Connect** opens a remote session through the user's `ssh` (host key verification and
-//! ssh_config untouched): workspaces, a remote file tree, a pty terminal tab, agent prompts on
-//! the remote headless state and an optional `-L` port forward to the remote companion.
+//! ssh_config untouched): workspaces, a new chat or terminal there, the repository's changes and
+//! an optional `-L` port forward to the remote companion. The remote file tree is in the sidebar.
 
-use crate::state::{DEFAULT_REMOTE_PORT, RemoteEntry, RemoteSession, RemoteStatus, SettingsField};
+use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -13,17 +13,10 @@ use crate::view::settings::rows::{
 };
 use crate::view::theme::{FS_LABEL, FS_LG, FS_TINY};
 
-/// Longest remote message text shown in a row.
-const MESSAGE_PREVIEW: usize = 420;
-/// Most remote file tree rows shown for one host.
-const TREE_ROWS: usize = 60;
+/// Most remote folders listed for one host; the rest are counted.
+const WORKSPACE_ROWS: usize = 40;
 
 pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let field_w = if cols.stacked {
-        (cols.content_w - 8.0 - 56.0).max(80.0)
-    } else {
-        214.0 + 40.0
-    };
     let hosts = state.remote_hosts();
     let mut rows = vec![
         settings_group_marker_desc(
@@ -86,6 +79,14 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 named_button(
                     state,
                     kp,
+                    &format!("remote.test.{index}"),
+                    "terminal_browser.remote.test",
+                    format!("{} {}", tr("terminal_browser.remote.test"), host.label),
+                    move |s| s.remote_panel_open(index, RemoteTab::Setup),
+                ),
+                named_button(
+                    state,
+                    kp,
                     &format!("remote.remove.{index}"),
                     "Remove",
                     format!("{} {}", tr("Remove"), host.label),
@@ -130,23 +131,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     rows.push(anchored(
         state,
         kp,
-        "remote-ssh-agent",
-        settings_action_row(
-            cols,
-            "settings_a.remote.ssh_agent",
-            &tr("settings_a.remote.ssh_agent_desc"),
-            vec![action_button(
-                state,
-                kp,
-                "remote.ssh.signout",
-                "settings_a.remote.sign_out_agent",
-                |s| s.settings_remote_sign_out_ssh_agent(),
-            )],
-        ),
-    ));
-    rows.push(anchored(
-        state,
-        kp,
         "remote-add",
         settings_action_row(
             cols,
@@ -169,7 +153,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             tr("settings_a.remote.no_ssh"),
         ));
     }
-    rows.extend(prompt_rows(state, cols, kp, field_w));
     rows
 }
 
@@ -214,6 +197,30 @@ fn session_rows(
             named_button(
                 state,
                 kp,
+                &format!("remote.chat.{index}"),
+                "New chat",
+                format!("{} {}", tr("New chat"), host.label),
+                move |s| s.remote_new_chat(index),
+            ),
+            named_button(
+                state,
+                kp,
+                &format!("remote.search.{index}"),
+                "terminal_browser.remote.search",
+                format!("{} {}", tr("terminal_browser.remote.search"), host.label),
+                move |s| s.remote_panel_open(index, RemoteTab::Files),
+            ),
+            named_button(
+                state,
+                kp,
+                &format!("remote.changes.{index}"),
+                "Changes",
+                format!("{} {}", tr("Changes"), host.label),
+                move |s| s.remote_panel_open(index, RemoteTab::Changes),
+            ),
+            named_button(
+                state,
+                kp,
                 &format!("remote.terminal.{index}"),
                 "Terminal",
                 format!("{} {}", tr("Terminal"), host.label),
@@ -254,7 +261,8 @@ fn session_rows(
                     ("host", crate::state::i18n::Arg::Str(&host.host)),
                 ],
             )));
-            for (ws_index, workspace) in session.workspaces.iter().take(20).enumerate() {
+            for (ws_index, workspace) in session.workspaces.iter().take(WORKSPACE_ROWS).enumerate()
+            {
                 let path = workspace.path.clone();
                 let detail = format!(
                     "{}{}",
@@ -277,6 +285,20 @@ fn session_rows(
                         format!("{} {}", tr("Open"), workspace.name),
                         move |s| s.settings_remote_open_workspace(index, &path),
                     )],
+                ));
+            }
+            if session.workspaces.len() > WORKSPACE_ROWS {
+                rows.push(settings_info_row(
+                    "Remote workspace",
+                    crate::view::i18n::tr_args(
+                        "terminal_browser.remote.more",
+                        &[(
+                            "n",
+                            crate::state::i18n::Arg::Usize(
+                                session.workspaces.len() - WORKSPACE_ROWS,
+                            ),
+                        )],
+                    ),
                 ));
             }
         }
@@ -310,15 +332,6 @@ fn session_rows(
                 move |s| s.settings_remote_refresh_tree(index),
             )],
         ));
-        if session.tree.is_empty() {
-            rows.push(settings_info_row(
-                "Remote file tree",
-                tr("No entries loaded.").to_string(),
-            ));
-        }
-        for (entry_index, entry) in session.tree.iter().take(TREE_ROWS).enumerate() {
-            rows.push(tree_row(state, cols, kp, index, entry_index, entry));
-        }
     }
     rows
 }
@@ -369,146 +382,94 @@ fn forward_row(
         .key(format!("{kp}settings.remote.forward.{index}"))
 }
 
-fn tree_row(
-    state: &State,
-    cols: SettingsCols,
-    kp: &str,
-    index: usize,
-    entry_index: usize,
-    entry: &RemoteEntry,
-) -> El {
-    let indent = "  ".repeat(entry.depth.min(6));
-    let is_dir = entry.kind == "dir";
-    let title = if is_dir {
-        format!(
-            "{indent}{} {}",
-            if entry.expanded { "▾" } else { "▸" },
-            entry.name
-        )
-    } else {
-        format!("{indent}{}", entry.name)
+/// A question `ssh` asks (passphrase, password, new host key), answered in the window.
+fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    use crate::view::terminal_browser_parts::dialog_kit::{
+        FIELD_BLOCK_H, PAD, button, field, footer, frame, panel_height, stacked,
     };
-    if !is_dir {
-        return settings_info_row(&title, entry.path.clone())
-            .key(format!("{kp}settings.remote.tree.{index}.{entry_index}"));
-    }
-    let path = entry.path.clone();
-    let label_text = if entry.expanded { "Collapse" } else { "Expand" };
-    let controls = vec![named_button(
+    use crate::view::theme::{FS_MD, FS_SMALL, fg_text, muted};
+    let question = state.askpass_prompt()?;
+    let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
+    let inner = panel_w - 2.0 * PAD - 2.0;
+    let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
+    // The whole question shows: a host key prompt ends with the fingerprint to compare.
+    let lines = crate::view::text::wrap_to_width(&question.prompt, FS_SMALL, inner, false);
+    let shown = lines.len().clamp(1, 10);
+    let line_h = (FS_SMALL * 1.35).ceil();
+    let text_h = 24.0 + line_h * shown as f32;
+    let text = col()
+        .size(Size::Fixed(inner), Size::Fixed(text_h))
+        .gap(4.0)
+        .child(
+            El::text(title.clone(), FS_MD, fg_text())
+                .semibold()
+                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+        )
+        .child(
+            El::text(question.prompt.clone(), FS_SMALL, muted())
+                .wrap()
+                .max_lines(shown as u16)
+                .size(Size::Fixed(inner), Size::Fixed(line_h * shown as f32)),
+        );
+    let input = field(
         state,
-        kp,
-        &format!("remote.tree.{index}.{entry_index}"),
-        label_text,
-        format!("{} {}", tr(label_text), entry.name),
-        move |s| s.settings_remote_toggle_dir(index, &path),
-    )];
-    settings_action_row(cols, &title, &entry.path, controls)
-        .key(format!("{kp}settings.remote.tree.{index}.{entry_index}"))
+        "remote.askpass.input",
+        &crate::view::i18n::tr("terminal_browser.remote.askpass_answer"),
+        &question.shown(),
+        "",
+        inner,
+        |s, text| s.askpass_set_input(text),
+        |s| s.askpass_answer(true),
+    );
+    let (buttons, buttons_h) = footer(
+        vec![
+            button(
+                state,
+                "remote.askpass.cancel",
+                &tr("Cancel"),
+                false,
+                true,
+                |s: &mut State| s.askpass_answer(false),
+            ),
+            button(
+                state,
+                "remote.askpass.send",
+                &tr("Send"),
+                true,
+                true,
+                |s: &mut State| s.askpass_answer(true),
+            ),
+        ],
+        inner,
+    );
+    let panel_h = panel_height(&[text_h, FIELD_BLOCK_H, buttons_h]);
+    Some(frame(
+        "remote.askpass.scrim",
+        &title,
+        stacked("remote.askpass", vec![text, input, buttons]),
+        (panel_w, panel_h),
+        (width, height),
+        |s: &mut State| s.askpass_answer(false),
+    ))
 }
 
-fn prompt_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
-    let connected: Vec<(usize, &str, &RemoteSession)> = state
-        .remote_hosts()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, host)| {
-            let session = state.remote_session(index)?;
-            (session.status == RemoteStatus::Connected).then_some((
-                index,
-                host.label.as_str(),
-                session,
-            ))
-        })
-        .collect();
-    if connected.is_empty() {
-        return Vec::new();
-    }
-    let several = connected.len() > 1;
-    let mut controls = vec![text_field(
-        state,
-        kp,
-        SettingsField::RemotePrompt,
-        &tr("Ask the remote agent"),
-        field_w,
-    )];
-    if let [(index, ..)] = connected.as_slice() {
-        let index = *index;
-        controls.push(action_button(
-            state,
-            kp,
-            "remote.prompt.send",
-            "Send",
-            move |s| s.settings_remote_prompt(index),
-        ));
-    }
-    let mut rows = vec![
-        settings_group_marker_desc(
-            "Remote agent",
-            "Send prompts to the connected remote host and read its replies.",
-        ),
-        settings_action_row(
-            cols,
-            "Prompt",
-            "Runs on the remote host through lumen remote; only the remote REPL commands are allowed.",
-            controls,
-        ),
-    ];
-    // With several hosts, sending and every reply name the host they belong to.
-    for (index, label, session) in connected {
-        if several {
-            rows.push(settings_action_row(
-                cols,
-                label,
-                &session.host,
-                vec![named_button(
-                    state,
-                    kp,
-                    &format!("remote.prompt.send.{index}"),
-                    "Send",
-                    format!("{} {label}", tr("Send")),
-                    move |s| s.settings_remote_prompt(index),
-                )],
-            ));
-        }
-        if let Some(status) = &session.prompt_status {
-            rows.push(settings_info_row(
-                "Remote status",
-                clip(status, MESSAGE_PREVIEW),
-            ));
-        }
-        for message in session.messages.iter().rev().take(6) {
-            let title = crate::view::i18n::tr_args(
-                "korean.settings.remote",
-                &[("role", crate::state::i18n::Arg::Str(&tr(&message.role)))],
-            );
-            rows.push(settings_info_row(
-                &title,
-                clip(&message.text, MESSAGE_PREVIEW),
-            ));
-        }
-    }
-    rows
-}
-
-fn clip(text: &str, max: usize) -> String {
-    let trimmed = text.trim();
-    if trimmed.chars().count() <= max {
-        trimmed.to_owned()
-    } else {
-        let mut out: String = trimmed.chars().take(max).collect();
-        out.push('…');
-        out
-    }
-}
-/// Add remote host modal opened by the Add host actions.
+/// Add remote host modal opened by the Add host actions, or the question `ssh` is asking.
 pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     use crate::view::theme::fg_text;
     use crate::view::widgets::{TextButtonTone, dialog_surface, modal_overlay, scrim, text_button};
+    if let Some(dialog) = askpass_overlay(state, width, height) {
+        return Some(dialog);
+    }
+    if let Some(dialog) = crate::view::terminal_browser_parts::remote_panel::remote_panel_overlay(
+        state, width, height,
+    ) {
+        return Some(dialog);
+    }
     if !state.pane_prefs().remote_dialog_open {
         return None;
     }
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 480.0_f32.min(height - 32.0).max(220.0);
+    let panel_h = 516.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
@@ -531,7 +492,8 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
         let mut col_el = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(72.0))
+            // Label, field and hint at their own heights, so the next label keeps its gap.
+            .size(Size::Fixed(inner_w), Size::Fixed(77.0))
             .gap(4.0)
             .child(
                 El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
@@ -555,7 +517,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(20.0, 0.0))
-        .gap(4.0)
+        .gap(7.0)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,

@@ -3,13 +3,27 @@
 //! The transport is the system `ssh` client (the user's own configuration, keys and host key
 //! verification — Lumen never passes `StrictHostKeyChecking=no`). `ssh host -- lumen remote
 //! --stdio` runs a line-delimited JSON session on the remote headless `State`: workspace listing,
-//! remote file tree, and agent prompts. Connections share one OpenSSH ControlMaster socket under
-//! `<data dir>/ssh/`, so the terminal (`ssh -tt`), the stdio session and any `-L` port forward
-//! reuse a single login. A dropped stdio session is reconnected once before reporting failure.
+//! remote file tree, file reads and writes, git, ports and agent turns. Connections share one
+//! OpenSSH ControlMaster socket under `<data dir>/ssh/`, so the terminal (`ssh -tt`), the stdio
+//! sessions and any `-L` port forward reuse a single login. A dropped stdio session is
+//! reconnected once before reporting failure.
 
-use std::io::{BufRead, BufReader, Write};
+mod askpass;
+mod chat;
+mod files;
+mod panel;
+mod ports;
+mod scenes;
+mod setup;
+mod sidebar;
+mod store;
+mod upload;
+
+use std::cell::OnceCell;
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,20 +35,31 @@ use crate::settings::{RemoteHost, host_address, host_login};
 use crate::status::StatusMessage;
 use lumen_terminal::terminal_store::RemoteTerminal;
 
+pub use self::askpass::{AskpassPrompt, askpass_helper};
+pub use self::chat::{TurnEnd, TurnHooks};
+pub use self::panel::{
+    RemoteChange, RemoteFound, RemotePanel, RemoteRepo, RemoteTab, RemoteWorktree,
+};
+pub use self::ports::{RemoteHostPorts, RemotePort};
+pub use self::setup::{RemoteSetup, install_script};
+pub use self::sidebar::RemoteSidebarRow;
+pub(crate) use self::store::SavedForward;
+pub use self::store::{HostKey, RemoteChat, RemoteModel};
+
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
 pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
 /// How long a connection or a request may take before it is reported as timed out.
 pub(crate) const REMOTE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Overall limit for one connect, reconnect or file-tree action (it may span several requests).
 pub(crate) const REMOTE_ACTION_DEADLINE: Duration = Duration::from_secs(30);
-/// Longest a remote prompt may run.
-const REMOTE_PROMPT_TIMEOUT: Duration = Duration::from_secs(305);
 /// Directory under the data dir holding the SSH ControlMaster socket.
 pub(crate) const SSH_DIR_NAME: &str = "ssh";
 /// Persistent master connection idle time, seconds.
 pub(crate) const CONTROL_PERSIST_SECS: u32 = 600;
-/// Most messages kept from the last remote prompt.
-const MAX_MESSAGES: usize = 32;
+/// The stdio server's command on the host, and the same with the usual install folders added:
+/// a non-login `PATH` often misses them.
+const REMOTE_COMMAND: &str = "lumen remote --stdio";
+const REMOTE_COMMAND_WITH_PATH: &str = "sh -c 'PATH=\"$PATH:$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin\" exec lumen remote --stdio'";
 
 /// Connection state shown in Settings and the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,14 +108,6 @@ pub struct RemoteEntry {
     pub size: u64,
     pub depth: usize,
     pub expanded: bool,
-}
-
-/// One message produced by a remote prompt or slash command.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteMessage {
-    pub role: String,
-    pub text: String,
-    pub error: bool,
 }
 
 /// SSH executable: `$LUMEN_SSH` when set, else `ssh` from PATH.
@@ -143,34 +160,113 @@ pub(crate) fn stdio_args(host: &RemoteHost, control_dir: &Path) -> Vec<String> {
     }
     args.push("-T".to_owned());
     args.extend(host.ssh_options());
-    args.extend([
-        "--".to_owned(),
-        host.host.clone(),
-        "lumen".to_owned(),
-        "remote".to_owned(),
-        "--stdio".to_owned(),
-    ]);
+    args.extend(["--".to_owned(), host.host.clone()]);
+    args.extend(REMOTE_COMMAND.split(' ').map(str::to_owned));
     args
 }
 
+fn command_missing(stderr: &str) -> bool {
+    stderr.contains("lumen: command not found")
+        || stderr.contains("lumen: not found")
+        || stderr.contains("Unknown command: lumen")
+}
+
+/// Everything needed to start an `ssh` process to one host from a worker thread.
+#[derive(Clone)]
+pub(crate) struct RemoteConnect {
+    pub program: String,
+    control_dir: PathBuf,
+    config: RemoteHost,
+    /// The address, for messages.
+    pub host: String,
+    /// Askpass variables, when there is a window to ask in.
+    pub env: Vec<(String, String)>,
+}
+
+impl RemoteConnect {
+    /// `ssh` arguments running `command` on the host, without a terminal.
+    pub(crate) fn command_args(&self, command: &str) -> Vec<String> {
+        let mut args = control_options(&self.control_dir);
+        args.push("-T".to_owned());
+        args.extend(self.config.ssh_options());
+        args.extend([
+            "--".to_owned(),
+            self.config.host.clone(),
+            command.to_owned(),
+        ]);
+        args
+    }
+
+    /// How long the first answer may take: a passphrase may be typed meanwhile.
+    fn greeting_timeout(&self) -> Duration {
+        if self.env.is_empty() {
+            REMOTE_TIMEOUT
+        } else {
+            askpass::ASKPASS_WAIT
+        }
+    }
+
+    /// Start a stdio session and greet it, retrying with the usual install folders on `PATH`.
+    fn greet(&self) -> Result<(RemoteLink, Value), String> {
+        let attempt = |args: &[String]| -> Result<(RemoteLink, Value), (String, String)> {
+            let mut link = RemoteLink::spawn(&self.program, args, &self.env)
+                .map_err(|err| (err, String::new()))?;
+            match link.request("hello", json!({}), self.greeting_timeout()) {
+                Ok(hello) => Ok((link, hello)),
+                Err(err) => {
+                    let stderr = if err.session_closed || !link.is_alive() {
+                        link.settled_stderr()
+                    } else {
+                        String::new()
+                    };
+                    Err((err.message, stderr))
+                }
+            }
+        };
+        let mut result = attempt(&stdio_args(&self.config, &self.control_dir));
+        if result
+            .as_ref()
+            .is_err_and(|(_, stderr)| command_missing(stderr))
+        {
+            let mut args = stdio_args(&self.config, &self.control_dir);
+            args.truncate(args.len() - REMOTE_COMMAND.split(' ').count());
+            args.push(REMOTE_COMMAND_WITH_PATH.to_owned());
+            result = attempt(&args);
+        }
+        result.map_err(|(message, stderr)| {
+            if stderr.is_empty() {
+                message
+            } else {
+                classify_ssh_error(&stderr, &self.host)
+            }
+        })
+    }
+
+    /// A ready session, working in `workspace` when given.
+    pub(crate) fn open(&self, workspace: Option<&str>) -> Result<RemoteLink, String> {
+        let (mut link, _) = self.greet()?;
+        if let Some(workspace) = workspace {
+            link.call("open_workspace", json!({"path": workspace}))?;
+        }
+        Ok(link)
+    }
+}
+
 /// `ssh` arguments for an interactive session in a pty (the remote terminal tab), optionally
-/// starting a shell inside `workspace`. Without one the server picks what runs.
+/// starting a shell inside `workspace`, kept on the host under `session`. Without either the
+/// server picks what runs.
 #[must_use]
 pub(crate) fn terminal_args(
     host: &RemoteHost,
     control_dir: &Path,
     workspace: Option<&str>,
+    session: Option<&str>,
 ) -> Vec<String> {
     let mut args = control_options(control_dir);
     args.push("-tt".to_owned());
     args.extend(host.ssh_options());
     args.extend(["--".to_owned(), host.host.clone()]);
-    if let Some(workspace) = workspace.filter(|path| !path.trim().is_empty()) {
-        args.push(format!(
-            "cd {} && exec \"${{SHELL:-sh}}\" -l",
-            shell_quote(workspace.trim())
-        ));
-    }
+    args.extend(setup::shell_command(workspace, session));
     args
 }
 
@@ -263,6 +359,7 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
 }
 
 /// Why a request got no reply: the wording to show, and whether the session itself is gone.
+#[derive(Debug)]
 pub(crate) struct RequestError {
     message: String,
     session_closed: bool,
@@ -278,31 +375,73 @@ impl RequestError {
     }
 }
 
+/// `program args` with every stream piped. Spawned and waited for on worker threads only.
+fn piped_command(program: &str, args: &[String], env: &[(String, String)]) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .envs(env.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Read `pipe` line by line on a thread of its own.
+fn line_reader(pipe: impl Read + Send + 'static) -> Result<Receiver<String>, String> {
+    let (sender, lines) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("lumen-remote-stdout".to_owned())
+        .spawn(crate::i18n::inherit(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        }))
+        .map_err(|err| format!("could not start reader: {err}"))?;
+    Ok(lines)
+}
+
 /// One stdio session with a remote `lumen remote --stdio` process.
-pub(crate) struct StdioTransport {
+pub struct RemoteLink {
     child: Option<Child>,
-    stdin: ChildStdin,
+    stdin: Box<dyn Write + Send>,
     lines: Receiver<String>,
     stderr: Arc<Mutex<String>>,
     next_id: u64,
 }
 
-impl std::fmt::Debug for StdioTransport {
+impl std::fmt::Debug for RemoteLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StdioTransport")
+        f.debug_struct("RemoteLink")
             .field("next_id", &self.next_id)
             .finish_non_exhaustive()
     }
 }
 
-impl StdioTransport {
+impl RemoteLink {
+    /// Speak the protocol over a pair of streams.
+    pub fn from_pipes(
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            child: None,
+            stdin: Box::new(writer),
+            lines: line_reader(reader)?,
+            stderr: Arc::default(),
+            next_id: 0,
+        })
+    }
+
     /// Spawn `program` with `args` and start the stdout/stderr reader threads.
-    pub(crate) fn spawn(program: &str, args: &[String]) -> Result<Self, String> {
-        let mut child = Command::new(program)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+    pub(crate) fn spawn(
+        program: &str,
+        args: &[String],
+        env: &[(String, String)],
+    ) -> Result<Self, String> {
+        let mut child = piped_command(program, args, env)
             .spawn()
             .map_err(|err| format!("could not run {program}: {err}"))?;
         let stdin = child
@@ -313,17 +452,7 @@ impl StdioTransport {
             .stdout
             .take()
             .ok_or_else(|| format!("{program}: no stdout pipe"))?;
-        let (sender, lines) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("lumen-remote-stdout".to_owned())
-            .spawn(crate::i18n::inherit(move || {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    if sender.send(line).is_err() {
-                        break;
-                    }
-                }
-            }))
-            .map_err(|err| format!("could not start reader: {err}"))?;
+        let lines = line_reader(stdout)?;
         let stderr = Arc::new(Mutex::new(String::new()));
         if let Some(pipe) = child.stderr.take() {
             let buffer = Arc::clone(&stderr);
@@ -344,11 +473,54 @@ impl StdioTransport {
         }
         Ok(Self {
             child: Some(child),
-            stdin,
+            stdin: Box::new(stdin),
             lines,
             stderr,
             next_id: 0,
         })
+    }
+
+    /// ssh's stderr, waiting briefly for the reader thread after the process closed.
+    fn settled_stderr(&self) -> String {
+        let mut stderr = String::new();
+        for _ in 0..20 {
+            stderr = self.stderr_text();
+            if !stderr.trim().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        stderr
+    }
+
+    /// Write one request without waiting; its id.
+    pub(crate) fn send(&mut self, op: &str, params: Value) -> Result<u64, RequestError> {
+        self.next_id = self.next_id.saturating_add(1);
+        let id = self.next_id;
+        let mut body = json!({"id": id, "op": op});
+        if let (Some(object), Value::Object(fields)) = (body.as_object_mut(), params) {
+            for (key, value) in fields {
+                object.insert(key, value);
+            }
+        }
+        let line = serde_json::to_string(&body)
+            .map_err(|err| RequestError::failed(format!("json: {err}")))?;
+        writeln!(self.stdin, "{line}")
+            .and_then(|()| self.stdin.flush())
+            .map_err(|err| RequestError {
+                message: crate::i18n::tr_with(
+                    "korean.msg.the_ssh_session_closed",
+                    &[("err", &err)],
+                ),
+                session_closed: true,
+            })?;
+        Ok(id)
+    }
+
+    /// `Self::request` with the usual timeout and only the wording of a failure.
+    pub fn call(&mut self, op: &str, params: Value) -> Result<Value, String> {
+        self.request(op, params, REMOTE_TIMEOUT)
+            .map_err(|err| err.message)
     }
 
     /// Everything the process wrote to stderr so far.
@@ -373,25 +545,7 @@ impl StdioTransport {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, RequestError> {
-        self.next_id = self.next_id.saturating_add(1);
-        let id = self.next_id;
-        let mut body = json!({"id": id, "op": op});
-        if let (Some(object), Value::Object(fields)) = (body.as_object_mut(), params) {
-            for (key, value) in fields {
-                object.insert(key, value);
-            }
-        }
-        let line = serde_json::to_string(&body)
-            .map_err(|err| RequestError::failed(format!("json: {err}")))?;
-        writeln!(self.stdin, "{line}")
-            .and_then(|()| self.stdin.flush())
-            .map_err(|err| RequestError {
-                message: crate::i18n::tr_with(
-                    "korean.msg.the_ssh_session_closed",
-                    &[("err", &err)],
-                ),
-                session_closed: true,
-            })?;
+        let id = self.send(op, params)?;
         let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -435,7 +589,7 @@ impl StdioTransport {
     }
 }
 
-impl Drop for StdioTransport {
+impl Drop for RemoteLink {
     /// Kill now, reap on a helper thread: closing a session never waits on a wedged `ssh`.
     fn drop(&mut self) {
         let Some(mut child) = self.child.take() else {
@@ -470,10 +624,8 @@ pub struct RemoteSession {
     pub root: Option<String>,
     /// Flattened remote file tree of the open workspace.
     pub tree: Vec<RemoteEntry>,
-    /// Output of the last remote prompt.
-    pub messages: Vec<RemoteMessage>,
-    /// Status line of the last remote prompt response.
-    pub prompt_status: Option<String>,
+    /// Ports listening on the host, as last asked.
+    pub(crate) ports: Vec<RemotePort>,
     /// Local address of a `-L` port forward to the remote companion, while one runs.
     pub forward_url: Option<String>,
     pub reconnect_attempts: u32,
@@ -481,7 +633,7 @@ pub struct RemoteSession {
     pub busy: bool,
     /// Identity of this runtime session; a finished action for an older one is dropped.
     generation: u64,
-    transport: Option<StdioTransport>,
+    transport: Option<RemoteLink>,
     forward: Option<Child>,
     expanded: Vec<String>,
     program: String,
@@ -502,8 +654,7 @@ impl RemoteSession {
             workspace: None,
             root: None,
             tree: Vec::new(),
-            messages: Vec::new(),
-            prompt_status: None,
+            ports: Vec::new(),
             forward_url: None,
             reconnect_attempts: 0,
             busy: false,
@@ -544,6 +695,7 @@ impl RemoteSession {
         self.status = RemoteStatus::Disconnected;
         self.error = None;
         self.tree.clear();
+        self.ports.clear();
         self.expanded.clear();
     }
 }
@@ -558,6 +710,22 @@ pub struct RemoteHostsUi {
     /// Source of session generations.
     next_generation: u64,
     editing: Option<usize>,
+    /// What is remembered between runs, read on first use.
+    store: OnceCell<store::RemoteStore>,
+    /// Remote chat turns with a worker.
+    live: Vec<chat::LiveTurn>,
+    /// Turns already followed since their host connected.
+    followed: BTreeSet<String>,
+    /// Host the link being opened came from.
+    link_origin: Option<HostKey>,
+    /// Hosts whose files the sidebar lists.
+    files_open: BTreeSet<usize>,
+    askpass: Option<askpass::AskpassServer>,
+    question: Option<AskpassPrompt>,
+    /// Hosts connected last time have been reconnected.
+    restored: bool,
+    /// The open search, source control, worktree, model or setup dialog.
+    panel: Option<RemotePanel>,
 }
 
 impl RemoteHostsUi {
@@ -663,10 +831,8 @@ struct RemoteOpened {
 /// the stdio transport, so the blocking requests, the reconnect and the tree walk never touch
 /// the UI thread. Every request is clamped to the action's overall deadline.
 pub(crate) struct RemoteWorker {
-    transport: Option<StdioTransport>,
-    program: String,
-    args: Vec<String>,
-    host: String,
+    transport: Option<RemoteLink>,
+    connect: RemoteConnect,
     deadline: Instant,
     /// Reconnects this action may still make (one per action, not one per request).
     reconnects_left: u32,
@@ -677,16 +843,12 @@ impl RemoteWorker {
     /// Start a new stdio session: spawn ssh, `hello`, list the workspaces.
     fn open(&mut self) -> Result<(), String> {
         self.transport = None;
-        let transport = StdioTransport::spawn(&self.program, &self.args)
-            .map_err(|err| classify_ssh_error(&err, &self.host))?;
+        let (transport, hello) = self.connect.greet()?;
         self.transport = Some(transport);
-        let hello = match self.call("hello", json!({}), REMOTE_TIMEOUT, false) {
-            Ok(reply) => reply,
-            Err(err) => {
-                self.transport = None;
-                return Err(err);
-            }
-        };
+        // Typing a passphrase does not count against the action's own time.
+        if !self.connect.env.is_empty() {
+            self.deadline = Instant::now() + REMOTE_ACTION_DEADLINE;
+        }
         let listed = self
             .call("list_workspaces", json!({}), REMOTE_TIMEOUT, false)
             .ok();
@@ -746,7 +908,11 @@ impl RemoteWorker {
         if transport.is_alive() && !err.session_closed {
             return Err(err.message);
         }
-        let stderr = self.stderr_text();
+        let stderr = self
+            .transport
+            .as_ref()
+            .map(RemoteLink::settled_stderr)
+            .unwrap_or_default();
         if allow_reconnect && self.reconnects_left > 0 {
             self.reconnects_left -= 1;
             if self.open().is_ok()
@@ -756,24 +922,7 @@ impl RemoteWorker {
             }
         }
         self.transport = None;
-        Err(classify_ssh_error(&stderr, &self.host))
-    }
-
-    /// ssh's stderr, waiting briefly for the reader thread after the process closed.
-    fn stderr_text(&self) -> String {
-        let mut stderr = String::new();
-        for _ in 0..20 {
-            stderr = self
-                .transport
-                .as_ref()
-                .map(StdioTransport::stderr_text)
-                .unwrap_or_default();
-            if !stderr.trim().is_empty() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        stderr
+        Err(classify_ssh_error(&stderr, &self.connect.host))
     }
 
     /// The flattened file tree with the `expanded` folders open.
@@ -829,32 +978,37 @@ impl RemoteWorker {
     }
 }
 
-/// Messages and status line of a `prompt` reply.
-fn parse_prompt_reply(reply: &Value) -> (Vec<RemoteMessage>, Option<String>) {
-    let messages = reply
-        .get("messages")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    Some(RemoteMessage {
-                        role: item.get("role")?.as_str()?.to_owned(),
-                        text: item.get("text")?.as_str()?.to_owned(),
-                        error: item.get("error").and_then(Value::as_bool).unwrap_or(false),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let status = reply
-        .get("status")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    (messages, status)
-}
-
 impl State {
+    /// What a worker needs to reach saved host `index`; `None` when it is gone.
+    pub(crate) fn remote_connect_for(&mut self, index: usize) -> Option<RemoteConnect> {
+        let host = self.remote_target(index)?;
+        Some(self.remote_connect_to(&host))
+    }
+
+    pub(crate) fn remote_connect_to(&mut self, host: &RemoteHost) -> RemoteConnect {
+        RemoteConnect {
+            program: self.settings_ui.remote.program(),
+            control_dir: self.ssh_control_dir(),
+            host: host.host.clone(),
+            config: host.clone(),
+            env: self.askpass_env(),
+        }
+    }
+
+    /// Say which host the link about to be opened came from (`None`: this computer).
+    pub(crate) fn set_remote_link_origin(&mut self, origin: Option<HostKey>) {
+        self.settings_ui.remote.link_origin = origin;
+    }
+
+    pub(crate) fn remote_link_origin(&self) -> Option<HostKey> {
+        self.settings_ui.remote.link_origin.clone()
+    }
+
+    /// Open a `localhost` address of this computer, such as the local end of a forward.
+    pub(crate) fn open_local_url(&mut self, url: &str) {
+        self.set_remote_link_origin(None);
+        let _ = self.open_web_link(url, self.term.link_opener, false);
+    }
     /// ControlMaster socket directory under the data dir.
     pub(crate) fn ssh_control_dir(&self) -> PathBuf {
         let dir = self.data_dir.join(SSH_DIR_NAME);
@@ -925,10 +1079,8 @@ impl State {
         if !self.can_spawn_task() {
             return;
         }
-        let control_dir = self.ssh_control_dir();
-        let program = self.settings_ui.remote.program();
-        let args = stdio_args(&host, &control_dir);
-        let session = self.settings_ui.remote.slot(index, &host, &program);
+        let connect = self.remote_connect_to(&host);
+        let session = self.settings_ui.remote.slot(index, &host, &connect.program);
         if session.busy {
             return;
         }
@@ -952,9 +1104,7 @@ impl State {
         let generation = session.generation;
         let mut worker = RemoteWorker {
             transport: session.transport.take(),
-            program,
-            args,
-            host: host.host.clone(),
+            connect,
             deadline: Instant::now() + deadline,
             reconnects_left: 1,
             opened: None,
@@ -998,7 +1148,9 @@ impl State {
             .find(|(_, session)| session.generation == generation)?;
         session.busy = false;
         session.transport = worker.transport;
+        let mut opened_now = false;
         if let Some(opened) = worker.opened {
+            opened_now = session.transport.is_some();
             session.shell = opened.shell;
             session.version = opened.version;
             session.hostname = opened.hostname;
@@ -1015,7 +1167,43 @@ impl State {
             session.status = RemoteStatus::Failed;
             session.error = Some(crate::error_text::localize(err));
         }
+        if opened_now {
+            self.remote_host_connected(index);
+        }
         Some(index)
+    }
+
+    /// A host answered: remember it for the next launch, start its saved forwards, follow the
+    /// turns it still runs and ask for its ports.
+    fn remote_host_connected(&mut self, index: usize) {
+        let Some(key) = self.remote_hosts().get(index).map(HostKey::of) else {
+            return;
+        };
+        if !self.remote_store().reconnect.contains(&key) {
+            let remember = key.clone();
+            self.edit_remote_store(|store| store.reconnect.push(remember));
+        }
+        self.settings_ui.remote.followed.clear();
+        if self
+            .remote_session(index)
+            .is_some_and(|session| session.shell)
+        {
+            self.restore_port_forwards(&key);
+            self.remote_refresh_ports();
+        }
+    }
+
+    /// Connect again, once per launch, the hosts that were connected when the app closed.
+    fn restore_remote_connections(&mut self) {
+        if self.settings_ui.remote.restored || self.headless {
+            return;
+        }
+        self.settings_ui.remote.restored = true;
+        for key in self.remote_store().reconnect.clone() {
+            if let Some(index) = self.remote_host_index(&key) {
+                self.settings_remote_reconnect(index);
+            }
+        }
     }
 
     /// Connect saved host `index`: open the stdio session, list its workspaces and open a remote
@@ -1049,6 +1237,12 @@ impl State {
 
     /// Close the session for host `index`; a connect still running is abandoned.
     pub fn settings_remote_disconnect(&mut self, index: usize) {
+        if let Some(key) = self.remote_hosts().get(index).map(HostKey::of) {
+            // Turns keep running on the host; forwards stop but stay saved.
+            self.detach_remote_turns(&key);
+            self.stop_port_forwards(&key);
+            self.edit_remote_store(|store| store.reconnect.retain(|host| *host != key));
+        }
         let label = self.settings_ui.remote.session_mut(index).map(|session| {
             session.disconnect();
             session.label.clone()
@@ -1094,22 +1288,32 @@ impl State {
             return;
         };
         // The built-in server runs its own prompt and refuses shell commands.
+        let shell = self
+            .remote_session(index)
+            .is_none_or(|session| session.shell);
         let workspace = self
             .remote_session(index)
             .filter(|session| session.shell)
             .and_then(|session| session.workspace.clone());
-        self.open_remote_terminal(&host, workspace);
+        let session = shell.then(|| self.new_remote_shell(&host, workspace.as_deref()));
+        self.open_remote_terminal(&host, workspace, session);
     }
 
-    fn open_remote_terminal(&mut self, host: &RemoteHost, workspace: Option<String>) {
+    fn open_remote_terminal(
+        &mut self,
+        host: &RemoteHost,
+        workspace: Option<String>,
+        session: Option<String>,
+    ) {
         let program = self.settings_ui.remote.program();
         let control_dir = self.ssh_control_dir();
-        let args = terminal_args(host, &control_dir, workspace.as_deref());
+        let args = terminal_args(host, &control_dir, workspace.as_deref(), session.as_deref());
         let remote = RemoteTerminal {
             host: host.host.clone(),
             port: host.port,
             jump_host: host.jump_host.clone(),
             workspace,
+            session,
         };
         let title = self.remote_terminal_title(&remote);
         match self.open_terminal_program(&program, &args, &[], &title) {
@@ -1119,7 +1323,7 @@ impl State {
     }
 
     /// The saved host a remote terminal was opened on, while it is still saved.
-    fn saved_host(&self, remote: &RemoteTerminal) -> Option<&RemoteHost> {
+    pub(crate) fn saved_host(&self, remote: &RemoteTerminal) -> Option<&RemoteHost> {
         self.remote_hosts().iter().find(|host| {
             host.host == remote.host
                 && host.port == remote.port
@@ -1144,13 +1348,15 @@ impl State {
         if let Some(mut session) = self.term.session.take() {
             session.kill();
         }
-        self.open_remote_terminal(&host, remote.workspace.clone());
+        self.open_remote_terminal(&host, remote.workspace.clone(), remote.session.clone());
     }
 
     /// Notice sessions and port forwards whose `ssh` died, so no host stays "Connected" after its
     /// connection is gone. True when something changed.
     pub(crate) fn remote_poll(&mut self) -> bool {
-        let mut changed = false;
+        self.restore_remote_connections();
+        let mut changed = self.poll_askpass();
+        changed |= self.poll_remote_turns();
         for session in self.settings_ui.remote.sessions.iter_mut().flatten() {
             if session.busy {
                 continue;
@@ -1263,63 +1469,6 @@ impl State {
         self.settings_remote_refresh_tree(index);
     }
 
-    /// Send the text in the remote prompt field to the connected host. With several connected the
-    /// Enter key does not choose one: each has its own Send button.
-    pub fn settings_remote_prompt_submit(&mut self) {
-        let mut connected = Vec::new();
-        for index in 0..self.remote_hosts().len() {
-            if self
-                .remote_session(index)
-                .is_some_and(|session| session.status == RemoteStatus::Connected)
-            {
-                connected.push(index);
-            }
-        }
-        match connected.as_slice() {
-            [] => {
-                self.status =
-                    StatusMessage::error(crate::i18n::tr("state.msg.no_remote_connected"));
-            }
-            [index] => self.settings_remote_prompt(*index),
-            _ => {
-                self.status =
-                    StatusMessage::error(crate::i18n::tr("settings_a.remote.choose_prompt_host"));
-            }
-        }
-    }
-
-    /// Send the remote prompt field to host `index` through the stdio session. A prompt can run
-    /// for minutes, so it runs as a background task.
-    pub fn settings_remote_prompt(&mut self, index: usize) {
-        let text = self
-            .settings_ui
-            .text(crate::settings::SettingsField::RemotePrompt)
-            .trim()
-            .to_owned();
-        if text.is_empty() {
-            return;
-        }
-        self.remote_run(
-            index,
-            None,
-            REMOTE_PROMPT_TIMEOUT + REMOTE_ACTION_DEADLINE,
-            move |worker| {
-                let reply =
-                    worker.call("prompt", json!({"text": text}), REMOTE_PROMPT_TIMEOUT, true)?;
-                Ok(parse_prompt_reply(&reply))
-            },
-            move |state, index, (messages, status)| {
-                if let Some(session) = state.settings_ui.remote.session_mut(index) {
-                    let start = messages.len().saturating_sub(MAX_MESSAGES);
-                    session.messages = messages[start..].to_vec();
-                    session.prompt_status = status;
-                }
-                state.settings_set_text(crate::settings::SettingsField::RemotePrompt, "");
-                state.settings_note(crate::i18n::tr("korean.msg.remote_prompt_sent"));
-            },
-        );
-    }
-
     /// Start `ssh -N -L 127.0.0.1:<local>:127.0.0.1:7341` to host `index`, for the companion on
     /// the remote loopback.
     pub fn settings_remote_start_forward(&mut self, index: usize) {
@@ -1328,6 +1477,7 @@ impl State {
         };
         let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
+        let env = self.askpass_env();
         let _ = self.settings_ui.remote.slot(index, &host, &program);
         let Some(local_port) = free_local_port() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
@@ -1336,6 +1486,7 @@ impl State {
         let args = forward_args(&host, &control_dir, local_port, REMOTE_COMPANION_PORT);
         let child = match Command::new(&program)
             .args(&args)
+            .envs(env)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -1401,11 +1552,6 @@ impl State {
         self.settings_blur();
     }
 
-    /// Sign out of the SSH agent for this window.
-    pub fn settings_remote_sign_out_ssh_agent(&mut self) {
-        self.settings_note(crate::i18n::tr("settings_a.remote.ssh_signed_out"));
-    }
-
     pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
         let url = self
             .remote_session(index)
@@ -1442,7 +1588,7 @@ fn parse_workspaces(reply: &Value) -> Vec<RemoteWorkspace> {
         .unwrap_or_default()
 }
 
-fn free_local_port() -> Option<u16> {
+pub(crate) fn free_local_port() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     listener.local_addr().ok().map(|addr| addr.port())
 }

@@ -1,7 +1,11 @@
-//! Mobile pairing in Settings: start the companion server from the app, show its pairing code and
-//! address (no QR code: the code is typed on the phone), list the paired devices and revoke them.
+//! Mobile pairing in Settings: start the companion server from the app (and again after a
+//! restart), show its pairing code, address and QR code, list the paired devices and revoke
+//! them. A QR code or share link is only offered for an address a phone can reach.
 
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::Instant;
 
 use lumen_companion::mdns::{self, Advertiser, MdnsTool, ServiceRecord};
@@ -12,7 +16,37 @@ use lumen_companion::pwa::{
 use lumen_companion::tailscale::{self, TailscaleStatus};
 
 use crate::State;
+use crate::remote_prompt::RemoteResult;
+use crate::settings::Confirm;
 use crate::status::StatusMessage;
+
+/// Whether the companion was on, so the next run turns it on again.
+const SERVER_FILE: &str = "companion-server.json";
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct ServerChoice {
+    running: bool,
+    network: bool,
+    tailscale_serve: bool,
+}
+
+/// Whether `url` names this computer only, so no other device can open it.
+pub(crate) fn is_loopback_url(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+}
 
 #[derive(Debug)]
 pub struct MobileUi {
@@ -42,6 +76,14 @@ pub struct MobileUi {
     mdns_error: Option<String>,
     /// App-level Mobile page flow: 0 intro, 1 pair.
     page_step: u8,
+    /// Set for the running desktop app: turn the companion back on at the first tick.
+    restore_pending: bool,
+    /// A Tailscale probe on a worker thread.
+    tailscale_rx: Option<mpsc::Receiver<TailscaleStatus>>,
+    /// Folder each session last ran in (session id to path), loaded from the phone mirror.
+    pub(crate) session_homes: OnceCell<BTreeMap<String, String>>,
+    /// What became of the latest phone requests, published to phones.
+    pub(crate) remote_results: VecDeque<RemoteResult>,
 }
 
 impl Default for MobileUi {
@@ -63,16 +105,35 @@ impl Default for MobileUi {
             mdns_tool: None,
             mdns_error: None,
             page_step: 0,
+            restore_pending: false,
+            tailscale_rx: None,
+            session_homes: OnceCell::new(),
+            remote_results: VecDeque::new(),
         }
     }
 }
 
 impl MobileUi {
-    /// Base URL of the running companion server, without the `/pair` path (for share links).
+    /// Base URL another device can reach the running companion at, without the `/pair` path
+    /// (for share and webhook links). `None` while only this computer can.
     pub(crate) fn share_base_url(&self) -> Option<String> {
-        self.server
-            .as_ref()
-            .map(|server| server.pair_url().trim_end_matches("/pair").to_owned())
+        let url = self.tailscale_url().or_else(|| {
+            self.server
+                .as_ref()
+                .filter(|_| self.network)
+                .map(CompanionServer::pair_url)
+                .filter(|url| !is_loopback_url(url))
+        })?;
+        Some(url.trim_end_matches("/pair").to_owned())
+    }
+
+    /// The pairing address to show as a QR code: the tailnet one while Tailscale fronts the
+    /// companion, else the network one. `None` while a phone could not open it.
+    pub fn phone_url(&self) -> Option<String> {
+        self.tailscale_url().or_else(|| {
+            self.qr_url()
+                .filter(|url| self.network && !is_loopback_url(url))
+        })
     }
 
     pub const fn running(&self) -> bool {
@@ -233,12 +294,95 @@ impl State {
         } else {
             "http"
         };
-        let record = ServiceRecord::companion(port, scheme, fingerprint.as_deref());
+        let mut record = ServiceRecord::companion(port, scheme, fingerprint.as_deref());
+        let machine = self.pane_prefs().mobile_machine_name.trim();
+        if !machine.is_empty() {
+            record.name = machine.to_owned();
+        }
         match Advertiser::spawn_with(&program, kind, record) {
             Ok(advertiser) => self.settings_ui.mobile.mdns = Some(advertiser),
             Err(err) => {
                 self.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
             }
+        }
+    }
+
+    /// Name this computer is shown under on phones and in network discovery.
+    pub fn mobile_rename_machine(&mut self, name: String) {
+        self.set_mobile_machine_name(name);
+        if self.settings_ui.mobile.server.is_some() {
+            self.mobile_spawn_mdns();
+        }
+        self.save();
+    }
+
+    /// The one "Pair a phone" action. A server only this computer can reach is useless to a
+    /// phone, so it is opened to the local network, after a second press that says so.
+    pub fn mobile_pair_phone(&mut self) {
+        let mobile = &self.settings_ui.mobile;
+        if mobile.tailscale_serving || (mobile.server.is_some() && mobile.network) {
+            self.mobile_new_code();
+        } else if mobile.network || self.settings_confirm(Confirm::MobileNetwork) {
+            self.mobile_start(true);
+        } else {
+            self.settings_note(crate::i18n::tr("phone.allow_network_again"));
+        }
+    }
+
+    /// Ask for the companion to be turned on again, if the last run left it on. The desktop
+    /// app only: tools, snapshots and tests never start a server by themselves.
+    pub(crate) fn mobile_arm_restore(&mut self) {
+        self.settings_ui.mobile.restore_pending = true;
+    }
+
+    /// Start the companion the way the last run left it. A second window finds the port taken
+    /// and stays quiet.
+    pub fn mobile_restore(&mut self) {
+        self.settings_ui.mobile.restore_pending = false;
+        let choice: ServerChoice = std::fs::read(self.data_dir.join(SERVER_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if !choice.running || self.settings_ui.mobile.server.is_some() {
+            return;
+        }
+        // The probe runs the Tailscale CLI; keep it off this thread.
+        if self.settings_ui.mobile.tailscale.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let bin = self.settings_ui.mobile.tailscale_bin.clone();
+            std::thread::spawn(crate::i18n::inherit(move || {
+                let status = bin
+                    .or_else(tailscale::find_bin)
+                    .map_or_else(TailscaleStatus::missing, |bin| tailscale::probe_with(&bin));
+                let _ = tx.send(status);
+            }));
+            self.settings_ui.mobile.tailscale_rx = Some(rx);
+            self.settings_ui.mobile.tailscale = Some(TailscaleStatus::missing());
+        }
+        // `tailscale serve --bg` outlives the app, so the listener goes back behind it.
+        self.settings_ui.mobile.tailscale_serving = choice.tailscale_serve;
+        self.settings_ui.mobile.tailscale_cert =
+            !choice.tailscale_serve && tailscale::has_cert(&self.data_dir);
+        let status = self.status.clone();
+        self.mobile_start(choice.network);
+        self.status = status;
+    }
+
+    /// Remember whether the companion is on for [`State::mobile_restore`].
+    fn mobile_remember(&mut self, running: bool) {
+        let choice = ServerChoice {
+            running,
+            network: self.settings_ui.mobile.network,
+            tailscale_serve: self.settings_ui.mobile.tailscale_serving,
+        };
+        let written = serde_json::to_vec(&choice)
+            .map_err(|err| err.to_string())
+            .and_then(|bytes| {
+                lumen_core::fsutil::write_private(&self.data_dir.join(SERVER_FILE), &bytes)
+                    .map_err(|err| err.to_string())
+            });
+        if let Err(err) = written {
+            self.notices.push(err);
         }
     }
 
@@ -269,8 +413,11 @@ impl State {
                 mobile.network = network && !serving;
                 mobile.tls_proxy = serving;
                 mobile.error = None;
+                self.mobile_remember(true);
                 self.mobile_refresh_devices();
                 self.mobile_spawn_mdns();
+                // The phones' first state has the workspaces and this computer's name.
+                self.save();
                 self.settings_note(crate::i18n::tr(
                     "state.msg.companion_started_enter_the_code_on_your_phone",
                 ));
@@ -301,6 +448,7 @@ impl State {
         if self.settings_ui.mobile.tailscale_serving {
             self.stop_tailscale_serve();
         }
+        self.mobile_remember(false);
     }
 
     /// Turn off `tailscale serve` if this app turned it on.
@@ -519,7 +667,8 @@ impl State {
     }
 
     pub fn mobile_copy_pair_url(&mut self) {
-        if let Some(url) = self.settings_ui.mobile.pair_url() {
+        let mobile = &self.settings_ui.mobile;
+        if let Some(url) = mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             self.copy_text(&url, &crate::i18n::tr("korean.msg.pairing_address"));
         }
     }
@@ -530,8 +679,30 @@ impl State {
         }
     }
 
+    /// A Tailscale probe is still running on its worker.
+    pub(crate) fn mobile_probe_pending(&self) -> bool {
+        self.settings_ui.mobile.tailscale_rx.is_some()
+    }
+
     /// Keep the pairing countdown and the device list current while a server runs.
     pub(crate) fn poll_settings_mobile(&mut self) -> bool {
+        if self.settings_ui.mobile.restore_pending {
+            self.mobile_restore();
+            return true;
+        }
+        if let Some(rx) = &self.settings_ui.mobile.tailscale_rx {
+            match rx.try_recv() {
+                Ok(status) => {
+                    self.settings_ui.mobile.tailscale = Some(status);
+                    self.settings_ui.mobile.tailscale_rx = None;
+                    return true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.settings_ui.mobile.tailscale_rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         let now = self.store.clock.now();
         let mobile = &self.settings_ui.mobile;
         if mobile.server.is_none() {
@@ -629,6 +800,68 @@ esac"#,
         state.mobile_set_tailscale_bin(Some(fake_tailscale(dir)));
         state.mobile_set_mdns_tool(Some((MdnsTool::DnsSd, fake_mdns(dir))));
         state
+    }
+
+    #[test]
+    fn loopback_addresses_are_recognised() {
+        for local in [
+            "http://127.0.0.1:7341/pair",
+            "https://localhost/pair",
+            "http://[::1]:7341/x",
+            "http://0.0.0.0:7341",
+            "127.0.0.1:7341",
+        ] {
+            assert!(is_loopback_url(local), "{local}");
+        }
+        for reachable in [
+            "https://192.168.0.12:7341/pair",
+            "https://box.tailnet.test/pair",
+            "https://[fd00::1]:7341/pair",
+        ] {
+            assert!(!is_loopback_url(reachable), "{reachable}");
+        }
+    }
+
+    /// A state that never runs this machine's Tailscale or mDNS tools, on a free port.
+    fn hermetic(dir: &std::path::Path) -> State {
+        let mut state = State::headless_with_data_dir(dir.join("data"));
+        state.mobile_set_tailscale_bin(Some(dir.join("no-tailscale")));
+        state.mobile_set_mdns_tool(Some((MdnsTool::DnsSd, dir.join("no-dns-sd"))));
+        state.settings_ui.mobile.port = 0;
+        state
+    }
+
+    #[test]
+    fn a_loopback_server_is_not_offered_to_a_phone() {
+        let dir = TestDir::with_prefix("lumen-mobile", "loopback");
+        let mut state = hermetic(&dir);
+        state.mobile_start(false);
+        let mobile = state.settings_ui().mobile();
+        assert!(mobile.running(), "{:?}", mobile.error());
+        assert_eq!(mobile.phone_url(), None);
+        assert_eq!(mobile.share_base_url(), None);
+        state.mobile_stop();
+    }
+
+    #[test]
+    fn the_companion_is_on_again_after_a_restart_until_it_is_stopped() {
+        let dir = TestDir::with_prefix("lumen-mobile", "restore");
+        let mut state = hermetic(&dir);
+        state.mobile_start(false);
+        assert!(state.settings_ui().mobile().running());
+        // Quitting drops the server without `mobile_stop`.
+        drop(state);
+
+        let mut next = hermetic(&dir);
+        next.mobile_restore();
+        assert!(next.settings_ui().mobile().running());
+        assert!(!next.settings_ui().mobile().network());
+        next.mobile_stop();
+        drop(next);
+
+        let mut stopped = hermetic(&dir);
+        stopped.mobile_restore();
+        assert!(!stopped.settings_ui().mobile().running());
     }
 
     #[cfg(unix)]

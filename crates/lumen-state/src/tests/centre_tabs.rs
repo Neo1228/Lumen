@@ -106,21 +106,25 @@ fn a_dirty_centre_tab_asks_before_it_closes() {
 }
 
 #[test]
-fn files_never_move_into_a_split_pane() {
-    let (mut state, _dir) = workspace_with("centre-nosplit", &["a.rs"]);
+fn a_file_splits_beside_the_chat_but_not_off_a_pane_of_its_own() {
+    let (mut state, _dir) = workspace_with("centre-split", &["a.rs"]);
     open_in(&mut state, "a.rs");
     state.move_tab_to_group(&editor("a.rs"), 1);
-    assert_eq!(state.bench.group_of(&editor("a.rs")), Some(PRIMARY_GROUP));
-    assert!(
-        state
-            .bench
-            .split(
-                editor("a.rs"),
-                PRIMARY_GROUP,
-                lumen_core::dock::DockEdge::Right
-            )
-            .is_none()
+    assert_eq!(
+        state.bench.group_of(&editor("a.rs")),
+        Some(PRIMARY_GROUP),
+        "there is no pane 1 to move to"
     );
+    state.split_tab_by_key("tab.editor.a.rs", lumen_core::dock::SplitAxis::Horizontal);
+    let pane = state.bench.group_of(&editor("a.rs")).expect("open");
+    assert_ne!(pane, PRIMARY_GROUP);
+    assert_eq!(state.center_tab(), CenterTab::Chat);
+    state.split_tab_by_key(
+        &format!("dock.{pane}.tab.editor.a.rs"),
+        lumen_core::dock::SplitAxis::Vertical,
+    );
+    assert_eq!(state.dock().leaf_groups().len(), 2);
+    state.check_invariants().expect("workbench stays valid");
 }
 
 #[test]

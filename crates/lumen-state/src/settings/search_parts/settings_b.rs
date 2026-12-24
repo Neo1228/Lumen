@@ -199,13 +199,13 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "experimental activity center inbox",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "share-allow",
         "Allow agents and the Lumen CLI to publish skill links",
         "skills share publish unlisted link",
     ),
     entry(
-        P::Account,
+        P::Sharing,
         "share-show-button",
         "Show artifacts button",
         "artifacts show button sidebar",

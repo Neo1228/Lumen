@@ -4,7 +4,8 @@
 //! addresses (so the SSRF policy runs for real) and connects to the loopback listener instead.
 
 use super::catalog::{
-    CatalogSource, Trust, install_entry, load_catalog, public_key_hex, sha256_hex, sign_index,
+    CatalogSource, Trust, bundled, install_entry, load_catalog, public_key_hex, sha256_hex,
+    sign_index,
 };
 use super::host::{NetClient, NetRequest, NetResponse};
 use super::install::GitRunner;
@@ -303,4 +304,56 @@ fn redirects_are_followed_but_every_hop_is_vetted() {
         !w.server.seen().iter().any(|p| p == "/intranet"),
         "no request reached the private host"
     );
+}
+
+/// Installing what ships with Lumen touches neither the network nor git.
+#[derive(Debug)]
+struct Offline;
+
+impl NetClient for Offline {
+    fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, String> {
+        Err("offline".to_owned())
+    }
+
+    fn fetch_once(&self, _: &NetRequest) -> Result<NetResponse, String> {
+        Err("offline".to_owned())
+    }
+}
+
+impl GitRunner for Offline {
+    fn clone_shallow(&self, _: &str, _: Option<&str>, _: &Path) -> Result<String, String> {
+        Err("offline".to_owned())
+    }
+
+    fn remote_commit(&self, _: &str, _: Option<&str>) -> Result<String, String> {
+        Err("offline".to_owned())
+    }
+}
+
+#[test]
+fn every_bundled_plugin_installs_offline_and_validates() {
+    let dir = TestDir::new("bundled");
+    let catalog = bundled();
+    assert_eq!(catalog.entries.len(), 2);
+    assert_eq!(catalog.trust.label(), "bundled");
+    for entry in &catalog.entries {
+        let done = install_entry(
+            &dir,
+            &Offline,
+            &Offline,
+            &Version::new(0, 1, 0),
+            &catalog,
+            &entry.id,
+        );
+        assert!(done.is_ok(), "{}: {:?}", entry.id, done.err());
+        assert!(dir.join("plugins").join(&entry.id).is_dir());
+    }
+    let left: Vec<String> = std::fs::read_dir(dir.join("plugins"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|item| item.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }

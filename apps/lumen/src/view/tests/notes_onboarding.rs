@@ -27,6 +27,54 @@ fn nothing_connected_offers_one_action_in_composer_and_picker() {
 }
 
 #[test]
+fn every_unusable_row_of_the_card_and_picker_runs_its_fix() {
+    let dir = temp_dir("provider-fixes");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.forget_connections();
+    state.open_onboarding();
+    let mut runtime = runtime_for(state, WIDE);
+    for provider in ["claude-cli", "codex-cli", "opengateway", "anthropic"] {
+        assert!(
+            has_key(&runtime, &format!("onboarding.fix.{provider}")),
+            "{provider}"
+        );
+    }
+    click(&mut runtime, "onboarding.fix.claude-cli");
+    assert!(
+        runtime.state().agent_command_prompt().is_some(),
+        "Install asks first"
+    );
+    runtime.state_mut().agent_command_cancel();
+    runtime.frame(0.0);
+    click(&mut runtime, "onboarding.fix.anthropic");
+    assert_eq!(
+        runtime.state().settings_ui().pane(),
+        crate::state::SettingsPane::Accounts
+    );
+    assert!(!runtime.state().onboarding_visible());
+    click(&mut runtime, "onboarding.return");
+    assert!(runtime.state().onboarding_visible(), "the flow comes back");
+
+    let mut state = State::new_with_data_dir(dir.join("picker"));
+    state.forget_connections();
+    assert!(state.add_fake_model("fake", "works", |_, _| {}));
+    assert!(state.add_unavailable_model("gemini", "needs-key"));
+    state.set_picker(PickerKind::Models);
+    let mut runtime = runtime_for(state, WIDE);
+    let row = "pick.gemini::needs-key";
+    assert!(
+        runtime.tree_text().contains("Add key"),
+        "{}",
+        runtime.tree_text()
+    );
+    click(&mut runtime, row);
+    assert_eq!(
+        runtime.state().settings_ui().pane(),
+        crate::state::SettingsPane::Accounts
+    );
+}
+
+#[test]
 fn onboarding_card_steps_through_and_remembers_seen() {
     let dir = temp_dir("onboarding-card");
     let data = dir.join("data");

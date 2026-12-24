@@ -23,7 +23,7 @@ const BODY_LIMIT: usize = 20_000;
 /// Longest label/assignee/reviewer list, in graphemes.
 const LIST_LIMIT: usize = 600;
 /// Diff bytes handed to the agent.
-const MAX_DIFF_BYTES: usize = 60_000;
+pub(crate) const MAX_DIFF_BYTES: usize = 60_000;
 
 /// Which part of the page the editor changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +189,13 @@ fn note_id(url: &str) -> String {
 }
 
 /// The prompt that asks the agent for a title and description of the change in `diff`.
-fn ai_pr_prompt(title: &str, body: &str, diff: &str, conventional: bool, hint: &str) -> String {
+pub(crate) fn ai_pr_prompt(
+    title: &str,
+    body: &str,
+    diff: &str,
+    conventional: bool,
+    hint: &str,
+) -> String {
     let mut prompt = String::from(
         "Write a pull request title and description for the changes below.\n\
          Reply with the title on the first line, then a blank line, then the description in Markdown: \
@@ -217,7 +223,7 @@ fn ai_pr_prompt(title: &str, body: &str, diff: &str, conventional: bool, hint: &
 
 /// The title and description in an agent reply: the first non-empty line is the title (a leading
 /// `#` or `Title:` is dropped), the rest is the description.
-fn parse_ai_pr_reply(reply: &str) -> Option<(String, String)> {
+pub(crate) fn parse_ai_pr_reply(reply: &str) -> Option<(String, String)> {
     let clean = crate::git::commit_message_from_reply(reply);
     let mut lines = clean.lines().skip_while(|line| line.trim().is_empty());
     let first = lines.next()?;

@@ -68,10 +68,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     let opted_in = state.telemetry_pane().enabled;
     let mut rows = vec![
-        settings_group_marker_desc(
-            "settings_a.privacy.data_sharing_title",
-            "settings_a.account_signin.share_desc",
-        ),
+        settings_group_marker_desc("settings_a.privacy.data_sharing_title", ""),
         anchored(
             state,
             kp,

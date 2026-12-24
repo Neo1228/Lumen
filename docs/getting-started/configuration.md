@@ -40,6 +40,7 @@ For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DA
 | `browser-screenshots/`, `browser-history.json`, `design-annotations.json` | Browser captures, history, Design Mode annotations |
 | `usage.jsonl` | Bounded per-turn usage ledger for the Stats page |
 | `provider.json` | Account profiles and active provider block when `LUMEN_PROVIDER_CONFIG` is unset (0600) |
+| `model-catalog.json`, `tool-oauth.json` | Reported models and commands; MCP sign-in tokens (0600) |
 | `skills-state.json` | Disabled skills and commands from the Skills page |
 | `exports/` | `/export` Markdown output and usage CSV exports |
 

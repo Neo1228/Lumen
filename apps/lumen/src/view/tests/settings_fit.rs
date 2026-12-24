@@ -46,7 +46,8 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::Voice => Some("settings-dictation"),
             SettingsPane::Remote => Some("settings-remote"),
             SettingsPane::Integrations => Some("settings-integrations"),
-            SettingsPane::Account => Some("settings-usage"),
+            SettingsPane::Usage => Some("settings-usage"),
+            SettingsPane::Sharing => Some("settings-sharing"),
             SettingsPane::Accounts | SettingsPane::Projects | SettingsPane::Advanced => None,
         };
         out.push(SceneCase {

@@ -22,7 +22,7 @@ use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, is_hovered, loading_row, spacer,
+    blank, fixed_label_semibold, hairline, icon_button, is_hovered, loading_row, spacer,
 };
 use lumen_integrations::forge::MergeMethod;
 
@@ -272,6 +272,28 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             Size::Fixed(20.0),
         ))
         .child(spacer());
+    if pr.detail.is_some() && pr.kind == lumen_integrations::forge::TaskKind::Issue {
+        let compact = main_w < 640.0;
+        let send = tr("review_loop.issue.send");
+        let start = tr("git.forge.pr.start_workspace");
+        let send_key = format!("{key_prefix}pr.send_issue");
+        let start_key = format!("{key_prefix}pr.workspace");
+        top = top
+            .child(if compact {
+                header_icon_button(state, &send, &send_key, AppIcon::Bot)
+                    .on_press(|s: &mut State| s.ask_agent_about_issue())
+            } else {
+                header_button(state, &send, &send_key, Some(AppIcon::Bot))
+                    .on_press(|s: &mut State| s.ask_agent_about_issue())
+            })
+            .child(if compact {
+                header_icon_button(state, &start, &start_key, AppIcon::ArrowRight)
+                    .on_press(|s: &mut State| s.start_workspace_from_pr())
+            } else {
+                header_button(state, &start, &start_key, Some(AppIcon::ArrowRight))
+                    .on_press(|s: &mut State| s.start_workspace_from_pr())
+            });
+    }
     if pr.detail.is_some() && pr.kind == lumen_integrations::forge::TaskKind::PullRequest {
         let compact = main_w < 640.0;
         let can_review = pr.detail.as_ref().is_some_and(|detail| {
@@ -861,7 +883,7 @@ fn pr_detail_sections(
                 .size(Size::Fixed(width), Size::Fixed(rows))
                 .gap(0.0);
             for (index, check) in pr.checks.iter().enumerate() {
-                list = list.child(check_row(index, check, width, key_prefix));
+                list = list.child(check_row(state, index, check, width, key_prefix));
             }
             page = page.child(list);
         }
@@ -1564,6 +1586,7 @@ fn checks_card_summary(checks: &[lumen_integrations::forge::CheckItem]) -> (Stri
     }
 }
 fn check_row(
+    state: &State,
     index: usize,
     check: &lumen_integrations::forge::CheckItem,
     width: f32,
@@ -1572,8 +1595,10 @@ fn check_row(
     let tone = check_tone(check);
     let label = tone.label();
     let label_w = text_width(&label, FS_TINY, false).ceil();
-    let name_w = (width - 12.0 - 14.0 - 8.0 - 8.0 - label_w).max(60.0);
-    row()
+    let failed = tone == crate::view::forge_checks::CheckTone::Failed;
+    let fix_w = if failed { 24.0 } else { 0.0 };
+    let name_w = (width - 12.0 - 14.0 - 8.0 - 8.0 - label_w - fix_w).max(60.0);
+    let mut item = row()
         .key(format!("{key_prefix}pr.check.{index}"))
         .role("listitem")
         .label(format!("{} · {}", check.name, label))
@@ -1593,7 +1618,21 @@ fn check_row(
             .height(Size::Fixed(16.0)),
         )
         .child(spacer())
-        .child(line(label, FS_TINY, tone.color(), 16.0))
+        .child(line(label, FS_TINY, tone.color(), 16.0));
+    if failed {
+        item = item.child(
+            icon_button(
+                state,
+                AppIcon::Sparkles,
+                &format!("{key_prefix}pr.check.fix.{index}"),
+                &tr("review_loop.check.fix"),
+                13.0,
+                muted(),
+            )
+            .on_press(move |s: &mut State| s.ask_agent_about_pr_check(index)),
+        );
+    }
+    item
 }
 
 /// `2026-12-18T09:12:00Z` as `2026-12-18 09:12`; any other text stays as it came.

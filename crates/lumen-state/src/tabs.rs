@@ -195,12 +195,7 @@ impl State {
     /// session at a session tab, or repair a session tab whose session is gone.
     pub(super) fn apply_active_tab(&mut self) {
         let centre = self.bench.center().clone();
-        if centre != TabKind::Browser
-            && self.browser_ui.open
-            && self.bench.contains(&TabKind::Browser)
-        {
-            self.browser_hide_panel();
-        }
+        self.sync_browser_pane();
         match centre {
             TabKind::Settings | TabKind::Inbox | TabKind::Tasks | TabKind::PullRequest => {}
             TabKind::Diff => {}
@@ -264,12 +259,12 @@ impl State {
                 self.save();
             }
             TabKind::Diff => {
-                self.show_tab(TabKind::Diff);
+                self.reveal_tab(TabKind::Diff);
                 self.set_focus(FocusArea::Viewer);
                 self.save();
             }
             TabKind::Browser => {
-                self.show_tab(TabKind::Browser);
+                self.reveal_tab(TabKind::Browser);
                 self.apply_active_tab();
                 self.save();
             }

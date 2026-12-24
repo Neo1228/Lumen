@@ -106,7 +106,7 @@ pub(crate) fn with_local_port(url: &str, local: u16) -> String {
 }
 
 /// Why a forward could not start, in words.
-fn forward_error_text(error: &ForwardError) -> String {
+pub(crate) fn forward_error_text(error: &ForwardError) -> String {
     use crate::i18n::{Arg, tr, tr_args};
     match error {
         ForwardError::RemotePortRange => tr("terminal_browser.ports.err_remote"),
@@ -567,22 +567,21 @@ impl State {
 
     // ---- remote hosts -----------------------------------------------------------------------
 
-    /// A `localhost` link from a remote host's terminal, rewritten to the local end of an SSH
-    /// port forward when the matching Remote browsing setting says "Open on the remote host".
-    /// Remote server workspaces and plain SSH hosts have a setting each. Any other link, and any
-    /// link while no remote host is connected, stays as it is.
+    /// A `localhost` link that came from a remote host (its terminal or a remote chat),
+    /// rewritten to the local end of an SSH port forward to that host, unless the matching
+    /// Remote browsing setting says to open it on this computer. Remote server workspaces and
+    /// plain SSH hosts have a setting each. Links from this computer stay as they are.
     pub(super) fn remote_link_url(&mut self, url: &str) -> String {
         let Some(port) = loopback_port(url) else {
             return url.to_owned();
         };
-        let Some(workspace) = self
-            .remote_hosts_ui()
-            .connected()
-            .next()
-            .map(|session| session.workspace.is_some())
-        else {
+        let Some(origin) = self.remote_link_origin() else {
             return url.to_owned();
         };
+        let workspace = self.remote_host_index(&origin).is_some_and(|index| {
+            self.remote_session(index)
+                .is_some_and(|session| session.workspace.is_some())
+        });
         let prefs = self.pane_prefs();
         let setting = if workspace {
             prefs.browser_remote_workspaces
@@ -592,7 +591,7 @@ impl State {
         if setting != 1 {
             return url.to_owned();
         }
-        match self.ensure_port_forward(port) {
+        match self.ensure_port_forward(&origin, port) {
             Ok(local) => with_local_port(url, local),
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(

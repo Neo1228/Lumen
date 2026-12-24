@@ -134,6 +134,8 @@ fn prior_tool_calls_and_bounded_results_are_replayed_to_the_model() {
         session.messages.push(Msg::user("read the file"));
         let mut assistant = Msg::assistant("I read it.");
         assistant.tools.push(ToolNote {
+            id: String::new(),
+            parent: String::new(),
             name: "read_file".into(),
             detail: "src/big.rs".into(),
             status: "done".into(),

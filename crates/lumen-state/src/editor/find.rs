@@ -706,15 +706,7 @@ impl State {
         }
         let at = boundary::at_column(&editor.text, start, col - 1);
         self.note_navigation_point();
-        if self.vim_mode {
-            if let Some(editor) = self.editor.as_mut() {
-                editor.cursor = at;
-            }
-            self.sync_editor_view(false);
-            self.ensure_editor_caret_visible();
-        } else {
-            self.edit_buffer(|field| field.move_to(at, false));
-        }
+        self.move_caret_to(at);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.line_line_of_total",
             &[
@@ -728,6 +720,20 @@ impl State {
                 ),
             ],
         ));
+    }
+
+    /// Put the caret at byte `at` of the buffer and bring it into view.
+    pub(crate) fn move_caret_to(&mut self, at: usize) {
+        if self.vim_mode {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.cursor = at;
+                editor.anchor = None;
+            }
+            self.sync_editor_view(false);
+            self.ensure_editor_caret_visible();
+        } else {
+            self.edit_buffer(|field| field.move_to(at, false));
+        }
     }
 
     /// Keys while the bar is open. Returns whether the key was consumed.

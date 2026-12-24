@@ -28,7 +28,7 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-pub use app::{Announce, AppSpec, SceneEntry, SceneList, run};
+pub use app::{Announce, AppSpec, OpenRequest, SceneEntry, SceneList, run};
 pub use error::{RunError, ScriptError, UsageError};
 pub use headless::render_scene;
 pub use host::{install_host_services, install_renderer_measure};

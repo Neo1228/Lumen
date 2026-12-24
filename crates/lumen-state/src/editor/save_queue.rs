@@ -133,6 +133,7 @@ impl State {
                         )],
                     ));
                     self.notify_lsp_saved();
+                    self.remote_after_save(&done.path);
                     self.save();
                     if still_dirty && done.again.is_none() {
                         self.tools.after_save = None;

@@ -2,7 +2,7 @@
 //! the trust state of the servers the workspace brings.
 
 use crate::state::i18n::Arg;
-use crate::state::{Confirm, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
+use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
@@ -60,7 +60,8 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
         &[("name", Arg::Str(&entry.name))],
     ));
     let title = entry.name.clone();
-    let trailing = vec![
+    let mut trailing = sign_in_controls(state, kp, entry);
+    trailing.extend([
         if entry.enabled {
             status_word("settings.enabled", green(), 56.0)
         } else {
@@ -92,7 +93,7 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
             move |s| s.mcp_set_enabled(&toggle_name, enable),
         ),
         remove_el,
-    ];
+    ]);
     list_entry_row(
         cols.content_w,
         44.0,
@@ -116,6 +117,54 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
         },
         trailing,
     )
+}
+
+/// What an HTTP server asks of the user before agents can use it, and the button that does it.
+fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec<El> {
+    if !entry.enabled || entry.transport != McpTransport::Http {
+        return Vec::new();
+    }
+    let id = &entry.name;
+    let name = entry.name.clone();
+    let button = |key: &str, label: &'static str, press: fn(&mut State, &str)| {
+        named_button(
+            state,
+            kp,
+            &format!("mcp.{key}.{id}"),
+            label,
+            tr_args(
+                "settings.action_mcp_server_name",
+                &[
+                    ("action", Arg::Str(&tr(label))),
+                    ("name", Arg::Str(&entry.name)),
+                ],
+            ),
+            {
+                let name = name.clone();
+                move |s| press(s, &name)
+            },
+        )
+    };
+    match state.mcp_auth(&entry.name) {
+        McpAuth::NotNeeded => Vec::new(),
+        McpAuth::NeedsKey => vec![status_word("chat_agents.mcp.needs_key", yellow(), 96.0)],
+        McpAuth::NeedsSignIn => vec![
+            status_word("chat_agents.mcp.needs_sign_in", yellow(), 96.0),
+            button("signin", "chat_agents.mcp.sign_in", State::mcp_sign_in),
+        ],
+        McpAuth::Failed(_) => vec![
+            status_word("chat_agents.mcp.failed", yellow(), 96.0),
+            button("signin", "chat_agents.mcp.sign_in", State::mcp_sign_in),
+        ],
+        McpAuth::SigningIn => vec![
+            status_word("chat_agents.mcp.waiting", dim(), 140.0),
+            button("cancel", "settings.cancel", |s, _| s.mcp_sign_in_cancel()),
+        ],
+        McpAuth::SignedIn => vec![
+            status_word("chat_agents.mcp.signed_in", green(), 72.0),
+            button("signout", "chat_agents.mcp.sign_out", State::mcp_sign_out),
+        ],
+    }
 }
 
 fn field_row(

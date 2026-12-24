@@ -225,6 +225,8 @@ impl State {
         if plan.display != prompt.command {
             return;
         }
+        // The terminal the command runs in must not sit behind the first-run card.
+        self.onboarding_step_aside();
         let title = match prompt.kind {
             CommandKind::Install => crate::i18n::tr_args(
                 "state.msg.installing_name",
@@ -441,6 +443,10 @@ impl State {
         exit: Option<String>,
     ) {
         let name = lumen_agents::spec(agent).map_or(agent, |spec| spec.label);
+        if kind == CommandKind::Install {
+            // The provider rows must offer the next step, not Install again.
+            self.connections_check_again();
+        }
         let now = self.agent_cli(agent).map(|row| {
             (
                 row.status.installed(),

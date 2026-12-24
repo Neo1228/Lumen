@@ -76,6 +76,17 @@ pub use tabs::{EditorTabInfo, SplitView};
 /// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
 /// (and never reach a language server).
 const EDITOR_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Notebooks carry their pictures inline, so they are larger than source files.
+pub(crate) const NOTEBOOK_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Largest file the editor opens at `path`.
+fn editor_limit(path: &str) -> usize {
+    if path.to_ascii_lowercase().ends_with(".ipynb") {
+        NOTEBOOK_MAX_BYTES
+    } else {
+        EDITOR_MAX_BYTES
+    }
+}
 
 /// Formatter / language-server start-up and request timeout.
 pub(super) const TOOL_TIMEOUT: Duration = Duration::from_secs(10);

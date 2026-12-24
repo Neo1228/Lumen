@@ -203,6 +203,44 @@ impl State {
         self.reload_forge_pr();
     }
 
+    /// A workspace for the open tracker issue, with its description and comments as the prompt.
+    fn start_workspace_from_tracker_page(&mut self) {
+        let Some(prompt) = self.open_issue_prompt() else {
+            return;
+        };
+        let page = &self.forge.pr;
+        let Some(detail) = page.detail.as_ref() else {
+            return;
+        };
+        let (source, key) = (page.source.clone(), page.selector.clone());
+        let (title, url) = (detail.pr.title.clone(), detail.pr.url.clone());
+        let name = super::task_page::seed_name(&title);
+        self.open_new_workspace();
+        if self.nav.overlay != NavOverlay::NewWorkspace {
+            return;
+        }
+        self.seed_tracker_workspace(&source, &key, &name, &url, prompt, false);
+    }
+
+    /// Open the page of a Linear or Jira issue and load it.
+    pub fn open_tracker_issue(&mut self, source: &str, key: &str) {
+        let key = key.trim();
+        if key.is_empty() {
+            return;
+        }
+        if self.forge.pr.selector != key || self.forge.pr.source != source {
+            self.forge.pr = PrPage {
+                kind: TaskKind::Issue,
+                selector: key.to_owned(),
+                source: source.to_owned(),
+                generation: self.forge.pr.generation,
+                ..PrPage::default()
+            };
+        }
+        self.open_forge_page(TabKind::PullRequest);
+        self.reload_forge_pr();
+    }
+
     /// Move the open tracker issue to workflow status `index` of its page.
     pub fn forge_tracker_move(&mut self, index: usize) {
         let page = &self.forge.pr;
@@ -299,6 +337,10 @@ impl State {
 
     /// Open the new-workspace dialog linked to the open pull request.
     pub fn start_workspace_from_pr(&mut self) {
+        if is_tracker(&self.forge.pr.source) {
+            self.start_workspace_from_tracker_page();
+            return;
+        }
         let Some(detail) = self.forge.pr.detail.as_ref() else {
             return;
         };
@@ -571,7 +613,7 @@ impl State {
         }
         self.forge.checks.open = true;
         self.forge.checks.selector = selector.to_owned();
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.load_forge_checks();
     }
 

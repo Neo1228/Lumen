@@ -735,3 +735,168 @@ fn a_folder_project_is_no_repository_and_can_be_removed_from_above_the_open_one(
     state.remember_folder_project(Path::new("/"));
     assert!(!state.nav.list.prefs.folders.contains("/"));
 }
+
+fn row_of(state: &State, name: &str) -> Option<WorkspaceRowView> {
+    state
+        .workspace_list_view()
+        .groups
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .find(|row| row.name == name)
+}
+
+#[test]
+fn cards_warn_when_two_worktrees_change_the_same_file() {
+    let scratch = Scratch::new("overlap");
+    let root = repo(&scratch);
+    let a = worktree(&root, "a");
+    let b = worktree(&root, "b");
+    assert!(std::fs::write(a.join("a.txt"), "from a\n").is_ok());
+    assert!(std::fs::write(b.join("a.txt"), "from b\n").is_ok());
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| {
+        row_of(s, "repo-a").is_some_and(|row| row.overlap.is_some())
+    });
+    let overlap = row_of(&state, "repo-a").and_then(|row| row.overlap);
+    assert!(overlap.is_some_and(|o| o.with == ["repo-b"] && o.files == ["a.txt"]));
+}
+
+#[test]
+fn the_new_workspace_dialog_fetches_by_default_and_remembers_the_choice() {
+    let scratch = Scratch::new("fetch-default");
+    let origin = repo(&scratch);
+    let clone = scratch.path().join("clone");
+    git(
+        scratch.path(),
+        &[
+            "clone",
+            "-q",
+            &origin.to_string_lossy(),
+            &clone.to_string_lossy(),
+        ],
+    );
+    let clone = lumen_common::paths::canonicalize(&clone).unwrap_or(clone);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+    git(&clone, &["fetch", "-q"]);
+    let mut state = live_state(&scratch, &clone);
+    wait_for(&mut state, State::has_workspace_list);
+    state.open_new_workspace();
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| view.branch_count > 0)
+    });
+    let view = state.new_workspace_view();
+    assert!(view.is_some_and(|v| v.fetch_base && v.base_behind.is_none()));
+
+    state.new_workspace_toggle_fetch();
+    state.close_nav_overlay();
+    state.open_new_workspace();
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| view.branch_count > 0)
+    });
+    let view = state.new_workspace_view();
+    assert!(view.is_some_and(|v| !v.fetch_base), "the choice is kept");
+
+    // The local branch is what would be branched from, and it is one commit back.
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| !view.base.text().is_empty())
+    });
+    while state
+        .new_workspace_view()
+        .is_some_and(|v| v.base.text() != "main")
+    {
+        state.new_workspace_cycle_base(1);
+    }
+    let view = state.new_workspace_view();
+    assert_eq!(view.and_then(|v| v.base_behind), Some(1));
+}
+
+#[test]
+fn a_linear_task_opens_its_page_and_seeds_a_linked_workspace() {
+    use lumen_integrations::forge::{ForgeTask, TaskKind};
+
+    let scratch = Scratch::new("tracker");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    state.forge.tasks.source = crate::forge_pages::TaskSourceFilter::Linear;
+    state.forge.tasks.kind = crate::forge_pages::TaskKindFilter::Issues;
+    state.forge.tasks.linear.items = vec![ForgeTask {
+        id: "ENG-7".to_owned(),
+        title: "Fix the loop".to_owned(),
+        source: "linear".to_owned(),
+        state: "open".to_owned(),
+        url: "https://linear.invalid/ENG-7".to_owned(),
+        kind: TaskKind::Issue,
+        ..ForgeTask::default()
+    }];
+    state.open_forge_task(0);
+    assert_eq!(state.forge.pr.source, "linear", "opened inside the app");
+    assert_eq!(state.forge.pr.selector, "ENG-7");
+
+    state.start_workspace_from_task(0);
+    let view = state.new_workspace_view();
+    assert!(view.is_some_and(|v| {
+        v.name.text() == "eng-7-fix-the-loop" && v.prompt.text().contains("ENG-7 Fix the loop")
+    }));
+    state.submit_new_workspace();
+    wait_for(&mut state, |s| {
+        s.cwd.to_string_lossy().contains("eng-7-fix-the-loop")
+    });
+    let links = state.workspace_links(&state.cwd.to_string_lossy());
+    assert!(links.iter().any(|link| link.number == "ENG-7"), "{links:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn run_starts_the_trusted_script_and_stop_ends_it() {
+    let scratch = Scratch::new("run-stop");
+    let root = repo(&scratch);
+    let mut settings = lumen_workspace::repo_config::load(&root);
+    settings.run_script = "echo \"port=$LUMEN_PORT\"; sleep 60".to_owned();
+    assert!(lumen_workspace::repo_config::save(&root, &settings).is_ok());
+    let mut state = live_state(&scratch, &root);
+    let path = root.to_string_lossy().into_owned();
+
+    state.run_worktree(&path);
+    assert!(
+        !state.worktree_running(&path),
+        "an untrusted script does not run"
+    );
+    state.repo_settings_trust_workspace();
+    state.run_worktree(&path);
+    assert!(state.worktree_running(&path));
+    let port = state.worktree_port(&path);
+    wait_for(&mut state, |s| {
+        s.term.session.as_ref().is_some_and(|session| {
+            session
+                .lines()
+                .iter()
+                .any(|line| line.contains(&format!("port={port}")))
+        })
+    });
+    state.stop_worktree(&path);
+    assert!(!state.worktree_running(&path));
+}
+
+#[test]
+fn a_failed_fetch_still_creates_the_worktree_from_the_local_base() {
+    let scratch = Scratch::new("fetch-fail");
+    let root = repo(&scratch);
+    let gone = scratch.path().join("no-such-remote");
+    git(&root, &["remote", "add", "origin", &gone.to_string_lossy()]);
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, State::has_workspace_list);
+    state.open_new_workspace();
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| view.branch_count > 0)
+    });
+    assert!(state.new_workspace_view().is_some_and(|v| v.fetch_base));
+    text(&mut state, "offline");
+    state.submit_new_workspace();
+    wait_for(&mut state, |s| {
+        s.cwd.to_string_lossy().ends_with("repo-offline")
+    });
+}

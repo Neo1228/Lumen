@@ -9,8 +9,8 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use lumen_agent_history::{
     ProviderLimits, SearchHit, SearchIndex, SessionMeta, Source, SourcePrefs, UsageReport,
-    fetch_claude_limits, fetch_codex_limits, load_prefs, load_transcript, read_claude_credentials,
-    read_codex_credentials, refresh_index, resume_recipe, save_prefs, scan, scan_usage_cached,
+    fetch_claude_limits, fetch_codex_limits, load_prefs, load_transcript, read_claude_login,
+    read_codex_login, refresh_index, resume_recipe, save_prefs, scan, scan_usage_cached,
 };
 
 use crate::State;
@@ -35,6 +35,8 @@ pub(crate) struct AgentHistoryState {
     /// A rate-limit request in flight on its own thread.
     limits_job: Option<Receiver<Vec<ProviderLimits>>>,
     limits_fetched: u64,
+    /// The account folders the last request read.
+    limits_logins: [Option<PathBuf>; 2],
     pub(crate) query: String,
     pub(crate) hits: Vec<SearchHit>,
     pub(crate) selected_source: Option<Source>,
@@ -165,21 +167,69 @@ impl State {
         };
         let now = lumen_core::timeutil::now_secs();
         let data_dir = self.data_dir.clone();
+        self.cli_accounts_ensure_loaded();
+        let logins = self.agent_logins();
+        self.agent_history.limits_logins = logins.clone();
+        // Test homes stand for the whole machine: its Keychain is not read.
+        let keychain = !cfg!(any(test, feature = "test-support"));
+        let claude_missing = crate::i18n::tr("chat_agents.usage.claude_no_login");
+        let codex_missing = crate::i18n::tr("chat_agents.usage.codex_no_login");
         let (sender, receiver) = std::sync::mpsc::channel();
         self.agent_history.limits_fetched = now;
         self.agent_history.limits_job = Some(receiver);
         std::thread::spawn(move || {
             let http = lumen_agent_history::ProductionHttp::new();
             let mut limits = Vec::new();
-            if let Ok(creds) = read_claude_credentials(&home) {
-                limits.push(fetch_claude_limits(&http, &creds, now));
+            let [claude_dir, codex_dir] = logins;
+            let lookup = |service: &str| {
+                keychain
+                    .then(|| lumen_agent_history::keychain_password(service))
+                    .flatten()
+            };
+            // A CLI that was never set up gets no row; a set-up one without a login says why.
+            match read_claude_login(&home, claude_dir.as_deref(), &lookup) {
+                Ok(creds) => limits.push(fetch_claude_limits(&http, &creds, now)),
+                Err(_) if claude_dir.is_some() || home.join(".claude").is_dir() => {
+                    limits.push(ProviderLimits::unavailable(
+                        "claude",
+                        "missing-credentials",
+                        &claude_missing,
+                        now,
+                    ));
+                }
+                Err(_) => {}
             }
-            if let Ok(creds) = read_codex_credentials(&home) {
-                limits.push(fetch_codex_limits(&http, &creds, now));
+            let codex_home = codex_dir.clone().unwrap_or_else(|| home.join(".codex"));
+            match read_codex_login(&codex_home) {
+                Ok(creds) => limits.push(fetch_codex_limits(&http, &creds, now)),
+                Err(_) if codex_home.is_dir() => limits.push(ProviderLimits::unavailable(
+                    "codex",
+                    "missing-credentials",
+                    &codex_missing,
+                    now,
+                )),
+                Err(_) => {}
             }
             let _ = write_limits_cache(&data_dir, &limits);
             let _ = sender.send(limits);
         });
+    }
+
+    /// The login folders of the Claude and Codex accounts in use: the managed account chosen in
+    /// Settings, else the folder the environment names, else the CLI's own default.
+    fn agent_logins(&self) -> [Option<PathBuf>; 2] {
+        ["claude", "codex"].map(|agent| {
+            let name = if agent == "claude" {
+                "CLAUDE_CONFIG_DIR"
+            } else {
+                "CODEX_HOME"
+            };
+            let inherited = (!cfg!(any(test, feature = "test-support")))
+                .then(|| std::env::var(name).ok())
+                .flatten();
+            self.cli_account_dir(agent)
+                .or_else(|| inherited.filter(|dir| !dir.is_empty()).map(PathBuf::from))
+        })
     }
 
     /// Whether a rate-limit request is in flight.
@@ -223,7 +273,14 @@ impl State {
                 }
             };
         }
-        let due = self.agent_history.limits_fetched + LIMITS_POLL_SECS;
+        let mut due = self.agent_history.limits_fetched + LIMITS_POLL_SECS;
+        // Another account was chosen: its figures replace the old ones at once.
+        if self.agent_history.limits_fetched > 0
+            && self.agent_history.prefs.rate_limit_polling
+            && self.agent_history.limits_logins != self.agent_logins()
+        {
+            due = 0;
+        }
         if self.agent_history.prefs.rate_limit_polling && lumen_core::timeutil::now_secs() >= due {
             self.refresh_agent_limits();
             return true;
@@ -325,6 +382,18 @@ impl State {
             session.title = meta.title.clone();
             session.messages = imported.messages;
             session.updated = updated;
+        }
+        // Claude and Codex chats resume the listed session itself on the next turn.
+        let bound = match meta.source {
+            Source::Claude => Some("claude-cli"),
+            Source::Codex => Some("codex-cli"),
+            _ => None,
+        };
+        let chat = self
+            .active_session()
+            .map(|session| (session.id.clone(), session.messages.len()));
+        if let (Some(provider), Some((chat, history_len))) = (bound, chat) {
+            self.bind_chat_to_agent(&chat, provider, &meta.id, history_len);
         }
         self.save();
         self.agent_history.notice = crate::i18n::tr_with(

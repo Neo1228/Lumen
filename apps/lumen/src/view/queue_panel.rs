@@ -143,9 +143,6 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
         .gap(0.0)
         .child(header);
-    // The shared tray glyph set includes the steer arrow; keep it reachable even when the current
-    // queued rows draw the Send plane.
-    let _ = icons::svg(AppIcon::CornerDownRight);
     let busy = state.busy();
     let send_label = if busy {
         tr("chat_agents.queue.interrupt")
@@ -270,8 +267,9 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         line = line.child(actions);
         let steer_key = format!("queue.send.{index}");
         let steer_hover = is_hovered(state, &steer_key);
+        // The steer arrow: a square beside the text read as a checkbox.
         let action_icon = if busy {
-            icons::svg(AppIcon::Stop)
+            icons::svg(AppIcon::CornerDownRight)
         } else {
             SEND_SVG
         };

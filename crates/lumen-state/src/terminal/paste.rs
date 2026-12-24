@@ -17,7 +17,7 @@ pub(crate) struct PendingPaste {
 
 impl State {
     /// Ask before a multi-line paste reaches the shell.
-    pub(super) fn terminal_request_paste(&mut self, text: &str) {
+    pub(crate) fn terminal_request_paste(&mut self, text: &str) {
         if !text.contains(['\n', '\r']) {
             self.terminal_paste_now(text);
             return;

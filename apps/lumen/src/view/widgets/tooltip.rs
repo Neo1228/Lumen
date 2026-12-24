@@ -100,6 +100,9 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
     if let Some(label) = picker_row_tooltip(state, key) {
         return Some(label);
     }
+    if let Some(label) = crate::view::terminal::toolbar_tooltip(key) {
+        return Some(label);
+    }
     if let Some(label) = crate::view::composer_chrome::tooltip(state, key) {
         return Some(label);
     }

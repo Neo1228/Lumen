@@ -27,8 +27,9 @@ pub use model::{ScanLimits, SessionMeta, Source, SourcePrefs, StoreKind};
 pub use privacy::{PREFS_FILE, load_prefs, prefs_path, save_prefs};
 pub use ratelimit::{
     CLAUDE_USAGE_URL, CODEX_USAGE_URL, HttpGet, HttpResponse, OAuthCredentials, ProductionHttp,
-    ProviderLimits, RateChip, RateWindow, fetch_claude_limits, fetch_codex_limits,
-    read_claude_credentials, read_codex_credentials,
+    ProviderLimits, RateChip, RateWindow, claude_keychain_service, fetch_claude_limits,
+    fetch_codex_limits, keychain_password, read_claude_credentials, read_claude_login,
+    read_codex_credentials, read_codex_login,
 };
 pub use resume::{ResumeRecipe, fork_recipe, resume_recipe};
 pub use scanners::{scan, scan_source};

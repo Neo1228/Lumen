@@ -31,6 +31,7 @@ pub mod media_info;
 pub mod mermaid;
 pub mod minimap;
 pub mod notebook;
+pub mod notebook_kernel;
 pub mod pdf;
 pub mod search;
 pub mod symbols;

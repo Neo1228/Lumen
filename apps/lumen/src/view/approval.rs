@@ -420,8 +420,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             + 8.0
             + ctx.height()
             + lines as f32 * 20.0
-            + 8.0
-            + 20.0
+            + if names_tool(&item.tool) { 28.0 } else { 0.0 }
             + if extra { 28.0 } else { 0.0 }
             + 12.0
             + footer_h;
@@ -491,6 +490,13 @@ pub(super) fn footer_spec(
         {
             tr("chat.approval.approve_selected")
         }
+        Some(preview) if kind == ApprovalKind::Tool && preview.files.len() == 1 => {
+            tr("shell_ux.approval.allow_all_one")
+        }
+        Some(preview) if kind == ApprovalKind::Tool && preview.files.len() > 1 => tr_args(
+            "shell_ux.approval.allow_all_many",
+            &[("n", Arg::Usize(preview.files.len()))],
+        ),
         _ => allow_default,
     };
     let agent = state.provider_label();
@@ -887,7 +893,7 @@ fn approval_card_preview(
                     let skip_key = format!("approval.hunk.{id}.{}.skip", hunk.id);
                     let allow_key = format!("approval.hunk.{id}.{}.allow", hunk.id);
                     let skip_label = tr("chat.approval.skip");
-                    let allow_label = tr("chat.approval.allow");
+                    let allow_label = tr("shell_ux.approval.allow_hunk");
                     let skip_w = mini_label_width(&skip_label);
                     let allow_w = mini_label_width(&allow_label);
                     let action_w = skip_w + allow_w + 4.0;
@@ -981,6 +987,15 @@ fn approval_card_preview(
     card
 }
 
+/// Whether the full card names the tool: not for plans and questions, whose title says it and
+/// whose tool id is an internal name.
+fn names_tool(tool: &str) -> bool {
+    !matches!(
+        ApprovalKind::of(tool, ""),
+        ApprovalKind::Plan | ApprovalKind::Question
+    )
+}
+
 /// Full approval (sign-ins, terminal prompts): 20px title, context rows, prose detail, tool line
 /// and the reply footer (`gap-2 px-4 py-3`, footer `-mx-4 -mb-3 mt-1`).
 #[allow(clippy::too_many_arguments)]
@@ -1018,8 +1033,7 @@ fn approval_card_full(
                     + 8.0
                     + ctx_h
                     + detail_lines as f32 * 20.0
-                    + 8.0
-                    + 20.0
+                    + if names_tool(tool) { 28.0 } else { 0.0 }
                     + if extra.is_empty() { 0.0 } else { 28.0 },
             ),
         )
@@ -1034,15 +1048,17 @@ fn approval_card_full(
     for line in metrics.detail.iter().skip(ctx_n) {
         top = top.child(fixed_label(line, FS_BODY, muted(), 20.0));
     }
-    let tool_label = tr("chat.approval.tool_prefix");
-    let tool_name = humanize_tool(tool);
-    top = top.child(blank(8.0)).child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(20.0))
-            .align(Align::Start)
-            .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), 20.0))
-            .child(fixed_label(&tool_name, FS_BODY, muted(), 20.0)),
-    );
+    if names_tool(tool) {
+        let tool_label = tr("chat.approval.tool_prefix");
+        let tool_name = humanize_tool(tool);
+        top = top.child(blank(8.0)).child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .align(Align::Start)
+                .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), 20.0))
+                .child(fixed_label(&tool_name, FS_BODY, muted(), 20.0)),
+        );
+    }
     if !extra.is_empty() {
         top = top
             .child(blank(8.0))

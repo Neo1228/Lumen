@@ -31,6 +31,8 @@ pub(crate) struct ProviderConfig {
     pub opengateway: ApiProviderConfig,
     pub anthropic: ApiProviderConfig,
     pub gemini: ApiProviderConfig,
+    pub openai: ApiProviderConfig,
+    pub ollama: ApiProviderConfig,
 }
 
 fn parse_api_section(value: &Value, name: &str) -> ApiProviderConfig {
@@ -89,6 +91,8 @@ pub(crate) fn parse_provider_config(content: &str) -> ProviderConfig {
         opengateway: parse_api_section(&value, "opengateway"),
         anthropic: parse_api_section(&value, "anthropic"),
         gemini: parse_api_section(&value, "gemini"),
+        openai: parse_api_section(&value, "openai"),
+        ollama: parse_api_section(&value, "ollama"),
     }
 }
 
@@ -99,15 +103,18 @@ pub(crate) fn read_provider_config(path: &Path) -> ProviderConfig {
         .unwrap_or_default()
 }
 
-fn provider_config_path() -> Option<PathBuf> {
-    env::var_os("LUMEN_PROVIDER_CONFIG")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+/// `LUMEN_PROVIDER_CONFIG`, else `provider.json` in the data directory (what Settings writes).
+pub(crate) fn provider_config_path_for(explicit: Option<PathBuf>, data_dir: &Path) -> PathBuf {
+    explicit.unwrap_or_else(|| data_dir.join("provider.json"))
 }
 
-/// Provider config from `LUMEN_PROVIDER_CONFIG`, or defaults when unset/unreadable.
+/// The provider config, or defaults when the file is absent or unreadable.
 pub(crate) fn provider_config() -> ProviderConfig {
-    provider_config_path()
-        .map(|path| read_provider_config(&path))
-        .unwrap_or_default()
+    let explicit = env::var_os("LUMEN_PROVIDER_CONFIG")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    read_provider_config(&provider_config_path_for(
+        explicit,
+        &super::paths::lumen_data_dir(),
+    ))
 }

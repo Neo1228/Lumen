@@ -5,11 +5,14 @@
 //! subcommand: [`ask`], [`session`], [`file`], [`worktree`] (with [`git`] for the process
 //! plumbing); this file routes arguments and holds the shared error formatting.
 
+mod accounts;
 mod agent;
 mod ask;
+mod cleanup;
 mod control;
 #[cfg(test)]
 mod control_tests;
+mod devices;
 mod emulator;
 mod file;
 mod git;
@@ -26,7 +29,11 @@ mod session;
 mod spec;
 mod spec_more;
 #[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
 mod tests;
+mod tools;
+mod tracker;
 mod worktree;
 
 use std::path::Path;
@@ -178,10 +185,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             Some("hooks" | "status") | None => agent::run_agent(&args[1..], data_dir),
             _ => groups::run_group(args, data_dir),
         },
-        "serve" => match args.get(1).map(String::as_str) {
-            Some("restore" | "reset-identity" | "service") => groups::run_group(args, data_dir),
-            _ => serve::run_serve(&args[1..], data_dir),
-        },
+        "serve" => serve::run_serve(&args[1..], data_dir),
         "completions" => {
             let [shell] = &args[1..] else {
                 return Err(invalid_argument("usage: lumen completions <bash|zsh|fish>"));
@@ -202,7 +206,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "open" => control::run_open(&args[1..], data_dir),
         "mcp" => match args.get(1).map(String::as_str) {
             Some("tools") => serve_tools(&args[2..], data_dir),
-            Some("list" | "env" | "exec" | "connect") => groups::run_group(args, data_dir),
+            Some("list") => groups::run_group(args, data_dir),
             _ => control::run_mcp(&args[1..], data_dir),
         },
         "update" => control::run_update(&args[1..], data_dir),
@@ -216,20 +220,11 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "session" => session::run_session(&args[1..], data_dir),
         "orchestrate" => orchestrate::run_orchestrate(&args[1..], data_dir),
         "plugin" => plugin::run_plugin(&args[1..], data_dir),
-        "repo" | "tab" | "terminal" | "environment" | "host" | "vm" | "terminal-daemon"
-        | "automations" | "bot" | "linear" | "jira" | "slack" | "google" | "gmail" | "calendar"
-        | "drive" | "docs" | "sheets" | "contacts" | "computer" | "emulator" | "skills"
-        | "artifacts" | "reference" | "webhooks" | "account" | "auth" | "profile" | "pair"
-        | "diagnostics" | "agent-context" | "extension" | "workspace" | "orchestration"
-        | "click" | "type" | "keypress" | "mouse" | "fill" | "select" | "check" | "uncheck"
-        | "hover" | "drag" | "upload" | "scroll" | "scrollintoview" | "screenshot"
-        | "full-screenshot" | "snapshot" | "viewport" | "geolocation" | "highlight"
-        | "download" | "eval" | "exec" | "find" | "get" | "is" | "wait" | "reload" | "forward"
-        | "back" | "goto" | "storage" | "cookie" | "dialog" | "capture" | "set" | "intercept"
-        | "console" | "network" | "pdf" | "dblclick" | "focus" | "clear" | "inserttext"
-        | "select-all" | "search" | "ports" | "speech" | "chat" | "claude-teams" => {
-            groups::run_group(args, data_dir)
-        }
+        "repo" | "tab" | "terminal" | "host" | "terminal-daemon" | "automations" | "bot"
+        | "linear" | "jira" | "computer" | "emulator" | "skills" | "artifacts" | "account"
+        | "pair" | "diagnostics" | "workspace" | "click" | "type" | "screenshot" | "snapshot"
+        | "eval" | "wait" | "reload" | "forward" | "back" | "goto" | "network" | "search"
+        | "ports" | "clipboard" => groups::run_group(args, data_dir),
         "--help" | "-h" => {
             print!("{}", help_text());
             Ok(0)

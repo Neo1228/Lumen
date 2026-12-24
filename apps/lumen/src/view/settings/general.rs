@@ -375,37 +375,6 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     rows
 }
 
-/// The colour theme as a select: the built-in palette first, then each custom theme.
-fn colour_theme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
-    let choices = state.colour_theme_choices();
-    let labels: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
-    let keys: Vec<String> = (0..choices.len())
-        .map(|index| format!("settings.colour-theme.{index}"))
-        .collect();
-    let options: Vec<(&str, &str, bool, usize)> = choices
-        .iter()
-        .enumerate()
-        .map(|(index, (_, selected))| {
-            (
-                labels[index].as_str(),
-                keys[index].as_str(),
-                *selected,
-                index,
-            )
-        })
-        .collect();
-    settings_select_row(
-        state,
-        cols,
-        "settings_a.general.color_theme",
-        "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
-        &options,
-        "colour-theme",
-        kp,
-        State::set_colour_theme_index,
-    )
-}
-
 /// The modes this platform offers, with their labels and element keys.
 fn menu_bar_choices() -> Vec<(&'static str, &'static str, MenuBarMode)> {
     MenuBarMode::available()
@@ -597,26 +566,6 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 ),
                 kp,
                 set_theme_mode,
-            ),
-        ),
-        anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
-        anchored(
-            state,
-            kp,
-            "browse-themes",
-            settings_action_row(
-                cols,
-                "settings_a.appearance.browse_themes",
-                &tr("settings_a.appearance.browse_themes_desc"),
-                vec![action_button(
-                    state,
-                    kp,
-                    "appearance.browse",
-                    "settings_a.appearance.browse_themes",
-                    |s| {
-                        s.step_colour_theme(1);
-                    },
-                )],
             ),
         ),
         anchored(

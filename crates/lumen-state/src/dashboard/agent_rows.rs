@@ -59,6 +59,18 @@ pub struct DashboardAgentRow {
     pub count: usize,
 }
 
+/// The display name of a provider id an agent reported as its type.
+fn provider_brand(id: &str) -> String {
+    match id {
+        "anthropic" => "Anthropic".to_owned(),
+        "openai" => "OpenAI".to_owned(),
+        "google" => "Google".to_owned(),
+        "opengateway" => "OpenGateway".to_owned(),
+        "openrouter" => "OpenRouter".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
 fn mark_rank(state: AgentMarkState) -> u8 {
     match state {
         AgentMarkState::Waiting => 0,
@@ -74,7 +86,7 @@ impl State {
             return "Lumen".to_owned();
         }
         self.agent_cli(glyph)
-            .map_or_else(|| glyph.to_owned(), |row| row.name.to_owned())
+            .map_or_else(|| provider_brand(glyph), |row| row.name.to_owned())
     }
 
     fn status_row_agent(

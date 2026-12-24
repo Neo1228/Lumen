@@ -237,7 +237,7 @@ impl State {
             EscapeTarget::Dictation
         } else if self.worker_sheet.is_some() {
             EscapeTarget::WorkerSheet
-        } else if self.browser_ui.open {
+        } else if self.browser_has_focus() {
             EscapeTarget::Browser
         } else if self.has_chat_selection() {
             EscapeTarget::ChatSelection
@@ -245,9 +245,9 @@ impl State {
             EscapeTarget::Settings
         } else if matches!(self.center_tab(), CenterTab::Inbox | CenterTab::Tasks) {
             EscapeTarget::Page
-        } else if self.center_tab() == CenterTab::Terminal {
+        } else if self.center_tab() == CenterTab::Terminal && !self.viewer_pane_focused() {
             EscapeTarget::TerminalTab
-        } else if self.focus() == FocusArea::Terminal {
+        } else if self.focus() == FocusArea::Terminal || self.viewer_pane_focused() {
             EscapeTarget::TerminalFocus
         } else if self.searching {
             EscapeTarget::Search
@@ -290,7 +290,18 @@ impl State {
             self.close_floating_terminal();
             return;
         }
-        match self.escape_target() {
+        let target = self.escape_target();
+        // The narrow-window drawer covers the chat, so it closes before Escape stops a run.
+        if self.layout_widths().inspector_overlay
+            && matches!(
+                target,
+                EscapeTarget::StopRun | EscapeTarget::ClearFilter | EscapeTarget::Nothing
+            )
+        {
+            self.toggle_inspector();
+            return;
+        }
+        match target {
             EscapeTarget::Dictation => self.cancel_dictation(),
             EscapeTarget::WorkerSheet => self.close_worker_sheet(),
             EscapeTarget::Browser => self.browser_escape(),
@@ -328,7 +339,9 @@ impl State {
     }
 
     fn copy_key(&mut self) {
-        if self.focus() == FocusArea::Viewer && self.viewer.is_some() {
+        if self.preview_selection_path().is_some() {
+            self.copy_chat_selection();
+        } else if self.focus() == FocusArea::Viewer && self.viewer.is_some() {
             let content = self.viewer_content();
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
                 crate::i18n::tr("state.msg.copied_file")

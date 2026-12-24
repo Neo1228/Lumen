@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | macOS (aarch64, universal build) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified; the release workflow merges arm64 and x86_64 into one binary |
 | Linux (x86_64, aarch64) | CI lint/test + launch verified | PR CI runs `scripts/check_docs.sh`, workspace clippy, `cargo machete`/`cargo deny`, workspace nextest and doctests, then `lumen --version`/`--help`; the release workflow builds tar.gz, desktop entry, `.deb` and AppImage. Interactive window, input, GPU, and live desktop session are unverified |
-| Windows (x86_64) | CI lint/test + launch verified | PR CI runs workspace clippy, workspace nextest in two slices and `lumen --version`/`--help`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
+| Windows (x86_64) | CI lint/test + launch verified | PR CI runs workspace clippy, workspace nextest in ten slices and `lumen --version`/`--help`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
 
 Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix)]`. Test modules use separate `#[cfg(unix)]` and `#[cfg(test)]` attributes because clippy's test exception does not recognize `cfg(all(test, unix))`.
 
@@ -67,7 +67,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 
 ### URL scheme and file open
 
-`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
+`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as Apple events, which the framework receives through `fmv-macos-events` (see the packaging guide); winit 0.30 exposes no open-URL event. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
 
 ### Shell and PTY
 

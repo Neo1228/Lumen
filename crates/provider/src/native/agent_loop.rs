@@ -232,6 +232,10 @@ fn run_task(
     let mut sub = ctx.request.clone();
     sub.mode = mode;
     sub.mcp_servers = Vec::new();
+    sub.budget = crate::TokenBudget {
+        own: ctx.request.budget.subagent,
+        subagent: 0,
+    };
     sub.system = if ctx.request.system.trim().is_empty() {
         format!("{role_prompt} Working directory: {}", ctx.root.display())
     } else {
@@ -245,6 +249,7 @@ fn run_task(
     let mut sub_text = String::new();
     let mut sub_error: Option<String> = None;
     let mut usages: Vec<(u64, u64, u64, f64)> = Vec::new();
+    let mut capped: Option<ToolActivity> = None;
     let result = {
         let mut forwarded = Vec::new();
         let mut collect = |event: ChatEvent| match event {
@@ -261,6 +266,9 @@ fn run_task(
                 cost_usd,
             } => usages.push((input_tokens, output_tokens, cached_input_tokens, cost_usd)),
             ChatEvent::FileChange(change) => forwarded.push(change),
+            ChatEvent::Tool(row) if row.name == crate::SUBAGENT_BUDGET => {
+                capped = Some(row);
+            }
             _ => {}
         };
         let result = send_native_depth(
@@ -284,6 +292,10 @@ fn run_task(
             cost_usd,
         });
     }
+    let stopped = capped.is_some();
+    if let Some(row) = capped {
+        emit(ChatEvent::Tool(row));
+    }
     if let Err(err) = result {
         return Err(format!("subagent failed: {err}"));
     }
@@ -291,9 +303,18 @@ fn run_task(
         return Err(format!("subagent failed: {error}"));
     }
     if sub_text.trim().is_empty() {
-        return Err("subagent returned an empty report".to_string());
+        return Err(if stopped {
+            "subagent reached its token budget before it wrote a report".to_string()
+        } else {
+            "subagent returned an empty report".to_string()
+        });
     }
-    Ok(truncate_chars(&sub_text, TASK_RESULT_CHARS))
+    let report = truncate_chars(&sub_text, TASK_RESULT_CHARS);
+    Ok(if stopped {
+        format!("{report}\n[stopped at the token budget; the work may be unfinished]")
+    } else {
+        report
+    })
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
@@ -327,6 +348,8 @@ fn run_reads_together(
     let parsed: Vec<Option<Value>> = pending.iter().map(|call| parse_args(call).ok()).collect();
     if let (Some(first), Some(Some(args))) = (pending.first(), parsed.first()) {
         emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: first.name.clone(),
             detail: tool_summary(&first.name, args),
             status: ToolStatus::Running,
@@ -383,6 +406,8 @@ fn run_call(
         Err(detail) => {
             let detail = detail.to_string();
             emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
                 name: name.clone(),
                 detail: truncate_chars(&call.args_string, 160),
                 status: ToolStatus::Error,
@@ -396,6 +421,8 @@ fn run_call(
     if plan_denied(request.mode, name) {
         let detail = plan_denial_detail(name);
         emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: name.clone(),
             detail: summary,
             status: ToolStatus::Denied,
@@ -412,6 +439,8 @@ fn run_call(
             Ok(preview) => preview,
             Err(message) => {
                 emit(ChatEvent::Tool(ToolActivity {
+                    id: String::new(),
+                    parent: String::new(),
                     name: name.clone(),
                     detail: summary,
                     status: ToolStatus::Error,
@@ -435,6 +464,8 @@ fn run_call(
         Err(detail) => {
             let detail = detail.to_string();
             emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
                 name: name.clone(),
                 detail: summary,
                 status: ToolStatus::Denied,
@@ -446,6 +477,8 @@ fn run_call(
     };
     if !announced {
         emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: name.clone(),
             detail: summary.clone(),
             status: ToolStatus::Running,
@@ -479,6 +512,8 @@ fn run_call(
     };
     let (shown_result, image) = super::agent_tools::split_image_result(&result);
     emit(ChatEvent::Tool(ToolActivity {
+        id: String::new(),
+        parent: String::new(),
         name: name.clone(),
         detail: summary,
         status,
@@ -612,16 +647,32 @@ fn send_native_depth(
         if is_cancelled(request) {
             return cancelled(emit);
         }
+        let cap = request.budget.own;
+        if cap > 0 && totals.input.saturating_add(totals.output) >= cap {
+            totals.emit(emit);
+            emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
+                name: crate::SUBAGENT_BUDGET.to_string(),
+                detail: cap.to_string(),
+                status: ToolStatus::Done,
+                result: String::new(),
+            }));
+            emit(ChatEvent::Done { text: last_content });
+            return Ok(());
+        }
         let mcp_tools = mcp.tool_definitions();
-        let body = json!({
+        let mut body = json!({
             "model": request.model,
             "messages": messages,
             "tools": tool_definitions_for(&mcp_tools, depth == 0),
             "tool_choice": "auto",
             "stream": true,
             "stream_options": {"include_usage": true},
-            "reasoning_effort": request.effort.as_str(),
         });
+        if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
+            body["reasoning_effort"] = json!(effort);
+        }
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
         let mut first_piece = true;

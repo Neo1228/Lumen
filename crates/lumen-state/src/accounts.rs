@@ -27,6 +27,30 @@ const MAX_BYTES: u64 = 1024 * 1024;
 /// Most profiles kept.
 pub(crate) const MAX_PROFILES: usize = 24;
 
+/// The providers a profile can configure, with the name shown for each.
+pub const PROFILE_PROVIDERS: [(&str, &str); 5] = [
+    ("opengateway", "OpenGateway"),
+    ("openai", "OpenAI-compatible"),
+    ("anthropic", "Anthropic"),
+    ("gemini", "Gemini"),
+    ("ollama", "Ollama"),
+];
+
+/// The profile provider that configures model provider `id` (the native agent uses the
+/// gateway's key); `None` for agents that sign in by themselves.
+#[must_use]
+pub fn profile_provider_for(id: &str) -> Option<&'static str> {
+    let id = if id == "lumen-native" || id == "opengateway-agent" {
+        "opengateway"
+    } else {
+        id
+    };
+    PROFILE_PROVIDERS
+        .iter()
+        .map(|(provider, _)| *provider)
+        .find(|provider| *provider == id)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountModel {
     #[serde(default)]
@@ -118,6 +142,8 @@ pub(crate) struct AccountsState {
     pub(crate) profiles: Vec<AccountProfile>,
     pub(crate) editing: Option<String>,
     pub(crate) last_note: String,
+    /// Which provider the form configures (`""` = OpenGateway).
+    form_provider: String,
 }
 
 fn provider_config_path(data_dir: &Path) -> PathBuf {
@@ -219,11 +245,11 @@ fn load_file(path: &Path) -> (Vec<AccountProfile>, String, Map<String, Value>) {
 
 /// Mirror the active profile into the file's `opengateway` block so the provider reads it.
 fn apply_mirror(root: &mut Map<String, Value>, profile: &AccountProfile) {
-    if profile.provider_id() != "opengateway" {
+    let Some(provider) = profile_provider_for(profile.provider_id()) else {
         return;
-    }
+    };
     let mut gateway = root
-        .get("opengateway")
+        .get(provider)
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
@@ -251,7 +277,7 @@ fn apply_mirror(root: &mut Map<String, Value>, profile: &AccountProfile) {
             .collect();
         gateway.insert("models".to_owned(), Value::Array(models));
     }
-    root.insert("opengateway".to_owned(), Value::Object(gateway));
+    root.insert(provider.to_owned(), Value::Object(gateway));
 }
 
 fn profile_id_from(name: &str, taken: &[AccountProfile]) -> String {
@@ -343,6 +369,12 @@ impl State {
     }
 
     fn accounts_persist(&mut self) -> bool {
+        self.accounts_persist_with(None, None)
+    }
+
+    /// Persist, also mirroring `saved` (a profile of another provider than the active one) and
+    /// dropping the block of a provider whose last profile was removed.
+    fn accounts_persist_with(&mut self, saved: Option<&str>, dropped: Option<&str>) -> bool {
         let path = self.accounts_path();
         let (_, _, mut root) = load_file(&path);
         if let Some(profile) = self
@@ -354,6 +386,18 @@ impl State {
             .cloned()
         {
             apply_mirror(&mut root, &profile);
+        }
+        if let Some(profile) = saved.and_then(|id| {
+            self.pages
+                .accounts
+                .profiles
+                .iter()
+                .find(|profile| profile.id == id)
+        }) {
+            apply_mirror(&mut root, profile);
+        }
+        if let Some(provider) = dropped {
+            root.remove(provider);
         }
         let mut map = Map::new();
         for profile in &self.pages.accounts.profiles {
@@ -488,7 +532,7 @@ impl State {
         if !self.accounts_persist() {
             return;
         }
-        self.providers = Arc::new(ProviderRegistry::discover());
+        self.accounts_rediscover();
         let mut applied = String::new();
         if !profile.default_model.trim().is_empty() {
             let wanted = profile.default_model.trim();
@@ -590,6 +634,8 @@ impl State {
                 profile_id_from(name, &self.pages.accounts.profiles)
             }
         };
+        let provider =
+            profile_provider_for(&self.pages.accounts.form_provider).unwrap_or("opengateway");
         let keys = parse_keys(keys_raw);
         let mut models = parse_models(models_raw);
         if models.is_empty()
@@ -613,7 +659,7 @@ impl State {
         let profile = AccountProfile {
             id: id.clone(),
             name: name.to_owned(),
-            provider: "opengateway".to_owned(),
+            provider: provider.to_owned(),
             base_url: base_url.trim().trim_end_matches('/').to_owned(),
             api_keys: if keys.is_empty() { existing_keys } else { keys },
             default_model: default_model.trim().to_owned(),
@@ -639,7 +685,7 @@ impl State {
         {
             self.pages.accounts.active = id.clone();
         }
-        if !self.accounts_persist() {
+        if !self.accounts_persist_with(Some(&id), None) {
             return None;
         }
         self.pages.accounts.last_note = format!("Saved profile: {name}");
@@ -674,6 +720,9 @@ impl State {
             .collect::<Vec<_>>()
             .join("\n");
         self.pages.accounts.editing = Some(id.to_owned());
+        profile
+            .provider_id()
+            .clone_into(&mut self.pages.accounts.form_provider);
         self.settings_set_text(SettingsField::AccountName, &profile.name);
         self.settings_set_text(SettingsField::AccountBaseUrl, &profile.base_url);
         self.settings_set_text(SettingsField::AccountKeys, &keys);
@@ -716,8 +765,7 @@ impl State {
             .is_some()
         {
             // A saved key has to reach the model list without a second click.
-            self.providers = Arc::new(ProviderRegistry::discover());
-            self.ensure_valid_model();
+            self.accounts_rediscover();
             self.pages.accounts.editing = None;
             self.settings_blur();
         }
@@ -731,6 +779,7 @@ impl State {
 
     pub fn accounts_form_clear(&mut self) {
         self.pages.accounts.editing = None;
+        self.pages.accounts.form_provider.clear();
         for field in SettingsField::ACCOUNT_FORM {
             self.settings_set_text(field, "");
         }
@@ -749,10 +798,26 @@ impl State {
         {
             return;
         }
+        let provider = self
+            .pages
+            .accounts
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .and_then(|profile| profile_provider_for(profile.provider_id()));
         self.pages
             .accounts
             .profiles
             .retain(|profile| profile.id != id);
+        // The removed profile's keys must not stay in the file.
+        let dropped = provider.filter(|provider| {
+            !self
+                .pages
+                .accounts
+                .profiles
+                .iter()
+                .any(|profile| profile.provider_id() == *provider)
+        });
         if self.pages.accounts.active == id {
             let next = self
                 .pages
@@ -766,11 +831,61 @@ impl State {
         if self.pages.accounts.editing.as_deref() == Some(id) {
             self.pages.accounts.editing = None;
         }
-        if self.accounts_persist() {
-            self.providers = Arc::new(ProviderRegistry::discover());
+        if self.accounts_persist_with(None, dropped) {
+            self.accounts_rediscover();
             self.pages.accounts.last_note = crate::i18n::tr("state.msg.profile_removed");
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.profile_removed"));
         }
+    }
+
+    fn accounts_rediscover(&mut self) {
+        self.providers = Arc::new(ProviderRegistry::discover_in(&self.data_dir));
+        self.ensure_valid_model();
+        self.refresh_model_catalog();
+    }
+
+    /// The provider the Accounts form configures.
+    #[must_use]
+    pub fn accounts_form_provider(&self) -> &'static str {
+        profile_provider_for(&self.pages.accounts.form_provider).unwrap_or("opengateway")
+    }
+
+    pub fn accounts_set_form_provider(&mut self, provider: &str) {
+        if let Some(provider) = profile_provider_for(provider) {
+            provider.clone_into(&mut self.pages.accounts.form_provider);
+        }
+    }
+
+    /// Open Settings > AI Accounts with the form set up to add a key (or, for Ollama, a server
+    /// address) for model provider `provider_id`.
+    pub fn accounts_open_key_form(&mut self, provider_id: &str) {
+        let Some(provider) = profile_provider_for(provider_id) else {
+            self.show_settings_pane(crate::SettingsPane::Accounts);
+            return;
+        };
+        self.accounts_ensure_loaded();
+        self.show_settings_pane(crate::SettingsPane::Accounts);
+        let existing = self
+            .pages
+            .accounts
+            .profiles
+            .iter()
+            .find(|profile| profile.provider_id() == provider)
+            .map(|profile| profile.id.clone());
+        match existing {
+            Some(id) => self.accounts_edit_profile(&id),
+            None => {
+                self.accounts_form_clear();
+                self.accounts_set_form_provider(provider);
+                let label = crate::i18n::tr(&format!("chat_agents.provider.{provider}"));
+                self.settings_set_text(SettingsField::AccountName, &label);
+            }
+        }
+        self.settings_focus_field(if provider == "ollama" {
+            SettingsField::AccountBaseUrl
+        } else {
+            SettingsField::AccountKeys
+        });
     }
 
     /// Whether the Accounts form is editing an existing profile.

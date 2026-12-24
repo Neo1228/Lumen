@@ -16,7 +16,6 @@ pub(in crate::view) mod lift {
     pub(in crate::view) const DIALOG: u8 = 50;
     pub(in crate::view) const ONBOARDING: u8 = 60;
     pub(in crate::view) const CRASH: u8 = 70;
-    pub(in crate::view) const TOUR: u8 = 80;
     pub(in crate::view) const ABOUT: u8 = 90;
     pub(in crate::view) const PRODUCT_DIALOG: u8 = 100;
     pub(in crate::view) const LIGHTBOX: u8 = 110;

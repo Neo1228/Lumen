@@ -243,6 +243,8 @@ pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
 
 /// Narrowest model name the pill keeps room for: enough to tell models apart.
 const MODEL_MIN_PX: f32 = 56.0;
+/// Narrowest the model part of the pill may be pressed (WCAG 2.2 target size).
+const MODEL_MIN_TARGET_PX: f32 = 24.0;
 
 /// `NativeChatSessionOptionPickerTrigger`: `[model] [effort] v` in one `h-6` pill. The model
 /// and the effort part both open the one combined popover (models, search, effort slider).
@@ -275,7 +277,10 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
     };
     let room = (max_w - fixed - effort_w).max(24.0);
     let model = fit_text(model_raw, FS_SMALL, room, true);
-    let width = model_pill_width(&model, &effort_shown).min(max_w.max(40.0));
+    // A name cut to an initial still gets a 24px target.
+    let text_w = text_width_px(&model, FS_SMALL, true).ceil() + 1.0;
+    let model_w = text_w.max(MODEL_MIN_TARGET_PX);
+    let width = model_pill_width(&model, &effort_shown).min(max_w.max(40.0)) + model_w - text_w;
     let mut pill = row()
         .size(Size::Fixed(width), Size::Fixed(PILL_H_PX))
         .fill(if hovered {
@@ -289,7 +294,14 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
         .gap(PILL_GAP_PX)
         .align(Align::Center)
         .child({
-            let (glyph, tint) = crate::view::pickers::provider_glyph(state.settings().provider);
+            let provider = match state.active_remote_chat() {
+                Some(chat) => chat
+                    .model
+                    .as_ref()
+                    .map_or("", |model| model.provider.as_str()),
+                None => state.settings().provider,
+            };
+            let (glyph, tint) = crate::view::pickers::provider_glyph(provider);
             El::icon(glyph, PILL_GLYPH_PX, tint)
         })
         .child(
@@ -301,10 +313,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                     &[("model", Arg::Str(model_raw))],
                 ))
                 .focusable(true)
-                .size(
-                    Size::Fixed(text_width_px(&model, FS_SMALL, true).ceil() + 1.0),
-                    Size::Fixed(PILL_H_PX),
-                )
+                .size(Size::Fixed(model_w), Size::Fixed(PILL_H_PX))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
                 .child(fixed_label_medium(&model, FS_SMALL, fg_body(), 16.0)),
@@ -369,12 +378,9 @@ pub(super) fn connect_pill(state: &State, max_w: f32) -> El {
         .child(fixed_label_medium(&label, FS_SMALL, fg_body(), 16.0))
 }
 
-/// `NativeChatContextUsageRing`: a 28 px button holding a 16 px progress ring of the context
-/// window; critical (90 % and up) turns destructive. Opens the Context panel.
-pub(super) fn context_ring(state: &State) -> El {
+fn context_label(state: &State) -> String {
     let usage = state.context_usage();
-    let critical = usage.over_budget || usage.percent >= CRITICAL_PERCENT;
-    let label = tr_args(
+    tr_args(
         "chat.composer.context_usage",
         &[
             ("used", Arg::Usize(usage.used_tokens)),
@@ -382,7 +388,15 @@ pub(super) fn context_ring(state: &State) -> El {
             ("percent", Arg::Usize(usize::from(usage.percent))),
             ("kind", Arg::Str(&usage.quality())),
         ],
-    );
+    )
+}
+
+/// `NativeChatContextUsageRing`: a 28 px button holding a 16 px progress ring of the context
+/// window; critical (90 % and up) turns destructive. Opens the Context panel.
+pub(super) fn context_ring(state: &State) -> El {
+    let usage = state.context_usage();
+    let critical = usage.over_budget || usage.percent >= CRITICAL_PERCENT;
+    let label = context_label(state);
     let hovered = is_hovered(state, "composer.context");
     let color = if critical {
         red()
@@ -642,6 +656,13 @@ fn popover_panel(panel_h: f32) -> El {
 pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
     match key {
         "ctrl.attach" => Some(tr("chat.composer.attach")),
+        "composer.context" => Some(context_label(state)),
+        "ctrl.mic" => Some(match state.dictation_phase() {
+            crate::state::DictationPhase::Idle => tr("chat.composer.dictate"),
+            crate::state::DictationPhase::Recording => tr("chat.composer.dictation_stop"),
+            crate::state::DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
+        }),
+        "ctrl.dictation.cancel" => Some(tr("chat.composer.dictation_cancel")),
         "ctrl.plan" => Some(tr("chat.composer.exit_plan")),
         "ctrl.goal" => state
             .goal()

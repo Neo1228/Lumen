@@ -10,7 +10,6 @@ use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
 use crate::wire::{extract_api_error, messages_json};
 
 pub(crate) const PROVIDER_ID: &str = "ollama";
-const BASE_URL: &str = "http://127.0.0.1:11434";
 const DISCOVER_TIMEOUT: Duration = Duration::from_millis(600);
 /// Upper bound for a `/api/tags` response.
 const MAX_MODEL_LIST_BYTES: u64 = 1024 * 1024;
@@ -56,22 +55,29 @@ impl<T: Clone> TtlCache<T> {
     }
 }
 
-pub(crate) fn models() -> Vec<ModelSpec> {
-    static CACHE: TtlCache<Vec<ModelSpec>> = TtlCache::new();
-    CACHE.get_or_fetch(std::time::Instant::now(), || {
-        let found = fetch_models();
+pub(crate) fn models(base: &str) -> Vec<ModelSpec> {
+    // Keyed by server, so a changed address is asked at once.
+    static CACHE: TtlCache<(String, Vec<ModelSpec>)> = TtlCache::new();
+    let now = std::time::Instant::now();
+    let fetch = || {
+        let found = fetch_models(base);
         let ttl = if found.is_empty() { DOWN_TTL } else { LIST_TTL };
-        (found, ttl)
-    })
+        ((base.to_string(), found), ttl)
+    };
+    let (asked, found) = CACHE.get_or_fetch(now, fetch);
+    if asked == base {
+        return found;
+    }
+    fetch_models(base)
 }
 
-fn fetch_models() -> Vec<ModelSpec> {
+fn fetch_models(base: &str) -> Vec<ModelSpec> {
     let agent = new_agent(|config| {
         config
             .timeout_global(Some(DISCOVER_TIMEOUT))
             .timeout_connect(Some(DISCOVER_TIMEOUT))
     });
-    let url = format!("{BASE_URL}/api/tags");
+    let url = format!("{base}/api/tags");
     let mut resp = match agent.get(&url).call() {
         Ok(r) => r,
         Err(_) => return Vec::new(),
@@ -118,11 +124,12 @@ fn fetch_models() -> Vec<ModelSpec> {
 
 pub(crate) fn send_ollama(
     agent: &ureq::Agent,
+    base: &str,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     check_cancel(request, emit)?;
-    let url = format!("{BASE_URL}/api/chat");
+    let url = format!("{base}/api/chat");
     let body = json!({
         "model": request.model,
         "messages": messages_json(&request.system, &request.messages),
@@ -226,7 +233,7 @@ mod cache_tests {
     fn repeated_discovery_does_not_hit_a_missing_server_every_time() {
         let started = Instant::now();
         for _ in 0..20 {
-            let _ = models();
+            let _ = models("http://127.0.0.1:11434");
         }
         // 20 uncached connects to a closed port would each cost up to the connect timeout.
         assert!(

@@ -1,0 +1,51 @@
+---
+// A screenshot taken straight from ../docs/screenshots, resized at build time.
+import { Image } from 'astro:assets';
+
+interface Props {
+	name: string;
+	alt: string;
+	eager?: boolean;
+}
+
+const { name, alt, eager = false } = Astro.props;
+const shots = import.meta.glob<{ default: ImageMetadata }>('../../../docs/screenshots/*.png', {
+	eager: true,
+});
+const shot = shots[`../../../docs/screenshots/${name}.png`]?.default;
+if (!shot) throw new Error(`no screenshot docs/screenshots/${name}.png`);
+---
+
+<a class="shot not-content" href={shot.src}>
+	<Image
+		src={shot}
+		alt={alt}
+		widths={[640, 960, 1568, 2352]}
+		sizes="(max-width: 40rem) 172vw, (max-width: 72rem) 100vw, 68rem"
+		quality={90}
+		loading={eager ? 'eager' : 'lazy'}
+	/>
+</a>
+
+<style>
+	.shot {
+		display: block;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.75rem;
+		overflow: hidden;
+		box-shadow: var(--sl-shadow-md);
+	}
+	.shot :global(img) {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	/* Phones show the centre pane of the window; a tap opens the whole picture. */
+	@media (max-width: 40rem) {
+		.shot :global(img) {
+			width: 172%;
+			max-width: none;
+			margin-left: -36%;
+		}
+	}
+</style>

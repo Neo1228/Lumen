@@ -150,7 +150,8 @@ pub fn model_info(provider: &str, id: &str) -> ModelInfo {
     };
     ModelInfo {
         family,
-        context_window,
+        // What the agent itself says beats the table's guess.
+        context_window: crate::discovery::reported_window(provider, id).unwrap_or(context_window),
         pricing,
     }
 }

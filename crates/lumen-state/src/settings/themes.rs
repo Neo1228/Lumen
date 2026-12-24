@@ -326,14 +326,52 @@ impl State {
             .map(|loaded| &loaded.theme)
     }
 
+    /// The theme one appearance uses: its slot, or the single theme chosen elsewhere
+    /// (command palette, import) while neither slot has been set.
+    fn effective_theme_slot(&self, dark: bool) -> String {
+        let pane = self.pane_prefs();
+        let slots_custom =
+            pane.theme_light_slot != "built-in" || pane.theme_dark_slot != "built-in";
+        if slots_custom {
+            return if dark {
+                pane.theme_dark_slot.clone()
+            } else {
+                pane.theme_light_slot.clone()
+            };
+        }
+        let id = &self.settings_ui.prefs.theme_id;
+        let matches = self
+            .settings_ui
+            .themes
+            .loaded
+            .iter()
+            .any(|loaded| loaded.id == *id && loaded.theme.dark == dark);
+        if matches {
+            id.clone()
+        } else {
+            "built-in".to_owned()
+        }
+    }
+
+    /// Move a single chosen theme into its appearance slot before a slot changes, so picking
+    /// one slot does not drop what the other appearance showed.
+    pub(crate) fn adopt_theme_slots(&mut self) {
+        if self.settings_ui.prefs.theme_id.is_empty() {
+            return;
+        }
+        let light = self.effective_theme_slot(false);
+        let dark = self.effective_theme_slot(true);
+        self.settings_ui.prefs.theme_id.clear();
+        self.save_prefs();
+        self.edit_pane_prefs(|p| {
+            p.theme_light_slot = light;
+            p.theme_dark_slot = dark;
+        });
+    }
+
     /// Options for one appearance slot: Built-in followed by matching custom themes.
     pub fn theme_slot_choices(&self, dark: bool) -> Vec<(String, bool)> {
-        let pane = self.pane_prefs();
-        let current = if dark {
-            &pane.theme_dark_slot
-        } else {
-            &pane.theme_light_slot
-        };
+        let current = &self.effective_theme_slot(dark);
         let mut out = vec![(
             crate::i18n::tr("settings_a.appearance.builtin").to_owned(),
             current == "built-in",

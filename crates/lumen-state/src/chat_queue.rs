@@ -78,6 +78,9 @@ impl State {
             return false;
         };
         self.turn.queue.push_front(pending);
+        // "Send now" is the person's answer to the spending pause.
+        let index = self.active_index();
+        self.spend_confirm(index);
         if self.busy() {
             self.stop();
         } else {

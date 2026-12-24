@@ -138,6 +138,11 @@ pub(crate) const PAIR: Asset = Asset {
     body: include_bytes!("../../assets/pair.html"),
 };
 
+/// The phone pages' texts in every supported language.
+pub(crate) const STRINGS: Asset = Asset {
+    content_type: "text/javascript; charset=utf-8",
+    body: include_bytes!("../../assets/strings.js"),
+};
 pub(crate) const MANIFEST: Asset = Asset {
     content_type: "application/manifest+json",
     body: include_bytes!("../../assets/manifest.webmanifest"),
@@ -168,8 +173,9 @@ mod tests {
     use super::*;
 
     /// Every asset together with its file name under `assets/`.
-    pub(crate) fn all() -> [(&'static str, &'static Asset); 7] {
+    pub(crate) fn all() -> [(&'static str, &'static Asset); 8] {
         [
+            ("strings.js", &STRINGS),
             ("index.html", &APP),
             ("pair.html", &PAIR),
             ("manifest.webmanifest", &MANIFEST),
@@ -182,6 +188,79 @@ mod tests {
 
     fn text(asset: &Asset) -> Result<&str, String> {
         std::str::from_utf8(asset.body).map_err(|err| err.to_string())
+    }
+
+    /// The `key: text` tables of `strings.js`, by language.
+    fn tables() -> Result<serde_json::Map<String, serde_json::Value>, String> {
+        let source = text(&STRINGS)?;
+        let start = source.find('{').ok_or("no table")?;
+        let end = source.rfind("};").ok_or("no end")?;
+        serde_json::from_str(&source[start..=end]).map_err(|err| err.to_string())
+    }
+
+    /// Every `{name}` placeholder of `text`, sorted.
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut found: Vec<&str> = text
+            .split('{')
+            .skip(1)
+            .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    #[test]
+    fn every_phone_text_exists_in_all_eleven_languages() -> Result<(), String> {
+        let tables = tables()?;
+        let mut languages: Vec<&str> = tables.keys().map(String::as_str).collect();
+        languages.sort_unstable();
+        assert_eq!(
+            languages,
+            [
+                "de", "en", "es", "fr", "ja", "ko", "pt", "ru", "tr", "zh", "zh-Hant"
+            ]
+        );
+        let english = tables["en"].as_object().ok_or("en table")?;
+        for (language, table) in &tables {
+            let table = table.as_object().ok_or("table")?;
+            assert_eq!(table.len(), english.len(), "{language}");
+            for (key, source) in english {
+                let source = source.as_str().ok_or("english text")?;
+                let translated = table
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| format!("{language}: {key} missing"))?;
+                assert!(!translated.trim().is_empty(), "{language}: {key} empty");
+                assert_eq!(
+                    placeholders(translated),
+                    placeholders(source),
+                    "{language}: {key}"
+                );
+            }
+        }
+        // Every key the pages ask for exists.
+        for page in [text(&APP)?, text(&PAIR)?] {
+            for (marker, close) in [
+                ("data-i18n=\"", '"'),
+                ("data-i18n-placeholder=\"", '"'),
+                ("data-i18n-label=\"", '"'),
+                ("_t('", '\''),
+            ] {
+                for rest in page.split(marker).skip(1) {
+                    let key = rest.split(close).next().unwrap_or_default();
+                    // `_t('status.' + value)` composes the key at run time.
+                    if key.ends_with(['.', '_']) {
+                        assert!(
+                            english.keys().any(|known| known.starts_with(key)),
+                            "no key starts with {key}"
+                        );
+                    } else {
+                        assert!(english.contains_key(key), "missing text {key}");
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]

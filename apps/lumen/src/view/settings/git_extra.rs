@@ -383,6 +383,20 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 State::settings_set_pr_open_after_create,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "git-pr-archive-merged",
+            settings_switch_row(
+                state,
+                cols,
+                "review_loop.settings.archive_merged",
+                "review_loop.settings.archive_merged_detail",
+                prefs.archive_merged_workspaces,
+                &format!("{kp}settings.git.archive_merged"),
+                State::settings_set_archive_merged_workspaces,
+            ),
+        ),
         settings_group_marker_desc("Commit message", "How commit messages are written."),
         anchored(
             state,

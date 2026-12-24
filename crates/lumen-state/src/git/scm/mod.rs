@@ -25,6 +25,7 @@ mod graph;
 mod input;
 pub(crate) mod ops;
 mod poll;
+mod presence;
 pub(crate) mod read;
 mod scene;
 mod scope;
@@ -55,6 +56,8 @@ pub const SECTION_H: f32 = 40.0;
 pub enum InspectorTab {
     #[default]
     Files,
+    /// Past agent CLI sessions of this workspace.
+    Agents,
     SourceControl,
     Search,
     Notes,
@@ -67,6 +70,7 @@ impl InspectorTab {
     pub fn key(self) -> &'static str {
         match self {
             Self::Files => "files",
+            Self::Agents => "agents",
             Self::SourceControl => "source-control",
             Self::Search => "search",
             Self::Notes => "notes",
@@ -78,6 +82,7 @@ impl InspectorTab {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "files" => Some(Self::Files),
+            "agents" => Some(Self::Agents),
             "source-control" => Some(Self::SourceControl),
             "search" => Some(Self::Search),
             "notes" => Some(Self::Notes),
@@ -338,6 +343,7 @@ pub(crate) struct AiCommitPending {
 /// Everything the Source Control panel and the diff viewer keep.
 pub struct ScmState {
     pub(crate) tab: InspectorTab,
+    probe: presence::RepoProbe,
     pub(crate) load: ScmLoad,
     pub(crate) snapshot: Option<ScmSnapshot>,
     pub(crate) compare: Option<BranchCompare>,
@@ -472,6 +478,7 @@ impl Default for ScmState {
     fn default() -> Self {
         Self {
             tab: InspectorTab::Files,
+            probe: presence::RepoProbe::default(),
             load: ScmLoad::Idle,
             snapshot: None,
             compare: None,
@@ -559,9 +566,14 @@ impl State {
         &self.scm.depth
     }
 
-    /// The tab of the right inspector that is showing.
+    /// The tab of the right inspector that is showing. Source Control has no tab outside a
+    /// repository: the files show there, and the chosen tab returns with a repository.
     pub fn inspector_tab(&self) -> InspectorTab {
-        self.scm.tab
+        if self.scm.tab == InspectorTab::SourceControl && !self.workspace_has_repo() {
+            InspectorTab::Files
+        } else {
+            self.scm.tab
+        }
     }
 
     /// The workspace's repository as last read.
@@ -571,22 +583,30 @@ impl State {
 
     /// Show a tab of the right inspector (opening it when it is closed).
     pub fn set_inspector_tab(&mut self, tab: InspectorTab) {
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.scm.menu = None;
         self.scm.confirm = None;
+        // The checks panel covers the tabs' bodies; choosing a tab leaves it.
+        self.close_forge_checks();
+        if tab == InspectorTab::Agents {
+            self.refresh_agent_sessions();
+        }
         if self.scm.tab != tab {
             self.scm.tab = tab;
             self.scm.scroll = 0.0;
         }
         if tab == InspectorTab::SourceControl {
             self.scm_refresh();
+            if !self.workspace_has_repo() {
+                self.status = crate::status::StatusMessage::info(crate::i18n::tr("scm.not_repo"));
+            }
         }
         self.save();
     }
 
     /// Cmd+Shift+G: show Source Control, or go back to the files when it already shows.
     pub fn toggle_source_control(&mut self) {
-        let open = self.inspector_open && self.scm.tab == InspectorTab::SourceControl;
+        let open = self.inspector_shown() && self.inspector_tab() == InspectorTab::SourceControl;
         if open {
             self.set_inspector_tab(InspectorTab::Files);
         } else {
@@ -775,16 +795,9 @@ impl State {
 
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn scm_wheel(&mut self, delta: f32) -> bool {
-        if self.centre_diff_visible() {
-            if let Some(diff) = self.scm.diff.as_mut() {
-                diff.scroll_by(-delta);
-                return true;
-            }
-            if let Some(conflict) = self.scm.conflict.as_mut() {
-                conflict.scroll_by(-delta);
-                return true;
-            }
-            return false;
+        // With the panes split, the diff pane takes its own wheel (`diff_pane_wheel`).
+        if self.centre_diff_visible() && !self.dock().is_split() {
+            return self.diff_pane_wheel(delta);
         }
         if !self.panel_has_inspector_focus() || self.viewer.is_some() {
             return false;
@@ -805,7 +818,7 @@ impl State {
 
     /// The Source Control tab is the one the inspector shows.
     pub(crate) fn panel_has_inspector_focus(&self) -> bool {
-        self.inspector_open && self.scm.tab == InspectorTab::SourceControl
+        self.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
     }
 
     pub fn scm_toggle_section(&mut self, area: ScmArea) {

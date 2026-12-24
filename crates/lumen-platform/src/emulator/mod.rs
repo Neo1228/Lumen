@@ -35,5 +35,5 @@ pub use model::{
     PermissionOp, Session,
 };
 pub use runner::{RunOutput, Runner, SystemRunner};
-pub use service::{Emulators, Target};
+pub use service::{Emulators, Live, Target};
 pub use settings::{EmulatorSettings, OpeningMode, SETTINGS_FILE};

@@ -51,6 +51,10 @@ fn any_tab(rng: &mut Rng) -> TabKind {
         TabKind::Settings,
         TabKind::Inbox,
         TabKind::Terminal,
+        TabKind::Diff,
+        TabKind::Browser,
+        TabKind::Editor("a.rs".into()),
+        TabKind::Editor("b.rs".into()),
     ];
     rng.pick(&pool)
 }
@@ -273,4 +277,53 @@ fn restore_repairs_a_corrupted_persisted_workbench() {
         .expect("pane survives with s2");
     assert_eq!(bench.dock().group(pane).unwrap().tabs, vec![session("s2")]);
     assert_eq!(bench.area(), FocusArea::Chat, "no terminal is visible");
+}
+
+#[test]
+fn file_diff_and_browser_tabs_split_beside_a_chat_and_close_again() {
+    for viewer in [
+        TabKind::Editor("src/a.rs".into()),
+        TabKind::Diff,
+        TabKind::Browser,
+    ] {
+        let mut bench = bench_with(&["s1"]);
+        bench.show_in_primary(viewer.clone());
+        let pane = bench
+            .split(viewer.clone(), PRIMARY_GROUP, DockEdge::Right)
+            .expect("a viewer tab splits");
+        assert_eq!(bench.center(), &session("s1"), "the chat stays beside it");
+        assert_eq!(bench.group_showing(&viewer), Some(pane));
+        assert_eq!(bench.focused_group(), pane);
+
+        // The layout round-trips and restores as it was.
+        let dock: SplitDock =
+            serde_json::from_value(serde_json::to_value(bench.dock()).unwrap()).unwrap();
+        let restored = Workbench::restore(
+            bench.primary().clone(),
+            dock,
+            FocusArea::Viewer,
+            &ids(&["s1"]),
+        );
+        assert_eq!(restored.group_showing(&viewer), Some(pane));
+
+        assert!(bench.close(&viewer).removed);
+        assert!(!bench.dock().is_split(), "an emptied pane goes away");
+        assert_eq!(bench.focused_group(), PRIMARY_GROUP);
+    }
+}
+
+#[test]
+fn a_reused_preview_tab_keeps_its_split_pane() {
+    let mut bench = bench_with(&["s1"]);
+    let old = TabKind::Editor("a.rs".into());
+    let new = TabKind::Editor("b.rs".into());
+    bench.show_in_primary(old.clone());
+    let pane = bench
+        .split(old.clone(), PRIMARY_GROUP, DockEdge::Right)
+        .unwrap();
+    assert!(bench.replace(&old, new.clone()));
+    assert_eq!(bench.group_showing(&new), Some(pane));
+    assert!(!bench.contains(&old));
+    bench.open_in_group_after(pane, old.clone(), Some(&new));
+    assert_eq!(bench.group_of(&old), Some(pane));
 }

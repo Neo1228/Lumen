@@ -35,6 +35,20 @@ pub enum CliRequest {
     OpenSession {
         id: String,
     },
+    /// A prompt from a paired phone. It never moves the desktop: the turn runs in the
+    /// session's own workspace (or `workspace` for a new session) without switching to it or
+    /// selecting the session. The desktop reports the outcome under `request` in
+    /// `companion-state.json`.
+    RemotePrompt {
+        request: String,
+        text: String,
+        /// Empty starts a new session.
+        #[serde(default)]
+        session: String,
+        /// Folder for a new session; empty means the workspace the desktop has open.
+        #[serde(default)]
+        workspace: String,
+    },
     /// Stop the reply running in this session; ignored when another session owns the turn.
     StopTurn {
         session: String,

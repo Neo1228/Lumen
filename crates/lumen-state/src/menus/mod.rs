@@ -134,6 +134,8 @@ pub enum MenuAction {
     OpenWorkspace(String),
     RenameWorkspace(String),
     ToggleWorkspacePin(String),
+    /// Start or stop the worktree's run script.
+    ToggleWorkspaceRun(String),
     ToggleWorkspaceUnread(String),
     ToggleWorkspaceMute(String),
     /// Edit Details: name, notes and accent colour.
@@ -191,11 +193,14 @@ pub enum MenuAction {
     OpenAgentCatalog,
     ToggleSidebar,
     ToggleInspector,
+    /// A tab of the inspector's activity bar that did not fit in it.
+    ShowInspectorTab(crate::InspectorTab),
+    ShowInspectorChecks,
     OpenSettings,
     OpenSetupGuide,
     OpenShortcutsSheet,
     OpenHelp,
-    ShowTourAgain,
+    ShowOnboarding,
     ToggleRailTasks,
     ToggleRailAutomations,
     ToggleRailArtifacts,
@@ -207,6 +212,12 @@ pub enum MenuAction {
     ReplyToMessage(usize),
     /// Quote the selected chat text into the composer.
     QuoteChatSelection,
+    /// Quote the editor selection (or viewer line `line`) into the composer.
+    AddSelectionToChat {
+        line: Option<usize>,
+    },
+    /// Resume the agent session behind a chat in a terminal tab.
+    ContinueInTerminal(usize),
     RewindToMessage(usize),
     ForkFromMessage(usize),
     CopyTerminalOutput,
@@ -387,6 +398,8 @@ impl State {
             MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
+            MenuAction::ShowInspectorTab(tab) => self.set_inspector_tab(tab),
+            MenuAction::ShowInspectorChecks => self.show_checks_tab(),
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
             MenuAction::MoveDashboardCard { path, lane } => {
@@ -397,7 +410,7 @@ impl State {
             }
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::OpenHelp => self.show_help(),
-            MenuAction::ShowTourAgain => self.show_tour_again(),
+            MenuAction::ShowOnboarding => self.open_onboarding(),
             MenuAction::ToggleRailTasks => {
                 let next = !self.pane_prefs().show_tasks_button;
                 self.set_show_tasks_button(next);
@@ -437,6 +450,13 @@ impl State {
                     self.focus_composer();
                 }
             }
+            MenuAction::AddSelectionToChat { line } => {
+                if let (Some(line), Some(viewer)) = (line, self.viewer.as_mut()) {
+                    viewer.selected_line = Some(line);
+                }
+                self.editor_add_selection_to_chat();
+            }
+            MenuAction::ContinueInTerminal(index) => self.continue_chat_in_terminal(index),
             MenuAction::ReplyToMessage(index) => {
                 if self.reply_to_message(index) {
                     self.focus_composer();
@@ -556,6 +576,7 @@ impl State {
             MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
             MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
             MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
+            MenuAction::ToggleWorkspaceRun(path) => self.toggle_worktree_run(&path),
             MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
             MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
             MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),

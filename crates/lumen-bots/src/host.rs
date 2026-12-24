@@ -52,6 +52,8 @@ struct Run {
     cancel: Arc<AtomicBool>,
     queue: VecDeque<Inbound>,
     started: Instant,
+    /// The current message's reply is going out, so a follow-up is not waiting on anything.
+    answered: bool,
 }
 
 struct Shared {
@@ -492,10 +494,13 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
         } else {
             run.queue.push_back(inbound.clone());
             let ahead = run.queue.len();
+            let quiet = run.answered && ahead == 1;
             drop(runs);
-            Replier::new(shared, &inbound).say(&format!(
-                "Working on something else. Queued ({ahead} waiting)."
-            ));
+            if !quiet {
+                Replier::new(shared, &inbound).say(&format!(
+                    "Working on something else. Queued ({ahead} waiting)."
+                ));
+            }
         }
         return;
     }
@@ -506,6 +511,7 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
             cancel: cancel.clone(),
             queue: VecDeque::new(),
             started: Instant::now(),
+            answered: false,
         },
     );
     drop(runs);
@@ -515,7 +521,10 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
         while let Some(message) = next.take() {
             execute(&worker, &key, &cancel, &message);
             next = worker.runs.lock().ok().and_then(|mut runs| {
-                let queued = runs.get_mut(&key).and_then(|run| run.queue.pop_front());
+                let queued = runs.get_mut(&key).and_then(|run| {
+                    run.answered = false;
+                    run.queue.pop_front()
+                });
                 if queued.is_none() {
                     runs.remove(&key);
                 }
@@ -589,6 +598,12 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
     });
     match result {
         Ok(text) => {
+            // Marked before the reply goes out: the sender can answer the moment it arrives.
+            if let Ok(mut runs) = shared.runs.lock()
+                && let Some(run) = runs.get_mut(key)
+            {
+                run.answered = true;
+            }
             if streamed {
                 for block in streamer.finish() {
                     replier.say(&block);

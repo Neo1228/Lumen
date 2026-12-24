@@ -251,6 +251,27 @@ impl State {
             .any(|repo| !repo.git && repo.root == root)
     }
 
+    /// The folder the app was started in is listed as a project, so the home never asks to add
+    /// what the file tree already shows. A project removed before stays removed, and a folder
+    /// inside a repository is left to the repository's own entry.
+    pub(crate) fn adopt_launch_folder(&mut self) {
+        if self.launch_folder_name().is_none() {
+            return;
+        }
+        let folder =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        // A repository of its own (even nested in another one) is a project.
+        let inside_repo = !folder.join(".git").exists()
+            && folder
+                .ancestors()
+                .skip(1)
+                .any(|above| above.join(".git").exists());
+        let root = folder.to_string_lossy().into_owned();
+        if !inside_repo && !self.nav.list.prefs.removed_projects.contains(&root) {
+            self.remember_folder_project(&folder);
+        }
+    }
+
     /// The home button: the launch folder becomes a project.
     pub fn open_launch_folder(&mut self) {
         let folder = self.cwd.clone();
@@ -467,6 +488,34 @@ mod tests {
             parent: parent.to_owned(),
             ..WorkspaceRowView::default()
         }
+    }
+
+    #[test]
+    fn starting_in_a_folder_lists_it_once_and_respects_a_removal() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-lineage", "adopt");
+        let folder = dir.join("notes");
+        std::fs::create_dir_all(&folder).expect("folder");
+        // A broken gitfile keeps git from answering for a checkout above the temp directory.
+        std::fs::write(folder.join(".git"), "not a gitfile").expect("gitfile");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&folder);
+        state.adopt_launch_folder();
+        let root = state
+            .nav
+            .list
+            .prefs
+            .folders
+            .iter()
+            .find(|root| root.ends_with("notes"))
+            .cloned()
+            .expect("adopted");
+        state.nav.list.prefs.folders.clear();
+        state.nav.list.prefs.removed_projects.insert(root);
+        state.adopt_launch_folder();
+        assert!(
+            state.nav.list.prefs.folders.is_empty(),
+            "a removed project stays removed"
+        );
     }
 
     #[test]

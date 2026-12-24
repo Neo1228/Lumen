@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::SystemTime;
 
 use super::fsio::{read_capped, write_private_atomic};
 use super::{MAX_STATE_BYTES, lock};
@@ -33,24 +34,54 @@ pub(crate) enum AddError {
 #[derive(Debug)]
 pub(crate) struct Devices {
     list: Mutex<Vec<PairedDevice>>,
+    /// Modification time and length of the file `list` mirrors, to notice another process
+    /// (`lumen pair revoke`) rewriting it.
+    seen: Mutex<Option<Stamp>>,
     data_dir: PathBuf,
+}
+
+type Stamp = (SystemTime, u64);
+
+fn stamp_of(data_dir: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(data_dir.join(COMPANION_FILE)).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 impl Devices {
     pub(crate) fn load(data_dir: &Path) -> Self {
+        let seen = stamp_of(data_dir);
         Self {
             list: Mutex::new(load_devices(data_dir)),
+            seen: Mutex::new(seen),
             data_dir: data_dir.to_path_buf(),
         }
     }
 
-    pub(crate) fn add(&self, device: PairedDevice) -> Result<(), AddError> {
+    /// The list, reloaded first when the file changed underneath.
+    fn locked(&self) -> MutexGuard<'_, Vec<PairedDevice>> {
         let mut devices = lock(&self.list);
+        let now = stamp_of(&self.data_dir);
+        let mut seen = lock(&self.seen);
+        if now != *seen {
+            *devices = load_devices(&self.data_dir);
+            *seen = now;
+        }
+        devices
+    }
+
+    fn persist(&self, devices: &[PairedDevice]) -> Result<(), String> {
+        persist_devices(&self.data_dir, devices)?;
+        *lock(&self.seen) = stamp_of(&self.data_dir);
+        Ok(())
+    }
+
+    pub(crate) fn add(&self, device: PairedDevice) -> Result<(), AddError> {
+        let mut devices = self.locked();
         if devices.len() >= MAX_DEVICES {
             return Err(AddError::Full);
         }
         devices.push(device);
-        if let Err(err) = persist_devices(&self.data_dir, devices.as_slice()) {
+        if let Err(err) = self.persist(devices.as_slice()) {
             devices.pop();
             return Err(AddError::Persist(err));
         }
@@ -59,12 +90,12 @@ impl Devices {
 
     /// Remove device `id`; `Ok(false)` when it is not paired.
     pub(crate) fn remove(&self, id: &str) -> Result<bool, String> {
-        let mut devices = lock(&self.list);
+        let mut devices = self.locked();
         let Some(index) = devices.iter().position(|device| device.id == id) else {
             return Ok(false);
         };
         let removed = devices.remove(index);
-        if let Err(err) = persist_devices(&self.data_dir, devices.as_slice()) {
+        if let Err(err) = self.persist(devices.as_slice()) {
             devices.insert(index, removed);
             return Err(err);
         }
@@ -79,7 +110,7 @@ impl Devices {
         token: &TokenHashes,
         now: u64,
     ) -> Option<String> {
-        let mut devices = lock(&self.list);
+        let mut devices = self.locked();
         let mut found = None;
         for (index, device) in devices.iter().enumerate() {
             if device.id == id && token.matches(&device.token_hash) != HashMatch::No {
@@ -95,7 +126,7 @@ impl Devices {
         device.last_seen_unix = now;
         let id = device.id.clone();
         if migrate || due {
-            let _ = persist_devices(&self.data_dir, devices.as_slice());
+            let _ = self.persist(devices.as_slice());
         }
         Some(id)
     }
@@ -107,7 +138,7 @@ impl Devices {
     /// login with it rewrites the entry as SHA-256 (persisted immediately, under the lock), so
     /// phones stay paired and the weak hash disappears from disk.
     pub(crate) fn authenticate(&self, token: &TokenHashes, now: u64) -> Option<String> {
-        let mut devices = lock(&self.list);
+        let mut devices = self.locked();
         // Check every entry so the time taken does not reveal which one matched.
         let mut found = None;
         for (index, device) in devices.iter().enumerate() {
@@ -126,17 +157,17 @@ impl Devices {
         device.last_seen_unix = now;
         let id = device.id.clone();
         if migrate || due {
-            let _ = persist_devices(&self.data_dir, devices.as_slice());
+            let _ = self.persist(devices.as_slice());
         }
         Some(id)
     }
 
     pub(crate) fn contains(&self, id: &str) -> bool {
-        lock(&self.list).iter().any(|device| device.id == id)
+        self.locked().iter().any(|device| device.id == id)
     }
 
     pub(crate) fn snapshot(&self) -> Vec<PairedDevice> {
-        lock(&self.list).clone()
+        self.locked().clone()
     }
 }
 
@@ -216,6 +247,19 @@ mod tests {
             .into_iter()
             .find(|device| device.id == id)
             .map(|device| device.token_hash)
+    }
+
+    #[test]
+    fn a_revoke_by_another_process_is_seen_by_the_running_list() -> Result<(), String> {
+        let dir = scratch("reload")?;
+        let server = Devices::load(&dir);
+        server
+            .add(device("a", &hash_token("tok"), 1000))
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(Devices::load(&dir).remove("a")?);
+        assert_eq!(server.authenticate(&TokenHashes::of("tok"), 1001), None);
+        assert!(server.snapshot().is_empty());
+        Ok(())
     }
 
     #[test]

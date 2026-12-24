@@ -14,7 +14,7 @@ use crate::status::StatusMessage;
 impl State {
     /// The text field that has keyboard focus, when the panel shows it.
     pub(crate) fn scm_field_focused(&self) -> Option<ScmField> {
-        if !self.inspector_open || self.scm.tab != InspectorTab::SourceControl {
+        if !self.inspector_open || self.inspector_tab() != InspectorTab::SourceControl {
             return None;
         }
         let key = self.fields.kb_focus.as_deref()?;

@@ -236,6 +236,22 @@ fn forward_panel(state: &State, form: &ForwardForm) -> (El, f32) {
     let fields_h = 4.0 * FIELD_BLOCK_H + 3.0 * 8.0;
     let mut blocks = vec![title_el, fields];
     let mut heights = vec![title_h, fields_h];
+    // With several saved hosts, the description names the chosen one and this moves on.
+    if state.ports_forward_has_choice() {
+        let (line, line_h) = footer(
+            vec![button(
+                state,
+                "ports.fwd.change_host",
+                &tr("terminal_browser.ports.change_host"),
+                false,
+                true,
+                |s: &mut State| s.ports_forward_next_host(),
+            )],
+            INNER,
+        );
+        blocks.push(line);
+        heights.push(line_h);
+    }
     if let Some(error) = &form.error {
         let (el, h) = error_block(&forward_error_text(error), INNER);
         blocks.push(el);

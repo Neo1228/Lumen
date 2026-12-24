@@ -21,7 +21,7 @@ use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
-    sidebar_surface, wash,
+    red, sidebar_surface, wash, yellow,
 };
 use crate::view::theme::{ALPHA_TINT, RADIUS_CHIP, RADIUS_XS};
 use crate::view::theme::{ICON_MD, ICON_SM};
@@ -33,6 +33,8 @@ use lumen_framework::FontWeight;
 
 /// Height of the title row of a card and the hit height of a group header.
 const TITLE_ROW_H: f32 = 20.0;
+/// The Run / Stop button of a card whose repository has a run script.
+const RUN_BUTTON_W: f32 = 20.0;
 /// Height of a group header row inside its slot.
 const GROUP_ROW_H: f32 = 28.0;
 /// Width the elapsed time is right-aligned in (`min-w-[2.5em]` at 10px).
@@ -231,7 +233,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
     let note = if scanning {
         tr("board.scanning")
     } else {
-        tr("shell.workspaces.none_found")
+        tr("sidebar_home.workspaces.no_projects")
     };
     vec![
         col()
@@ -257,16 +259,24 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .padding(Edges::xy(8.0, 0.0))
                     .gap(6.0)
                     .align(Align::Center)
-                    .then_if(!scanning, |note_row| note_row.center())
                     .children(
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
                     .child(fixed_label(
-                        &fit_text(&note, FS_CAPTION, (width - 60.0).max(40.0), false),
+                        &fit_text(&note, FS_CAPTION, (width - 120.0).max(40.0), false),
                         FS_CAPTION,
                         muted(),
                         16.0,
-                    )),
+                    ))
+                    .children((!scanning).then(spacer))
+                    .children((!scanning).then(|| {
+                        sidebar_text_button(
+                            state,
+                            "workspaces.empty.add_project",
+                            &tr("sidebar_home.landing.add_project"),
+                            State::open_add_repo,
+                        )
+                    })),
             ),
     ]
 }
@@ -848,6 +858,22 @@ fn needs_you_pill() -> El {
 /// One worktree card. Title row: name (bold while unread, dim while sleeping), then the "Needs
 /// you" pill, a spinner while an agent works, a moon while it sleeps, and the elapsed time.
 /// Second row (agents only): a glyph with a status dot per agent and the pull-request icon.
+/// "Also changed in docs-pass: 2 files", saying so when the commits already conflict.
+pub(super) fn overlap_text(found: &crate::state::RowOverlap) -> String {
+    let key = if found.conflicts {
+        "review_loop.overlap.conflicts"
+    } else {
+        "review_loop.overlap.files"
+    };
+    tr_args(
+        key,
+        &[
+            ("names", Arg::Str(&found.with.join(", "))),
+            ("files", Arg::Str(&found.files.join(", "))),
+        ],
+    )
+}
+
 fn workspace_card(
     state: &State,
     index: usize,
@@ -877,6 +903,7 @@ fn workspace_card(
             .any(|mark| mark.state == AgentMarkState::Waiting);
     let pr_label = row_view.pr.as_ref().map(crate::state::WorkspacePr::label);
     let time = elapsed_label(row_view.activity);
+    let overlap = row_view.overlap.as_ref().map(overlap_text);
     // The right cluster of the title row, measured for the title's budget.
     let mut cluster_w = CLUSTER_PAD;
     let mut cluster: Vec<El> = Vec::new();
@@ -918,6 +945,19 @@ fn workspace_card(
                 row_view.unread,
             ));
         }
+    }
+    if let Some(found) = &row_view.overlap {
+        cluster_w += 14.0 + 4.0;
+        cluster.push(El::icon(
+            icons::svg(AppIcon::TriangleAlert),
+            ICON_SM,
+            if found.conflicts { red() } else { yellow() },
+        ));
+    }
+    // The button itself sits above the card; this keeps the title clear of it.
+    if row_view.runnable {
+        cluster_w += RUN_BUTTON_W + 4.0;
+        cluster.push(row().size(Size::Fixed(RUN_BUTTON_W), Size::Fixed(RUN_BUTTON_W)));
     }
     let title_budget = (inner - 20.0 - cluster_w - 8.0).max(0.0);
     let bold = row_view.unread;
@@ -1035,6 +1075,9 @@ fn workspace_card(
     if row_view.needs_you {
         label.push_str(&format!(" · {}", tr("shell.workspaces.needs_you")));
     }
+    if let Some(text) = &overlap {
+        label.push_str(&format!(" · {text}")); // i18n-ignore
+    }
     let pad_y = if two_line { 7.0 } else { 9.0 };
     let main = crate::view::widgets::press::Pressable::new(open_key, label)
         .rest(if dragging {
@@ -1069,6 +1112,26 @@ fn workspace_card(
             RADIUS_LG,
             lumen_framework::Flash::workspace_reveal(),
         ));
+    }
+    if row_view.runnable {
+        let path = row_view.path.clone();
+        let (icon, text, tint) = if row_view.running {
+            (AppIcon::Stop, tr("review_loop.run.stop"), red())
+        } else {
+            (AppIcon::Play, tr("review_loop.run.start"), muted())
+        };
+        card = card.child(
+            crate::view::widgets::press::Pressable::new(format!("ws.run.{index}"), text)
+                .build(
+                    row()
+                        .size(Size::Fixed(RUN_BUTTON_W), Size::Fixed(RUN_BUTTON_W))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(El::icon(icons::svg(icon), ICON_SM, tint)),
+                    move |s: &mut State| s.toggle_worktree_run(&path),
+                )
+                .absolute(inner - 9.0 - CLUSTER_PAD - RUN_BUTTON_W, pad_y),
+        );
     }
     // While a card is carried, three hit zones cover this one: the gutters above and below
     // reorder, the body nests. They are real buttons so they win the hover over the card.

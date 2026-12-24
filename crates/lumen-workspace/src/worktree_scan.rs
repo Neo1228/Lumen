@@ -2,6 +2,7 @@
 //! the cleanup dialog weighs (clean, merged, ahead/behind) and the create/remove calls behind the
 //! "new workspace" dialog. Every call is one bounded `git -C <path>` child, safe to run on a worker.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -284,6 +285,38 @@ pub fn default_base(root: &Path) -> String {
         }
     }
     "HEAD".to_owned()
+}
+
+/// Whether the repository at `root` has a remote to fetch from.
+#[must_use]
+pub fn has_remote(root: &Path) -> bool {
+    git_ok(root, &["remote"]).is_ok_and(|text| !text.trim().is_empty())
+}
+
+/// Local branches behind their remote-tracking branch, as of the last fetch, with how many
+/// commits each is missing.
+#[must_use]
+pub fn behind_counts(root: &Path) -> BTreeMap<String, usize> {
+    let Ok(text) = git_ok(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)%09%(upstream:track,nobracket)",
+            "refs/heads",
+        ],
+    ) else {
+        return BTreeMap::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let (name, track) = line.split_once('\t')?;
+            // `ahead 1, behind 2`, `behind 2`, `gone` or nothing.
+            let behind = track
+                .split(", ")
+                .find_map(|part| part.strip_prefix("behind "))?;
+            Some((name.to_owned(), behind.trim().parse().ok()?))
+        })
+        .collect()
 }
 
 /// Local and remote branch names (remote `HEAD` aliases dropped), local ones first.
@@ -951,6 +984,11 @@ mod tests {
         assert!(fs::write(root.join("a.txt"), "edited\n").is_ok());
         assert!(update_local_base(&root, "main").is_ok());
         assert!(!root.join("b.txt").exists());
+        // The fetch moved `origin/main`; the dirty checkout stayed one commit back.
+        assert_eq!(behind_counts(&root).get("main"), Some(&1));
+        assert_eq!(behind_counts(&origin).get("main"), None);
+        assert!(has_remote(&root));
+        assert!(!has_remote(&origin));
     }
 
     #[test]

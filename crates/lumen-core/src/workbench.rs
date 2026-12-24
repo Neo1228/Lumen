@@ -200,7 +200,7 @@ impl Workbench {
     }
 
     /// Show `tab` in the primary pane, opening it right after `anchor` (or the active tab) when
-    /// it is closed. Centre-only tabs always live in the primary strip.
+    /// it is closed.
     pub fn show_in_primary_after(&mut self, tab: TabKind, anchor: Option<&TabKind>) {
         if !self.contains(&tab) {
             self.primary.insert_after(tab.clone(), anchor);
@@ -216,14 +216,47 @@ impl Workbench {
         }
     }
 
-    /// Swap a closed-in-place tab for another in the primary strip, keeping its position
-    /// (a reused preview tab). False when `old` is not in the primary strip.
-    pub fn replace_in_primary(&mut self, old: &TabKind, new: TabKind) -> bool {
-        let replaced = self.primary.replace_tab(old, new);
+    /// Swap a closed-in-place tab for another in whichever strip holds `old`, keeping its
+    /// position (a reused preview tab). False when `old` is closed or `new` is already open.
+    pub fn replace(&mut self, old: &TabKind, new: TabKind) -> bool {
+        if self.contains(&new) {
+            return false;
+        }
+        let Some(group) = self.group_of(old) else {
+            return false;
+        };
+        let replaced = self
+            .group_mut(group)
+            .is_some_and(|model| model.replace_tab(old, new));
         if replaced {
             self.settle();
         }
         replaced
+    }
+
+    /// Open `tab` in `group` after `anchor` (or the active tab) without selecting it; nothing
+    /// happens when it is already open somewhere. A missing group means the primary strip.
+    pub fn open_in_group_after(&mut self, group: u32, tab: TabKind, anchor: Option<&TabKind>) {
+        if self.contains(&tab) {
+            return;
+        }
+        let target = if self.group(group).is_some() {
+            group
+        } else {
+            PRIMARY_GROUP
+        };
+        if let Some(model) = self.group_mut(target) {
+            model.insert_after(tab, anchor);
+            self.settle();
+        }
+    }
+
+    /// The pane whose selected tab is `tab`, so the one that draws it.
+    pub fn group_showing(&self, tab: &TabKind) -> Option<u32> {
+        let group = self.group_of(tab)?;
+        self.group(group)
+            .is_some_and(|model| model.active == *tab)
+            .then_some(group)
     }
 
     /// Bring `tab` to the front wherever it is open (select it in its group and focus that
@@ -338,9 +371,6 @@ impl Workbench {
     /// Move `tab` into the existing pane `target` and focus it there. Refused (false) when the
     /// tab is the primary strip's last one.
     pub fn move_to(&mut self, tab: &TabKind, target: u32) -> bool {
-        if tab.is_centre_only() && target != PRIMARY_GROUP {
-            return false;
-        }
         if self.would_strand(tab, target) && self.group_of(tab) != Some(target) {
             return false;
         }
@@ -358,9 +388,6 @@ impl Workbench {
     /// opens there) and focus the new pane. The new group's id, or `None` when the target does
     /// not exist or the tab is the last one of the pane it would split off from.
     pub fn split(&mut self, tab: TabKind, target: u32, edge: DockEdge) -> Option<u32> {
-        if tab.is_centre_only() {
-            return None;
-        }
         if matches!(&tab, TabKind::Session(id) if id.is_empty()) || self.would_strand(&tab, target)
         {
             return None;

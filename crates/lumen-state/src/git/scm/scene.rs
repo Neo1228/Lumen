@@ -165,7 +165,7 @@ impl State {
         .map(str::to_owned)
         .to_vec();
         self.scene_scm_seed_notes();
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.scm.tab = InspectorTab::SourceControl;
     }
 
@@ -767,6 +767,7 @@ mod depth_scenes {
                 error: None,
                 created: None,
                 generated: true,
+                drafting: None,
             });
             self.scm.filter.set_text("Add jitter to the retry backoff");
             self.scm.note.set_text("## Summary\n\n- Add the backoff module with jitter\n- Document the retry settings\n- Tune the retry cap for slow providers\n\n## Changes\n\n- `crates/provider/src/backoff.rs`\n- `docs/retry.md`");

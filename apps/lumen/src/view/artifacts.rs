@@ -3,13 +3,13 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, SettingsPane, State};
+use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ICON_HERO, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER, ICON_SM};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
     red,
@@ -47,55 +47,6 @@ fn short_workspace(path: &str) -> String {
 }
 
 pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
-    if !state.pane_prefs().share_signed_in {
-        let body = col()
-            .key("artifacts.signed_out")
-            .size(Size::Fixed(width), Size::Fixed(360.0))
-            .justify(Justify::Center)
-            .align(Align::Center)
-            .gap(10.0)
-            .child(El::icon(icons::svg(AppIcon::Files), ICON_HERO, muted()))
-            .child(fixed_label_semibold(
-                &tr("settings_a.account_signin.share_title"),
-                FS_BODY,
-                fg_text(),
-                20.0,
-            ))
-            .child(fixed_label(
-                &tr("settings_a.artifacts.signed_out_desc"),
-                FS_SMALL,
-                muted(),
-                18.0,
-            ))
-            .child(fixed_label(
-                &tr("settings_a.artifacts.signed_out_note"),
-                FS_SMALL,
-                dim(),
-                18.0,
-            ))
-            .child(
-                Pressable::new(
-                    "artifacts.signed_out.open_account",
-                    tr("settings_a.account_signin.open_account"),
-                )
-                .build(
-                    row()
-                        .size(Size::Fixed(200.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .border(t().border, 1.0)
-                        .center()
-                        .child(fixed_label_medium(
-                            &tr("settings_a.account_signin.open_account"),
-                            FS_SMALL,
-                            fg_text(),
-                            17.0,
-                        )),
-                    |s: &mut State| s.show_settings_pane(SettingsPane::Accounts),
-                )
-                .hover_wash(state),
-            );
-        return (body, 360.0);
-    }
     let entries = state.artifacts();
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
@@ -224,7 +175,8 @@ fn search_row(state: &State, width: f32) -> El {
             Pressable::new("artifacts.field.search", placeholder.clone()).build(
                 row()
                     .role("text")
-                    .size(Size::Grow(1.0), Size::Fixed(18.0))
+                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .align(Align::Center)
                     .child(body),
                 |_s: &mut State| {},
             ),
@@ -280,6 +232,16 @@ fn action_label(filter: ArtifactActionFilter) -> String {
         ArtifactActionFilter::Created => tr("artifacts.action.created"),
         ArtifactActionFilter::Edited => tr("artifacts.action.edited"),
         ArtifactActionFilter::Written => tr("artifacts.action.written"),
+    }
+}
+
+/// The recorded action of an artifact, in the interface language.
+fn action_text(action: &str) -> String {
+    match action {
+        "Created" => tr("artifacts.action.created"), // i18n-ignore
+        "Edited" => tr("artifacts.action.edited"),   // i18n-ignore
+        "Written" => tr("artifacts.action.written"), // i18n-ignore
+        other => other.to_owned(),
     }
 }
 
@@ -406,7 +368,7 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
 fn artifact_columns(width: f32) -> (f32, f32, f32) {
     let action_w = 72.0;
     let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
-    let name_w = (width - action_w - session_w - 16.0 - 18.0 - 8.0 - 32.0).max(40.0);
+    let name_w = (width - action_w - session_w - 16.0 - 24.0 - 8.0 - 32.0).max(40.0);
     (name_w, session_w, action_w)
 }
 
@@ -418,7 +380,7 @@ fn table_header(width: f32) -> El {
         .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(row().size(Size::Fixed(18.0), Size::Fixed(16.0)))
+        .child(row().size(Size::Fixed(24.0), Size::Fixed(16.0)))
         .child(row().size(Size::Fixed(8.0), Size::Fixed(16.0)))
         .child(
             fixed_label(
@@ -450,17 +412,12 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     let (name_w, session_w, action_w) = artifact_columns(width);
     let path = crate::view::inspector::fit_path::fit_middle(&artifact.path, FS_BODY, name_w, false);
     let session = short_workspace(&artifact.session_title);
-    let action = match artifact.action {
-        "Created" => tr("artifacts.action.created"), // i18n-ignore
-        "Edited" => tr("artifacts.action.edited"),   // i18n-ignore
-        "Written" => tr("artifacts.action.written"), // i18n-ignore
-        other => other.to_owned(),
-    };
+    let action = action_text(artifact.action);
     let checked = state.artifacts_is_checked(&artifact.path);
     let check_path = artifact.path.clone();
     Pressable::new(
         format!("artifacts.item.{index}"),
-        format!("{} ({})", artifact.path, artifact.action),
+        format!("{} ({action})", artifact.path), // i18n-ignore
     )
     .frame(row().key(format!("artifacts.item.{index}")))
     .size(Size::Fixed(width), Size::Fixed(ITEM_H))
@@ -483,31 +440,36 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
                 &[("path", Arg::Str(&artifact.path))],
             ),
         )
-        .rest(if checked {
-            t().primary
-        } else {
-            Color::TRANSPARENT
-        })
         .build(
             row()
-                .size(Size::Fixed(18.0), Size::Fixed(18.0))
-                .border(
-                    if checked {
-                        Color::TRANSPARENT
-                    } else {
-                        t().input
-                    },
-                    1.0,
-                )
-                .radius(RADIUS_XS)
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .center()
-                .then_if(checked, |el| {
-                    el.child(El::icon(
-                        icons::svg(AppIcon::Check),
-                        ICON_SM,
-                        t().primary_foreground,
-                    ))
-                }),
+                .child(
+                    row()
+                        .size(Size::Fixed(18.0), Size::Fixed(18.0))
+                        .fill(if checked {
+                            t().primary
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .border(
+                            if checked {
+                                Color::TRANSPARENT
+                            } else {
+                                t().input
+                            },
+                            1.0,
+                        )
+                        .radius(RADIUS_XS)
+                        .center()
+                        .then_if(checked, |el| {
+                            el.child(El::icon(
+                                icons::svg(AppIcon::Check),
+                                ICON_SM,
+                                t().primary_foreground,
+                            ))
+                        }),
+                ),
             move |s: &mut State| s.artifacts_toggle_checked(&check_path),
         ),
     )
@@ -574,7 +536,9 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             artifact.path.clone(),
             format!(
                 "{} · {} · {}",
-                artifact.action, artifact.session_title, artifact.tool
+                action_text(artifact.action),
+                artifact.session_title,
+                artifact.tool
             ),
         ),
         None => (tr("artifacts.no_selected"), String::new()),

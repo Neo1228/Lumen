@@ -279,6 +279,7 @@ impl State {
             _ => "notification",
         };
         self.record_delivery(delivery_kind, decision);
+        self.push_to_phones(delivery_kind, decision, title, body, Some(session_id));
         let notify = decision.desktop;
         let notify_command = self.notifications
             && !self.is_workspace_muted(cwd)

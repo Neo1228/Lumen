@@ -47,6 +47,8 @@ Terminal profiles and agent entries are different: when you pick one, Lumen star
 
 ## Catalogs
 
+Until you add a catalog, the gallery and `lumen plugin catalog list` offer the plugins that ship with Lumen (`git-shortcuts`, `review-skills`). They install offline and are listed only while no catalog is added.
+
 A catalog is a JSON index at an `https://` address or a local file. Add one with `/plugins catalog add <name> <address|file> [public key]` or `lumen plugin catalog add <name> <address|file> [--key HEX]`; Settings -> Plugins then lists what each catalog offers, with a search field, the catalog and its trust, the permissions the plugin asks for and an Install button.
 
 ```json

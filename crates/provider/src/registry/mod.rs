@@ -5,13 +5,15 @@ mod retry;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
-use crate::{anthropic, claude, codex, config, gemini, native, ollama, openai};
+use crate::{
+    anthropic, claude, codex, config, discovery, gemini, native, ollama, openai, openai_compat,
+};
 
 use self::retry::{
     DEFAULT_MAX_ATTEMPTS_PER_PAIR, FailureKind, RetryPlan, classify_error, delay_before_retry,
@@ -89,8 +91,12 @@ pub struct ProviderRegistry {
     anthropic_base: String,
     gemini_keys: Vec<String>,
     gemini_base: String,
+    openai: openai_compat::Endpoint,
+    ollama_base: String,
     codex_path: Option<PathBuf>,
     claude_path: Option<PathBuf>,
+    /// Where the model catalog (CLI-reported models, typed ids) is kept.
+    data_dir: PathBuf,
     /// Installed ACP agents (`acp-<id>` providers).
     acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
     agent: ureq::Agent,
@@ -128,7 +134,7 @@ impl std::fmt::Debug for ProviderRegistry {
 fn discover_acp_agents() -> Vec<crate::agentproto::catalog::ResolvedAgent> {
     let custom = crate::agentproto::catalog::load_custom(&config::lumen_data_dir());
     crate::agentproto::catalog::resolve(&custom, &|name| {
-        let path = std::path::Path::new(name);
+        let path = Path::new(name);
         if path.is_absolute() {
             path.is_file().then(|| path.to_path_buf())
         } else {
@@ -137,21 +143,53 @@ fn discover_acp_agents() -> Vec<crate::agentproto::catalog::ResolvedAgent> {
     })
 }
 
-fn acp_model(agent: &crate::agentproto::catalog::ResolvedAgent) -> ModelSpec {
-    ModelSpec {
+/// The agent's own default, then every model it listed in an earlier session.
+fn acp_models(
+    agent: &crate::agentproto::catalog::ResolvedAgent,
+    catalog: &discovery::Catalog,
+) -> Vec<ModelSpec> {
+    let spec = |id: &str, label: String| ModelSpec {
         provider: agent.provider.clone(),
         provider_label: agent.label.clone(),
-        id: "default".to_string(),
-        label: format!("{} (ACP)", agent.label),
+        id: id.to_string(),
+        label,
         efforts: vec![Effort::Medium],
         available: true,
         note: String::new(),
         agentic: true,
+    };
+    let mut models = vec![spec("default", format!("{} (ACP)", agent.label))];
+    models.extend(
+        catalog
+            .models(&agent.provider)
+            .iter()
+            .filter(|model| model.id != "default")
+            .map(|model| spec(&model.id, format!("{} · {}", model.label, agent.label))),
+    );
+    models
+}
+
+/// A typed model id as a row of `provider`, shaped like the provider's other models.
+fn custom_spec(like: &ModelSpec, id: &str) -> ModelSpec {
+    ModelSpec {
+        id: id.to_string(),
+        label: id.to_string(),
+        note: String::new(),
+        available: true,
+        ..like.clone()
     }
 }
 
 impl ProviderRegistry {
+    /// Discover with the catalog of Lumen's data directory.
     pub fn discover() -> Self {
+        Self::discover_in(&config::lumen_data_dir())
+    }
+
+    /// Discover what this machine offers. CLI model lists come from the catalog cached in
+    /// `data_dir`; [`Self::refresh_catalog`] brings it up to date.
+    pub fn discover_in(data_dir: &Path) -> Self {
+        let catalog = discovery::load(data_dir);
         let agent = new_agent(|config| {
             config
                 .timeout_connect(Some(CONNECT_TIMEOUT))
@@ -184,22 +222,47 @@ impl ProviderRegistry {
         models.extend(native::native_models(&opengateway_models));
 
         let codex_path = config::find_on_path("codex");
-        models.extend(codex::models(&codex_path));
+        models.extend(codex::models(
+            &codex_path,
+            catalog.models(codex::PROVIDER_ID),
+        ));
 
         let claude_path = config::find_on_path("claude");
-        models.extend(claude::models(&claude_path));
+        models.extend(claude::models(
+            &claude_path,
+            catalog.models(claude::PROVIDER_ID),
+        ));
 
         let acp_agents = discover_acp_agents();
         models.extend(
             acp_agents
                 .iter()
                 .filter(|a| a.agent.is_some())
-                .map(acp_model),
+                .flat_map(|a| acp_models(a, &catalog)),
         );
 
-        models.extend(ollama::models());
+        let ollama_base = config::ollama_base();
+        models.extend(ollama::models(&ollama_base));
         models.extend(anthropic::models());
         models.extend(gemini::models());
+        let openai = openai_compat::endpoint();
+        models.extend(openai_compat::models(
+            &openai,
+            config::openai_models(),
+            &catalog,
+        ));
+
+        // Ids the user typed keep their place in the list.
+        for (provider, ids) in &catalog.custom {
+            let Some(like) = models
+                .iter()
+                .find(|spec| &spec.provider == provider && spec.available)
+                .cloned()
+            else {
+                continue;
+            };
+            models.extend(ids.iter().map(|id| custom_spec(&like, id)));
+        }
 
         let mut deduped: Vec<ModelSpec> = Vec::with_capacity(models.len());
         for spec in models {
@@ -227,8 +290,11 @@ impl ProviderRegistry {
             anthropic_base: config::direct_api_base("anthropic"),
             gemini_keys: config::direct_api_keys("gemini"),
             gemini_base: config::direct_api_base("gemini"),
+            openai,
+            ollama_base,
             codex_path,
             claude_path,
+            data_dir: data_dir.to_path_buf(),
             acp_agents,
             agent,
             stream_agent: streaming_agent(),
@@ -253,6 +319,99 @@ impl ProviderRegistry {
             self.models.push(spec);
         }
         crate::fake::install(&provider, &model, responder);
+    }
+
+    /// Ask the installed CLIs and endpoints for their models and commands when the cached answer
+    /// is stale. Blocks for seconds, so call it off the UI thread; `true` means discovering
+    /// again would show something new.
+    pub fn refresh_catalog(&self) -> bool {
+        discovery::refresh(
+            &self.data_dir,
+            &discovery::Sources {
+                claude: self.claude_path.clone(),
+                codex: self.codex_path.clone(),
+                openai: self.openai.connected().then(|| {
+                    (
+                        self.openai.base.clone(),
+                        self.openai.keys.first().cloned().unwrap_or_default(),
+                    )
+                }),
+            },
+        )
+    }
+
+    /// One row per connected provider, the shape a typed model id would take.
+    #[must_use]
+    pub fn custom_model_targets(&self, id: &str) -> Vec<ModelSpec> {
+        if !discovery::is_model_id(id) {
+            return Vec::new();
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        let mut out = Vec::new();
+        for spec in &self.models {
+            // `lumen-native` mirrors the gateway's ids, and ACP agents choose their own.
+            if !spec.available
+                || spec.provider == "lumen-native"
+                || spec.provider.starts_with("acp-")
+                || seen.contains(&spec.provider.as_str())
+            {
+                continue;
+            }
+            seen.push(&spec.provider);
+            if self.find(&spec.provider, id).is_none() {
+                out.push(custom_spec(spec, id));
+            }
+        }
+        if self.openai.connected()
+            && !seen.contains(&openai_compat::PROVIDER_ID)
+            && let Some(spec) = openai_compat::models(
+                &self.openai,
+                Some(vec![(id.to_string(), id.to_string())]),
+                &discovery::Catalog::default(),
+            )
+            .pop()
+        {
+            out.push(spec);
+        }
+        out
+    }
+
+    /// This registry plus the typed model `id` of `provider`, which is kept for later runs.
+    /// `None` when the provider is not connected, the id is not a model id or it cannot be saved.
+    #[must_use]
+    pub fn with_custom_model(&self, provider: &str, id: &str) -> Option<Self> {
+        let spec = self
+            .custom_model_targets(id)
+            .into_iter()
+            .find(|spec| spec.provider == provider)?;
+        discovery::add_custom(&self.data_dir, provider, id).ok()?;
+        let mut models = self.models.clone();
+        models.push(spec);
+        Some(Self {
+            models,
+            opengateway_keys: self.opengateway_keys.clone(),
+            opengateway_bases: self.opengateway_bases.clone(),
+            anthropic_keys: self.anthropic_keys.clone(),
+            anthropic_base: self.anthropic_base.clone(),
+            gemini_keys: self.gemini_keys.clone(),
+            gemini_base: self.gemini_base.clone(),
+            openai: self.openai.clone(),
+            ollama_base: self.ollama_base.clone(),
+            codex_path: self.codex_path.clone(),
+            claude_path: self.claude_path.clone(),
+            data_dir: self.data_dir.clone(),
+            acp_agents: self.acp_agents.clone(),
+            agent: self.agent.clone(),
+            stream_agent: self.stream_agent.clone(),
+            preferred_key: AtomicUsize::new(self.preferred_key.load(Ordering::Relaxed)),
+            rejected_keys: self
+                .rejected_keys
+                .iter()
+                .map(|flag| AtomicBool::new(flag.load(Ordering::Relaxed)))
+                .collect(),
+            retry_base_ms: self.retry_base_ms,
+            breaker: breaker::Breaker::default(),
+        })
     }
 
     pub fn find(&self, provider: &str, model: &str) -> Option<&ModelSpec> {
@@ -295,7 +454,10 @@ impl ProviderRegistry {
         if !self.gemini_keys.is_empty() {
             out.push(("Gemini API", self.gemini_base.clone(), true));
         }
-        out.push(("Ollama (local)", "http://127.0.0.1:11434".to_owned(), true));
+        if self.openai.connected() {
+            out.push(("OpenAI-compatible API", self.openai.base.clone(), true));
+        }
+        out.push(("Ollama", self.ollama_base.clone(), true));
         if self.codex_path.is_some() {
             out.push(("Codex CLI", "local process (own account)".to_owned(), true));
         }
@@ -394,7 +556,7 @@ impl ProviderRegistry {
 
         let retryable_provider = matches!(
             request.provider.as_str(),
-            "opengateway" | "lumen-native" | "anthropic" | "gemini"
+            "opengateway" | "lumen-native" | "anthropic" | "gemini" | "openai"
         );
         if allow_fallback && retryable_provider && !output_emitted {
             let fallback = select_fallback(&self.models, &request.provider, &request.model)
@@ -469,8 +631,9 @@ impl ProviderRegistry {
             }
             "ollama" => {
                 let mut forward = |event| state.handle(event);
-                ollama::send_ollama(&self.agent, request, &mut forward)
+                ollama::send_ollama(&self.agent, &self.ollama_base, request, &mut forward)
             }
+            openai_compat::PROVIDER_ID => self.send_openai(request, state),
             "anthropic" => {
                 let Some(key) = self.anthropic_keys.first() else {
                     return Err(ProviderError::MissingKey("anthropic".to_string()));
@@ -498,6 +661,55 @@ impl ProviderRegistry {
                 )
             }
             other => Err(ProviderError::UnsupportedProvider(other.to_string())),
+        }
+    }
+
+    /// One turn against the OpenAI-compatible endpoint, through the agent loop. A rejected key
+    /// moves to the next one; a model that refuses `reasoning_effort` is asked again without it.
+    fn send_openai(
+        &self,
+        request: &ChatRequest,
+        state: &mut EmitState<'_>,
+    ) -> Result<(), ProviderError> {
+        if !self.openai.connected() {
+            return Err(ProviderError::MissingKey("openai".to_string()));
+        }
+        let keyless = [String::new()];
+        let keys = if self.openai.keys.is_empty() {
+            &keyless[..]
+        } else {
+            &self.openai.keys[..]
+        };
+        let mut request = request.clone();
+        let mut key = 0;
+        loop {
+            let Some(secret) = keys.get(key) else {
+                return Err(ProviderError::MissingKey("openai".to_string()));
+            };
+            state.buffered_error = None;
+            let result = {
+                let mut forward = |event| state.handle(event);
+                native::send_native(
+                    &self.stream_agent,
+                    &self.openai.base,
+                    secret,
+                    &request,
+                    &mut forward,
+                )
+            };
+            let Err(err) = result else {
+                return Ok(());
+            };
+            if matches!(err, ProviderError::Cancelled) || state.output_emitted {
+                return Err(err);
+            }
+            if request.effort != Effort::Medium && err.to_string().contains("reasoning") {
+                request.effort = Effort::Medium;
+            } else if classify_error(&err) == FailureKind::Auth && key + 1 < keys.len() {
+                key += 1;
+            } else {
+                return Err(err);
+            }
         }
     }
 

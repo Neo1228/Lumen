@@ -39,6 +39,8 @@ pub(crate) fn receipt(
     }
     let count = questions.len();
     crate::types::ToolActivity {
+        id: String::new(),
+        parent: String::new(),
         name: "ask_user".to_string(),
         detail: format!("{count} question{}", if count == 1 { "" } else { "s" }),
         status: lumen_common::ToolStatus::Done,
@@ -49,6 +51,8 @@ pub(crate) fn receipt(
 /// Receipt of a plan review: approved, or sent back with the user's feedback.
 pub(crate) fn plan_receipt(approved: bool, feedback: Option<&str>) -> crate::types::ToolActivity {
     crate::types::ToolActivity {
+        id: String::new(),
+        parent: String::new(),
         name: "plan".to_string(),
         detail: if approved {
             "Plan approved"

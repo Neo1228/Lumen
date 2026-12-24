@@ -26,16 +26,6 @@ pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
 pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
 /// Compact agent expansion grid and content reveal (180 ms `cubic-bezier(0.16, 1, 0.3, 1)`).
 pub(crate) const COMPACT_EXPANSION_DURATION: f32 = 0.180;
-/// Contextual tour target ring loop (`contextual-tour-target-ring`: 1.8 s ease-out, infinite).
-pub(crate) const TOUR_RING_PERIOD: f32 = 1.8;
-/// Feature wall marquee loop (`feature-wall-marquee-flow`: 36 s linear, infinite).
-pub(crate) const FEATURE_MARQUEE_PERIOD: f32 = 36.0;
-/// Feature wall click ring (`feature-wall-click-ring`: 460 ms ease-out).
-pub(crate) const FEATURE_CLICK_RING_DURATION: f32 = 0.460;
-/// Feature wall received-message tint (`feature-wall-msg-pop`: 1100 ms ease-out).
-pub(crate) const FEATURE_MSG_POP_DURATION: f32 = 1.100;
-/// Feature wall child card enter (`feature-wall-child-card-in`: 260 ms ease-out).
-pub(crate) const FEATURE_CHILD_CARD_DURATION: f32 = 0.260;
 /// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
 pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
 /// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
@@ -242,12 +232,6 @@ pub mod transitions {
     /// Compact agent expansion and content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const COMPACT_EXPANSION: Transition =
         Transition::new(super::COMPACT_EXPANSION_DURATION, Easing::SwiftOut);
-    /// Feature wall click ring: 460 ms ease-out.
-    pub const FEATURE_CLICK_RING: Transition =
-        Transition::new(super::FEATURE_CLICK_RING_DURATION, Easing::CssEaseOut);
-    /// Feature wall child card enter: 260 ms ease-out.
-    pub const FEATURE_CHILD_CARD: Transition =
-        Transition::new(super::FEATURE_CHILD_CARD_DURATION, Easing::CssEaseOut);
     /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const SIDEBAR_FOLD: Transition =
         Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
@@ -266,14 +250,6 @@ pub mod transitions {
     /// Quiet turn leave collapse: 280 ms `cubic-bezier(0.2, 0, 0, 1)`.
     pub const QUIET_TURN_COLLAPSE: Transition =
         Transition::new(super::QUIET_TURN_COLLAPSE_DURATION, Easing::Board);
-    /// Contextual tour target ring loop: 1.8 s ease-out (repeating).
-    pub const TOUR_RING: Transition = Transition::new(super::TOUR_RING_PERIOD, Easing::CssEaseOut);
-    /// Feature wall marquee loop: 36 s linear (repeating).
-    pub const FEATURE_MARQUEE: Transition =
-        Transition::new(super::FEATURE_MARQUEE_PERIOD, Easing::Linear);
-    /// Feature wall received-message tint and meta pulse: 1100 ms ease-out.
-    pub const FEATURE_POP: Transition =
-        Transition::new(super::FEATURE_MSG_POP_DURATION, Easing::CssEaseOut);
     /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
     pub const BROWSER_GLOW: Transition =
         Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);

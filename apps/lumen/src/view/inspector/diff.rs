@@ -561,11 +561,11 @@ impl Ctx<'_> {
     /// row only keeps its place.
     fn code(&self, line: usize, wrapped: Option<Vec<String>>, budget: f32) -> El {
         if !self.wrap {
-            return col().size(Size::Fixed(budget), Size::Fixed(LINE_H));
+            return col().size(Size::Fixed(budget), Size::Fixed(self.diff.line_h));
         }
         let text = &self.diff.lines[line].text;
         let chunks = wrapped.unwrap_or_else(|| DiffView::chunks(text, self.cols));
-        let height = chunks.len().max(1) as f32 * LINE_H;
+        let height = chunks.len().max(1) as f32 * self.diff.line_h;
         let mut stack = col()
             .size(Size::Fixed(budget), Size::Fixed(height))
             .gap(0.0);
@@ -588,9 +588,10 @@ impl Ctx<'_> {
     fn chunk(&self, line: usize, chunk: &str, start: usize, carry: Carry, width: f32) -> El {
         let kind = self.diff.lines[line].kind;
         if kind == LineKind::Meta {
-            return El::mono(chunk, 11.0, dim())
+            let text = El::mono(chunk, 11.0, dim())
                 .italic()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H));
+            return self.in_row(text, width);
         }
         let lang = file_lang(self.diff.line_path(line));
         let mut el = code_line_el_carried(chunk, lang, carry, CODE_SIZE, LINE_H)
@@ -626,7 +627,18 @@ impl Ctx<'_> {
                     .absolute(left, 1.0),
             );
         }
-        el
+        self.in_row(el, width)
+    }
+
+    /// A 20px text line centred in a code row: the line box keeps its height in a taller row.
+    fn in_row(&self, text: El, width: f32) -> El {
+        if self.diff.line_h <= LINE_H {
+            return text;
+        }
+        col()
+            .size(Size::Fixed(width), Size::Fixed(self.diff.line_h))
+            .justify(Justify::Center)
+            .child(text)
     }
 
     /// The unwrapped code of the rows of `window`: one sideways scroller per column, so every
@@ -681,7 +693,7 @@ impl Ctx<'_> {
                     // Not pressable: a press falls through to the row underneath, which is the
                     // one control (and the one accessible name) for the line.
                     let cell = row()
-                        .size(Size::Fixed(content_w), Size::Fixed(LINE_H))
+                        .size(Size::Fixed(content_w), Size::Fixed(self.diff.line_h))
                         .key(format!("{}{index}|{name}", self.key_prefix))
                         .child(code);
                     content = content.child(cell.absolute(0.0, y));
@@ -744,10 +756,17 @@ impl Ctx<'_> {
             }
             None => shown.extend(std::iter::repeat_n(' ', digits)),
         }
+        let pad = (self.diff.line_h - 16.0) / 2.0;
+        // A one-line cell of a taller row centres its number; a wrapped one keeps it on top.
+        let foot = if height > LINE_H && height <= self.diff.line_h {
+            pad
+        } else {
+            0.0
+        };
         row()
             .size(Size::Fixed(w), Size::Fixed(height))
             .fill(bg)
-            .padding(edges(0.0, 2.0, 8.0, 0.0))
+            .padding(edges(0.0, pad, 8.0, foot))
             .justify(Justify::End)
             .align(Align::Start)
             .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(16.0)))
@@ -815,7 +834,7 @@ impl Ctx<'_> {
                 .radius(RADIUS_CHIP),
                 move |s: &mut State| s.note_open_press(line),
             )
-            .absolute(x - 5.0, -2.0),
+            .absolute(x - 5.0, (self.diff.line_h - 24.0) / 2.0),
         )
     }
 
@@ -919,9 +938,9 @@ impl Ctx<'_> {
         let (bg, gutter_bg) = self.tint(Some(line.kind));
         let text_x = self.gutter * 2.0 + 16.0;
         let chunks = self.wrap_chunks(Some(line_index));
-        let height = chunks
-            .as_deref()
-            .map_or(LINE_H, |chunks| chunks.len().max(1) as f32 * LINE_H);
+        let height = chunks.as_deref().map_or(self.diff.line_h, |chunks| {
+            chunks.len().max(1) as f32 * self.diff.line_h
+        });
         let marker = match line.kind {
             LineKind::Added => "+",
             LineKind::Removed => "−",
@@ -939,9 +958,12 @@ impl Ctx<'_> {
             .child(self.number(line.old, gutter_bg, height))
             .child(self.number(line.new, gutter_bg, height))
             .child(
-                El::mono(marker, CODE_SIZE, marker_color)
-                    .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
-                    .padding(edges(4.0, 0.0, 0.0, 0.0)),
+                self.in_row(
+                    El::mono(marker, CODE_SIZE, marker_color)
+                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
+                        .padding(edges(4.0, 0.0, 0.0, 0.0)),
+                    16.0,
+                ),
             )
             .child(self.code(line_index, chunks, (self.width - text_x - 8.0).max(20.0)));
         if line.kind != LineKind::Meta
@@ -1004,7 +1026,9 @@ impl Ctx<'_> {
         let left_chunks = self.wrap_chunks(left);
         let right_chunks = self.wrap_chunks(right);
         let row_height = |chunks: Option<&[String]>| {
-            chunks.map_or(LINE_H, |chunks| chunks.len().max(1) as f32 * LINE_H)
+            chunks.map_or(self.diff.line_h, |chunks| {
+                chunks.len().max(1) as f32 * self.diff.line_h
+            })
         };
         let height = row_height(left_chunks.as_deref()).max(row_height(right_chunks.as_deref()));
         let mut el = self

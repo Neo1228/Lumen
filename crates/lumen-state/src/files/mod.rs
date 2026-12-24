@@ -177,7 +177,7 @@ impl State {
     }
 
     pub fn show_files(&mut self) {
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.viewer = None;
         self.viewer_scroll = 0.0;
         self.viewer_preview = false;
@@ -190,8 +190,15 @@ impl State {
     }
 
     pub fn toggle_inspector(&mut self) {
-        self.inspector_open = !self.inspector_open;
-        if self.inspector_open {
+        // Narrow windows toggle the drawer; wide ones the column.
+        if self.viewport.0 >= 1040.0 {
+            self.inspector_open = !self.inspector_open;
+        } else if self.inspector_shown() {
+            self.inspector_peek = false;
+        } else {
+            self.reveal_inspector();
+        }
+        if self.inspector_shown() {
             let area = if self.viewer_in_inspector() {
                 FocusArea::Viewer
             } else {

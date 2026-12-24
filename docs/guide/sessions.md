@@ -13,11 +13,11 @@ A session groups a chat transcript, title, fork lineage, workspace, and usage to
 | Close a tab | `Cmd/Ctrl+W`, or middle-click the tab or a split-pane tab. History stays in the store |
 | New tab | The `+` button opens a menu: **New chat**, **New terminal**, **Open browser**, **New workspace**, **Tasks** and **Settings**; arrow keys and Enter/Space choose a row |
 | Fold sidebar sections | Press the chevron beside **Sessions**; folded sessions keep the header and count, and the choice persists in `workspace-nav.json` |
-| Onboarding checklist | The sidebar shows an **Onboarding checklist** row with a progress ring; press **Hide** to fold it away |
+| Getting started | The sidebar shows a **Getting started** row with a progress ring; press **Hide** to fold it away |
 | Usage details | Press the tokens/cost status-bar chip to open the usage popover (session tokens, cached tokens and cost; app provider, totals and cost); Escape or a press outside closes it |
 | Delete session | `/delete`, or palette **Delete current session…** (a confirmation that starts on Cancel). Restore the last deletion with `/undelete` |
 
-Session history persists across restarts. Open tabs and the active session return on launch; terminal processes do not restart automatically.
+Session history persists across restarts. Open tabs and the active session return on launch. On macOS and Linux, running [terminal](terminal.md) shells are joined again; on Windows they do not restart automatically.
 
 ## Work with history
 
@@ -109,14 +109,16 @@ lumen ask --workspace /path/to/repo --new --json "request"
 
 ## External agent sessions and usage
 
-Settings → **Account & sharing** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
+Settings → **Usage & history** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
 
 | Task | Method |
 | --- | --- |
-| Enable a source | Settings → Account & sharing → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
+| Enable a source | Settings → Usage & history → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
 | List sessions | Each row shows title, agent, model, tokens, message count and working directory |
 | Resume | **Resume** opens a terminal tab with the CLI's own resume arguments (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`, `gemini --resume <id>`, `copilot --resume=<id>`, `cursor-agent --resume <id>`) |
-| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows |
+| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows. A Claude Code or Codex chat resumes the listed session on its next message |
+| Continue a chat in a terminal | **Continue in Terminal** in the menu of a chat tab resumes the chat's Claude Code or Codex session id in a terminal tab |
+| Continue a terminal session in a chat | **Continue in Chat** in the menu of an agent terminal opens a chat with the transcript, bound to the same session id. The terminal keeps running |
 | Copy resume command | **Copy** puts the shell-quoted command on the clipboard |
 | Full-text search | Session titles and message text are indexed into `<data dir>/agent-index/index.json` (bounded postings map, mode 0600); `State::set_agent_history_query` refreshes ranked hits |
 | Token usage and cost | Enabled sources roll up tokens (input, output, cache read, cache write), active days, cache share and estimated cost per model from the built-in Claude and Codex price tables; models without a price are listed as unpriced |
@@ -137,3 +139,7 @@ The **Poll provider rate limits** switch (off by default) reads the CLI's existi
 | Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.json` and `.jsonl` |
 | GitHub Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` (+ `workspace.yaml`) |
 | Cursor Agent | `~/.cursor/projects/<slug>/agent-transcripts/<id>/` |
+
+## Quitting while work runs
+
+Closing the window asks first while a chat turn, a queued follow-up or a subagent is still running, and while a terminal process would be lost.

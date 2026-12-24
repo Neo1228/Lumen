@@ -4,7 +4,6 @@ use super::fit_path::fit_middle;
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
 use crate::view::i18n::tr;
-use crate::view::inspector::viewer_header::inspector_wide_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ICON_SM;
@@ -24,11 +23,13 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     } else {
         0.0
     };
+    // What the strip leaves the tabs: both insets, a gap either side of the spacer and the
+    // 24px close button.
+    let tabs_w = width - 9.0 - 10.0 - controls_inset - 12.0 - 24.0;
     // `right-sidebar-top-activity-bar.tsx:95-170` + `activity-bar-buttons.tsx:228-262`: a 36px
     // strip (`border-b`), `pl-2` + 4px inset, 28px `rounded-md` active pill (`bg-pill-active-bg`)
     // around a 14px icon (measured pill x+13/y3.5, icon centre x+27), close toggle at the far end.
-    let pill = super::source_control::activity_tabs(state, state.inspector_tab());
-    let show_wide = width >= 300.0 + controls_inset;
+    let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())
@@ -37,7 +38,6 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
         .align(Align::Center)
         .child(pill)
         .child(spacer())
-        .child(inspector_wide_button(state, show_wide))
         .child(
             icon_button(
                 state,

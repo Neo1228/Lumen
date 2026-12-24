@@ -26,15 +26,19 @@ impl State {
         match request {
             CliRequest::OpenFile { path } => {
                 self.open_file(&path);
-                if !self.inspector_open {
-                    self.inspector_open = true;
-                }
+                self.reveal_inspector();
             }
             CliRequest::SendPrompt {
                 text,
                 workspace,
                 session,
             } => self.queue_cli_prompt(text, workspace, session),
+            CliRequest::RemotePrompt {
+                request,
+                text,
+                session,
+                workspace,
+            } => self.queue_remote_prompt(request, text, session, workspace),
             CliRequest::OpenSession { id } => {
                 if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
                     self.select_session(index);
@@ -96,10 +100,15 @@ impl State {
             text,
             workspace,
             session,
+            remote: None,
         });
         self.status = StatusMessage::from(label);
         if self.turn.queue.len() > MAX_PENDING_PROMPTS {
-            self.turn.queue.pop_front();
+            if let Some(dropped) = self.turn.queue.pop_front()
+                && let Some(request) = dropped.remote
+            {
+                self.refuse_dropped_remote(&request);
+            }
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.queued_prompt_limit_reached_max_pending_prompts_dropped_e70cdc2",
                 &[(

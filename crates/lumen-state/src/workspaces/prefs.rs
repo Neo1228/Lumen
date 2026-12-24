@@ -51,6 +51,12 @@ pub(crate) struct Prefs {
     /// Reviews and tasks attached to a worktree, set in Edit Details.
     #[serde(default)]
     pub(crate) links: BTreeMap<String, Vec<WorkspaceLink>>,
+    /// The open pull request last seen for a worktree path, to notice when it ends.
+    #[serde(default)]
+    pub(crate) pr_seen: BTreeMap<String, u64>,
+    /// Repository roots where the new-workspace dialog's "fetch first" switch was turned off.
+    #[serde(default)]
+    pub(crate) fetch_off: BTreeSet<String>,
     /// The Onboarding checklist row hidden from the sidebar.
     #[serde(default)]
     pub(crate) checklist_hidden: bool,

@@ -263,6 +263,13 @@ mod rows {
         )
         .palette("new_session"),
         bindable(
+            "project.openFolder",
+            "Open Folder…",
+            Global,
+            &["Mod+O"],
+            &["Mod+O"],
+        ),
+        bindable(
             "window.new",
             "New window",
             Global,

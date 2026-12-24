@@ -35,8 +35,6 @@ const POLL: Duration = Duration::from_millis(700);
 #[serde(default)]
 pub struct BotPrefs {
     pub enabled: bool,
-    pub confirm_agent_switch: bool,
-    pub queue_followups: bool,
     pub cleanup_finished: bool,
     /// Time of the newest message the owner has seen, by bot id.
     pub seen: std::collections::BTreeMap<String, u64>,
@@ -46,8 +44,6 @@ impl Default for BotPrefs {
     fn default() -> Self {
         Self {
             enabled: true,
-            confirm_agent_switch: true,
-            queue_followups: false,
             cleanup_finished: true,
             seen: std::collections::BTreeMap::new(),
         }
@@ -850,16 +846,6 @@ impl State {
         self.bots.prefs.enabled = on;
         self.bots.save_prefs();
         self.bots.sync();
-    }
-
-    pub fn bots_set_confirm_agent_switch(&mut self, on: bool) {
-        self.bots.prefs.confirm_agent_switch = on;
-        self.bots.save_prefs();
-    }
-
-    pub fn bots_set_queue_followups(&mut self, on: bool) {
-        self.bots.prefs.queue_followups = on;
-        self.bots.save_prefs();
     }
 
     pub fn bots_set_cleanup_finished(&mut self, on: bool) {
@@ -1698,6 +1684,21 @@ impl State {
     #[must_use]
     pub fn bots_webhook_path(&self, bot: &Bot, hook: &WebhookConfig) -> String {
         format!("/api/bots/webhooks/{}/{}", bot.id, hook.id)
+    }
+
+    /// The full address of a hook: the companion's reachable one when there is one, else this
+    /// computer's. Neither is on the public internet by itself.
+    #[must_use]
+    pub fn bots_webhook_url(&self, bot: &Bot, hook: &WebhookConfig) -> String {
+        let mobile = &self.settings_ui.mobile;
+        let base = mobile
+            .share_base_url()
+            .unwrap_or_else(|| format!("http://127.0.0.1:{}", mobile.port()));
+        format!("{base}{}", self.bots_webhook_path(bot, hook))
+    }
+
+    pub fn bots_copy_webhook_url(&mut self, url: &str) {
+        self.copy_text(url, &crate::i18n::tr("phone.webhook_address"));
     }
 
     /// Add a webhook for the open bot using the signing secret in the field.

@@ -47,38 +47,40 @@ pub(in crate::view) fn gallery_rows(
     )
     .on_press(|s: &mut State| s.plugin_catalog_refresh());
     if gallery.sources.is_empty() {
+        // Only what ships with Lumen is listed; say how to add more.
+        rows.push(settings_info_row(
+            "plugins.gallery.empty_title",
+            tr("plugins.gallery.empty_hint"),
+        ));
+    } else {
         rows.push(settings_action_row(
             cols,
-            "plugins.gallery.empty_title",
-            "plugins.gallery.empty_hint",
+            &if gallery.loading {
+                tr("plugins.gallery.loading")
+            } else {
+                tr_args(
+                    "plugins.gallery.source_count",
+                    &[("n", Arg::Usize(gallery.sources.len()))],
+                )
+            },
+            "",
             vec![refresh],
         ));
-        return rows;
     }
-    rows.push(settings_action_row(
-        cols,
-        &if gallery.loading {
-            tr("plugins.gallery.loading")
-        } else {
-            tr_args(
-                "plugins.gallery.source_count",
-                &[("n", Arg::Usize(gallery.sources.len()))],
-            )
-        },
-        "",
-        vec![refresh],
-    ));
     for source in &gallery.sources {
         let text = match (&source.trust, &source.error) {
             (_, Some(error)) => tr_args(
                 "plugins.gallery.source_error",
-                &[("name", Arg::Str(&source.name)), ("error", Arg::Str(error))],
+                &[
+                    ("name", Arg::Str(&source.name)),
+                    ("error", Arg::Str(&crate::state::localized_error(error))),
+                ],
             ),
             (Some(trust), None) => tr_args(
                 "a11y_i18n.plural.plugins.gallery.source",
                 &[
                     ("name", Arg::Str(&source.name)),
-                    ("trust", Arg::Str(trust)),
+                    ("trust", Arg::Str(&trust_text(trust))),
                     ("count", Arg::Usize(source.plugins)),
                 ],
             ),
@@ -111,10 +113,20 @@ pub(in crate::view) fn gallery_rows(
             let (catalog, id) = (entry.catalog.clone(), entry.id.clone());
             button = button.on_press(move |s: &mut State| s.plugin_catalog_install(&catalog, &id));
         }
+        // What ships with Lumen is named in the user's language.
+        let (name, description) = if entry.trust == "bundled" {
+            let id = entry.id.replace('-', "_");
+            (
+                tr(&format!("plugins.bundled.{id}.name")),
+                tr(&format!("plugins.bundled.{id}.description")),
+            )
+        } else {
+            (entry.name.clone(), entry.description.clone())
+        };
         rows.push(settings_action_row(
             cols,
-            &format!("{} {}", entry.name, entry.version),
-            &entry.description,
+            &format!("{name} {}", entry.version),
+            &description,
             vec![button],
         ));
         let permissions = if entry.capabilities.is_empty() {
@@ -125,20 +137,33 @@ pub(in crate::view) fn gallery_rows(
                 &[("list", Arg::Str(&entry.capabilities.join(", ")))],
             )
         };
-        rows.push(settings_info_row(
-            "",
+        rows.push(crate::view::settings::fields::muted_line(
             tr_args(
                 "plugins.gallery.meta",
                 &[
                     ("author", Arg::Str(&entry.author)),
                     ("catalog", Arg::Str(&entry.catalog)),
-                    ("trust", Arg::Str(&entry.trust)),
+                    ("trust", Arg::Str(&trust_text(&entry.trust))),
                     ("permissions", Arg::Str(&permissions)),
                 ],
             ),
+            cols.content_w - 40.0,
         ));
     }
     rows
+}
+
+/// How far a catalog is trusted, in words; the signing key's fingerprint means nothing here.
+fn trust_text(trust: &str) -> String {
+    if trust.starts_with("signed") {
+        tr("shell_ux.plugins.signed")
+    } else if trust == "bundled" {
+        tr("plugins.gallery.bundled")
+    } else if trust == "unsigned" {
+        tr("shell_ux.plugins.unsigned")
+    } else {
+        trust.to_owned()
+    }
 }
 
 fn key(kp: &str, id: &str, part: &str) -> String {

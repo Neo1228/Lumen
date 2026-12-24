@@ -34,6 +34,7 @@ mod menu_native;
 #[cfg(not(target_os = "macos"))]
 #[path = "menu_native_stub.rs"]
 mod menu_native;
+mod os_open;
 mod pointer;
 mod present;
 mod resize;
@@ -63,6 +64,12 @@ pub(crate) enum UserEvent {
     Menu(String),
     /// The translucency probe finished on its worker thread: redraw so the status is read.
     GlassProbed,
+    /// The system handed the app a file, a link or a quit request.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "Apple events arrive only on macOS")
+    )]
+    SystemRequest,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -91,7 +98,9 @@ pub(crate) fn run_window<S: 'static>(
     }
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
+    let system = os_open::SystemRequests::install(spec.on_open_request.is_some(), &proxy);
     let mut app = WindowApp {
+        system,
         spec,
         width: size.0.max(1.0),
         height: size.1.max(1.0),
@@ -108,6 +117,7 @@ pub(crate) fn run_window<S: 'static>(
 }
 
 struct WindowApp<S: 'static> {
+    system: os_open::SystemRequests,
     spec: AppSpec<S>,
     width: f32,
     height: f32,
@@ -228,9 +238,37 @@ struct WindowState<S: 'static> {
     window: Arc<Window>,
 }
 
+impl<S: 'static> WindowApp<S> {
+    /// Hand what the system asked for to the app. Requests wait until the window exists.
+    fn deliver_system_requests(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        for request in self.system.take() {
+            match request {
+                os_open::SystemRequest::Open(request) => {
+                    if let Some(on_open_request) = self.spec.on_open_request {
+                        on_open_request(state.runtime.state_mut_clean(), request);
+                        state.runtime.mark_dirty();
+                        state.apply_window_commands();
+                        state.window.set_minimized(false);
+                        state.window.focus_window();
+                        state.window.request_redraw();
+                    }
+                }
+                os_open::SystemRequest::Quit => state.request_close(),
+            }
+        }
+        if state.close_requested {
+            event_loop.exit();
+        }
+    }
+}
+
 impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
+            UserEvent::SystemRequest => self.deliver_system_requests(event_loop),
             UserEvent::Accessibility(event) => {
                 if let Some(state) = self.state.as_mut() {
                     state.handle_accesskit_event(event);
@@ -388,6 +426,8 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
         state.window.set_visible(true);
         state.window.request_redraw();
         self.state = Some(state);
+        // The file or link that launched the app.
+        self.deliver_system_requests(event_loop);
     }
 
     fn window_event(

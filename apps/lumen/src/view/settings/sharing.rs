@@ -1,6 +1,6 @@
 //! Sharing pane: artifact publishing controls, destination picker and the local registry of
-//! published links (sessions, artifacts and skills), replacing the reference cloud account rows
-//! with Lumen's local-first targets.
+//! published links (sessions, artifacts and skills). Every destination is local or the user's
+//! own: there is no Lumen account or hosted service.
 
 use crate::icons::AppIcon;
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
@@ -96,7 +96,6 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
         })
         .collect();
-    let signed_in = prefs.share_signed_in;
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
             "Shared links",
@@ -160,7 +159,7 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 Some(OpenButton {
                     key: format!("{kp}settings.sharing.open_artifacts"),
                     title: "Open artifacts",
-                    description: "Preview, copy, and manage links shared through your account.",
+                    description: "Preview, copy, and manage the files you share.",
                     icon: AppIcon::Files,
                     on_press: |s| {
                         s.open_artifacts_page();
@@ -171,29 +170,9 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
         settings_group_marker_desc("Published links", "Links you've published."),
     ];
-    if signed_in {
-        rows.push(settings_info_row(
-            "settings_a.account_signin.controls_title",
-            tr("settings_a.account_signin.rows_sort"),
-        ));
-    }
-    let links = if signed_in {
-        state.share_links()
-    } else {
-        Vec::new()
-    };
+    let links = state.share_links();
     let shown = links.len().min(SHARE_LINKS_LISTED);
-    if !signed_in {
-        rows.push(anchored(
-            state,
-            kp,
-            "share-links",
-            settings_info_row(
-                "Shared links",
-                tr("settings_a.account_signin.links_loading"),
-            ),
-        ));
-    } else if links.is_empty() {
+    if links.is_empty() {
         rows.push(anchored(
             state,
             kp,
@@ -240,7 +219,7 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     rows.push(settings_group_marker_desc(
         "Sharing targets",
-        "Where new links and exported bundles go. No Lumen account is needed.",
+        "Where new links and exported bundles go.",
     ));
     rows.push(anchored(
         state,
@@ -250,7 +229,7 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             cols,
             "Share destination",
-            "Where new links and exported bundles go. No Lumen account is needed.",
+            "Choose a file export, the companion server, a GitHub gist or an S3 bucket.",
             &destination_options,
             "share-destination",
             kp,

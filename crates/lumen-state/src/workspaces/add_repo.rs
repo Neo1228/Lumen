@@ -109,6 +109,8 @@ pub(crate) struct AddRepoState {
     run: Option<CloneRun>,
     /// A native folder chooser that is open and the field its answer fills.
     picker: Option<(AddRepoField, Receiver<Option<PathBuf>>)>,
+    /// The chooser came from `File > Open Folder…`: its answer opens without a second press.
+    open_on_pick: bool,
 }
 
 impl AddRepoState {
@@ -133,6 +135,7 @@ impl Default for AddRepoState {
             error: None,
             run: None,
             picker: None,
+            open_on_pick: false,
         }
     }
 }
@@ -384,6 +387,14 @@ impl State {
         add.focus = AddRepoField::Path;
         add.path = field(&path.to_string_lossy());
         add.error = None;
+    }
+
+    /// `File > Open Folder…`: the add-project dialog on its Open page with the system folder
+    /// chooser already up. Without a chooser the path field takes the folder.
+    pub fn open_folder_dialog(&mut self) {
+        self.open_add_repo_with_path(&self.cwd.clone());
+        self.add_repo_browse(AddRepoField::Path);
+        self.nav.add_repo.open_on_pick = self.nav.add_repo.picker.is_some();
     }
 
     /// The dialog as drawn; `None` while it is closed.
@@ -704,6 +715,9 @@ impl State {
                 AddRepoField::Url | AddRepoField::Name => {}
             }
             add.error = None;
+            if std::mem::take(&mut add.open_on_pick) {
+                self.add_repo_open_folder();
+            }
         }
         true
     }

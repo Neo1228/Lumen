@@ -8,8 +8,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_switch_row,
+    SettingsCols, anchored, controls_width, settings_action_row, settings_group_marker_desc,
+    settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
@@ -183,6 +183,77 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
         ),
     };
     settings_action_row(cols, spec.title, &text, buttons)
+}
+
+/// The project variables: one row each with Remove, then the field that adds one.
+fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "review_loop.env.title",
+        "review_loop.env.detail",
+    )];
+    for (index, var) in state.settings_ui().git().repo_env().iter().enumerate() {
+        let shared = var.shared;
+        let name = var.name.clone();
+        let scope = if shared {
+            tr_args(
+                "review_loop.env.shared_value",
+                &[("value", Arg::Str(&var.value))],
+            )
+        } else {
+            tr("review_loop.env.local").to_string()
+        };
+        let remove = action_button(
+            state,
+            kp,
+            &format!("repo.env.remove.{index}"),
+            "review_loop.env.remove",
+            move |s: &mut State| s.settings_repo_env_remove(shared, &name),
+        );
+        rows.push(settings_action_row(cols, &var.name, &scope, vec![remove]));
+    }
+    let buttons = vec![
+        action_button(
+            state,
+            kp,
+            "repo.env.add_local",
+            "review_loop.env.add_local",
+            |s: &mut State| s.settings_repo_env_add(false),
+        ),
+        action_button(
+            state,
+            kp,
+            "repo.env.add_shared",
+            "review_loop.env.add_shared",
+            |s: &mut State| s.settings_repo_env_add(true),
+        ),
+    ];
+    // The field gives way to the two buttons, so the three never run past a narrow row.
+    let buttons_w = controls_width(&buttons) + 6.0;
+    let width = if cols.stacked {
+        (cols.content_w - 8.0 - buttons_w).max(80.0)
+    } else {
+        232.0_f32.min(cols.content_w * 0.6 - buttons_w).max(80.0)
+    };
+    let mut controls = vec![text_field(
+        state,
+        kp,
+        SettingsField::RepoEnv,
+        "STAGE=local", // i18n-ignore
+        width,
+    )];
+    controls.extend(buttons);
+    rows.push(anchored(
+        state,
+        kp,
+        "repo-env",
+        settings_action_row(
+            cols,
+            "review_loop.env.add",
+            "review_loop.env.add_detail",
+            controls,
+        ),
+    ));
+    rows
 }
 
 fn repo_field_row(
@@ -505,6 +576,20 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         anchored(
             state,
             kp,
+            "repo-run-script",
+            repo_field_row(
+                state,
+                cols,
+                kp,
+                "review_loop.settings.run_script",
+                "review_loop.settings.run_script_detail",
+                SettingsField::RepoRun,
+                "review_loop.settings.run_script_example",
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "repo-settings-save",
             settings_action_row(
                 cols,
@@ -640,6 +725,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
     ]);
+    rows.extend(env_rows(state, cols, kp));
     rows.extend(super::git_extra::repository_git_rows(state, cols, kp));
     rows
 }

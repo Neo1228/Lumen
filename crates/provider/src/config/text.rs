@@ -17,6 +17,22 @@ pub(crate) fn truncate_chars(s: &str, max: usize) -> String {
     out
 }
 
+/// The newest user message when it is a slash command (`/name args`). An agent CLI only runs a
+/// command that starts its input, so such a message is sent as typed, without history or
+/// instructions around it. A path like `/usr/lib is broken` is not a command.
+pub(crate) fn slash_command(messages: &[ChatMessage]) -> Option<&str> {
+    let text = messages
+        .iter()
+        .rev()
+        .find(|msg| msg.role == Role::User)?
+        .content
+        .trim();
+    let name = text.strip_prefix('/')?.split_whitespace().next()?;
+    name.chars()
+        .all(|ch| ch.is_alphanumeric() || "-_:.".contains(ch))
+        .then_some(text)
+}
+
 pub(crate) fn build_prompt(system: &str, messages: &[ChatMessage], max_history: usize) -> String {
     let mut out = String::new();
     if !system.trim().is_empty() {

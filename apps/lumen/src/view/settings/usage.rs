@@ -1,10 +1,9 @@
 //! Usage & session history pane: per-source opt-in readers, token/cost rollups, provider rate
 //! limits and external sessions with import/resume actions.
 
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_LABEL, FS_MD, FS_TINY};
-use crate::view::theme::{ICON_2XL, RADIUS_3XL, RADIUS_CARD};
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
+use crate::state::SPEND_LIMIT_CHOICES;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -12,7 +11,7 @@ use crate::view::settings::fields::{action_button, named_button};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_control_row, settings_group_marker_desc,
-    settings_info_row, settings_switch_row,
+    settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::widgets::switch_control_with;
 
@@ -166,100 +165,6 @@ fn session_row(
     settings_action_row(cols, &title, &description, vec![resume, import, copy])
 }
 
-/// The Lumen account card and what signing in includes.
-pub(super) fn account_rows(state: &State, kp: &str) -> Vec<El> {
-    let signed_in = state.pane_prefs().share_signed_in;
-    let mut rows: Vec<El> = Vec::new();
-    // No group heading: the card below carries the same title and sentence.
-    let account_controls = if signed_in {
-        vec![action_button(
-            state,
-            kp,
-            "usage.signout",
-            "settings_a.account_signin.sign_out",
-            |s| {
-                s.set_share_signed_in(false);
-            },
-        )]
-    } else {
-        vec![action_button(
-            state,
-            kp,
-            "usage.signin",
-            "settings_a.account_signin.sign_in",
-            |s| {
-                s.set_share_signed_in(true);
-            },
-        )]
-    };
-    rows.push(anchored(
-        state,
-        kp,
-        "usage-account",
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(76.0))
-            .align(Align::Center)
-            .padding(Edges::xy(16.0, 0.0))
-            .gap(12.0)
-            .child(
-                row()
-                    .size(Size::Fixed(48.0), Size::Fixed(48.0))
-                    .radius(RADIUS_3XL)
-                    .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
-                    .border(t().border, 1.0)
-                    .center()
-                    .child(El::icon(
-                        crate::icons::svg(crate::icons::AppIcon::UserRound),
-                        ICON_2XL,
-                        crate::view::theme::muted(),
-                    )),
-            )
-            .child(
-                col()
-                    .size(Size::Grow(1.0), Size::Fixed(40.0))
-                    .justify(Justify::Center)
-                    .gap(2.0)
-                    .child(
-                        El::text(
-                            tr(if signed_in {
-                                "settings_a.account_signin.signed_in"
-                            } else {
-                                "settings_a.usage.account_title"
-                            }),
-                            FS_MD,
-                            crate::view::theme::fg_text(),
-                        )
-                        .medium()
-                        .ellipsis()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
-                    )
-                    .child(
-                        El::text(
-                            tr(if signed_in {
-                                "settings_a.account_signin.signed_desc"
-                            } else {
-                                "settings_a.usage.account_desc"
-                            }),
-                            FS_LABEL,
-                            crate::view::theme::muted(),
-                        )
-                        .ellipsis()
-                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
-                    ),
-            )
-            .children(account_controls),
-    ));
-    rows.push(settings_group_marker_desc("settings_a.usage.included", ""));
-    for feature in [
-        "settings_a.usage.feature_artifacts",
-        "settings_a.usage.feature_skills",
-        "settings_a.usage.feature_relay",
-    ] {
-        rows.push(settings_info_row(feature, String::new()));
-    }
-    rows
-}
-
 /// Usage analytics, session history sources, provider limits and recent sessions.
 pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.agent_history_prefs();
@@ -287,29 +192,6 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             State::set_usage_analytics,
         ),
     ));
-    let pills = row()
-        .key(format!("{kp}usage.provider-pills"))
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
-        .align(Align::Center)
-        .gap(6.0);
-    let mut pills = pills;
-    for label in ["Claude", "Codex", "OpenCode", tr("More").as_str()] {
-        pills = pills.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .center()
-                .radius(RADIUS_CARD)
-                .fill(t().accent)
-                .border(t().border, 1.0)
-                .child(crate::view::widgets::fixed_label(
-                    label,
-                    FS_TINY,
-                    crate::view::theme::fg_text(),
-                    16.0,
-                )),
-        );
-    }
-    rows.push(pills);
     if sessions.is_empty() && usage.totals.total() == 0 {
         rows.push(anchored(
             state,
@@ -376,6 +258,45 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         rows.push(limit_row(limit));
     }
 
+    let limit = state.pane_prefs().session_spend_limit_cents;
+    let labels: Vec<String> = SPEND_LIMIT_CHOICES
+        .iter()
+        .map(|cents| match cents {
+            0 => tr("sidebar_home.spend.off"),
+            cents => format!("${}", cents / 100),
+        })
+        .collect();
+    let keys: Vec<String> = SPEND_LIMIT_CHOICES
+        .iter()
+        .map(|cents| format!("settings.usage.spend.{cents}"))
+        .collect();
+    let options: Vec<(&str, &str, bool, u32)> = SPEND_LIMIT_CHOICES
+        .iter()
+        .enumerate()
+        .map(|(index, cents)| {
+            (
+                labels[index].as_str(),
+                keys[index].as_str(),
+                limit == *cents,
+                *cents,
+            )
+        })
+        .collect();
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-spend",
+        settings_select_row(
+            state,
+            cols,
+            "sidebar_home.spend.title",
+            "sidebar_home.spend.desc",
+            &options,
+            "spend_limit",
+            kp,
+            State::set_session_spend_limit,
+        ),
+    ));
     rows.push(settings_group_marker_desc(
         "Token usage and cost",
         "Totals from enabled external agents, priced per model where a price is known.",

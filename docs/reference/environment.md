@@ -28,6 +28,9 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `LUMEN_ANTHROPIC_BASE_URL` | Anthropic Messages API base URL override |
 | `GEMINI_API_KEY`, `GEMINI_API_KEYS` | Gemini generateContent API key or comma/semicolon/newline-separated pool |
 | `LUMEN_GEMINI_BASE_URL` | Gemini generateContent API base URL override |
+| `OPENAI_API_KEY`, `OPENAI_API_KEYS` | OpenAI-compatible chat (and dictation) keys; not sent to a base URL set in the provider file, which uses the file's keys |
+| `LUMEN_OPENAI_BASE_URL`, `OPENAI_BASE_URL` | OpenAI-compatible base URL (default `https://api.openai.com/v1`) |
+| `OLLAMA_HOST` | Ollama server, in the forms the Ollama CLI takes (`host`, `host:port` or a URL) |
 | `LUMEN_MODELS_FILE` | Explicit `models.yml` path |
 | `LUMEN_PROVIDER_RETRY_BASE_MS` | Retry backoff base in milliseconds (default 150) |
 | `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 50) |
@@ -88,6 +91,7 @@ Every terminal pane receives these when managed agent status hooks are enabled (
 | --- | --- |
 | `LUMEN_ORCHESTRATION_RUN_ID`, `LUMEN_ORCHESTRATION_TASK_ID`, `LUMEN_ORCHESTRATION_ROLE`, `LUMEN_ORCHESTRATION_WORKTREE`, `LUMEN_ORCHESTRATION_DISPATCH_ID`, `LUMEN_ORCHESTRATION_DEPTH`, `LUMEN_ORCHESTRATION_DATA_DIR` | Set for orchestration child agents (run/task identity, role, worktree, dispatch and data directory) |
 | `LUMEN_PROMPT` | Initial task prompt passed to an orchestration worker |
+| `LUMEN_NOTEBOOK_PYTHON` | Python interpreter that runs notebook cells |
 | `LUMEN_WHISPER_BIN`, `LUMEN_DICTATION_RECORDER` | Local dictation binary overrides (`whisper-cli`, recorder) |
 | `LUMEN_MDNS_BIN`, `LUMEN_MDNS_TOOL` | mDNS advertiser binary/tool override for companion discovery |
 | `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_PLUGIN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |

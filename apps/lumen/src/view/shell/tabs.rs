@@ -7,7 +7,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{
-    distribute_tab_widths, fit_text_exact, tab_desired_width, tab_title_width, text_width,
+    distribute_tab_widths, fit_text_exact, fit_text_weight, tab_desired_width, tab_title_width,
+    text_width,
 };
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{
@@ -47,8 +48,20 @@ pub(in crate::view) fn group_tab_meta(
                     AppIcon::MessageSquare,
                 )
             }),
-        // Centre-only tabs never sit in a split pane.
-        TabKind::Editor(_) | TabKind::Diff | TabKind::Browser => None,
+        TabKind::Diff => Some((
+            state.diff_tab_title(),
+            "diff".to_owned(),
+            AppIcon::GitCompareArrows,
+        )),
+        TabKind::Browser => Some((tr("tab.browser"), "browser".to_owned(), AppIcon::Globe)),
+        TabKind::Editor(path) => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            Some((
+                name.to_owned(),
+                format!("editor.{path}"),
+                crate::view::inspector::files::file_icon(name),
+            ))
+        }
     }
 }
 
@@ -104,7 +117,9 @@ pub(in crate::view) fn group_tab_strip(
     let desired: Vec<f32> = metas
         .iter()
         .map(|(kind, title, _, _)| {
-            let want = tab_desired_width(title, &model.active == kind);
+            // Whole pixels up: the pill widths are floored below, and a fraction short of the
+            // title elides it.
+            let want = tab_desired_width(title, &model.active == kind).ceil();
             if model.is_pinned(kind) {
                 want.min(96.0)
             } else {
@@ -172,7 +187,12 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let active = model.active == kind;
     let tab_key = format!("dock.{group_id}.tab.{key_id}");
     let close_key = format!("dock.{group_id}.close.{key_id}");
-    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), active);
+    let weight = if active {
+        lumen_framework::FontWeight::Medium
+    } else {
+        lumen_framework::FontWeight::Regular
+    };
+    let title = fit_text_weight(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), weight);
     let hovered = is_hovered(state, &tab_key);
     let close_hovered = is_hovered(state, &close_key);
     let drag = state.tab_drag();
@@ -218,6 +238,11 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     if let Some(color) = model.color_of(&kind) {
         tab = tab.child(tab_color_bar(tab_w, color));
     }
+    let unsaved = close.is_none()
+        && kind
+            .editor_path()
+            .and_then(|path| state.editor_tab_info(path))
+            .is_some_and(|info| info.dirty);
     tab.key(tab_key)
         .role("tab")
         .label(raw_title)
@@ -226,6 +251,9 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
         .on_press(move |s: &mut State| s.select_group_tab(group_id, &select_kind))
         .child(tab_label_row(leading, &title, active))
         .child(close.unwrap_or_else(|| {
+            if unsaved {
+                return tab_dirty_dot();
+            }
             tab_close_placeholder(close_key, &placeholder_title, move |s: &mut State| {
                 s.close_group_tab(group_id, &kind);
             })

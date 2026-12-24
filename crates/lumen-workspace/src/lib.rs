@@ -25,6 +25,8 @@ pub mod quick;
 pub mod repo_config;
 pub mod search;
 pub mod worktree;
+pub mod worktree_env;
+pub mod worktree_overlap;
 pub mod worktree_scan;
 pub mod worktree_sources;
 

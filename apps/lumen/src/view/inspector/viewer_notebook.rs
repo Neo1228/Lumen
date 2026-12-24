@@ -1,0 +1,298 @@
+//! A Jupyter notebook as a page of cells: rendered Markdown, highlighted code, the outputs
+//! (text, errors and pictures), and the buttons that run a cell or open it in the editor.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use lumen_editor::notebook::{Cell, CellKind, Notebook, Output};
+use lumen_framework::Image;
+use lumen_state::view_jobs::LoadCache;
+
+use crate::markdown::Block;
+use crate::state::i18n::Arg;
+use crate::view::chat::blocks::build_markdown_items;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_body, muted, red};
+use crate::view::widgets::small_button;
+
+const PAD: f32 = 20.0;
+const TOOLBAR_H: f32 = 32.0;
+const HEAD_H: f32 = 26.0;
+const CELL_GAP: f32 = 14.0;
+const BODY_SIZE: f32 = 14.0;
+const HEADING_SIZE: f32 = 16.0;
+const HEADING_LINE_H: f32 = 24.0;
+/// Longest reading column.
+const MEASURE: f32 = 860.0;
+/// Cells drawn; a longer notebook says so and is edited as text.
+const MAX_CELLS: usize = 300;
+/// Lines of one text output drawn.
+const MAX_OUTPUT_LINES: usize = 200;
+
+thread_local! {
+    static PICTURES: RefCell<LoadCache<u64, Option<Arc<Image>>>> =
+        const { RefCell::new(LoadCache::new(64)) };
+}
+
+fn picture(mime: &str, data: &str) -> Option<Arc<Image>> {
+    let key = lumen_editor::editor::content_hash(data);
+    let key = u64::from_str_radix(&key, 16).unwrap_or_default();
+    let jpeg = mime == "image/jpeg";
+    PICTURES.with(|cache| {
+        let data = data.to_owned();
+        cache.borrow_mut().get(key, move || {
+            let bytes = lumen_state::notebook_image_bytes(&data)?;
+            let decoded = if jpeg {
+                lumen_editor::image_decode::decode_jpeg(&bytes).ok()?
+            } else {
+                lumen_editor::image_decode::decode_png(&bytes).ok()?
+            };
+            Image::new(decoded.width, decoded.height, decoded.rgba)
+        })
+    })
+}
+
+fn button(state: &State, label: &str, key: &str) -> (El, f32) {
+    let width = (text_width_px(label, FS_SMALL, true).ceil() + 18.0).max(48.0);
+    (small_button(state, label, key, width), width)
+}
+
+fn line(text: &str, color: Color, width: f32) -> El {
+    El::text(fit_text(text, FS_SMALL, width, false), FS_SMALL, color)
+        .size(Size::Fixed(width), Size::Fixed(16.0))
+}
+
+fn clipped(text: &str) -> String {
+    let mut lines = text.trim_end_matches('\n').lines();
+    let mut out: Vec<&str> = lines.by_ref().take(MAX_OUTPUT_LINES).collect();
+    if lines.next().is_some() {
+        out.push("…");
+    }
+    out.join("\n")
+}
+
+/// A notebook heading, wrapped to the page.
+fn heading(text: &str, width: f32) -> Vec<(f32, El)> {
+    wrap_to_width(text, HEADING_SIZE, width, true)
+        .into_iter()
+        .map(|line| {
+            let el = El::text(line, HEADING_SIZE, fg_body())
+                .semibold()
+                .size(Size::Fixed(width), Size::Fixed(HEADING_LINE_H));
+            (HEADING_LINE_H, el)
+        })
+        .collect()
+}
+
+fn code(state: &State, language: &str, source: &str, width: f32) -> Vec<(f32, El)> {
+    let blocks = [Block::Code {
+        lang: language.to_owned(),
+        source: source.to_owned(),
+    }];
+    build_markdown_items(state, &blocks, width, BODY_SIZE, fg_body())
+}
+
+fn output_items(state: &State, output: &Output, width: f32) -> Vec<(f32, El)> {
+    match output {
+        Output::Text(text) => code(state, "text", &clipped(text), width),
+        Output::Error(text) => {
+            let head = text.lines().next().unwrap_or_default();
+            let mut items = vec![(18.0, line(head, red(), width))];
+            items.extend(code(state, "text", &clipped(text), width));
+            items
+        }
+        Output::Image { mime, data } => match picture(mime, data) {
+            Some(image) => {
+                let (w, h) = (image.width() as f32, image.height() as f32);
+                let scale = (width / w.max(1.0)).min(1.0);
+                let (w, h) = ((w * scale).max(1.0), (h * scale).max(1.0));
+                vec![(h, El::image(image).size(Size::Fixed(w), Size::Fixed(h)))]
+            }
+            // Still decoding, or a picture that cannot be read.
+            None => vec![(
+                18.0,
+                line(
+                    &tr_args(
+                        "editor_files.notebook.output_hidden",
+                        &[("kind", Arg::Str(mime))],
+                    ),
+                    muted(),
+                    width,
+                ),
+            )],
+        },
+        Output::Other(mime) => vec![(
+            18.0,
+            line(
+                &tr_args(
+                    "editor_files.notebook.output_hidden",
+                    &[("kind", Arg::Str(mime))],
+                ),
+                muted(),
+                width,
+            ),
+        )],
+    }
+}
+
+fn head(state: &State, index: usize, cell: &Cell, running: bool, width: f32) -> El {
+    let kind = match cell.kind {
+        CellKind::Code => {
+            let count = if running {
+                "*".to_owned()
+            } else {
+                cell.count.map_or_else(|| " ".to_owned(), |n| n.to_string())
+            };
+            format!("{} [{count}]", tr("editor_files.notebook.code"))
+        }
+        CellKind::Markdown => tr("editor_files.notebook.markdown"),
+        CellKind::Raw => tr("editor_files.notebook.raw"),
+    };
+    let mut buttons = Vec::new();
+    if cell.kind == CellKind::Code {
+        let (el, w) = button(
+            state,
+            &tr("editor_files.notebook.run"),
+            &format!("notebook.run.{index}"),
+        );
+        buttons.push((
+            el.on_press(move |s: &mut State| s.notebook_run(Some(index))),
+            w,
+        ));
+    }
+    let (el, w) = button(
+        state,
+        &tr("editor_files.notebook.edit"),
+        &format!("notebook.edit.{index}"),
+    );
+    buttons.push((
+        el.on_press(move |s: &mut State| s.notebook_edit_cell(index)),
+        w,
+    ));
+    let taken: f32 = buttons.iter().map(|(_, w)| w + 4.0).sum();
+    let mut out = row()
+        .size(Size::Fixed(width), Size::Fixed(HEAD_H))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(El::text(kind, FS_CAPTION, muted()).size(
+            Size::Fixed((width - taken - 4.0).max(40.0)),
+            Size::Fixed(16.0),
+        ));
+    for (el, _) in buttons {
+        out = out.child(el);
+    }
+    out
+}
+
+fn toolbar(state: &State, book: &Notebook, width: f32) -> El {
+    let mut row_el = row()
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .padding(crate::view::theme::edges(PAD, 4.0, PAD, 4.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            El::text(book.kernel.clone(), FS_CAPTION, muted())
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        );
+    let (run, _) = button(
+        state,
+        &tr("editor_files.notebook.run_all"),
+        "notebook.run_all",
+    );
+    row_el = row_el.child(run.on_press(|s: &mut State| s.notebook_run(None)));
+    if state.notebook_has_kernel() {
+        let (stop, _) = button(state, &tr("editor_files.notebook.stop"), "notebook.stop");
+        row_el = row_el.child(stop.on_press(State::notebook_stop_kernel));
+    }
+    row_el
+}
+
+/// The notebook page, scrolled by `viewer_scroll`.
+pub(super) fn viewer_notebook_body(state: &State, book: &Notebook, width: f32, body_h: f32) -> El {
+    let content_w = (width - PAD * 2.0).clamp(120.0, MEASURE);
+    let running = state.notebook_running_cells();
+    let view_h = (body_h - TOOLBAR_H - 1.0).max(40.0);
+    let mut items: Vec<(f32, El)> = Vec::new();
+    for (index, cell) in book.cells.iter().take(MAX_CELLS).enumerate() {
+        items.push((
+            HEAD_H,
+            head(state, index, cell, running.contains(&index), content_w),
+        ));
+        match cell.kind {
+            CellKind::Markdown => {
+                for block in crate::markdown::parse_blocks(&cell.source) {
+                    match &block {
+                        Block::Heading { text, .. } => items.extend(heading(text, content_w)),
+                        _ => items.extend(build_markdown_items(
+                            state,
+                            std::slice::from_ref(&block),
+                            content_w,
+                            BODY_SIZE,
+                            fg_body(),
+                        )),
+                    }
+                }
+            }
+            CellKind::Code => {
+                items.extend(code(state, &book.language, &cell.source, content_w));
+                for output in &cell.outputs {
+                    items.extend(output_items(state, output, content_w));
+                }
+            }
+            CellKind::Raw => items.extend(code(state, "text", &cell.source, content_w)),
+        }
+        items.push((
+            CELL_GAP,
+            row().size(Size::Fixed(content_w), Size::Fixed(CELL_GAP)),
+        ));
+    }
+    let total_h = PAD + items.iter().map(|(h, _)| h).sum::<f32>() + PAD;
+    if let Some(viewer) = state.inspector().viewer {
+        state.report_viewer_extent(&viewer.path, total_h, view_h);
+    }
+    let scroll = state
+        .scroll()
+        .viewer_scroll
+        .clamp(0.0, (total_h - view_h).max(0.0));
+    let mut page = col()
+        .key("notebook.page")
+        .size(Size::Fixed(content_w), Size::Fixed(view_h))
+        .gap(0.0)
+        .clip();
+    let mut top = PAD - scroll;
+    for (h, el) in items {
+        if top + h > 0.0 && top < view_h {
+            page = page.child(
+                row()
+                    .size(Size::Fixed(content_w), Size::Fixed(h))
+                    .absolute(0.0, top)
+                    .child(el),
+            );
+        }
+        top += h;
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(body_h))
+        .gap(0.0)
+        .clip()
+        .child(toolbar(state, book, width))
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(1.0))
+                .fill(divider()),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(view_h))
+                .radius(RADIUS_XS)
+                .padding(crate::view::theme::edges(
+                    ((width - content_w) / 2.0).max(0.0),
+                    0.0,
+                    0.0,
+                    0.0,
+                ))
+                .child(page),
+        )
+}

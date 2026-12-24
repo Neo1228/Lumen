@@ -2,16 +2,32 @@
 
 The right inspector hosts the file tree, search, Source Control and notes. Files, Markdown previews and diffs open as tabs in the centre pane, in the same strip as chats, terminals and the browser. Toggle the inspector with `Cmd/Ctrl+I` or `/files`.
 
+The tab bar at the top of the right sidebar switches between Files, Continue a session, Source Control, Checks, Search and Notes. **Continue a session** lists this workspace's past Claude Code and Codex sessions; press one to resume it in a terminal tab. **Checks** shows the current branch's checks.
+
 ## Files as centre tabs
 
 - Opening a file from the explorer, Search, Source Control, a chat link or Quick Open adds an editor tab to the centre strip and shows it below the strip. The inspector keeps showing the explorer (or search or Source Control) and is not opened or widened by the file.
 - A strip tab has an icon by kind: the file-type glyph, an eye for a Markdown page shown as a preview, two arrows for a diff, a globe for the browser, a terminal and a chat bubble for the others. A clean active tab shows the close button (`×`); an unsaved buffer shows a dot until the tab is hovered; a pinned tab shows a pin until hovered; a preview tab has an italic title.
 - A single click in the explorer opens a **preview tab**: the next single click replaces it in place. Editing, double-clicking the tab, pinning or reordering it makes it permanent.
-- The tab context menu offers Pin Tab, Close tab, Close other tabs, Close tabs to the left and right, Close all tabs, Move left and right, Reopen closed tab, the split rows (editor and diff tabs stay in the centre strip), and **Move to new window**. Each window owns one workspace, so Move to new window hands this workspace, with the chosen tab in front, to a new window process and closes this window; the new window restores the tabs from the saved session.
+- The tab context menu offers Pin Tab, Close tab, Close other tabs, Close tabs to the left and right, Close all tabs, Move left and right, Reopen closed tab, the split rows, and **Move to new window**. Each window owns one workspace, so Move to new window hands this workspace, with the chosen tab in front, to a new window process and closes this window; the new window restores the tabs from the saved session.
 - `Cmd/Ctrl+1`…`9` select the nth tab of the strip, `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle tabs in the order chosen in Settings → General → Tabs, `Cmd/Ctrl+W` closes the active tab (a buffer with unsaved changes asks first) and `Cmd/Ctrl+Shift+T` reopens the last closed one. Drag a tab to reorder it; pinned tabs stay at the left.
-- The strip, the active tab and every buffer's scroll, caret and edit state are saved with the session. A diff and the browser page are not restored.
-- The editor split (two panes in one tab) works inside the centre pane. Editor, diff and browser tabs cannot be dragged into a split pane.
+- The strip, the active tab and every buffer's scroll, caret and edit state are saved with the session. A diff and the browser page are restored only when they sit in a split pane.
+- The editor split (two panes in one tab) works inside one pane.
 - **Settings → Editor → Opening files → Open files in side panel** brings back the previous layout: the inspector hosts the viewer with its own tab strip, the diff replaces the Source Control list, and the Widen button returns.
+
+## Files, diffs and the browser beside a chat or terminal
+
+Drag a file, diff or browser tab to the edge of a pane, or choose **Open in split horizontally** or **Open in split vertically** from its tab menu. The layout is saved with the session.
+
+- Keys go to the focused pane, marked by a line under its tab strip. Press a pane to focus it; the **Focus next pane** and **Focus previous pane** shortcuts move between panes.
+- One file buffer is live at a time. A second file pane shows its text and takes over when pressed, keeping its scroll position, caret and unsaved edits.
+- A file opened from the chat or the explorer goes to the file pane that is already split off.
+- Closing a tab or a pane closes the file, diff or page in it. Unsaved edits ask first.
+- The window needs room for two panes of at least 320 px each.
+
+## Add to chat
+
+Select text in the editor or the Markdown preview and choose **Add to Chat** (**Add selection to chat** in the preview) from the context menu. The composer receives the text with the file name, and the line numbers for code. In the reading view of a file, the menu of a line adds that line.
 
 ## File tree
 
@@ -21,6 +37,7 @@ The right inspector hosts the file tree, search, Source Control and notes. Files
 - The explorer toolbar has search, **Collapse All** (disabled while no folder is open), refresh and a more-actions menu. Long names are cut in the middle and the hover shows the full path.
 - File rows show Git status decorations.
 - Open a file with an external editor from the context menu (the app list includes common installed editors).
+- Below 1040 px wide the inspector opens as a drawer over the chat (header **Inspector** button, `Cmd/Ctrl+I`, or the Source Control and Search shortcuts); click outside it or press `Escape` to close it.
 - `Cmd/Ctrl+I` or `/files` opens the inspector; **Wide inspector** in Settings or the viewer control widens it.
 
 ## Viewer

@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use lumen_workspace::repo_config::{self, RepoSettings, TrustState};
+use lumen_workspace::worktree_env;
 
+use super::system::RepoEnvRow;
 use super::{SettingsField, WorkspaceMcpTrust};
 use crate::State;
 use crate::status::StatusMessage;
@@ -72,7 +74,26 @@ impl State {
             Ok(TrustState::Pending { changed }) => WorkspaceMcpTrust::Pending { changed },
             Err(_) => WorkspaceMcpTrust::NoFile,
         };
+        let env = settings
+            .env
+            .iter()
+            .map(|(name, value)| RepoEnvRow {
+                name: name.clone(),
+                value: value.clone(),
+                shared: true,
+            })
+            .chain(
+                worktree_env::local_env(&self.data_dir, &root)
+                    .into_keys()
+                    .map(|name| RepoEnvRow {
+                        name,
+                        value: String::new(),
+                        shared: false,
+                    }),
+            )
+            .collect();
         let git = &mut self.settings_ui.git;
+        git.repo_env = env;
         git.repo_root = root.to_string_lossy().into_owned();
         git.repo_trust = Some(trust);
         let editing = self
@@ -89,6 +110,7 @@ impl State {
             &settings.setup_timeout_seconds.to_string(),
         );
         self.settings_set_text(SettingsField::RepoGlobs, &settings.include_globs.join(", "));
+        self.settings_set_text(SettingsField::RepoRun, &settings.run_script);
     }
 
     /// Save the repository settings fields into `.lumen/repo.json`.
@@ -123,8 +145,15 @@ impl State {
             }
         };
         let globs = split_globs(self.settings_ui.text(SettingsField::RepoGlobs));
+        let run_script = self
+            .settings_ui
+            .text(SettingsField::RepoRun)
+            .trim()
+            .to_owned();
         let existing = repo_config::load(&root);
         let settings = RepoSettings {
+            env: existing.env,
+            run_script,
             default_base: base,
             setup_script: script,
             setup_timeout_seconds: timeout,
@@ -148,6 +177,63 @@ impl State {
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
                     )],
                 ));
+            }
+        }
+    }
+
+    /// Add the `NAME=value` typed into the variable field, to the committed repository settings
+    /// (`shared`) or to the list kept only on this computer.
+    pub fn settings_repo_env_add(&mut self, shared: bool) {
+        let line = self.settings_ui.text(SettingsField::RepoEnv).to_owned();
+        let Some((name, value)) = worktree_env::parse_assignment(&line) else {
+            self.status = StatusMessage::error(crate::i18n::tr("review_loop.env.invalid"));
+            return;
+        };
+        if self.settings_repo_env_store(shared, &name, Some(&value)) {
+            self.settings_set_text(SettingsField::RepoEnv, "");
+            self.settings_blur();
+            self.refresh_repo_settings();
+        }
+    }
+
+    /// Remove the project variable `name`.
+    pub fn settings_repo_env_remove(&mut self, shared: bool, name: &str) {
+        if self.settings_repo_env_store(shared, name, None) {
+            self.refresh_repo_settings();
+        }
+    }
+
+    fn settings_repo_env_store(&mut self, shared: bool, name: &str, value: Option<&str>) -> bool {
+        let root = self.settings_repo_root();
+        let result = if shared {
+            // Editing a file the user trusts keeps it trusted: the change is their own.
+            let trusted = repo_config::trust_state(&self.data_dir, &root)
+                .is_ok_and(|state| matches!(state, TrustState::Trusted | TrustState::NoFile));
+            let mut settings = repo_config::load(&root);
+            match value {
+                Some(value) => settings.env.insert(name.to_owned(), value.to_owned()),
+                None => settings.env.remove(name),
+            };
+            repo_config::save(&root, &settings).and_then(|()| {
+                match repo_config::pending_trust(&self.data_dir, &root) {
+                    Some(pending) if trusted => repo_config::trust(&self.data_dir, &pending),
+                    _ => Ok(()),
+                }
+            })
+        } else {
+            worktree_env::set_local_env(&self.data_dir, &root, name, value)
+        };
+        match result {
+            Ok(()) => true,
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_save_repository_settings_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
+                false
             }
         }
     }

@@ -16,7 +16,7 @@ use lumen_integrations::oauth::Pkce;
 /// File holding tool OAuth records in a bot home.
 pub const OAUTH_FILE: &str = "tool-oauth.json";
 /// Client name sent in dynamic registration.
-pub const CLIENT_NAME: &str = "Lumen bot";
+pub const CLIENT_NAME: &str = "Lumen";
 /// Refresh this many seconds before expiry.
 const REFRESH_MARGIN: u64 = 60;
 /// Request timeout for discovery and token calls.
@@ -179,6 +179,26 @@ fn get_json(url: &str) -> Result<Value, String> {
         return Err(format!("HTTP {} from {url}", reply.status));
     }
     Ok(reply.json)
+}
+
+/// Whether `server_url` answers an MCP handshake without credentials with `401 Unauthorized`.
+///
+/// # Errors
+/// The URL is not allowed or the server cannot be reached.
+pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
+    validate_endpoint(server_url)?;
+    let handshake = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2026-03-26", "capabilities": {},
+        "clientInfo": {"name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION")}}});
+    let reply = http()
+        .post_json(
+            server_url,
+            &[("Accept", "application/json, text/event-stream".to_owned())],
+            &handshake,
+            &[],
+        )
+        .map_err(|err| err.message)?;
+    Ok(reply.status == 401)
 }
 
 /// Discover the authorization server for an MCP server URL (RFC 9728 then RFC 8414 / OIDC).

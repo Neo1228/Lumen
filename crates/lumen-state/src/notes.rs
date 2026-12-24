@@ -401,7 +401,7 @@ impl State {
             return;
         }
         self.notes.pending_edit = Some(rel.to_owned());
-        self.inspector_open = true;
+        self.reveal_inspector();
         self.set_focus(FocusArea::Files);
         self.open_file(rel);
     }

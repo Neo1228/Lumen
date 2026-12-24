@@ -145,7 +145,7 @@ impl State {
     }
 
     pub(crate) fn handle_editor_key(&mut self, key: &KeyInput) -> bool {
-        if !self.edit_mode || self.editor.is_none() {
+        if !self.editor_has_keys() {
             return false;
         }
         if self.debug_console_key(key) {

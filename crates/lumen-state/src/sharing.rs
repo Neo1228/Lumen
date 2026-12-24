@@ -26,7 +26,7 @@ pub const SHARE_DESTINATION_LABELS: [&str; 4] = [
 ];
 
 impl State {
-    /// Destination chosen in Settings → Account & sharing.
+    /// Destination chosen in Settings → Sharing.
     #[must_use]
     pub fn share_destination_kind(&self) -> DestinationKind {
         DestinationKind::ALL
@@ -43,7 +43,7 @@ impl State {
         settings
     }
 
-    /// Pick the destination row in Settings → Account & sharing.
+    /// Pick the destination row in Settings → Sharing.
     pub fn sharing_set_destination(&mut self, index: u8) {
         self.set_share_destination(index);
     }
@@ -126,6 +126,24 @@ impl State {
         self.settings_ui.mobile.share_base_url()
     }
 
+    /// A companion link to this computer only would look ready and open nowhere else: say so
+    /// instead of making one.
+    fn refuse_unreachable_link(&mut self, settings: &ShareSettings) -> bool {
+        if settings.destination != DestinationKind::Companion {
+            return false;
+        }
+        let configured = settings.companion_base.trim();
+        let reachable = if configured.is_empty() {
+            self.companion_base().is_some()
+        } else {
+            !crate::settings::is_loopback_url(configured)
+        };
+        if !reachable {
+            self.status = StatusMessage::error(crate::i18n::tr("phone.share_unreachable"));
+        }
+        !reachable
+    }
+
     fn share_error(&mut self, err: &ShareError) {
         self.status = StatusMessage::error(crate::i18n::tr_args(
             "state.msg.share_failed_err",
@@ -159,6 +177,9 @@ impl State {
         };
         let now = lumen_core::timeutil::now_secs();
         let settings = self.share_settings();
+        if self.refuse_unreachable_link(&settings) {
+            return None;
+        }
         let destination = match destination_from_settings(
             &self.data_dir,
             &settings,
@@ -279,6 +300,9 @@ impl State {
             }
         };
         let settings = self.share_settings();
+        if self.refuse_unreachable_link(&settings) {
+            return None;
+        }
         let destination = match destination_from_settings(
             &self.data_dir,
             &settings,

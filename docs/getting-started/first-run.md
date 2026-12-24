@@ -10,15 +10,19 @@ On first launch Lumen prepares its data directory and opens a three-step onboard
 | Folder | Project folder selection |
 | Approval | Tool approval policy: `ask`, `auto`, or `deny` |
 
-The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar.
+The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar. These are the only two onboarding surfaces: there is no product tour.
 
-The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. The five-step product tour (**Show product tour** in the command palette) introduces workspaces, agents, approvals, the terminal and the browser.
+Every row of the Provider step that cannot take a message has a button for what it needs: **Install** shows the CLI's install command and runs it in a terminal once you confirm, **Sign in** runs the CLI's own login command in a terminal, and **Add key** opens Settings → AI Accounts with the key field focused. While the terminal or the form is in front the card steps aside; **Back to setup** returns to it and looks again. The same buttons appear on unusable rows of the model picker.
+
+The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**.
 
 ## Connect a provider
 
+An app started from the Dock, Finder or a Linux launcher does not get your shell's environment. Lumen asks your login shell for it once at startup, so CLIs on your `PATH` (and `gh`, `glab`, `node`) are found and exported provider keys are used, as in a terminal.
+
 No model is preset. Lumen lists the Claude Code and Codex CLIs on `PATH` (and whether each is signed in), providers with an API key, and a running Ollama server. A saved choice is kept; without one, the first usable entry is used (Claude Code, then Codex, then the rest). With nothing connected, the composer and the model picker offer **Connect a provider**.
 
-To use an API key, export it, for example for OpenGateway:
+To use an API key, save it in **Settings → AI Accounts** (pick the provider: OpenGateway, OpenAI-compatible, Anthropic, Gemini, or an Ollama server address), or export it, for example for OpenGateway:
 
 ```sh
 export OPENGATEWAY_API_KEY="..."
@@ -66,7 +70,7 @@ Switch modes with `Tab` or `/mode <plan|build|full>`. Switch approval policy wit
 
 ## Select a workspace
 
-The Folder step sets the session working directory (`cwd`) and adds the folder as a project, with or without git. On a home screen without projects, **Open “name” as project** does the same for the launch folder. Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
+The Folder step sets the session working directory (`cwd`) and adds the folder as a project, with or without git. Starting Lumen inside a folder (other than your home directory or a file-system root, or a subfolder of a repository) lists that folder as a project; removing it keeps it removed. On a home screen without projects, **Open “name” as project** does the same for the launch folder. Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
 
 ## Send the first prompt
 

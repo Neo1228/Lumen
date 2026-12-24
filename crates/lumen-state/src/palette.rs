@@ -26,8 +26,7 @@ pub struct PaletteCommand {
 
 /// Command ids of `SETTINGS_ALIASES`, in the same order.
 const ALIAS_COMMANDS: [&str; SETTINGS_ALIASES.len()] = [
-    "settings.alias.usage",
-    "settings.alias.sharing",
+    "settings.alias.account",
     "settings.alias.skills",
     "settings.alias.artifacts",
     "settings.alias.automations",
@@ -256,11 +255,6 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
-        id: "tour",
-        label: "Show product tour",
-        shortcut: "",
-    },
-    PaletteCommand {
         id: "new_workspace",
         label: "New workspace",
         shortcut: "",
@@ -388,11 +382,6 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
     PaletteCommand {
         id: "notification_setup",
         label: "Notification setup",
-        shortcut: "",
-    },
-    PaletteCommand {
-        id: "feature_wall",
-        label: "Explore Lumen features",
         shortcut: "",
     },
     PaletteCommand {
@@ -834,12 +823,20 @@ impl State {
             self.open_jump_picker();
             return;
         }
+        // A remote chat chooses among its host's models.
+        if picker == PickerKind::Models && self.remote_open_model_picker() {
+            return;
+        }
         self.fields.picker.set_preedit("");
         if self.picker == picker {
             self.picker = PickerKind::None;
             self.picker_query.clear();
         } else {
             self.remember_picker_invoker();
+            if picker == PickerKind::Models {
+                // The rows offer "Sign in" for a CLI without a login.
+                self.connections_probe();
+            }
             self.picker = picker;
             self.picker_query.clear();
             self.chat_extras.provider_filter = None;
@@ -1102,7 +1099,6 @@ impl State {
             "notes_open" => self.show_notes(),
             "notes_split" => self.toggle_notes_split(),
             "onboarding" => self.open_onboarding(),
-            "tour" => self.open_tour(),
             "stats" => self.open_page(crate::PageKind::Stats),
             "history" => self.open_page(crate::PageKind::History),
             "artifacts" => self.open_page(crate::PageKind::Artifacts),
@@ -1123,7 +1119,6 @@ impl State {
             "trust_workspace" => self.open_trust_workspace_dialog(),
             "export_session" => self.open_export_dialog(),
             "notification_setup" => self.open_notification_setup(),
-            "feature_wall" => self.open_feature_wall(),
             "discard_changes" => self.open_confirm_discard_changes(),
             "rename_session" => {
                 let index = self.active_index();
@@ -1205,6 +1200,10 @@ impl State {
             PickerKind::Models => {
                 if let Some(model) = self.filtered_models().get(index).cloned() {
                     self.select_model(&model.provider, &model.id);
+                    // A model that cannot answer takes the person to what it needs.
+                    if !model.available {
+                        self.run_provider_fix(&model.provider);
+                    }
                 }
             }
             PickerKind::Modes => {
