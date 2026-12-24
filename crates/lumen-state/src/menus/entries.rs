@@ -13,6 +13,9 @@ use crate::workspaces::TabAction;
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
+/// Key prefix of the menu listing the inspector tabs that did not fit the activity bar.
+pub(super) const INSPECTOR_TABS_MENU: &str = "inspector.tabs.more:";
+
 impl State {
     /// Rows of the menu opened on the element key `key`: `session.<index>`, `file.<path>`,
     /// `dir.<path>`, tab keys (`tab.*`, `dock.<n>.tab.*`), message keys (`msg.hit.*`,
@@ -38,6 +41,9 @@ impl State {
         }
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
+        }
+        if let Some(hidden) = key.strip_prefix(INSPECTOR_TABS_MENU) {
+            return Some(hidden.split(',').filter_map(inspector_tab_entry).collect());
         }
         // The floating terminal's trigger: the status bar button and the terminal toolbar toggle.
         if key == "status.floating" || key.ends_with("terminal.floating") {
@@ -905,6 +911,27 @@ impl State {
         }
         Some(rows)
     }
+}
+
+/// The row of the overflow menu for the tab stored as `name` (`checks` is the checks panel).
+fn inspector_tab_entry(name: &str) -> Option<MenuEntry> {
+    use crate::InspectorTab;
+    if name == "checks" {
+        return Some(entry(
+            &crate::i18n::tr("forge.checks.checks"),
+            MenuAction::ShowInspectorChecks,
+        ));
+    }
+    let tab = InspectorTab::parse(name)?;
+    let label = crate::i18n::tr(match tab {
+        InspectorTab::Files => "scm.tab.files",
+        InspectorTab::Agents => "agents.continue_session",
+        InspectorTab::SourceControl => "scm.tab.source_control",
+        InspectorTab::Search => "scm.tab.search",
+        InspectorTab::Notes => "scm.tab.notes",
+        InspectorTab::Plugins => "scm.tab.plugins",
+    });
+    Some(entry(&label, MenuAction::ShowInspectorTab(tab)))
 }
 
 fn app_menu() -> Vec<MenuEntry> {

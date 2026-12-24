@@ -358,8 +358,18 @@ fn a_transcript_is_typed_into_the_focused_terminal() {
     let sidecar = dir.join("wav.path");
     let args_log = dir.join("whisper.args");
     configure_local(&mut state, &dir, &sidecar, &args_log, "dictated-marker");
+    // Not the account's shell: its startup files differ between machines.
+    if cfg!(unix) {
+        state.set_terminal_shell_mode(true);
+        state.settings_ui.prefs.terminal_shell = "/bin/sh".to_owned();
+    }
     state.open_terminal();
     assert!(state.term.session.is_some(), "no pty: {}", state.status);
+    // Type once the shell has drawn its prompt.
+    wait_for(&mut state, |s| {
+        s.terminal_screen()
+            .is_some_and(|screen| screen.0.iter().any(|line| !line.trim().is_empty()))
+    });
     state.toggle_dictation();
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
     state.stop_dictation();

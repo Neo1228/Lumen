@@ -28,6 +28,9 @@ pub(crate) use parse::{ParsedDiff, parse_diff};
 pub const HUNK_H: f32 = 28.0;
 /// Height of a code row.
 pub const LINE_H: f32 = 20.0;
+/// Code row height of an editable diff in a split pane: each row is a press target there, and a
+/// narrow pane stacks them too tightly below 24px.
+const TARGET_LINE_H: f32 = 24.0;
 /// Height of a saved review note under its line.
 pub const NOTE_H: f32 = 60.0;
 /// Height of the draft card where a note is typed.
@@ -235,6 +238,8 @@ pub struct DiffView {
     /// Columns the current rows were measured with (0 when wrapping is off).
     /// Columns the current rows were measured with (0 when wrapping is off).
     pub layout_cols: usize,
+    /// Height of one code row.
+    pub line_h: f32,
     /// The view found the pane too narrow for two columns of code.
     narrow: Cell<bool>,
     /// The layout `rows` were built for.
@@ -302,6 +307,7 @@ impl DiffView {
             expanded: HashSet::new(),
             wrap_metrics: Cell::new((0, 0)),
             layout_cols: 0,
+            line_h: LINE_H,
             narrow: Cell::new(false),
             built: DiffLayout::Inline,
             rows: Vec::new(),
@@ -817,9 +823,9 @@ impl DiffView {
         for row in &self.rows {
             y += match *row {
                 DiffRow::Hunk(_) | DiffRow::File(_) => HUNK_H,
-                DiffRow::Line(i) => self.wrapped_rows(Some(i)) as f32 * LINE_H,
+                DiffRow::Line(i) => self.wrapped_rows(Some(i)) as f32 * self.line_h,
                 DiffRow::Pair(a, b) => {
-                    self.wrapped_rows(a).max(self.wrapped_rows(b)) as f32 * LINE_H
+                    self.wrapped_rows(a).max(self.wrapped_rows(b)) as f32 * self.line_h
                 }
                 DiffRow::Note(i) => NOTE_H + self.note_extra.get(i).copied().unwrap_or(0.0),
                 DiffRow::Draft => DRAFT_H + self.draft_extra,

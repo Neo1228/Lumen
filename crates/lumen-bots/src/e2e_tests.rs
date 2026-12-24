@@ -241,10 +241,15 @@ fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
         .iter()
         .any(|p| p.channel == "D1" && p.thread_ts.is_none())));
     fake.push_slash("C1", "U1", "/status", "");
-    assert!(eventually(WAIT, || fake
-        .posted()
-        .iter()
-        .any(|p| p.text.contains("Slack connected"))));
+    assert!(
+        eventually(WAIT, || fake
+            .posted()
+            .iter()
+            .any(|p| p.text.contains("Slack connected"))),
+        "posted: {:?}, statuses: {:?}",
+        fake.posted().iter().map(|p| &p.text).collect::<Vec<_>>(),
+        world.manager.statuses(&bot.id)
+    );
     fake.push_slash("C9", "U9", "/ask", "may I?");
     assert!(eventually(WAIT, || fake
         .posted()
