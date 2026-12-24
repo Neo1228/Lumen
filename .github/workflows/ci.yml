@@ -250,13 +250,6 @@ jobs:
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
-      # Launch smoke: the binary starts and answers without a window. It runs
-      # where the tests already built the dependencies, not after clippy.
-      - name: Launch smoke
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        run: |
-          cargo run --locked -p lumen -- --version
-          cargo run --locked -p lumen -- --help
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -266,9 +259,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Launch smoke: the binary starts and answers without a window. Its own job,
+  # so that it neither follows clippy nor lengthens one of the test slices.
+  windows-smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-test
+          save-if: false
+      - name: Launch smoke
+        run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
+
   # One stable check for all of Windows.
   windows:
-    needs: [changes, windows-lint, windows-shard]
+    needs: [changes, windows-lint, windows-shard, windows-smoke]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -277,8 +293,9 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           LINT: ${{ needs.windows-lint.result }}
           TESTS: ${{ needs.windows-shard.result }}
+          SMOKE: ${{ needs.windows-smoke.result }}
         run: |
           test "$CHANGES" = success
-          for result in "$LINT" "$TESTS"; do
+          for result in "$LINT" "$TESTS" "$SMOKE"; do
             test "$result" = success || test "$result" = skipped
           done
