@@ -6,11 +6,11 @@ use lumen_provider::{ApprovalDecision, ApprovalRequest};
 
 use super::support::*;
 use crate::approval_risk::ApprovalRisk;
-use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
+use crate::approvals::{MAIN_TURN_OWNER, Owner, PendingApproval};
 use crate::attention::folder_name;
 use crate::*;
 
-fn pend(state: &mut State, id: u64, owner: u32, detail: &str) {
+fn pend(state: &mut State, id: u64, owner: Owner, detail: &str) {
     if let Ok(mut inner) = state.approval.gate.inner.lock() {
         inner.pending.push(PendingApproval {
             id,
@@ -153,8 +153,8 @@ fn the_next_waiting_agent_is_reached_and_a_shared_click_shows_the_list() {
     let second = active_id(&state);
     state.agent_sessions.insert(1, first.clone());
     state.agent_sessions.insert(2, second.clone());
-    pend(&mut state, 1, 1, "ls");
-    pend(&mut state, 2, 2, "pwd");
+    pend(&mut state, 1, Owner::Agent(1), "ls");
+    pend(&mut state, 2, Owner::Agent(2), "pwd");
     state.next_waiting_agent();
     assert_eq!(active_id(&state), first);
     state.next_waiting_agent();

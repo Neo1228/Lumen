@@ -1275,6 +1275,34 @@ fn consent_body(body: &str, width: f32, line_h: f32) -> (El, f32) {
     (column.size(Size::Fixed(width), Size::Fixed(height)), height)
 }
 
+/// Files named in a delete confirmation; a longer list ends with how many more there are.
+const CONFIRM_FILE_ROWS: usize = 8;
+
+fn confirm_file_list(files: &[String], width: f32) -> (El, f32) {
+    let line_h = 18.0;
+    let mut lines: Vec<String> = files
+        .iter()
+        .take(CONFIRM_FILE_ROWS)
+        .map(|file| fit_text(file, FS_SMALL, width, false))
+        .collect();
+    if files.len() > CONFIRM_FILE_ROWS {
+        lines.push(tr_args(
+            "git.ignored.more",
+            &[("n", Arg::Usize(files.len() - CONFIRM_FILE_ROWS))],
+        ));
+    }
+    let height = lines.len() as f32 * line_h;
+    let mut list = col()
+        .key("confirm.files")
+        .role("list")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(0.0);
+    for line in lines {
+        list = list.child(fixed_label(&line, FS_SMALL, yellow(), line_h));
+    }
+    (list, height)
+}
+
 fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f32) -> El {
     let panel_w = (width - 48.0).clamp(320.0, 420.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
@@ -1304,6 +1332,11 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
                 .child(body_el),
         );
     let mut used_h = 2.0 + 2.0 * PANEL_PAD + header_h;
+    if let ConfirmKind::DeleteWorkspaceIgnored { files, .. } = &confirm.kind {
+        let (el, h) = confirm_file_list(files, inner_w);
+        content = content.child(el);
+        used_h += 12.0 + h;
+    }
     if let Some(warning) = &confirm.warning {
         // A plugin's warning is a sentence about what it may do, so it is read whole; the other
         // dialogs name a folder, which fits one row.
@@ -1563,20 +1596,12 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else {
         (
             tr("overlay.notify.on"),
-            crate::state::i18n::tr_source(status.permission_note),
-            green(),
+            tr("settings_a.notify.permission_unknown"),
+            muted(),
         )
     };
     let (detail_el, detail_h) =
         wrapped_lines(&detail, FS_SMALL, muted(), inner_w - 40.0, LINE_H_SMALL);
-    let backend = tr_args(
-        "overlay.notify.backend",
-        &[
-            ("platform", Arg::Str(status.platform)),
-            ("backend", Arg::Str(status.backend)),
-        ],
-    );
-    let (backend_el, backend_h) = wrapped_lines(&backend, FS_TINY, dim(), inner_w, LINE_H_SMALL);
     let result_h = if card.result.is_some() { 20.0 } else { 0.0 };
     let result_el = card.result.as_ref().map_or_else(
         || row().size(Size::Fixed(0.0), Size::Fixed(0.0)),
@@ -1592,8 +1617,6 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
         + 24.0
         + 4.0
         + detail_h
-        + 8.0
-        + backend_h
         + 8.0
         + result_h
         + 12.0
@@ -1738,7 +1761,6 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
         .gap(8.0)
         .child(title_line(&label, inner_w))
         .child(card_block)
-        .child(backend_el)
         .child(result_el)
         .child(spacer())
         .child(actions);

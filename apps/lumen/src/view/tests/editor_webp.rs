@@ -12,6 +12,14 @@ fn has_key(el: &El, key: &str) -> bool {
     el.key.as_deref() == Some(key) || el.children.iter().any(|child| has_key(child, key))
 }
 
+/// The accessible name of the element keyed `key`.
+fn label_of(el: &El, key: &str) -> Option<String> {
+    if el.key.as_deref() == Some(key) {
+        return el.label.as_deref().map(str::to_owned);
+    }
+    el.children.iter().find_map(|child| label_of(child, key))
+}
+
 fn open_webp(name: &str, bytes: &[u8]) -> (TempDir, State) {
     let (dir, mut state) = viewer_state(name, "photo.webp", vec![], true);
     let viewer = state.raw().viewer.as_mut().expect("viewer");
@@ -84,16 +92,17 @@ fn animated_gif_viewer_shows_transport_and_steps_frames() {
         texts.iter().any(|t| t == "2 / 4"),
         "stepped frame: {texts:?}"
     );
-    assert!(
-        texts.iter().any(|t| t == "Play"),
-        "stepping pauses: {texts:?}"
+    assert_eq!(
+        label_of(&body, "viewer.image.tool.play").as_deref(),
+        Some("Play"),
+        "stepping pauses"
     );
     state.image_frame_toggle_play();
     let body = inspector_viewer_body(&state, 420.0, 720.0);
-    let texts = body_texts(&body);
-    assert!(
-        texts.iter().any(|t| t == "Pause"),
-        "playing shows pause: {texts:?}"
+    assert_eq!(
+        label_of(&body, "viewer.image.tool.play").as_deref(),
+        Some("Pause"),
+        "playing shows pause"
     );
     // Turning the checkerboard off removes the pattern element.
     state.image_toggle_checker();

@@ -2203,10 +2203,11 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
             } else {
                 "terminal_browser.prompt.file_title_one"
             }),
-            tr(if multiple {
-                "terminal_browser.prompt.file_hint_many"
-            } else {
-                "terminal_browser.prompt.file_hint_one"
+            tr(match (ui.file_chooser, multiple) {
+                (true, true) => "upload.hint_many",
+                (true, false) => "upload.hint_one",
+                (false, true) => "terminal_browser.prompt.file_hint_many",
+                (false, false) => "terminal_browser.prompt.file_hint_one",
             }),
         ),
     };
@@ -2234,7 +2235,8 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                     heights.push(17.0);
                 }
             }
-            PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => heights.push(28.0),
+            PagePromptKind::Prompt => heights.push(28.0),
+            PagePromptKind::FileChooser { .. } if !ui.file_chooser => heights.push(28.0),
             _ => {}
         }
         2.0 * pad + heights.iter().sum::<f32>() + gap * (heights.len() as f32 - 1.0)
@@ -2309,7 +2311,7 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                 .on_submit(|s: &mut State, _: &str| s.browser_prompt_reply(true)),
             );
         }
-        PagePromptKind::FileChooser { .. } => {
+        PagePromptKind::FileChooser { .. } if !ui.file_chooser => {
             card = card.child(
                 field(
                     "browser.prompt.text",
@@ -2356,11 +2358,16 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
             Some(tr("terminal_browser.prompt.cancel")),
             tr("terminal_browser.prompt.auth_sign_in"),
         ),
-        PagePromptKind::FileChooser { .. } => (
+        PagePromptKind::FileChooser { multiple } => (
             Some(tr("terminal_browser.prompt.cancel")),
-            tr("terminal_browser.prompt.file_attach"),
+            tr(match (ui.file_chooser, multiple) {
+                (true, true) => "upload.choose_many",
+                (true, false) => "upload.choose_one",
+                (false, _) => "terminal_browser.prompt.file_attach",
+            }),
         ),
     };
+    let choose = ui.file_chooser && matches!(prompt.kind, PagePromptKind::FileChooser { .. });
     let mut buttons = row()
         .gap(8.0)
         .justify(Justify::End)
@@ -2379,7 +2386,13 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
         "browser.prompt.confirm",
         &confirm,
         true,
-        |s: &mut State| s.browser_prompt_reply(true),
+        move |s: &mut State| {
+            if choose {
+                s.browser_prompt_choose_files();
+            } else {
+                s.browser_prompt_reply(true);
+            }
+        },
     ));
     card = card.child(buttons);
     // The scrim and the card are siblings so both paint above the page content.

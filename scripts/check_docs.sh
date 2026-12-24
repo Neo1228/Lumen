@@ -6,6 +6,7 @@
 #   4. every page under docs/ is linked from docs/README.md
 #   5. changelog fragments (changelog.d/<owner>-<slug>.md) are well formed
 #   6. docs/development/ownership.tsv is disjoint and every tracked file has one owner
+#   7. Korean site pages pin the English source they translate (website/scripts/check-ko.mjs)
 #
 # Usage: scripts/check_docs.sh
 set -euo pipefail
@@ -165,3 +166,10 @@ PY
 # ---- 5. changelog fragments and 6. ownership table (parallel-work layout)
 "$ROOT/scripts/changelog_assemble.sh" --check
 "$ROOT/scripts/ownership_check.sh" --lint
+
+# ---- 8. Korean site pages pin the English source they translate (website/scripts/check-ko.mjs)
+if ! command -v node >/dev/null 2>&1; then
+  echo "node is required for the Korean docs drift check" >&2
+  exit 2
+fi
+node "$ROOT/website/scripts/check-ko.mjs"

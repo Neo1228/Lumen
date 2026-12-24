@@ -103,13 +103,7 @@ impl State {
     }
 
     fn home_turn_running(&self, bot: &Bot) -> bool {
-        !bot.home_session.is_empty()
-            && self.busy()
-            && self
-                .turn
-                .slot()
-                .and_then(|(index, _)| self.sessions.get(index))
-                .is_some_and(|session| session.id == bot.home_session)
+        !bot.home_session.is_empty() && self.turn.busy_in(&bot.home_session)
     }
 
     /// The newest message across a bot's home chat and platform conversations.

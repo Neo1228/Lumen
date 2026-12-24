@@ -20,6 +20,7 @@ mod chat_options;
 #[cfg(unix)]
 mod cli_accounts;
 mod commands;
+mod concurrent_turns;
 mod context_management;
 mod continue_in;
 #[cfg(unix)]

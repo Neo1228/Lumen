@@ -62,7 +62,13 @@ impl State {
                 PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::BeforeUnload
             )
         });
+        let choose =
+            self.browser_ui.file_chooser
+                && self.browser_ui.prompt.as_ref().is_some_and(|prompt| {
+                    matches!(prompt.kind, PagePromptKind::FileChooser { .. })
+                });
         match key {
+            lumen_input::KeyInput::Enter if choose => self.browser_prompt_choose_files(),
             lumen_input::KeyInput::Escape => self.browser_prompt_reply(false),
             lumen_input::KeyInput::Enter if fieldless => self.browser_prompt_reply(true),
             _ => return false,

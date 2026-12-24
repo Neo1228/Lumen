@@ -82,9 +82,9 @@ const HIBERNATE_STEPS: [(&str, &str, u32); 6] = [
 
 const fn mode_label(mode: AgentPermission) -> &'static str {
     match mode {
-        AgentPermission::Ask => "Ask before acting",
-        AgentPermission::Auto => "Approve edits",
-        AgentPermission::Full => "Full access",
+        AgentPermission::Ask => "permission.approval.ask",
+        AgentPermission::Auto => "picker.mode.accept_edits",
+        AgentPermission::Full => "picker.mode.full",
     }
 }
 
@@ -202,8 +202,8 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             settings_select_row(
                 state,
                 cols,
-                "Agent permissions",
-                "Set what agents can do without asking. Override individual agents below.",
+                "permission.terminal.title",
+                "permission.terminal.desc",
                 &all_options,
                 "agent_permission",
                 kp,

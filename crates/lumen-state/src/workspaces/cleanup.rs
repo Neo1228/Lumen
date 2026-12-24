@@ -135,6 +135,8 @@ pub struct CleanupView {
     pub safe: usize,
     /// Selected worktrees whose uncommitted changes would be discarded.
     pub discarding: usize,
+    /// Ignored files the selected worktrees would take with them, as `worktree/path` lines.
+    pub ignored: Vec<String>,
     pub scanning: bool,
     pub progress: String,
     pub results: Vec<CleanupResult>,
@@ -174,11 +176,17 @@ impl Candidate {
             && self.evidence.merged
             && self.evidence.dirty == 0
             && self.evidence.ahead.unwrap_or(0) == 0
+            && !self.holds_ignored()
+    }
+
+    /// Ignored files of its own, or no way to tell.
+    fn holds_ignored(&self) -> bool {
+        self.evidence.ignored_unknown || !self.evidence.ignored.is_empty()
     }
 
     /// Uncommitted or unpushed work: deleting the worktree would lose it.
     fn changed(&self) -> bool {
-        self.evidence.dirty > 0 || self.evidence.ahead.unwrap_or(0) > 0
+        self.evidence.dirty > 0 || self.evidence.ahead.unwrap_or(0) > 0 || self.holds_ignored()
     }
 
     fn idle(&self, now: u64) -> bool {
@@ -246,6 +254,32 @@ impl std::fmt::Debug for CleanupState {
     }
 }
 
+/// `worktree/file` for every ignored file the ticked worktrees hold.
+fn ignored_lines(candidates: &[Candidate]) -> Vec<String> {
+    candidates
+        .iter()
+        .filter(|candidate| candidate.selected)
+        .flat_map(|candidate| {
+            let name = candidate.name();
+            let unknown = candidate
+                .evidence
+                .ignored_unknown
+                .then(|| crate::i18n::tr("git.ignored.unknown"));
+            let prefix = name.clone();
+            unknown
+                .map(|text| format!("{name}: {text}"))
+                .into_iter()
+                .chain(
+                    candidate
+                        .evidence
+                        .ignored
+                        .iter()
+                        .map(move |file| format!("{prefix}/{file}")),
+                )
+        })
+        .collect()
+}
+
 /// `3d ago`, `2h ago`, `just now`.
 pub(crate) fn age_label(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
@@ -258,6 +292,24 @@ pub(crate) fn age_label(now: u64, then: u64) -> String {
         _ => ("time.compact.years", secs / 31_536_000),
     };
     crate::i18n::tr_args(id, &[("n", crate::i18n::Arg::Str(&n.to_string()))])
+}
+
+/// What the worktree holds that git ignores, if anything.
+fn ignored_tag(evidence: &Evidence) -> Option<EvidenceTag> {
+    let text = if evidence.ignored_unknown {
+        crate::i18n::tr("git.ignored.unknown")
+    } else if evidence.ignored.is_empty() {
+        return None;
+    } else {
+        crate::i18n::tr_args(
+            "git.ignored.tag",
+            &[("n", crate::i18n::Arg::Usize(evidence.ignored.len()))],
+        )
+    };
+    Some(EvidenceTag {
+        text,
+        tone: EvidenceTone::Warn,
+    })
 }
 
 fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
@@ -351,6 +403,7 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
             EvidenceTone::Warn,
         ));
     }
+    tags.extend(ignored_tag(evidence));
     match (evidence.ahead, evidence.behind) {
         (Some(ahead), behind) => {
             if ahead > 0 {
@@ -551,6 +604,7 @@ impl State {
                 .iter()
                 .filter(|c| c.selected && c.evidence.dirty > 0)
                 .count(),
+            ignored: ignored_lines(&cleanup.candidates),
             scanning: self.nav.list.scanning(),
             progress,
             results: cleanup.results.clone(),
@@ -697,7 +751,10 @@ impl State {
     fn workspace_in_use(&self, path: &std::path::Path) -> bool {
         self.workspace_terminals_busy(path)
             || self.running_agents_in(path) > 0
-            || (self.busy() && self.turn.cwd().is_some_and(|cwd| cwd.starts_with(path)))
+            || self
+                .turn
+                .running()
+                .any(|(_, run)| run.cwd.starts_with(path))
             || self.turn.queue.iter().any(|pending| {
                 pending
                     .workspace
@@ -934,6 +991,20 @@ fn remove_worker(
                         ("new_ahead", &new_ahead),
                     ],
                 ),
+                name,
+            });
+            continue;
+        }
+        // Nor files git ignores that the review did not list.
+        let unreviewed = (fresh.ignored_unknown && !candidate.evidence.ignored_unknown)
+            || fresh
+                .ignored
+                .iter()
+                .any(|file| !candidate.evidence.ignored.contains(file));
+        if unreviewed {
+            results.push(CleanupResult {
+                outcome: CleanupOutcome::Skipped,
+                text: crate::i18n::tr_with("git.ignored.skipped", &[("name", &name)]),
                 name,
             });
             continue;

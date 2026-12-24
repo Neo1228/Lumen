@@ -431,6 +431,8 @@ function markdown(source) {
       out.push('<blockquote>' + body.join('<br>') + '</blockquote>');
     } else if ((m = /^\s*([-*+]|\d+[.)])\s+/.exec(line))) {
       const tag = /\d/.test(m[1]) ? 'ol' : 'ul';
+      // The source's first number, so a list cut by a code block or a paragraph carries on.
+      const first = parseInt(m[1], 10);
       const items = [];
       while (i < lines.length) {
         const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
@@ -440,10 +442,18 @@ function markdown(source) {
         } else if (items.length && /^\s+\S/.test(lines[i]) && !/^\s*(```|~~~)/.test(lines[i])) {
           items[items.length - 1].text += ' ' + inline(lines[i].trim());
           i++;
+        } else if (!lines[i].trim()) {
+          // A blank line between items of the same kind does not end the list.
+          let next = i + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          const after = /^\s*([-*+]|\d+[.)])\s+/.exec(lines[next] || '');
+          if (!after || /\d/.test(after[1]) !== (tag === 'ol')) break;
+          i = next;
         } else break;
       }
       const base = items[0].indent;
-      out.push('<' + tag + '>' + items.map((item) => '<li style="margin-inline-start:' + Math.min(6, Math.max(0, item.indent - base)) * 8 + 'px">' + item.text + '</li>').join('') + '</' + tag + '>');
+      const start = tag === 'ol' && first !== 1 ? ' start="' + first + '"' : '';
+      out.push('<' + tag + start + '>' + items.map((item) => '<li style="margin-inline-start:' + Math.min(6, Math.max(0, item.indent - base)) * 8 + 'px">' + item.text + '</li>').join('') + '</' + tag + '>');
     } else if (line.includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(lines[i + 1] || '')) {
       const head = cells(line);
       const rows = [];
@@ -467,18 +477,20 @@ const TOOL_ICONS = {
   run: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>',
 };
 const DISCLOSE = '<span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>';
+const TOOL_VERBS = new Set(['list_dir', 'read_file', 'write_file', 'replace_in_file', 'apply_patch', 'edit', 'search_files', 'glob', 'run_command', 'web_fetch']);
 function duration(secs) {
   return secs < 60 ? secs + 's' : Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
 }
 function toolHtml(tool) {
   const name = String(tool.name || '');
   const icon = /write|edit|patch|replace/.test(name) ? TOOL_ICONS.write : /command|shell|bash|terminal/.test(name) ? TOOL_ICONS.run : TOOL_ICONS.read;
-  const verb = name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const verb = TOOL_VERBS.has(name) ? _t('tool.' + name) : name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const output = tool.result === '[hidden]' ? _t('tool.hidden') : tool.result;
   const target = String(tool.detail || '').replace(new RegExp('^' + name.replace(/[^\w]/g, '') + '\\s+'), '').split('\n')[0];
   const head = icon + '<span class="verb">' + esc(verb) + '</span><b>' + esc(target) + '</b>';
   const failed = /fail|error|denied/i.test(tool.status || '') ? ' failed' : '';
   return tool.result
-    ? '<details class="tool-line' + failed + '"><summary>' + head + DISCLOSE + '</summary><pre>' + esc(tool.result) + '</pre></details>'
+    ? '<details class="tool-line' + failed + '"><summary>' + head + DISCLOSE + '</summary><pre>' + esc(output) + '</pre></details>'
     : '<div class="tool-line' + failed + '"><div class="head">' + head + '</div></div>';
 }
 function messageHtml(m, label) {
@@ -710,6 +722,7 @@ async function loadTranscript(first) {
 
 // ---- Sending: the computer says what became of each request in its state. ----
 let delivery = null;
+const REFUSALS = new Set(['queue_full', 'session_gone', 'workspace', 'sign_in', 'no_model', 'not_started']);
 const WAIT_NOTICE_MS = 5000;
 function deliverStatus(text, bad) {
   for (const el of [$('deliver'), $('new-deliver')]) {
@@ -732,7 +745,8 @@ function checkDelivery() {
     const box = done.from === 'new' ? $('new-text') : $('text');
     if (!box.value) box.value = done.text;
     syncSend();
-    deliverStatus(result.message || _t('error.http', { status: result.status }), true);
+    // Said in the phone's language; the computer's wording only for a reason this page does not know.
+    deliverStatus(REFUSALS.has(result.code) ? _t('refused.' + result.code) : result.message || _t('error.http', { status: result.status }), true);
     return;
   }
   deliverStatus(_t('deliver.sent'));
@@ -785,6 +799,7 @@ $('session-show').addEventListener('click', async () => {
 
 // ---- Changed files ----
 function diffHtml(data) {
+  if (data.blocked) return '<div class="muted note">' + esc(_t('changes.blocked')) + '</div>';
   if (data.binary) return '<div class="muted note">' + esc(_t('changes.binary')) + '</div>';
   const lines = String(data.diff || '').replace(/\n$/, '').split('\n');
   let inHunk = false;
@@ -873,9 +888,9 @@ document.addEventListener('click', async (event) => {
   } else if (el.hasAttribute('data-copy')) {
     try { await navigator.clipboard.writeText(el.nextElementSibling.textContent); el.textContent = _t('session.copied'); }
     catch (_) {}
-  } else if (el.dataset.revoke) {
+  } else if (el.hasAttribute('data-unpair')) {
     if (!confirm(_t('devices.confirm'))) return;
-    try { await api('/api/devices/' + encodeURIComponent(el.dataset.revoke), { method: 'DELETE' }); refreshDevices(); }
+    try { await post('/api/logout', {}); location.replace('/pair'); }
     catch (err) { alert(err.message); }
   } else if (el.dataset.termTab !== undefined) {
     terminalAction('/api/terminal/select', { index: Number(el.dataset.termTab) });
@@ -892,7 +907,10 @@ async function refreshDevices() {
     const data = await api('/api/devices');
     const devices = Array.isArray(data.devices) ? data.devices : [];
     paint($('devices'), devices.length ? devices.map((d) =>
-      '<div class="row"><span class="grow">' + esc(d.name || d.id) + '</span><button class="secondary small" data-revoke="' + esc(d.id) + '">' + esc(_t('devices.revoke')) + '</button></div>'
+      // Only this phone can be unpaired from here: the server refuses the others.
+      '<div class="row"><span class="grow">' + esc(d.name || d.id) + '</span>' + (d.current
+        ? '<button class="secondary small" data-unpair>' + esc(_t('devices.unpair')) + '</button>'
+        : '<span class="muted">' + esc(_t('devices.on_computer')) + '</span>') + '</div>'
     ).join('') : '<div class="muted">' + esc(_t('devices.none')) + '</div>');
   } catch (err) { paint($('devices'), '<div class="muted">' + esc(err.message) + '</div>'); }
 }
@@ -927,12 +945,16 @@ async function refreshTerminal() {
   try {
     const data = await api('/api/terminal');
     const pre = $('terminal');
-    const lines = Array.isArray(data.lines) ? data.lines : [];
+    const lines = Array.isArray(data.lines) ? data.lines.slice() : [];
+    // The screen grid ends in blank rows; keeping them pushes the prompt out of sight.
+    while (lines.length && !String(lines[lines.length - 1]).trim()) lines.pop();
     const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-    pre.textContent = lines.length ? lines.join('\n') : _t('terminal.empty');
+    const tabs = Array.isArray(data.tabs) ? data.tabs : [];
+    // A headless computer has no tab until one is opened: say so, and do not offer to type.
+    $('terminal-input').disabled = $('terminal-send').disabled = !tabs.length;
+    pre.textContent = !tabs.length ? _t('terminal.none') : lines.length ? lines.join('\n') : _t('terminal.empty');
     if (atBottom) pre.scrollTop = pre.scrollHeight;
     const vp = data.viewport || {};
-    const tabs = Array.isArray(data.tabs) ? data.tabs : [];
     const active = tabs.find((tab) => tab.active);
     paint($('terminal-tabs'), tabs.map((tab, index) =>
       '<button class="small' + (tab.active ? '' : ' secondary') + '" data-term-tab="' + index + '">' + esc(tab.title || _t('terminal.tab', { n: index + 1 })) + '</button>'

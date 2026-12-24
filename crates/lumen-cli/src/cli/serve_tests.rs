@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lumen_state::ApprovalMode;
 
-use super::serve::{lock_instance, parse};
+use super::serve::{lock_instance, parse, serve};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -116,5 +116,39 @@ fn one_daemon_per_data_dir() -> Result<(), String> {
     }
     drop(first);
     assert!(lock_instance(&scratch.0).is_ok(), "released with the file");
+    Ok(())
+}
+
+#[test]
+fn the_served_folder_is_the_current_workspace_the_phone_sees() -> Result<(), String> {
+    let scratch = Scratch::new("phone-workspace")?;
+    let data = scratch.0.join("data");
+    let folder = scratch.workspace();
+    let options = parse(&args(&[
+        "--workspace",
+        &folder.display().to_string(),
+        "--bind",
+        "127.0.0.1:0",
+    ]))?;
+    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let (ready, _bound) = std::sync::mpsc::channel();
+    // Already stopped: everything a phone reads is published before the loop starts.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    serve(
+        &mut state,
+        &options,
+        &data,
+        &mut Vec::new(),
+        &stop,
+        false,
+        &ready,
+    )?;
+    let bytes = std::fs::read(data.join(lumen_core::paths::COMPANION_STATE_FILE))
+        .map_err(|err| err.to_string())?;
+    let published: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+    let folder = options.workspace.to_string_lossy();
+    assert_eq!(published["workspace"], folder.as_ref());
+    assert_eq!(published["workspaces"][0]["path"], folder.as_ref());
     Ok(())
 }

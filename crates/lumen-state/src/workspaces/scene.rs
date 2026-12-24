@@ -123,6 +123,7 @@ impl State {
             started: std::time::Instant::now(),
             // Pinned: a live run counts seconds from `started`, which would drift between renders.
             finished_secs: Some(2),
+            writes_in: None,
         });
         self.agent_workspaces.insert(id, path);
         self.nav.list.scene_waiting.insert(id);
@@ -194,6 +195,18 @@ impl State {
 
     pub(crate) fn scene_cleanup_confirm(&mut self) {
         self.scene_cleanup();
+        // One selected worktree holds files git ignores, so the confirmation lists them.
+        if let Some(item) = self
+            .nav
+            .list
+            .repos
+            .iter_mut()
+            .flat_map(|repo| repo.items.iter_mut().skip(1))
+            .find(|item| item.evidence.merged && item.evidence.dirty == 0)
+        {
+            item.evidence.ignored = vec![".env".to_owned(), "data/dev.db".to_owned()];
+        }
+        self.cleanup_refresh_candidates();
         self.handle_key(KeyInput::Down);
         self.handle_key(KeyInput::Down);
         self.handle_key(KeyInput::Text(" ".to_owned()));

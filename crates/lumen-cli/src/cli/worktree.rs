@@ -675,6 +675,16 @@ fn worktree_remove(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
             "refusing to remove the main working tree; pass a linked worktree",
         ));
     }
+    if !force && Path::new(&entry.path).is_dir() {
+        let lost = lumen_workspace::worktree_scan::ignored_losses(Path::new(&entry.path))
+            .map_err(|err| CliError::coded("git_failed", err.to_string()))?;
+        if !lost.is_empty() {
+            return Err(invalid_argument(format!(
+                "the worktree holds ignored files found nowhere else: {} (pass --force to delete them)",
+                lost.join(", ")
+            )));
+        }
+    }
     if !force {
         lumen_workspace::repo_config::run_archive(
             &resolved_data_dir(data_dir),

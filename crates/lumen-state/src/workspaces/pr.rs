@@ -290,7 +290,14 @@ impl State {
                 },
                 &[("n", crate::i18n::Arg::Str(&number))],
             );
-            self.record_job_done_in(&folder, &title, &branch);
+            let failed = pr.checks_tone() == Some("failure");
+            let target = crate::pr_notice::pr_target(&folder.to_string_lossy(), pr.number, failed);
+            let repo = root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let body = format!("{repo} · {branch}");
+            self.record_job_at(&target, &folder, &title, &body);
         }
     }
 

@@ -11,6 +11,9 @@ use std::time::Duration;
 use crate::error::WorkspaceError;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
+mod ignored;
+pub use ignored::ignored_losses;
+
 /// Longest one git child runs.
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Output kept per stream.
@@ -52,6 +55,10 @@ pub struct Evidence {
     pub last_commit: Option<u64>,
     /// The branch has no commit of its own since it was created, so "merged" proves nothing.
     pub no_commits: bool,
+    /// Git-ignored files only this worktree holds ([`ignored_losses`]).
+    pub ignored: Vec<String>,
+    /// The ignored files could not be listed, so the worktree may hold some.
+    pub ignored_unknown: bool,
 }
 
 /// How a branch's work got into the base branch.
@@ -368,6 +375,10 @@ pub fn evidence(path: &Path, base: &str) -> Evidence {
                 found.dirty += 1;
             }
         }
+    }
+    match ignored_losses(path) {
+        Ok(found_files) => found.ignored = found_files,
+        Err(_) => found.ignored_unknown = true,
     }
     let ancestor = git(path, &["merge-base", "--is-ancestor", "HEAD", base])
         .is_ok_and(|(code, _, _)| code == Some(0));

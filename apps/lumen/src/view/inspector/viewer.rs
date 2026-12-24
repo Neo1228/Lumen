@@ -5,7 +5,6 @@ use crate::view::theme::{
     ALPHA_DIM, ALPHA_FADED, ALPHA_GHOST, ALPHA_PRESSED, ALPHA_SECONDARY, RADIUS_CHIP, RADIUS_XXS,
 };
 use std::cell::RefCell;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use lumen_framework::Image;
@@ -101,6 +100,20 @@ pub(super) fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
     rgba
 }
 
+/// Largest magnification of an SVG document.
+const SVG_MAX_SCALE: f32 = 16.0;
+/// Longest side of an SVG raster; larger pictures are stretched from this.
+const SVG_MAX_RASTER: f32 = 2048.0;
+/// Device pixels per logical pixel a raster is made for.
+const SVG_RASTER_DENSITY: f32 = 2.0;
+
+/// Pixel size of the raster behind an SVG shown at `w` by `h` logical pixels.
+pub(in crate::view) fn svg_raster_size(w: f32, h: f32) -> (u32, u32) {
+    let density = (SVG_MAX_RASTER / w.max(h).max(1.0)).min(SVG_RASTER_DENSITY);
+    let side = |value: f32| (value * density).round().clamp(1.0, SVG_MAX_RASTER) as u32;
+    (side(w), side(h))
+}
+
 /// Largest SVG document the viewer rasterizes.
 const SVG_VIEWER_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -127,20 +140,33 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
             .map(|entry| (Arc::clone(&entry.4), entry.2, entry.3))
     });
     // The cache holds the document's own size (for the caption) next to its raster.
-    let (image, base_w, base_h) = match cached {
-        Some(hit) => hit,
-        None => {
-            let text = String::from_utf8(std::fs::read(&full).ok()?).ok()?;
-            let (base_w, base_h) =
-                lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
-            let max_side = 1024u32;
-            let scale_down = (max_side as f32 / base_w as f32)
-                .min(max_side as f32 / base_h as f32)
-                .min(1.0);
-            let render_w = ((base_w as f32 * scale_down).round() as u32).clamp(1, max_side);
-            let render_h = ((base_h as f32 * scale_down).round() as u32).clamp(1, max_side);
+    let read = || String::from_utf8(std::fs::read(&full).ok()?).ok();
+    let (base_w, base_h) = match &cached {
+        Some((_, base_w, base_h)) => (*base_w, *base_h),
+        None => lumen_render::svg_icon::document_dimensions(&read()?).unwrap_or((512, 512)),
+    };
+    let view = state.image_view();
+    let bar_h = 34.0;
+    let image_h = (body_h - bar_h).max(40.0);
+    let avail_w = width.max(40.0);
+    let avail_h = (image_h - 16.0).max(24.0);
+    let (iw, ih) = (base_w.max(1) as f32, base_h.max(1) as f32);
+    // A vector document has no native resolution, so Fit enlarges it to fill the pane.
+    let fit = (avail_w / iw).min(avail_h / ih).clamp(0.01, SVG_MAX_SCALE);
+    state.image_note_fit(fit);
+    let scale = match view.zoom {
+        crate::state::ImageZoom::Fit => fit,
+        crate::state::ImageZoom::Actual => 1.0,
+        crate::state::ImageZoom::Custom(value) => value.clamp(0.05, SVG_MAX_SCALE),
+    };
+    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
+    // Raster at the size on screen, so zooming stays sharp.
+    let (render_w, render_h) = svg_raster_size(w, h);
+    let image = match cached {
+        Some((image, ..)) if image.width() == render_w && image.height() == render_h => image,
+        _ => {
             let rgba = lumen_render::svg_icon::rasterize_colored(
-                &text,
+                &read()?,
                 render_w,
                 render_h,
                 crate::view::brand::BLACK,
@@ -150,24 +176,9 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 *cell.borrow_mut() =
                     Some((path.to_owned(), hash, base_w, base_h, Arc::clone(&image)));
             });
-            (image, base_w, base_h)
+            image
         }
     };
-    let view = state.image_view();
-    let bar_h = 34.0;
-    let image_h = (body_h - bar_h).max(40.0);
-    let avail_w = width.max(40.0);
-    let avail_h = (image_h - 16.0).max(24.0);
-    let (iw, ih) = (image.width() as f32, image.height() as f32);
-    let fit = (avail_w / iw.max(1.0))
-        .min(avail_h / ih.max(1.0))
-        .clamp(0.01, 1.0);
-    let scale = match view.zoom {
-        crate::state::ImageZoom::Fit => fit,
-        crate::state::ImageZoom::Actual => 1.0,
-        crate::state::ImageZoom::Custom(value) => value.clamp(0.05, 16.0),
-    };
-    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
     let x = ((avail_w - w) * 0.5).max(0.0);
     let y = ((avail_h - h) * 0.5).max(0.0);
     let mut canvas = row()
@@ -342,6 +353,9 @@ pub(super) const IMAGE_BAR_H: f32 = 28.0;
 /// Height of one image control row (zoom/rotate tools and animation transport).
 pub(super) const IMAGE_TOOL_H: f32 = 28.0;
 
+/// Pane width from which the frame transport shares the image toolbar.
+const TRANSPORT_MERGE_W: f32 = 520.0;
+
 /// One compact text button in the image control rows.
 pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
     let label: String = label.into();
@@ -414,9 +428,14 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
     } else {
         IMAGE_TOOL_H + 1.0
     };
-    let anim_h = if animated { IMAGE_TOOL_H + 1.0 } else { 0.0 };
-    let bar_h = IMAGE_BAR_H + 1.0;
-    let image_h = (body_h - bar_h - tool_h - anim_h).max(40.0);
+    // A wide pane carries the frame transport on the same toolbar.
+    let merged = animated && width >= TRANSPORT_MERGE_W;
+    let anim_h = if animated && !merged {
+        IMAGE_TOOL_H + 1.0
+    } else {
+        0.0
+    };
+    let image_h = (body_h - tool_h - anim_h).max(40.0);
     let avail_w = width.max(40.0);
     let avail_h = (image_h - 16.0).max(24.0);
     let (iw, ih) = (image.width() as f32, image.height() as f32);
@@ -466,6 +485,7 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
     );
 
     let zoom = view.zoom;
+    let percent = (scale * 100.0).round() as u32;
     let zoom_buttons = vec![
         image_tool(
             tr("inspector.viewer.image_fit"),
@@ -491,6 +511,9 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
         .on_press(|s: &mut State| {
             s.image_zoom_out();
         }),
+        El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+            .key("viewer.image.percent")
+            .size(Size::Fixed(36.0), Size::Fixed(16.0)),
         image_tool_icon(
             icons::svg(AppIcon::Plus),
             &tr("inspector.pdf.zoom_in"),
@@ -526,101 +549,67 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
             s.copy_viewer_image();
         }),
     ];
-    let tool_rows = if narrow_tools {
-        vec![
-            image_tool_row(state, "viewer.image.tools", zoom_buttons),
-            image_tool_row(state, "viewer.image.tools.actions", action_buttons),
-        ]
-    } else {
-        let mut all = zoom_buttons;
-        all.extend(action_buttons);
-        vec![image_tool_row(state, "viewer.image.tools", all)]
-    };
-    let transport = if animated {
-        let play_label = if view.playing {
-            tr("inspector.viewer.image_pause")
+    let transport = animated.then(|| {
+        let (play_icon, play_label) = if view.playing {
+            (AppIcon::Pause, "inspector.viewer.image_pause")
         } else {
-            tr("inspector.viewer.image_play")
+            (AppIcon::Play, "inspector.viewer.image_play")
         };
         let counter = format!("{} / {frame_count}", frame + 1); // i18n-ignore
         let counter_w = text_width_px(&counter, FS_TINY, true) + 16.0;
-        Some(
-            row()
-                .key("viewer.image.transport")
-                .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .child(
-                    image_tool(&play_label, "viewer.image.tool.play", view.playing).on_press(
-                        |s: &mut State| {
-                            s.image_frame_toggle_play();
-                        },
-                    ),
-                )
-                .child(
-                    image_tool(
-                        tr("inspector.viewer.image_prev"),
-                        "viewer.image.tool.prev",
-                        false,
-                    )
-                    .on_press(|s: &mut State| {
-                        s.image_frame_step(-1);
-                    }),
-                )
-                .child(
-                    image_tool(
-                        tr("inspector.viewer.image_next"),
-                        "viewer.image.tool.next",
-                        false,
-                    )
-                    .on_press(|s: &mut State| {
-                        s.image_frame_step(1);
-                    }),
-                )
-                .child(
-                    El::mono(counter, FS_TINY, muted())
-                        .key("viewer.image.frame")
-                        .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
-                ),
-        )
+        let buttons = vec![
+            image_tool_icon(
+                icons::svg(AppIcon::ChevronLeft),
+                &tr("inspector.viewer.image_prev"),
+                "viewer.image.tool.prev",
+            )
+            .on_press(|s: &mut State| {
+                s.image_frame_step(-1);
+            }),
+            image_tool_icon(
+                icons::svg(play_icon),
+                &tr(play_label),
+                "viewer.image.tool.play",
+            )
+            .on_press(|s: &mut State| {
+                s.image_frame_toggle_play();
+            }),
+            image_tool_icon(
+                icons::svg(AppIcon::ChevronRight),
+                &tr("inspector.viewer.image_next"),
+                "viewer.image.tool.next",
+            )
+            .on_press(|s: &mut State| {
+                s.image_frame_step(1);
+            }),
+        ];
+        let group_w = 3.0 * 26.0 + counter_w + 3.0 * 4.0 + 16.0;
+        let mut group = image_tool_row(state, "viewer.image.transport", buttons).child(
+            El::mono(counter, FS_TINY, muted())
+                .key("viewer.image.frame")
+                .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
+        );
+        if merged {
+            group = group.width(Size::Fixed(group_w));
+        }
+        group
+    });
+    let mut all = zoom_buttons;
+    let mut separate_transport = None;
+    let tool_rows = if narrow_tools {
+        separate_transport = transport;
+        vec![
+            image_tool_row(state, "viewer.image.tools", all),
+            image_tool_row(state, "viewer.image.tools.actions", action_buttons),
+        ]
     } else {
-        None
+        all.extend(action_buttons);
+        match transport {
+            Some(group) if merged => all.push(group),
+            other => separate_transport = other,
+        }
+        vec![image_tool_row(state, "viewer.image.tools", all)]
     };
-
-    let (path, size) = state.inspector().viewer.as_ref().map_or_else(
-        || (String::new(), 0),
-        |viewer| (viewer.path.clone(), viewer.size),
-    );
-    let name = path.rsplit('/').next().unwrap_or(path.as_str());
-    let extension = path
-        .rsplit_once('.')
-        .map(|(_, ext)| ext.to_uppercase())
-        .filter(|ext| ext.len() <= 5 && !ext.contains('/'))
-        .unwrap_or_default();
-    let percent = (scale * 100.0).round() as u32;
-    let mut meta = format!("{} × {}", iw as u32, ih as u32);
-    if !extension.is_empty() {
-        let _ = write!(meta, " · {extension}");
-    }
-    let percent_arg = Arg::Usize(percent as usize);
-    let size_text = format_bytes(size);
-    let size_arg = Arg::Str(&size_text);
-    if matches!(zoom, crate::state::ImageZoom::Fit) {
-        meta.push_str(&tr_args(
-            "inspector.viewer.image_fit_meta",
-            &[("percent", percent_arg), ("size", size_arg)],
-        ));
-    } else {
-        meta.push_str(&tr_args(
-            "inspector.viewer.image_zoom_meta",
-            &[("percent", percent_arg), ("size", size_arg)],
-        ));
-    }
-    let name_w = ((width - 200.0) * 0.5).clamp(48.0, 180.0);
-    let name_shown = fit_text(name, FS_TINY, name_w, false);
-    let meta_w = (width - name_w - 48.0).max(60.0);
-    let meta_shown = fit_text(&meta, FS_TINY, meta_w, false);
     let mut body = col()
         .key("viewer.image")
         .role("image")
@@ -632,31 +621,10 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
     for tool_row in tool_rows {
         body = body.child(tool_row).child(hairline(divider(), 1.0));
     }
-    if let Some(transport) = transport {
+    if let Some(transport) = separate_transport {
         body = body.child(transport).child(hairline(divider(), 1.0));
     }
-    Some(
-        body.child(hairline(divider(), 1.0)).child(
-            row()
-                .key("viewer.image.bar")
-                .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
-                .padding(Edges::xy(12.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(
-                    El::text(name_shown, FS_TINY, fg_text())
-                        .key("viewer.image.name")
-                        .medium()
-                        .size(Size::Fixed(name_w), Size::Fixed(16.0)),
-                )
-                .child(spacer())
-                .child(
-                    El::text(meta_shown, FS_TINY, muted())
-                        .key("viewer.image.details")
-                        .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
-                ),
-        ),
-    )
+    Some(body)
 }
 
 pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: f32) -> El {

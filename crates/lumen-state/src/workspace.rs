@@ -208,6 +208,15 @@ impl State {
         self.set_workspace(&target);
     }
 
+    /// The folder `lumen serve` was started for: the current workspace, listed first on a paired
+    /// phone, and published before the first client connects.
+    pub fn serve_workspace(&mut self, path: PathBuf) {
+        self.set_headless_workspace(path.clone());
+        self.remember_workspace(&path);
+        self.save();
+        self.flush_saves();
+    }
+
     pub fn set_headless_workspace(&mut self, path: PathBuf) {
         if self.cwd == path {
             return;

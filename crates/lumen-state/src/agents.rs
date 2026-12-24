@@ -119,6 +119,8 @@ pub struct AgentRun {
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) started: Instant,
     pub(super) finished_secs: Option<u32>,
+    /// The folder this run may change, while it runs; `None` when it only reads.
+    pub(crate) writes_in: Option<std::path::PathBuf>,
 }
 
 impl AgentRun {
@@ -293,6 +295,20 @@ impl State {
             self.mode
         };
         let cwd = self.cwd.clone();
+        let chat = self.active_session_id();
+        let writes_in = (mode != HarnessMode::Plan)
+            .then(|| lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone()));
+        if let Some(other) = writes_in
+            .as_deref()
+            .and_then(|folder| self.folder_writer(folder, &chat))
+        {
+            let title = shorten(self.chat_title(&other).unwrap_or_default(), 42);
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.agent_folder_busy",
+                &[("title", crate::i18n::Arg::Str(&title))],
+            ));
+            return None;
+        }
         let expanded = expand_mentions(prompt, &cwd);
         let base_system = format!(
             "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.",
@@ -310,7 +326,7 @@ impl State {
         let id = self.agent_counter;
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.providers);
-        let approval = self.approval_hook(id);
+        let approval = self.approval_hook(crate::approvals::Owner::Agent(id));
         let request = ChatRequest {
             provider,
             model,
@@ -350,6 +366,7 @@ impl State {
             cancel,
             started: Instant::now(),
             finished_secs: None,
+            writes_in,
         });
         self.agent_sessions.insert(id, session_id);
         self.agent_workspaces.insert(id, self.cwd.clone());
@@ -411,7 +428,9 @@ impl State {
             return false;
         }
         run.cancel.store(true, Ordering::SeqCst);
-        self.approval.gate.deny_owner(id);
+        self.approval
+            .gate
+            .deny_owner(crate::approvals::Owner::Agent(id));
         self.approval.last_pending = self.approval.gate.pending_count();
         run.status = RunState::Cancelled;
         run.detail = "Stopped".into();
@@ -437,11 +456,17 @@ impl State {
         true
     }
 
-    pub(super) fn cancel_all_agents(&mut self) {
+    /// Stop the running subagents of chat `session`; those of a chat that is gone go too.
+    pub(super) fn cancel_chat_agents(&mut self, session: &str) {
         let active: Vec<u32> = self
             .agents
             .iter()
             .filter(|run| run.status.is_active())
+            .filter(|run| {
+                self.agent_sessions
+                    .get(&run.id)
+                    .is_none_or(|chat| chat == session || self.session_position(chat).is_none())
+            })
             .map(|run| run.id)
             .collect();
         for id in active {
@@ -502,7 +527,7 @@ impl State {
                     Ok(event) => {
                         if let ChatEvent::FileChange(change) = &event {
                             let change = change.clone();
-                            self.checkpoint_record_change(change);
+                            self.record_agent_change(self.agents[index].id, change);
                             changed = true;
                             continue;
                         }

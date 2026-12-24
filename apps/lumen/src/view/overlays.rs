@@ -271,10 +271,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "ctrl.effort" => Some(tr("overlays.change_effort")),
         // `NativeChatComposerActions.tsx:190-196`: aria-label/tooltip "Stop the agent" or "Send".
         "ctrl.send" => Some(
-            if state.busy()
-                && state.turn_elsewhere().is_none()
-                && state.composer().draft.trim().is_empty()
-            {
+            if state.turn_is_here() && state.composer().draft.trim().is_empty() {
                 tr("overlays.stop_agent")
             } else {
                 tr("overlays.send")
@@ -416,24 +413,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "viewer.meta" => Some(crate::view::inspector::viewer_header::viewer_meta_note(
             state,
         )),
-        "viewer.image.name" | "viewer.image.details" | "viewer.image.bar" => {
-            let inspector = state.inspector();
-            let viewer = inspector.viewer.as_ref()?;
-            let mut label = viewer
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&viewer.path)
-                .to_owned();
-            let size = viewer.size;
-            if let Some(note) = state.viewer_image_note() {
-                label.push_str(" · ");
-                label.push_str(&note);
-            }
-            label.push_str(" · ");
-            label.push_str(&crate::view::text::format_bytes(size));
-            Some(label)
-        }
         key if key.starts_with("symbol.row.") => {
             let index: usize = key.strip_prefix("symbol.row.")?.parse().ok()?;
             let picker = state.symbol_picker()?;

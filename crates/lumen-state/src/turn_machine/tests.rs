@@ -74,22 +74,22 @@ fn every_phase_can_reach_idle_so_a_turn_can_never_get_stuck() {
     }
 }
 
-fn run(slot: (usize, usize)) -> (Run, mpsc::Sender<ChatEvent>, Arc<AtomicBool>) {
+fn run(message: usize) -> (Run, mpsc::Sender<ChatEvent>, Arc<AtomicBool>) {
     let (tx, rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
-    let run = Run::new(Some(rx), Arc::clone(&cancel), PathBuf::from("/w"), slot);
+    let run = Run::new(Some(rx), Arc::clone(&cancel), PathBuf::from("/w"), message);
     (run, tx, cancel)
 }
 
 #[test]
 fn a_second_turn_cannot_start_over_a_running_or_stopping_one() {
     let mut turn = TurnMachine::default();
-    let (first, _tx, _cancel) = run((0, 1));
+    let (first, _tx, _cancel) = run(1);
     turn.begin(first).unwrap();
-    let (second, _tx2, _c2) = run((0, 3));
+    let (second, _tx2, _c2) = run(3);
     assert_eq!(turn.begin(second).unwrap_err(), Refusal::Busy);
     turn.request_stop(Instant::now()).unwrap();
-    let (third, _tx3, _c3) = run((0, 3));
+    let (third, _tx3, _c3) = run(3);
     assert_eq!(turn.begin(third).unwrap_err(), Refusal::Stopping);
     assert_eq!(turn.slot(), None, "a stopping turn no longer streams");
     assert!(!turn.busy());
@@ -100,7 +100,7 @@ fn the_first_provider_event_moves_queued_to_streaming_and_only_that() {
     let mut turn = TurnMachine::default();
     turn.provider_spoke();
     assert_eq!(turn.kind(), Idle, "no turn: nothing to move");
-    let (started, _tx, _cancel) = run((0, 1));
+    let (started, _tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     turn.provider_spoke();
     assert_eq!(turn.kind(), Streaming);
@@ -112,7 +112,7 @@ fn the_first_provider_event_moves_queued_to_streaming_and_only_that() {
 fn approvals_park_and_release_the_turn() {
     let mut turn = TurnMachine::default();
     assert!(!turn.sync_approval(true), "no turn, nothing to wait for");
-    let (started, _tx, _cancel) = run((0, 1));
+    let (started, _tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     assert!(
         !turn.sync_approval(false),
@@ -129,10 +129,10 @@ fn approvals_park_and_release_the_turn() {
 #[test]
 fn stop_cancels_hands_back_the_slot_and_waits_for_the_provider() {
     let mut turn = TurnMachine::default();
-    let (started, tx, cancel) = run((2, 7));
+    let (started, tx, cancel) = run(7);
     turn.begin(started).unwrap();
     let stopped = turn.request_stop(Instant::now()).unwrap();
-    assert_eq!(stopped.slot, Some((2, 7)));
+    assert_eq!(stopped.message, 7);
     assert!(
         cancel.load(Ordering::SeqCst),
         "the provider is told to stop"
@@ -158,7 +158,7 @@ fn stop_cancels_hands_back_the_slot_and_waits_for_the_provider() {
 #[test]
 fn a_provider_that_dies_or_ignores_the_cancel_does_not_hold_the_app_forever() {
     let mut turn = TurnMachine::default();
-    let (started, tx, _cancel) = run((0, 1));
+    let (started, tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     let t0 = Instant::now();
     turn.request_stop(t0).unwrap();
@@ -168,7 +168,7 @@ fn a_provider_that_dies_or_ignores_the_cancel_does_not_hold_the_app_forever() {
     assert_eq!(turn.kind(), Idle);
     drop(tx);
 
-    let (started, tx, _cancel) = run((0, 1));
+    let (started, tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     turn.request_stop(Instant::now()).unwrap();
     drop(tx);
@@ -181,14 +181,14 @@ fn a_provider_that_dies_or_ignores_the_cancel_does_not_hold_the_app_forever() {
 #[test]
 fn finishing_ok_goes_idle_and_an_error_is_remembered_until_the_next_turn() {
     let mut turn = TurnMachine::default();
-    let (started, _tx, _cancel) = run((0, 1));
+    let (started, _tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     let ended = turn.finish(Ok(())).unwrap();
-    assert_eq!(ended.slot, Some((0, 1)));
+    assert_eq!(ended.message, 1);
     assert_eq!(turn.kind(), Idle);
     assert!(turn.finish(Ok(())).is_none(), "nothing left to finish");
 
-    let (started, _tx, _cancel) = run((0, 1));
+    let (started, _tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     turn.finish(Err("HTTP 500".into())).unwrap();
     assert_eq!(turn.kind(), Failed);
@@ -198,7 +198,7 @@ fn finishing_ok_goes_idle_and_an_error_is_remembered_until_the_next_turn() {
         turn.admits().is_ok(),
         "a failed turn does not block the next one"
     );
-    let (retry, _tx, _cancel) = run((0, 3));
+    let (retry, _tx, _cancel) = run(3);
     turn.begin(retry).unwrap();
     assert_eq!(turn.failure(), None);
 
@@ -207,7 +207,7 @@ fn finishing_ok_goes_idle_and_an_error_is_remembered_until_the_next_turn() {
     turn.finish(Err("cancelled".into())).unwrap();
     assert_eq!(turn.kind(), Idle);
 
-    let (started, _tx, _cancel) = run((0, 1));
+    let (started, _tx, _cancel) = run(1);
     turn.begin(started).unwrap();
     turn.finish(Err("x".into())).unwrap();
     turn.acknowledge();

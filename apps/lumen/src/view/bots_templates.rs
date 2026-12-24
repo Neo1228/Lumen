@@ -925,13 +925,13 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
         );
         content_h += HEAD_H;
         for template in group {
+            content_h += row_height(template, inner_w);
             rows.push(template_row(
                 state,
                 template,
                 ui.selected == Some(template.id),
                 inner_w,
             ));
-            content_h += ROW_H;
         }
     }
     if rows.is_empty() {
@@ -991,6 +991,31 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
         .child(viewport)
 }
 
+/// The width left for a row's name and summary beside the avatar and the hover button.
+fn row_text_width(w: f32) -> f32 {
+    let use_w = (text_width_px(&tr("Use"), FS_SMALL, true) + 2.0).ceil();
+    w - 16.0 - 32.0 - 12.0 - 16.0 - (use_w + 20.0).max(44.0)
+}
+
+/// The summary wrapped to at most two lines, the second cut short if it still does not fit.
+fn row_summary(template: &'static Template, text_w: f32) -> Vec<String> {
+    let lines = wrap_to_width(&summary(template), FS_SMALL, text_w, false);
+    let mut shown: Vec<String> = lines.iter().take(2).cloned().collect();
+    if let Some(last) = shown.get_mut(1)
+        && lines.len() > 2
+    {
+        *last = fit_text(&lines[1..].join(" "), FS_SMALL, text_w, false);
+    }
+    shown
+}
+
+fn row_height(template: &'static Template, w: f32) -> f32 {
+    let extra = row_summary(template, row_text_width(w))
+        .len()
+        .saturating_sub(1);
+    ROW_H + extra as f32 * 17.0
+}
+
 fn template_row(state: &State, template: &'static Template, selected: bool, w: f32) -> El {
     let key = format!("bots.templates.row.{}", template.id);
     let hovered = is_hovered(state, &key);
@@ -999,7 +1024,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
     let use_label = tr("Use");
     let use_w = (text_width_px(&use_label, FS_SMALL, true) + 2.0).ceil();
     let button_w = (use_w + 20.0).max(44.0);
-    let text_w = w - 16.0 - 32.0 - 12.0 - 16.0 - button_w;
+    let text_w = row_text_width(w);
     let mut title_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .align(Align::Center)
@@ -1032,25 +1057,25 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         })
         .build(
             row()
-                .size(Size::Fixed(w), Size::Fixed(ROW_H))
+                .size(Size::Fixed(w), Size::Fixed(row_height(template, w)))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .gap(10.0)
                 .child(avatar(template.id, &title, 32.0))
-                .child(
-                    col()
-                        .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                .child({
+                    let lines = row_summary(template, text_w);
+                    let extra = lines.len().saturating_sub(1) as f32 * 17.0;
+                    let mut text = col()
+                        .size(Size::Fixed(text_w), Size::Fixed(36.0 + extra))
                         .justify(Justify::Center)
                         .gap(1.0)
-                        .child(title_row)
-                        .child(fixed_label(
-                            &fit_text(&summary(template), FS_SMALL, text_w, false),
-                            FS_SMALL,
-                            muted(),
-                            17.0,
-                        )),
-                ),
+                        .child(title_row);
+                    for line in &lines {
+                        text = text.child(fixed_label(line, FS_SMALL, muted(), 17.0));
+                    }
+                    text
+                }),
             move |s: &mut State| s.bots_select_template(id),
         );
     if selected || hovered {

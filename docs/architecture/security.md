@@ -103,7 +103,8 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 | Non-loopback bind | Built-in HTTPS with a local CA (`<data dir>/companion-tls/`, files `0600`); `--insecure-http` forces plain HTTP with a warning |
 | Pairing | One-time six-digit code printed at startup. Exchanged via `POST /api/pair` JSON body; never in a URL query |
 | Pairing code lifetime | Short TTL from startup (minutes constant); burned on success |
-| Brute-force guard | Max 10 failures per 60 s window, max 30 total; then the code is burned and requests get 429 |
+| Brute-force guard | Every wrong guess counts, against every live code (start-up code, `lumen pair new` code, QR secret), compared in constant time. After 10 failures in 60 s, all pairing requests get 429 until the window ends. A code that has had 30 wrong guesses is burned and then answers 403 |
+| What the phone can read | Diffs and tool output are redacted: credential-shaped values are masked, and a credential file (`.env`, keys, `.ssh/`, the same list the viewer blocks) shows no content. This limits screenshots and shoulder-surfing only: a paired phone can type into a shell |
 | Device token | At most 256 bytes; cookie `lumen_device`, `HttpOnly; SameSite=Strict; Path=/`, `Max-Age=30 days`, no `Domain` |
 | TLS | Cookie gains `Secure` in built-in HTTPS mode, with `--tls-proxy` or with `X-Forwarded-Proto: https`; leaf fingerprint is served by `/api/tls` and encoded in the pairing QR |
 | CSRF | A state-changing request with `Origin` must match `Host`; otherwise 403 |
@@ -156,4 +157,4 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 ## Platform services
 
-The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint../guide/mcp-server.md).
+The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint. See [MCP server](../guide/mcp-server.md).

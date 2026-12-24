@@ -612,7 +612,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.composer.placeholder", "隨心輸入，@ 引用檔案，/ 使用命令"),
     ("chat.composer.plan", "規劃"),
     ("chat.composer.queue", "佇列訊息"),
-    ("chat.composer.queue_hint", "Enter 加入佇列 · ⌘Enter 引導"),
+    ("chat.composer.queue_hint", "Enter 排隊 · ⌘Enter 停止並傳送"),
     ("chat.composer.remove_image", "移除影像 {name}"),
     ("chat.composer.send", "傳送"),
     ("chat.composer.stop_agent", "停止代理程式"),

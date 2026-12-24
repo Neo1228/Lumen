@@ -19,6 +19,7 @@ pub mod hash;
 pub mod net_proxy;
 pub mod paths;
 pub mod proc;
+pub mod secret_paths;
 pub mod secrets;
 mod tool_status;
 pub mod trust;

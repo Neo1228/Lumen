@@ -8,7 +8,6 @@ use lumen_core::session::ToolStatus;
 use lumen_provider::{ChatEvent, ToolActivity};
 
 use super::support::*;
-use crate::approvals::MAIN_TURN_OWNER;
 use crate::model::Msg;
 use crate::turn_machine::{PhaseKind, STOP_GRACE};
 use crate::*;
@@ -156,7 +155,7 @@ fn done_keeps_streamed_text_and_ignores_later_events() {
     state.tick();
     assert_eq!(last_msg(&state).text, "streamed");
     assert_eq!(
-        state.turn.kind(),
+        state.turn_kind(),
         PhaseKind::Idle,
         "the receiver is dropped after Done"
     );
@@ -173,8 +172,8 @@ fn error_appends_the_friendly_cause_below_partial_text() {
     assert!(msg.text.starts_with("partial\n\n"), "{}", msg.text);
     assert!(msg.text.contains("rate-limited"), "{}", msg.text);
     assert_eq!(state.status, "Error: HTTP 429: slow down");
-    assert_eq!(state.turn.kind(), PhaseKind::Failed);
-    assert_eq!(state.turn.failure(), Some("HTTP 429: slow down"));
+    assert_eq!(state.turn_kind(), PhaseKind::Failed);
+    assert_eq!(state.turn_failure(), Some("HTTP 429: slow down"));
     assert_no_turn_left(&state, "error");
 }
 
@@ -197,14 +196,10 @@ fn a_dropped_provider_channel_ends_the_turn_as_an_error() {
 /// start time (one phase owns them all, so they cannot be cleared one by one).
 fn assert_no_turn_left(state: &State, how: &str) {
     assert!(!state.busy(), "{how}: busy");
-    assert!(state.turn.slot().is_none(), "{how}: streaming");
+    assert!(state.streaming().is_none(), "{how}: streaming");
     assert!(
-        state.turn.started().is_none() || state.turn.kind() == PhaseKind::Stopping,
-        "{how}: started"
-    );
-    assert!(
-        state.turn.cwd().is_none() || state.turn.kind() == PhaseKind::Stopping,
-        "{how}: cwd"
+        state.turn.running().next().is_none(),
+        "{how}: a running turn is left"
     );
 }
 
@@ -219,7 +214,7 @@ fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
         cancel.load(std::sync::atomic::Ordering::SeqCst),
         "the provider is told to stop"
     );
-    assert_eq!(state.turn.kind(), PhaseKind::Stopping);
+    assert_eq!(state.turn_kind(), PhaseKind::Stopping);
     assert_no_turn_left(&state, "stop");
     assert_eq!(last_msg(&state).text, "_Stopped_");
     // A new prompt waits while the provider winds down, and says why.
@@ -231,13 +226,13 @@ fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
     let _ = tx.send(ChatEvent::Delta("late".into()));
     state.tick();
     assert_eq!(last_msg(&state).text, "_Stopped_");
-    assert_eq!(state.turn.kind(), PhaseKind::Stopping);
+    assert_eq!(state.turn_kind(), PhaseKind::Stopping);
     // The provider ends: the machine is idle and the app takes the next prompt.
     let _ = tx.send(ChatEvent::Done {
         text: String::new(),
     });
     state.tick();
-    assert_eq!(state.turn.kind(), PhaseKind::Idle);
+    assert_eq!(state.turn_kind(), PhaseKind::Idle);
 }
 
 #[test]
@@ -245,10 +240,10 @@ fn a_provider_that_ignores_the_cancel_is_given_up_on_after_the_grace_period() {
     let (mut state, _dir, _tx) = streaming_state("tt-grace");
     state.store.clock.freeze();
     state.stop();
-    assert_eq!(state.turn.kind(), PhaseKind::Stopping);
+    assert_eq!(state.turn_kind(), PhaseKind::Stopping);
     state.tick();
     assert_eq!(
-        state.turn.kind(),
+        state.turn_kind(),
         PhaseKind::Stopping,
         "inside the grace period it waits"
     );
@@ -257,7 +252,7 @@ fn a_provider_that_ignores_the_cancel_is_given_up_on_after_the_grace_period() {
         .clock
         .advance(STOP_GRACE + Duration::from_millis(50));
     assert!(state.tick());
-    assert_eq!(state.turn.kind(), PhaseKind::Idle);
+    assert_eq!(state.turn_kind(), PhaseKind::Idle);
 }
 
 #[test]
@@ -265,9 +260,10 @@ fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
     let (mut state, _dir, _tx) = streaming_state("tt-approval");
     state.set_approval_mode(ApprovalMode::Ask);
     let gate = Arc::clone(&state.approval.gate);
+    let owner = state.turn_owner();
     let waiter = std::thread::spawn(move || {
         gate.request(
-            MAIN_TURN_OWNER,
+            owner,
             lumen_provider::ApprovalRequest {
                 tool: "run_command".into(),
                 detail: "ls".into(),
@@ -280,12 +276,12 @@ fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
     });
     assert!(wait_until(|| state.approval.gate.pending_count() == 1));
     state.tick();
-    assert_eq!(state.turn.kind(), PhaseKind::AwaitingApproval);
+    assert_eq!(state.turn_kind(), PhaseKind::AwaitingApproval);
     assert!(state.busy(), "a parked turn still blocks a new one");
     let id = state.pending_approvals()[0].id;
     state.decide_approval(id, lumen_provider::ApprovalDecision::Approve);
     state.tick();
-    assert_eq!(state.turn.kind(), PhaseKind::Streaming);
+    assert_eq!(state.turn_kind(), PhaseKind::Streaming);
     assert_eq!(
         waiter.join().unwrap(),
         lumen_provider::ApprovalDecision::Approve

@@ -1293,6 +1293,16 @@ impl State {
         }
     }
 
+    /// Pick which upload dialog the browser prompt scene shows.
+    pub fn scene_set_file_chooser(&mut self, available: bool) {
+        self.browser_ui.file_chooser = available;
+    }
+
+    /// Why the last scene could not be built, for `AppSpec::scene_failure`.
+    pub fn scene_failure(&self) -> Option<String> {
+        self.scene_failure.clone()
+    }
+
     /// Open a workspace file for a scene and wait (bounded) until it lands in a tab.
     pub(crate) fn scene_open_file(&mut self, path: &str) {
         self.open_file(path);
@@ -1307,6 +1317,7 @@ impl State {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+        self.scene_failure = Some(format!("the file {path} never opened in this workspace"));
     }
 
     /// One strip holding every kind of centre tab: a chat, a terminal, a pinned file, an edited
@@ -1787,20 +1798,29 @@ impl State {
 
     /// Pretend a turn runs, streaming into `slot` (view tests): a turn with no provider behind it.
     pub fn simulate_turn(&mut self, slot: Option<(usize, usize)>) {
-        self.turn.abort();
+        self.end_simulated_turn();
+        let index = slot.map_or_else(|| self.active_index(), |(session, _)| session);
+        let id = self
+            .sessions
+            .get(index)
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        // No slot: an index no message has, so nothing is drawn as streaming.
         let mut run = crate::turn_machine::Run::new(
             None,
             Arc::new(AtomicBool::new(false)),
             self.cwd.clone(),
-            (0, 0),
+            slot.map_or(usize::MAX, |(_, message)| message),
         );
-        run.slot = slot;
-        let _ = self.turn.begin(run);
+        run.id = self.turn.next_id();
+        let _ = self.turn.begin(&id, run);
     }
 
     /// End a [`State::simulate_turn`].
     pub fn end_simulated_turn(&mut self) {
-        self.turn.abort();
+        for id in self.turn.sessions() {
+            self.turn.abort(&id);
+        }
     }
 
     pub(crate) fn scene_approval_full(&mut self) {
@@ -1877,6 +1897,7 @@ impl State {
             cancel: Arc::new(AtomicBool::new(false)),
             started: now,
             finished_secs: Some(4),
+            writes_in: None,
         });
         self.agents.push(AgentRun {
             id: 2,
@@ -1895,6 +1916,7 @@ impl State {
             // Pinned: a live run counts seconds from `started`, so the sheet and the sidebar row
             // would read "1s" in a snapshot taken a second late instead of the "0s" they show.
             finished_secs: Some(0),
+            writes_in: None,
         });
         self.agent_counter = 2;
         self.selected_agent = Some(2);

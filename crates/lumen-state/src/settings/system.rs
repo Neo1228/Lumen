@@ -517,7 +517,7 @@ impl State {
         let cwd = self.cwd.clone();
         let decision = self.dispatch_desktop("test", &cwd, &title, &body, true);
         self.settings_note(if decision.desktop {
-            crate::i18n::tr("state.msg.test_notification_sent")
+            crate::i18n::tr("settings_a.notify.handed_off")
         } else if decision.blocked == Some(crate::DeliveryBlock::GlobalOff) {
             crate::i18n::tr(
                 "state.msg.test_notification_added_to_the_inbox_desktop_notificatio_b6b49c3",

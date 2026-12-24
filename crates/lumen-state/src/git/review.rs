@@ -109,7 +109,7 @@ impl State {
             ));
             return;
         }
-        if self.busy() {
+        if self.turn_is_here() {
             self.push_system(crate::i18n::tr(
                 "korean.msg.stop_the_active_turn_before_sending_a_re",
             ));

@@ -8,8 +8,8 @@ use lumen_state::terminal_browser_parts::{
 };
 
 use super::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, menu_frame, panel_height,
-    stacked, title_block,
+    FIELD_BLOCK_H, PAD, button, danger_button, error_block, field, footer, frame, menu_frame,
+    panel_height, stacked, title_block,
 };
 use crate::icons::{self, AppIcon};
 use crate::state::State;
@@ -449,12 +449,10 @@ fn delete_dialog(state: &State, index: usize, width: f32, height: f32) -> El {
                 true,
                 |s: &mut State| s.quick_delete_cancel(),
             ),
-            button(
+            danger_button(
                 state,
                 "quick.delete.confirm",
                 &tr("terminal_browser.quick.delete_go"),
-                true,
-                true,
                 |s: &mut State| s.quick_delete_confirm(),
             ),
         ],

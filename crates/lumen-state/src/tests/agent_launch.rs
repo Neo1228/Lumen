@@ -429,3 +429,43 @@ fn a_command_override_replaces_the_detected_program_and_keeps_its_arguments_firs
     assert!(!state.launch_agent_cli("codex"));
     assert!(state.status.contains("isn't installed"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
+    let (mut state, dir) = fresh_state("history-resume");
+    let bin = dir.join("bin");
+    let home = dir.join("home");
+    let project = dir.join("project");
+    let logs = home.join(".claude/projects/project");
+    for path in [&bin, &project, &logs] {
+        fs::create_dir_all(path).expect("folder");
+    }
+    let id = "11111111-1111-1111-1111-111111111111";
+    let line = serde_json::json!({
+        "type": "user",
+        "sessionId": id,
+        "cwd": project.to_string_lossy(),
+        "timestamp": "2026-01-02T03:04:05Z",
+        "message": {"role": "user", "content": "Review the cache policy"},
+    });
+    fs::write(logs.join(format!("{id}.jsonl")), format!("{line}\n")).expect("transcript");
+    let claude = fake_cli(&bin, "fake-claude", LOG_ARGS);
+    let out = dir.join("claude.log");
+    assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
+    state.set_agent_cli_status_for_test("claude", installed(&claude, "2.1.0"));
+    state.agent_history_test_home(home);
+    state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
+    assert!(state.resume_agent_history_session(0));
+    assert_eq!(
+        state.cwd,
+        lumen_common::paths::canonicalize(&project).expect("folder")
+    );
+    assert!(
+        state.term.agent.is_some(),
+        "the tab is registered as an agent"
+    );
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains(id))
+    });
+}

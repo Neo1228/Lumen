@@ -118,50 +118,9 @@ impl State {
         self.set_focused_group(PRIMARY_GROUP);
     }
 
-    /// A turn is running and streams into the chat on screen.
-    pub fn turn_is_here(&self) -> bool {
-        self.turn
-            .slot()
-            .is_some_and(|(session, _)| session == self.active_index())
-    }
-
-    /// The title of the other chat whose turn is running, if it is not the one on screen.
-    pub fn turn_elsewhere(&self) -> Option<&str> {
-        let (session, _) = self.turn.slot()?;
-        (session != self.active_index())
-            .then(|| self.sessions.get(session))
-            .flatten()
-            .map(|session| session.title.as_str())
-    }
-
-    /// The session the running turn writes into, else the one on screen.
-    pub(crate) fn turn_session_index(&self) -> Option<usize> {
-        self.turn
-            .slot()
-            .map(|(session, _)| session)
-            .or_else(|| (!self.sessions.is_empty()).then(|| self.active_index()))
-    }
-
-    /// The folder of the running turn, else the open one.
-    pub(crate) fn turn_folder(&self) -> PathBuf {
-        self.turn.cwd().unwrap_or(&self.cwd).to_path_buf()
-    }
-
-    /// Stop the running turn only when it writes into the chat on screen.
-    pub(crate) fn stop_turn_here(&mut self) {
-        if self.turn_is_here() {
-            self.stop();
-        }
-    }
-
-    /// Insert a session and keep the running turn pointing at its own chat.
+    /// Insert a session at `index`.
     pub(crate) fn insert_session(&mut self, index: usize, session: Session) {
         self.sessions.insert(index, session);
-        if let Some(slot) = self.turn.slot_mut()
-            && slot.0 >= index
-        {
-            slot.0 += 1;
-        }
     }
 
     /// Open an empty chat. A turn running elsewhere keeps running.
@@ -745,11 +704,6 @@ impl State {
         if index < self.sessions.len() {
             let left = self.draft_key();
             let removed = self.sessions.remove(index);
-            if let Some(slot) = self.turn.slot_mut()
-                && slot.0 > index
-            {
-                slot.0 -= 1;
-            }
             self.bench.close(&TabKind::Session(removed.id.clone()));
             self.active = index.min(self.sessions.len().saturating_sub(1));
             self.follow_draft(&left);

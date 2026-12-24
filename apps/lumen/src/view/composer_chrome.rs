@@ -674,7 +674,7 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
             .map(|goal| format!("{}: {goal}", tr("chat.composer.exit_goal"))),
         "composer.draft_unsaved" => Some(tr("chat.composer.draft_not_saved")),
         "ctrl.send"
-            if !state.busy()
+            if !state.turn_is_here()
                 && state.composer().draft.trim().is_empty()
                 && state.pending_images().is_empty() =>
         {
