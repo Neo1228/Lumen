@@ -90,6 +90,17 @@ fn network_addresses_use_tls_by_default_and_plain_http_is_explicit() -> Result<(
 }
 
 #[test]
+fn tailscale_keeps_the_loopback_listener_behind_tls() -> Result<(), String> {
+    let options = parse(&args(&["--tailscale"]))?;
+    assert!(options.tailscale && options.tls_proxy);
+    let refused = |list: &[&str]| parse(&args(list)).map(|_| ()).unwrap_err();
+    assert!(refused(&["--tailscale", "--bind", "0.0.0.0:7341"]).contains("--tailscale"));
+    assert!(refused(&["--tailscale", "--insecure-http"]).contains("--tailscale"));
+    assert!(refused(&["--supervise"]).starts_with("error: invalid_argument:"));
+    Ok(())
+}
+
+#[test]
 fn one_daemon_per_data_dir() -> Result<(), String> {
     let scratch = Scratch::new("lock")?;
     let first = lock_instance(&scratch.0)?;

@@ -1,0 +1,60 @@
+---
+title: 첫 실행
+description: 첫 실행 설정, 모델 공급자 연결, 승인 정책, 첫 프롬프트
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/first-run.mdx
+sidebar:
+  order: 2
+---
+
+처음 실행하면 Lumen은 데이터 디렉터리를 준비하고 3단계 설정 화면을 엽니다. 언어와 테마는 운영체제 설정을 따릅니다.
+
+## 설정 3단계
+
+| 단계 | 내용 |
+| --- | --- |
+| Provider | 이 컴퓨터에서 찾은 Claude Code, Codex CLI, 공급자 중 하나를 고릅니다 |
+| Folder | 프로젝트 폴더를 고릅니다 |
+| Approval | 도구 승인 정책을 고릅니다: `ask`, `auto`, `deny` |
+
+`Enter`를 누르면 다음 단계로 넘어갑니다. 명령 팔레트(`Cmd/Ctrl+K`)의 **Show onboarding**으로 다시 열 수 있습니다.
+
+## 모델 공급자 연결
+
+미리 정해진 모델은 없습니다. Lumen은 `PATH`의 Claude Code·Codex CLI(로그인 여부 포함), API 키가 있는 공급자, 실행 중인 Ollama 서버를 보여 줍니다. API 키를 쓰려면 환경 변수로 내보낸 뒤 실행합니다.
+
+```sh
+export OPENGATEWAY_API_KEY="..."
+lumen
+```
+
+JSON 설정 파일과 탐색 순서는 [환경 변수](../../reference/environment/)와 [파일 형식](../../reference/file-formats/) 문서(영문)를 보세요.
+
+## 승인 정책
+
+| 정책 | 동작 |
+| --- | --- |
+| `ask` (기본값) | Build 모드에서 파일을 바꾸거나 명령을 실행하는 도구는 승인 카드의 결정을 기다립니다 |
+| `auto` | 묻지 않고 실행합니다 |
+| `deny` | 변경을 일으키는 도구 호출을 거부합니다 |
+
+하네스 모드는 승인 정책과 별개입니다.
+
+| 모드 | 범위 |
+| --- | --- |
+| Plan | 읽기와 검색 도구만 |
+| Build | 작업 공간 도구. 변경 도구는 승인 정책을 따름 |
+| Full | 제한 없는 도구 |
+
+`Tab` 또는 `/mode <plan|build|full>`로 모드를 바꾸고, `/approvals <auto|ask|deny>`로 승인 정책을 바꿉니다.
+
+## 첫 프롬프트 보내기
+
+1. 입력창에 요청을 씁니다.
+2. `Enter` 또는 `Cmd/Ctrl+Enter`로 보냅니다.
+3. 승인을 요청하면 **Deny** 또는 **Approve**를 고릅니다.
+4. `Cmd/Ctrl+.` 또는 `/stop`으로 중단합니다.
+
+## 다음 단계
+
+- [에이전트 채팅](../../guide/agent-chat/) (영문)
+- [설정 키](../../reference/settings/) (영문)

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::support::*;
-use crate::i18n::{Language, catalog, text};
+use crate::i18n::{Language, catalog};
 use crate::*;
 
 #[test]
@@ -426,6 +426,4 @@ fn catalog_pane_references_render_the_pane_title_in_every_language() {
         }
     }
     assert!(seen > 0);
-    let text = text(Language::En, "state.tour.off");
-    assert!(text.contains("Settings > Advanced"), "{text}");
 }

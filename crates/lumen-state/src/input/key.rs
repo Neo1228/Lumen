@@ -18,6 +18,7 @@ use crate::types::PickerKind;
 
 impl State {
     pub fn handle_key(&mut self, key: KeyInput) {
+        self.note_user_input();
         if !matches!(
             key,
             KeyInput::NextTab | KeyInput::PreviousTab | KeyInput::BackTab
@@ -65,6 +66,9 @@ impl State {
         }
         if self.picker != PickerKind::None {
             self.picker_key(key);
+            return;
+        }
+        if self.agent_session_nav_key(&key) {
             return;
         }
         if self.scm_key(&key) || self.diff_key(&key) {
@@ -153,6 +157,7 @@ impl State {
     /// `AppSpec::on_chord`: keys with Shift/Alt/Cmd held. `true` consumes the key; `false` lets
     /// it take the plain `KeyInput` path.
     pub fn handle_chord(&mut self, chord: Chord) -> bool {
+        self.note_user_input();
         self.dismiss_tab_switcher();
         if self.keys_recording() {
             return self.record_chord(chord);
@@ -182,6 +187,9 @@ impl State {
         if self.scm_input_active() {
             return self.scm_chord(chord);
         }
+        if self.notebook_chord(chord) {
+            return true;
+        }
         if self.search_panel_chord(chord) {
             return true;
         }
@@ -192,7 +200,7 @@ impl State {
             && chord.mods.cmd
             && chord.mods.alt
             && !chord.mods.shift
-            && self.edit_mode
+            && self.editor_has_keys()
         {
             self.toggle_breakpoint_at_caret();
             return true;
@@ -279,6 +287,9 @@ impl State {
         self.browser_focus_changed(key);
         self.nav_focus_key_changed(key);
         self.settings_focus_key_changed(key);
+        if let Some(key) = key {
+            self.agent_session_reveal(key);
+        }
         if let Some(key) = key
             && key.starts_with("resize.")
         {

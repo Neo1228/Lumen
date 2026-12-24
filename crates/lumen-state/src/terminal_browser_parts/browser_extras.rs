@@ -118,7 +118,19 @@ impl State {
     /// Dropdown rows for what is typed in the focused address field.
     #[must_use]
     pub fn browser_address_suggestions(&self) -> Vec<AddressSuggestion> {
-        if !self.tb_focused("browser.address") {
+        // The list stays while Tab walks from the field across the toolbar to its rows.
+        let on_the_way = self.fields.kb_focus.as_deref().is_some_and(|key| {
+            key.starts_with("browser.suggest.")
+                || matches!(
+                    key,
+                    "browser.bookmark"
+                        | "browser.menu.open"
+                        | "browser.design"
+                        | "browser.devtools.toggle"
+                        | "browser.header.status"
+                )
+        });
+        if !self.tb_focused("browser.address") && !on_the_way {
             return Vec::new();
         }
         let ui = &self.browser_ui;

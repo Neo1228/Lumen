@@ -266,22 +266,14 @@ impl State {
         }
         let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
         let target_id = self.browser_ui.active_tab.clone();
-        let (selector, note) = (selector, note);
         self.spawn_task(
             "browser design",
-            move || capture_design(&cwd, &data_dir, target_id.as_deref(), &selector, &note),
-            |s, result| match result {
-                Ok((profile, text, id)) => {
+            move || capture_design(&cwd, &data_dir, target_id.as_deref(), &selector),
+            move |s, result| match result {
+                Ok((profile, mut pick)) => {
                     let attached = s.attach_browser_profile(profile);
-                    s.push_system(&text);
-                    s.status = StatusMessage::info(crate::i18n::tr_args(
-                        "state.msg.captured_design_annotation_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                    ));
-                    s.browser_ui.notice = Some(crate::i18n::tr_args(
-                        "state.msg.captured_annotation_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                    ));
+                    pick.note = note;
+                    s.browser_design_deliver(pick);
                     s.note_detached(attached);
                 }
                 Err(status) => s.status = StatusMessage::info(status),

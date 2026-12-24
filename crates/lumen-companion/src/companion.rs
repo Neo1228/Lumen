@@ -166,6 +166,38 @@ fn tailscale_ready(bin: Option<PathBuf>) -> Result<(PathBuf, TailscaleStatus), S
     Ok((bin, status))
 }
 
+/// `tailscale serve` in front of a loopback listener, turned off again on drop.
+#[derive(Debug)]
+pub struct TailnetServe {
+    bin: PathBuf,
+    status: TailscaleStatus,
+}
+
+impl TailnetServe {
+    /// Publish `port` on the tailnet with `tailscale serve --bg`.
+    ///
+    /// # Errors
+    /// Tailscale is missing, not running, has no MagicDNS name or refuses to serve.
+    pub fn start(port: u16) -> Result<Self, String> {
+        let (bin, status) = tailscale_ready(None)?;
+        tailscale::run(&bin, &tailscale::serve_args(port))
+            .map_err(|err| format!("tailscale serve failed: {err}"))?;
+        Ok(Self { bin, status })
+    }
+
+    /// The pairing address on the tailnet (`tailscale serve` publishes HTTPS on 443).
+    #[must_use]
+    pub fn pair_url(&self) -> Option<String> {
+        self.status.pair_url(None, "/pair")
+    }
+}
+
+impl Drop for TailnetServe {
+    fn drop(&mut self) {
+        let _ = tailscale::run(&self.bin, &tailscale::serve_off_args());
+    }
+}
+
 /// What the CLI prints and cleans up around the running server.
 struct ServeNotes {
     tailscale: bool,

@@ -841,6 +841,9 @@ impl State {
         }
         let lower = target.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
+            // In a remote chat `localhost` is the host the agent runs on.
+            let origin = self.active_remote_chat().map(|chat| chat.host.clone());
+            self.set_remote_link_origin(origin);
             let opened = self.open_web_link(target, self.chat_extras.link_opener, false);
             if self.browser_ui.link_ask.is_some() {
                 // The "Ask each time" dialog is open; its answer reports the result.
@@ -961,6 +964,7 @@ impl State {
             text: raw,
             workspace: None,
             session,
+            remote: None,
         });
         if self.turn.queue.len() > crate::chat::MAX_PENDING_PROMPTS {
             self.turn.queue.pop_front();

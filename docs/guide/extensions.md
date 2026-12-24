@@ -122,6 +122,10 @@ Lumen discovers MCP configuration in this order:
 - Tools are exposed as `mcp__<server>__<tool>` and route through the Plan and approval policy. Mutating tools require approval outside Full.
 - Malformed entries report warnings without aborting a turn.
 
+### Signing in
+
+An HTTP server that answers without credentials with `401` shows **Needs sign-in** in Settings → MCP servers when it offers the MCP authorization flow (RFC 9728/8414 discovery, dynamic client registration, PKCE), and **Needs a key** when it only takes a header. **Sign in** opens your browser; the token is stored in `<data dir>/tool-oauth.json` (mode 0600), refreshed when due, and sent by every agent (Lumen's own loop, Claude Code, Codex and ACP agents). **Sign out** or removing the server deletes it.
+
 ## Related pages
 
 - [Automations](automations.md)

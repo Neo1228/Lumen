@@ -74,6 +74,8 @@ impl ToolRuntime {
             Ok(args) => args,
             Err(detail) => {
                 emit(ChatEvent::Tool(ToolActivity {
+                    id: String::new(),
+                    parent: String::new(),
                     name: name.to_string(),
                     detail: truncate_chars(&raw_args.to_string(), ARGS_PREVIEW_CHARS),
                     status: ToolStatus::Error,
@@ -86,6 +88,8 @@ impl ToolRuntime {
         if plan_denied(request.mode, name) {
             let detail = plan_denial_detail(name);
             emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
                 name: name.to_string(),
                 detail: summary,
                 status: ToolStatus::Denied,
@@ -101,6 +105,8 @@ impl ToolRuntime {
                 Ok(preview) => preview,
                 Err(message) => {
                     emit(ChatEvent::Tool(ToolActivity {
+                        id: String::new(),
+                        parent: String::new(),
                         name: name.to_string(),
                         detail: summary,
                         status: ToolStatus::Error,
@@ -123,6 +129,8 @@ impl ToolRuntime {
             Err(detail) => {
                 let detail = detail.to_string();
                 emit(ChatEvent::Tool(ToolActivity {
+                    id: String::new(),
+                    parent: String::new(),
                     name: name.to_string(),
                     detail: summary,
                     status: ToolStatus::Denied,
@@ -132,6 +140,8 @@ impl ToolRuntime {
             }
         };
         emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: name.to_string(),
             detail: summary.clone(),
             status: ToolStatus::Running,
@@ -139,6 +149,8 @@ impl ToolRuntime {
         }));
         if is_cancelled(request) {
             emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
                 name: name.to_string(),
                 detail: summary,
                 status: ToolStatus::Denied,
@@ -166,6 +178,8 @@ impl ToolRuntime {
         };
         let _ = id;
         emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
             name: name.to_string(),
             detail: summary,
             status,

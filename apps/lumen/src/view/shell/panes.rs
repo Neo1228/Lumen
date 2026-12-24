@@ -15,7 +15,7 @@ use crate::view::prelude::*;
 use crate::view::queue_panel::{queue_panel, queue_panel_height};
 use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
-use crate::view::shell::editor_pane::{diff_pane, editor_pane};
+use crate::view::shell::editor_pane::{diff_pane, file_pane};
 use crate::view::shell::header::app_header;
 use crate::view::shell::tabs::group_tab_strip;
 use crate::view::slash_popup::slash_popup;
@@ -266,7 +266,13 @@ pub(in crate::view) fn primary_pane_body(
             )
         }
         CenterTab::PullRequest => pr_page(state, pane_w, pane_h, ""),
-        CenterTab::Editor => editor_pane(state, pane_w, pane_h),
+        CenterTab::Editor => file_pane(
+            state,
+            crate::dock::PRIMARY_GROUP,
+            state.tabs().active.editor_path().unwrap_or_default(),
+            (pane_w, pane_h),
+            pane_origin(state, pane_pos),
+        ),
         CenterTab::Diff => diff_pane(state, pane_w, pane_h),
         // The browser panel is an overlay over this pane.
         // Settings, Inbox and Tasks are pages: the window shows them instead of this pane.
@@ -274,6 +280,16 @@ pub(in crate::view) fn primary_pane_body(
             .size(Size::Fixed(pane_w), Size::Fixed(pane_h))
             .fill(canvas()),
     }
+}
+
+/// Window position of the top-left corner of a pane placed at `pane_pos` in the shell card.
+fn pane_origin(state: &State, pane_pos: (f32, f32)) -> (f32, f32) {
+    let widths = state.layout_widths();
+    let menu = crate::view::app_menu::menu_bar_height(state);
+    (
+        widths.rail + widths.sidebar + pane_pos.0,
+        menu + crate::theme_tokens::APP_HEADER_H + pane_pos.1,
+    )
 }
 
 pub(in crate::view) fn group_pane(
@@ -308,9 +324,14 @@ pub(in crate::view) fn group_pane(
     if state.tab_drag().zone == Some(crate::dock::DockDropZone::Center(group_id)) {
         pane = pane.border(t().primary, 2.0);
     }
+    let edge = if state.pane_focused(group_id) {
+        t().primary
+    } else {
+        t().sidebar_border
+    };
     pane = pane
         .child(group_tab_strip(state, group_id, pane_w, model, strip_base))
-        .child(hairline(t().sidebar_border, 1.0));
+        .child(hairline(edge, 1.0));
     let body_h = (pane_h - crate::theme_tokens::TAB_STRIP_H).max(40.0);
     let pane_prefix = format!("dock.{group_id}.");
     let body = if model.tabs.is_empty() {
@@ -347,14 +368,19 @@ pub(in crate::view) fn group_pane(
                     ))
             }
             TabKind::PullRequest => pr_page(state, pane_w, body_h, &pane_prefix),
-            // Centre-only tabs and destinations never reach a split pane; an empty body keeps
-            // the match total.
-            TabKind::Editor(_)
-            | TabKind::Diff
-            | TabKind::Browser
-            | TabKind::Settings
-            | TabKind::Inbox
-            | TabKind::Tasks => col()
+            TabKind::Editor(path) => {
+                let (x, y) = pane_origin(state, pane_pos);
+                file_pane(
+                    state,
+                    group_id,
+                    &path,
+                    (pane_w, body_h),
+                    (x, y + crate::theme_tokens::TAB_STRIP_H),
+                )
+            }
+            TabKind::Diff => diff_pane(state, pane_w, body_h),
+            // The browser panel is an overlay over this pane; destinations are never tabs.
+            TabKind::Browser | TabKind::Settings | TabKind::Inbox | TabKind::Tasks => col()
                 .size(Size::Fixed(pane_w), Size::Fixed(body_h))
                 .fill(canvas()),
             TabKind::Session(id) => group_session_body(state, group_id, &id, pane_w, body_h),

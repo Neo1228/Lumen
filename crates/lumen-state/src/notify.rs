@@ -300,6 +300,13 @@ pub(crate) struct NotifyState {
     /// Approval ids already announced, so a dismissed card is not raised again.
     seen_approvals: HashSet<u64>,
     window_focused: bool,
+    /// When the person last used this window, so a focused but unattended one is told apart.
+    last_input: Option<Instant>,
+    /// Phone notices waiting to see whether the person is still here.
+    held_pushes: Vec<HeldPush>,
+    /// Phone notices handed to the sender (tests; nothing leaves the machine under them).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) sent_pushes: Vec<(String, Option<String>)>,
     /// Local UTC offset captured at start for the quiet-hours schedule.
     offset_minutes: i32,
     /// Tests pin the wall-clock minutes since midnight here.
@@ -327,6 +334,10 @@ impl NotifyState {
             inbox_selected: None,
             seen_approvals: HashSet::new(),
             window_focused: true,
+            last_input: None,
+            held_pushes: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            sent_pushes: Vec::new(),
             offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
@@ -338,6 +349,20 @@ impl NotifyState {
             perf: crate::perf_notices::PerfNotices::default(),
         }
     }
+}
+
+/// Without input for this long, a focused window counts as unattended and phones are told.
+pub(crate) const PRESENCE_IDLE: Duration = Duration::from_secs(60);
+/// Phone notices kept while waiting for the window to fall idle.
+const HELD_PUSHES: usize = 5;
+
+/// A notice for phones that the person may still be looking at on screen.
+#[derive(Debug)]
+struct HeldPush {
+    at: Instant,
+    title: String,
+    body: String,
+    session: Option<String>,
 }
 
 /// Minutes east of UTC on this machine, read once.
@@ -579,7 +604,13 @@ impl State {
             }
         }
         self.record_delivery(kind, decision);
-        self.push_to_phones(kind, decision, title, body);
+        // The newest toast, raised by the caller, names the session a tapped push opens.
+        let session = self
+            .notify
+            .toasts
+            .first()
+            .map(|toast| toast.session_id.clone());
+        self.push_to_phones(kind, decision, title, body, session.as_deref());
         if decision.desktop {
             let sound = self.delivery_sound_choice(kind, decision);
             self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
@@ -587,24 +618,91 @@ impl State {
         decision
     }
 
+    /// The person pressed, typed, scrolled or moved the pointer in this window.
+    pub(crate) fn note_user_input(&mut self) {
+        self.notify.last_input = Some(self.store.clock.now());
+    }
+
+    /// Nobody has used the window for [`PRESENCE_IDLE`].
+    fn user_idle(&self) -> bool {
+        self.notify
+            .last_input
+            .is_none_or(|at| self.store.clock.since(at) >= PRESENCE_IDLE)
+    }
+
     /// Send the same notice to paired phones that turned notifications on. It follows the
-    /// desktop switches, except that an approval also reaches the phone while Lumen is in front.
-    fn push_to_phones(&self, kind: &str, decision: DeliveryDecision, title: &str, body: &str) {
-        let wanted = match decision.blocked {
+    /// desktop switches, except that being in front only holds it back while the person is
+    /// there: an approval goes at once, anything else once the window has been left alone.
+    pub(crate) fn push_to_phones(
+        &mut self,
+        kind: &str,
+        decision: DeliveryDecision,
+        title: &str,
+        body: &str,
+        session: Option<&str>,
+    ) {
+        let now = match decision.blocked {
             None | Some(DeliveryBlock::Unsupported) => true,
-            Some(DeliveryBlock::WindowFocused) => kind == "approval",
-            Some(_) => false,
+            Some(DeliveryBlock::WindowFocused) => kind == "approval" || self.user_idle(),
+            Some(_) => return,
         };
-        if !wanted || !host_delivery_allowed() {
+        // A toast may name a terminal pane rather than a session.
+        let session = session
+            .filter(|id| self.sessions.iter().any(|session| session.id == *id))
+            .map(str::to_owned);
+        if now {
+            self.send_push(title.to_owned(), body.to_owned(), session);
+            return;
+        }
+        if self.notify.held_pushes.len() >= HELD_PUSHES {
+            self.notify.held_pushes.remove(0);
+        }
+        self.notify.held_pushes.push(HeldPush {
+            at: self.store.clock.now(),
+            title: title.to_owned(),
+            body: body.to_owned(),
+            session,
+        });
+    }
+
+    /// Send held notices once the window has been left alone; input since then means the
+    /// person saw them.
+    fn flush_held_pushes(&mut self) {
+        if self.notify.held_pushes.is_empty() {
+            return;
+        }
+        if let Some(input) = self.notify.last_input {
+            self.notify.held_pushes.retain(|held| held.at >= input);
+        }
+        if self.user_idle() {
+            for held in std::mem::take(&mut self.notify.held_pushes) {
+                self.send_push(held.title, held.body, held.session);
+            }
+        }
+    }
+
+    fn send_push(&mut self, title: String, body: String, session: Option<String>) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.notify
+            .sent_pushes
+            .push((title.clone(), session.clone()));
+        if !host_delivery_allowed() {
             return;
         }
         let data_dir = self.data_dir.clone();
-        let (title, body) = (title.to_owned(), body.to_owned());
         std::thread::spawn(move || {
-            if let Err(err) = lumen_companion::pwa::push_notify(&data_dir, &title, &body) {
+            if let Err(err) =
+                lumen_companion::pwa::push_notify(&data_dir, &title, &body, session.as_deref())
+            {
                 eprintln!("lumen: {err}");
             }
         });
+    }
+
+    /// Phone notices sent so far, as (title, session id).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sent_phone_notices(&self) -> &[(String, Option<String>)] {
+        &self.notify.sent_pushes
     }
 
     /// Open what a clicked macOS banner named and bring this window forward.
@@ -811,6 +909,7 @@ impl State {
 
     /// Drop expired info cards. True when a card disappeared.
     pub(crate) fn tick_toasts(&mut self) -> bool {
+        self.flush_held_pushes();
         self.sync_launcher_badge();
         let clicked = self.take_notification_click();
         let now = self.store.clock.now();

@@ -10,13 +10,14 @@ use lumen_integrations::browser::{
 
 use super::apply::{apply_browser_result, apply_live_snapshot};
 use super::input::{chord_to_live, key_to_live, modifier_bits};
-use super::layout::BrowserLayout;
+use super::layout::{BrowserChrome, BrowserLayout};
 use super::model::{
     BrowserClearKind, BrowserLogTab, BrowserOp, BrowserUi, DEFAULT_SCREENSHOT_FILE,
     normalize_address,
 };
 use super::ops::run_browser_op;
 use crate::State;
+use crate::drag::{Drag, TabDrag};
 use crate::status::StatusMessage;
 
 /// `url` with a bare `localhost` host replaced by `<worktree>.localhost`, so parallel dev servers
@@ -75,8 +76,12 @@ impl State {
         let from = self.page().map(crate::session_nav::Place::Page);
         self.browser_ui.open = true;
         self.drop_page();
-        self.bench
-            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+        let kind = lumen_core::tabs::TabKind::Browser;
+        if self.bench.contains(&kind) {
+            self.bench.reveal(kind);
+        } else {
+            self.bench.show_in_primary_after(kind, None);
+        }
         if let Some(from) = from {
             self.note_navigation(from);
         }
@@ -144,13 +149,75 @@ impl State {
         let h = (height - y - self.status_bar_h()).max(0.0);
         // The page list, viewport and toolbar need about 760px; a narrower centre pane lets the
         // browser take everything right of the rail instead of clipping its controls.
-        let (x, w) = if w < 760.0 {
+        let (x, y, w, h) = if self.dock().is_split() {
+            self.browser_split_rect(width, height)
+        } else if w < 760.0 {
             let rail = widths.rail;
-            (rail, (width - rail - 6.0).max(0.0))
+            (rail, y, (width - rail - 6.0).max(0.0), h)
         } else {
-            (x, w)
+            (x, y, w, h)
         };
-        BrowserLayout::for_pane(x, y, w, h, self.browser_ui.find_open)
+        let prefs = self.pane_prefs();
+        let chrome = BrowserChrome::new(w, prefs.browser_pages_hidden, prefs.browser_devtools);
+        BrowserLayout::for_pane(x, y, w, h, self.browser_ui.find_open, chrome)
+    }
+
+    /// The body of the split pane that holds the browser, placed as the view lays the panes
+    /// out. A pane that is not on screen (another one is expanded) puts it outside the window.
+    fn browser_split_rect(&self, width: f32, height: f32) -> (f32, f32, f32, f32) {
+        let widths = self.layout_widths();
+        let menu = self.menu_bar_height();
+        let right_gap = if widths.inspector > 0.0 { 0.0 } else { 6.0 };
+        let card_w = (widths.main - right_gap).max(320.0);
+        let content_h = (height - self.status_bar_h() - menu).max(200.0);
+        let body_h = (content_h - lumen_core::layout::APP_HEADER_H).max(220.0);
+        let shown = self
+            .group_showing(&lumen_core::tabs::TabKind::Browser)
+            .and_then(|group| {
+                let rect = self.dock_geometry_local(card_w, body_h).group(group)?;
+                Some((group, rect))
+            });
+        let Some((group, rect)) = shown else {
+            return (-4.0 * width.max(1.0), 0.0, 320.0, 260.0);
+        };
+        // The primary pane's strip is the window header (with its hairline); a split pane
+        // draws its own.
+        let strip = if group == lumen_core::dock::PRIMARY_GROUP {
+            1.0
+        } else {
+            lumen_core::layout::TAB_STRIP_H
+        };
+        (
+            widths.rail + widths.sidebar + rect.x,
+            menu + lumen_core::layout::APP_HEADER_H + rect.y + strip,
+            rect.w,
+            (rect.h - strip).max(0.0),
+        )
+    }
+
+    /// Whether the page has somewhere to draw: open, and its pane is not hidden behind an
+    /// expanded one or being dragged over.
+    pub fn browser_on_screen(&self) -> bool {
+        self.browser_ui.open
+            && self.worker_sheet.is_none()
+            && !matches!(self.drag, Drag::Tab(TabDrag::Moving { .. }))
+            && (!self.dock().is_split()
+                || self
+                    .group_showing(&lumen_core::tabs::TabKind::Browser)
+                    .is_some_and(|group| {
+                        self.expanded_group()
+                            .is_none_or(|expanded| expanded == group)
+                    }))
+    }
+
+    /// The pane's optional parts and their sizes for a `width` x `height` window.
+    pub fn browser_chrome(&self, width: f32, height: f32) -> BrowserChrome {
+        let layout = self.browser_layout_for(width, height);
+        BrowserChrome {
+            tabs_w: layout.tabs_w,
+            logs_h: layout.logs_h,
+            footer_h: BrowserChrome::new(layout.panel_w, false, layout.logs_h > 0.0).footer_h,
+        }
     }
 
     /// Start the persistent live CDP bridge if the panel is open and none runs.
@@ -665,18 +732,15 @@ impl State {
             super::PickMode::Annotate => self.spawn_task(
                 "browser annotate",
                 move || {
+                    let target = target_id.as_deref();
                     let (_, selector) =
-                        super::ops::pick_selector_at(&cwd, &data_dir, target_id.as_deref(), x, y)?;
-                    super::ops::capture_design(&cwd, &data_dir, target_id.as_deref(), &selector, "")
+                        super::ops::pick_selector_at(&cwd, &data_dir, target, x, y)?;
+                    super::ops::capture_design(&cwd, &data_dir, target, &selector)
                 },
                 |s, result| match result {
-                    Ok((profile, text, id)) => {
+                    Ok((profile, pick)) => {
                         let attached = s.attach_browser_profile(profile);
-                        s.push_system(&text);
-                        s.status = StatusMessage::info(crate::i18n::tr_args(
-                            "state.msg.captured_design_annotation_id",
-                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                        ));
+                        s.browser_design_show(pick);
                         s.note_detached(attached);
                     }
                     Err(status) => s.status = StatusMessage::info(status),
@@ -739,6 +803,32 @@ impl State {
             self.browser_send(LiveCommand::ClearFind);
         } else if self.browser_profile.is_some() {
             self.browser_run(BrowserOp::ClearFind, false, None);
+        }
+    }
+
+    /// Show or hide device presets and the console/network log.
+    pub fn browser_toggle_devtools(&mut self) {
+        self.edit_pane_prefs(|prefs| prefs.browser_devtools = !prefs.browser_devtools);
+    }
+
+    /// Fold or unfold the open-pages list.
+    pub fn browser_toggle_pages(&mut self) {
+        self.edit_pane_prefs(|prefs| prefs.browser_pages_hidden = !prefs.browser_pages_hidden);
+    }
+
+    /// Ask before deleting cookies, storage or cache.
+    pub fn browser_ask_clear(&mut self, kind: BrowserClearKind) {
+        self.browser_ui.menu_open = false;
+        self.browser_ui.clear_confirm = Some(kind);
+    }
+
+    pub fn browser_cancel_clear(&mut self) {
+        self.browser_ui.clear_confirm = None;
+    }
+
+    pub fn browser_confirm_clear(&mut self) {
+        if let Some(kind) = self.browser_ui.clear_confirm.take() {
+            self.browser_clear_data(kind);
         }
     }
 
@@ -866,7 +956,9 @@ impl State {
     /// elsewhere, `Some(changed)` when the page consumed the move (the live
     /// cursor update itself rebuilds via poll).
     pub(crate) fn browser_pointer_move(&mut self, x: f32, y: f32) -> Option<bool> {
-        if !self.browser_ui.open {
+        // A drag that started elsewhere (a tab, a pane seam) keeps its moves over the page.
+        let dragging = !matches!(self.drag, Drag::None) && !self.browser_ui.mouse_down;
+        if !self.browser_ui.open || (dragging && self.browser_ui.tab_drag.is_none()) {
             return None;
         }
         if self.browser_ui.prompt.is_some() {
@@ -935,6 +1027,11 @@ impl State {
             return false;
         };
         self.pointer = (down.x, down.y);
+        if self.dock().is_split()
+            && let Some(group) = self.group_showing(&lumen_core::tabs::TabKind::Browser)
+        {
+            self.focus_pane(group);
+        }
         if let Some(mode) = self.browser_ui.pick.take() {
             self.browser_pick_at(mode, px as f32, py as f32);
             return true;
@@ -956,7 +1053,8 @@ impl State {
 
     /// Forward the primary release (clamped to the page) and clear the drag.
     pub(crate) fn browser_pointer_up(&mut self, x: f32, y: f32) -> bool {
-        if !self.browser_ui.open {
+        let dragging = !matches!(self.drag, Drag::None) && !self.browser_ui.mouse_down;
+        if !self.browser_ui.open || (dragging && self.browser_ui.tab_drag.is_none()) {
             return false;
         }
         if let Some((id, from, _)) = self.browser_ui.tab_drag.take() {

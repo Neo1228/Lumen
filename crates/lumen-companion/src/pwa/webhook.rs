@@ -121,7 +121,8 @@ fn verify(
     secret: &str,
 ) -> Result<Delivery, HttpError> {
     match provider {
-        "github" => {
+        // `git_hub`: how earlier builds stored a GitHub hook.
+        "github" | "git_hub" => {
             let header = headers
                 .first(Header::XHubSignature256)
                 .ok_or(HttpError::new(401, "missing signature"))?;
@@ -178,6 +179,37 @@ fn verify(
                 provider: "linear".to_owned(),
                 event,
                 delivery,
+            })
+        }
+        "generic" => {
+            let bearer = headers
+                .first(Header::Authorization)
+                .and_then(|value| value.strip_prefix("Bearer "));
+            let signature = headers
+                .first(Header::XHubSignature256)
+                .and_then(|value| value.strip_prefix("sha256="));
+            let proven = match (bearer, signature) {
+                (Some(token), _) => constant_time_eq(token.trim().as_bytes(), secret.as_bytes()),
+                (None, Some(provided)) => {
+                    let expected = lumen_share::sigv4::hmac_sha256_hex(secret.as_bytes(), body);
+                    constant_time_eq(provided.trim().as_bytes(), expected.as_bytes())
+                }
+                (None, None) => return Err(HttpError::new(401, "missing signature")),
+            };
+            if !proven {
+                return Err(HttpError::new(401, "invalid signature"));
+            }
+            let parsed = json_type(body);
+            let event = ["event", "type"]
+                .iter()
+                .find_map(|key| parsed.as_ref()?.get(*key)?.as_str())
+                .map(|name| clean_header(Some(name)))
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "webhook".to_owned());
+            Ok(Delivery {
+                provider: "generic".to_owned(),
+                event,
+                delivery: String::new(),
             })
         }
         _ => Err(HttpError::new(404, "not found")),
@@ -271,12 +303,12 @@ mod tests {
         std::fs::create_dir_all(&bots).map_err(|e| e.to_string())?;
         std::fs::write(
             bots.join("bots.json"),
-            r#"[{"id":"bot_1","name":"Ada","folder":"ada","webhooks":[{"id":"hook_1","provider":"github","enabled":true,"events":[]},{"id":"hook_2","provider":"linear","enabled":true,"events":["Issue"]},{"id":"hook_off","provider":"github","enabled":false,"events":[]}]}]"#,
+            r#"[{"id":"bot_1","name":"Ada","folder":"ada","webhooks":[{"id":"hook_1","provider":"github","enabled":true,"events":[]},{"id":"hook_2","provider":"linear","enabled":true,"events":["Issue"]},{"id":"hook_off","provider":"github","enabled":false,"events":[]},{"id":"hook_any","provider":"generic","enabled":true,"events":[]}]}]"#,
         )
         .map_err(|e| e.to_string())?;
         std::fs::write(
             bots.join("secrets.json"),
-            "{\"lumen.bots\\u001fbot_1:webhook:hook_1\":\"gh-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_2\":\"lin-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_off\":\"gh-secret\"}",
+            "{\"lumen.bots\\u001fbot_1:webhook:hook_any\":\"any-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_1\":\"gh-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_2\":\"lin-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_off\":\"gh-secret\"}",
         )
         .map_err(|e| e.to_string())?;
         let inner = Inner::new(
@@ -376,6 +408,38 @@ mod tests {
             .lines()
             .count();
         assert_eq!(lines, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_generic_hook_takes_the_secret_as_bearer_token_or_signature() -> Result<(), String> {
+        let (dir, inner) = setup("webhook-generic")?;
+        let body = r#"{"event":"deploy"}"#;
+        let status = |headers: Headers| {
+            handle(&inner, "bot_1", "hook_any", &post(body, headers))
+                .map_or_else(|err| err.status, |response| response.status)
+        };
+        let sig = lumen_share::sigv4::hmac_sha256_hex(b"any-secret", body.as_bytes());
+        assert_eq!(
+            status(Headers::default().with(Header::Authorization, "Bearer any-secret")),
+            202
+        );
+        assert_eq!(
+            status(Headers::default().with(Header::XHubSignature256, &format!("sha256={sig}"))),
+            202
+        );
+        assert_eq!(
+            status(Headers::default().with(Header::Authorization, "Bearer wrong")),
+            401
+        );
+        assert_eq!(status(Headers::default()), 401);
+        let lines = std::fs::read_to_string(dir.join("bots/webhook-inbox.jsonl"))
+            .map_err(|e| e.to_string())?;
+        let first: Value = serde_json::from_str(lines.lines().next().unwrap_or_default())
+            .map_err(|e| e.to_string())?;
+        assert_eq!(first["event"], "deploy");
+        assert_eq!(first["provider"], "generic");
+        assert_eq!(lines.lines().count(), 2);
         Ok(())
     }
 

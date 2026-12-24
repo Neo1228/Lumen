@@ -165,6 +165,7 @@ impl AgentRunner for ProviderRunner {
                     .map_or_else(lumen_provider::deny_all_hook, |ask| ask.0.clone()),
             ),
             mcp_servers: request.mcp_servers.clone(),
+            budget: Default::default(),
             agent_session: None,
         };
         let mut streamed = String::new();

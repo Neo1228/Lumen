@@ -262,6 +262,7 @@ pub fn run_commands_streaming(
     cwd: &Path,
     event: &str,
     payload: &str,
+    env: &[(String, String)],
     hooks: &[HookConfig],
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(HookStream, &str),
@@ -272,8 +273,11 @@ pub fn run_commands_streaming(
             break;
         }
         outcomes.push(run_shell_streaming(
-            cwd,
-            &hook.command,
+            &Script {
+                cwd,
+                command: &hook.command,
+                env,
+            },
             event,
             payload,
             hook.timeout,
@@ -287,19 +291,29 @@ pub fn run_commands_streaming(
     outcomes
 }
 
+/// One shell command to run in `cwd`, with `env` added to the inherited environment
+/// ([`crate::worktree_env::env_for`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Script<'a> {
+    pub cwd: &'a Path,
+    pub command: &'a str,
+    pub env: &'a [(String, String)],
+}
+
 /// Run one shell command like a hook, streaming its stdout and stderr lines to `sink` while it
 /// runs. Bounded by `timeout`, the 4 KiB capture cap and `cancel`; the process group is killed
 /// when the command finishes, times out or is cancelled.
 pub fn run_shell_streaming(
-    cwd: &Path,
-    command: &str,
+    script: &Script<'_>,
     event: &str,
     payload: &str,
     timeout: Duration,
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(HookStream, &str),
 ) -> HookOutcome {
+    let Script { cwd, command, env } = *script;
     let mut shell = build_shell_command(cwd, command, event);
+    shell.envs(env.iter().map(|(name, value)| (name, value)));
     let mut child = match shell.spawn() {
         Ok(child) => child,
         Err(error) => {

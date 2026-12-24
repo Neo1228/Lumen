@@ -191,6 +191,21 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                         .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(16.0)),
                     ),
             );
+        let row_el = if tone == CheckTone::Failed {
+            row_el.child(
+                icon_button(
+                    state,
+                    AppIcon::Sparkles,
+                    &format!("checks.fix.{index}"),
+                    &tr("review_loop.check.fix"),
+                    13.0,
+                    muted(),
+                )
+                .on_press(move |s: &mut State| s.ask_agent_about_check(index)),
+            )
+        } else {
+            row_el
+        };
         let row_el = if check.url.is_empty() {
             row_el
         } else {
@@ -242,6 +257,10 @@ fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
             .height(Size::Fixed(16.0)),
         )
         .child(spacer())
+        .child(
+            button(AppIcon::Sparkles, "checks.log.fix", "review_loop.check.fix")
+                .on_press(|s: &mut State| s.ask_agent_about_check_log()),
+        )
         .child(
             button(
                 AppIcon::ChevronUp,

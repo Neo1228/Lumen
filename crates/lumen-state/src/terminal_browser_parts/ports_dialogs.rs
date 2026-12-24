@@ -10,6 +10,8 @@ use std::process::{Child, Command, Stdio};
 
 use crate::PortView;
 use crate::State;
+use crate::remote_hosts::{HostKey, SavedForward};
+use crate::settings::RemoteHost;
 use crate::status::StatusMessage;
 
 /// Field of the forward form, in tab order.
@@ -45,6 +47,8 @@ pub struct ForwardForm {
     pub error: Option<ForwardError>,
     /// The forward being edited, when this is an edit.
     pub editing: Option<u32>,
+    /// The SSH host chosen to carry it; `None` takes a connected one, else the first saved.
+    pub host: Option<HostKey>,
 }
 
 impl ForwardForm {
@@ -58,6 +62,7 @@ impl ForwardForm {
             label: String::new(),
             error: None,
             editing: None,
+            host: None,
         }
     }
 }
@@ -75,6 +80,7 @@ pub struct PortForward {
     pub id: u32,
     /// Label of the SSH host that carries it.
     pub host: String,
+    pub host_key: HostKey,
     pub remote_host: String,
     pub remote_port: u16,
     pub local_port: u16,
@@ -177,25 +183,74 @@ impl State {
         &self.parts.terminal_browser.ports.forwards
     }
 
-    /// Label of the SSH host a new forward goes through: a connected one, else the first saved.
+    /// Label of the SSH host the open forward form goes through.
     #[must_use]
     pub fn ports_forward_host(&self) -> Option<String> {
-        self.forward_target().map(|host| host.label)
+        let chosen = match self.ports_dialog() {
+            Some(PortsDialog::Forward(form)) => form.host.clone(),
+            _ => None,
+        };
+        self.forward_target(chosen.as_ref()).map(|host| host.label)
     }
 
-    /// The saved host a new forward goes through. A connected built-in server cannot forward.
-    fn forward_target(&self) -> Option<crate::settings::RemoteHost> {
-        let hosts = self.remote_hosts();
+    /// Saved hosts that can carry a forward; the built-in server cannot.
+    fn forward_hosts(&self) -> Vec<(usize, RemoteHost)> {
         let ui = &self.settings_ui.remote;
-        let can = |index: &usize| ui.session(*index).is_none_or(|session| session.shell);
-        (0..hosts.len())
-            .filter(can)
-            .find(|index| {
+        self.remote_hosts()
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| ui.session(*index).is_none_or(|session| session.shell))
+            .map(|(index, host)| (index, host.clone()))
+            .collect()
+    }
+
+    /// Whether the form has another host to choose.
+    #[must_use]
+    pub fn ports_forward_has_choice(&self) -> bool {
+        self.forward_hosts().len() > 1
+    }
+
+    /// Move the open form to the next host that can forward.
+    pub fn ports_forward_next_host(&mut self) {
+        let hosts = self.forward_hosts();
+        let Some(PortsDialog::Forward(form)) = self.parts.terminal_browser.ports.dialog.clone()
+        else {
+            return;
+        };
+        let current = self
+            .forward_target(form.host.as_ref())
+            .map(|host| HostKey::of(&host));
+        let at = hosts
+            .iter()
+            .position(|(_, host)| Some(HostKey::of(host)) == current)
+            .map_or(0, |at| (at + 1) % hosts.len().max(1));
+        let next = hosts.get(at).map(|(_, host)| HostKey::of(host));
+        if let Some(PortsDialog::Forward(open)) = self.parts.terminal_browser.ports.dialog.as_mut()
+        {
+            open.host = next;
+            open.error = None;
+        }
+    }
+
+    /// The saved host a new forward goes through: `chosen`, else a connected one, else the
+    /// first saved.
+    fn forward_target(&self, chosen: Option<&HostKey>) -> Option<RemoteHost> {
+        let hosts = self.forward_hosts();
+        let ui = &self.settings_ui.remote;
+        if let Some(chosen) = chosen {
+            return hosts
+                .into_iter()
+                .map(|(_, host)| host)
+                .find(|host| HostKey::of(host) == *chosen);
+        }
+        hosts
+            .iter()
+            .find(|(index, _)| {
                 ui.session(*index)
                     .is_some_and(|session| session.status == crate::RemoteStatus::Connected)
             })
-            .or_else(|| (0..hosts.len()).find(can))
-            .and_then(|index| hosts.get(index).cloned())
+            .or_else(|| hosts.first())
+            .map(|(_, host)| host.clone())
     }
 
     /// Open the details dialog of the listening `port`.
@@ -224,6 +279,7 @@ impl State {
             label: entry.label.clone(),
             error: None,
             editing: Some(id),
+            host: Some(entry.host_key.clone()),
         };
         self.parts.terminal_browser.ports.dialog = Some(PortsDialog::Forward(form));
         self.pending_focus_key = Some("ports.fwd.remote".to_owned());
@@ -288,20 +344,23 @@ impl State {
         if !host_is_plain(&remote_host) {
             return Err(ForwardError::BadHost);
         }
-        let ports = &mut self.parts.terminal_browser.ports;
         // An edit frees its own local port first.
         if let Some(id) = form.editing {
-            ports.forwards.retain(|entry| entry.id != id);
+            self.ports_remove_forward(id);
         }
+        let ports = &self.parts.terminal_browser.ports;
         if ports.forwards.iter().any(|entry| entry.local_port == local) {
             return Err(ForwardError::PortInUse(local));
         }
         if let Some(err) = bind_error(local) {
             return Err(err);
         }
-        let host = self.forward_target().ok_or(ForwardError::NoHost)?;
+        let host = self
+            .forward_target(form.host.as_ref())
+            .ok_or(ForwardError::NoHost)?;
         let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
+        let env = self.askpass_env();
         let mut args = crate::remote_hosts::control_options(&control_dir);
         args.extend([
             "-N".to_owned(),
@@ -314,6 +373,7 @@ impl State {
         args.extend(["--".to_owned(), host.host.clone()]);
         let child = Command::new(&program)
             .args(&args)
+            .envs(env)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -322,25 +382,139 @@ impl State {
         let ports = &mut self.parts.terminal_browser.ports;
         ports.next_id = ports.next_id.wrapping_add(1);
         let id = ports.next_id;
+        let key = HostKey::of(&host);
+        let saved = SavedForward {
+            host: key.clone(),
+            remote_host: remote_host.clone(),
+            remote_port: remote,
+            local_port: local,
+            label: form.label.trim().to_owned(),
+        };
         ports.forwards.push(PortForward {
             id,
             host: host.label,
+            host_key: key,
             remote_host,
             remote_port: remote,
             local_port: local,
             label: form.label.trim().to_owned(),
             child,
         });
+        self.edit_remote_store(|store| {
+            store.forwards.retain(|old| {
+                !(old.host == saved.host
+                    && old.remote_host == saved.remote_host
+                    && old.remote_port == saved.remote_port)
+            });
+            store.forwards.push(saved);
+        });
         Ok(())
     }
 
     /// Stop and forget the forward `id`.
     pub fn ports_remove_forward(&mut self, id: u32) {
+        let forwards = &mut self.parts.terminal_browser.ports.forwards;
+        let Some(at) = forwards.iter().position(|entry| entry.id == id) else {
+            return;
+        };
+        let gone = forwards.remove(at);
+        self.edit_remote_store(|store| {
+            store.forwards.retain(|old| {
+                !(old.host == gone.host_key
+                    && old.remote_host == gone.remote_host
+                    && old.remote_port == gone.remote_port)
+            });
+        });
+    }
+
+    /// Forward `port` of saved host `index` to a free local port, in one step.
+    pub fn remote_forward_port(&mut self, index: usize, port: u16) {
+        let Some(host) = self.remote_hosts().get(index).cloned() else {
+            return;
+        };
+        let key = HostKey::of(&host);
+        match self.ensure_port_forward(&key, port) {
+            Ok(local) => {
+                self.status = StatusMessage::success(crate::i18n::tr_with(
+                    "terminal_browser.ports.forwarded_to",
+                    &[("port", &port), ("local", &local), ("host", &host.label)],
+                ));
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "terminal_browser.link.forward_failed",
+                    &[
+                        ("port", crate::i18n::Arg::Str(&port.to_string())),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
+                        ),
+                    ],
+                ));
+            }
+        }
+    }
+
+    /// Start the saved forwards of a host again, once it is connected.
+    pub(crate) fn restore_port_forwards(&mut self, key: &HostKey) {
+        let saved: Vec<SavedForward> = self
+            .remote_store()
+            .forwards
+            .iter()
+            .filter(|forward| forward.host == *key)
+            .cloned()
+            .collect();
+        for forward in saved {
+            let running = self.port_forwards().iter().any(|entry| {
+                entry.host_key == *key
+                    && entry.remote_port == forward.remote_port
+                    && entry.remote_host == forward.remote_host
+            });
+            if running {
+                continue;
+            }
+            let mut form = ForwardForm::new(Some(forward.remote_port));
+            form.remote_host = forward.remote_host;
+            form.label = forward.label;
+            form.host = Some(key.clone());
+            form.local_port = self.free_port_near(forward.local_port).to_string();
+            if let Err(err) = self.start_port_forward(&form) {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "terminal_browser.link.forward_failed",
+                    &[
+                        (
+                            "port",
+                            crate::i18n::Arg::Str(&forward.remote_port.to_string()),
+                        ),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
+                        ),
+                    ],
+                ));
+            }
+        }
+    }
+
+    /// Stop the running forwards of a disconnected host; they stay saved.
+    pub(crate) fn stop_port_forwards(&mut self, key: &HostKey) {
         self.parts
             .terminal_browser
             .ports
             .forwards
-            .retain(|entry| entry.id != id);
+            .retain(|entry| entry.host_key != *key);
+    }
+
+    /// `preferred` when it can be bound here and no forward holds it, else any free port.
+    fn free_port_near(&self, preferred: u16) -> u16 {
+        let held = self
+            .port_forwards()
+            .iter()
+            .any(|entry| entry.local_port == preferred);
+        if !held && bind_error(preferred).is_none() {
+            return preferred;
+        }
+        crate::remote_hosts::free_local_port().unwrap_or(preferred)
     }
 
     /// Open a forwarded service in the browser.
@@ -351,23 +525,28 @@ impl State {
             .find(|entry| entry.id == id)
             .map(PortForward::url);
         if let Some(url) = url {
-            self.terminal_open_link(&url);
+            self.open_local_url(&url);
         }
     }
 
-    /// Local port that reaches `remote` on the connected SSH host: a running forward when one
-    /// carries it, else a new one. Used to open a remote `localhost` link on this computer.
-    pub(crate) fn ensure_port_forward(&mut self, remote: u16) -> Result<u16, ForwardError> {
-        if let Some(entry) = self
-            .port_forwards()
-            .iter()
-            .find(|entry| entry.remote_port == remote && entry.remote_host == "localhost")
-        {
+    /// Local port that reaches `remote` on the SSH host `key`: a running forward when one
+    /// carries it, else a new one on a free port.
+    pub(crate) fn ensure_port_forward(
+        &mut self,
+        key: &HostKey,
+        remote: u16,
+    ) -> Result<u16, ForwardError> {
+        if let Some(entry) = self.port_forwards().iter().find(|entry| {
+            entry.host_key == *key
+                && entry.remote_port == remote
+                && entry.remote_host == "localhost"
+        }) {
             return Ok(entry.local_port);
         }
+        let local = self.free_port_near(safe_local_port(remote));
         let mut form = ForwardForm::new(Some(remote));
-        form.remote_host = "localhost".to_owned();
-        let (_, local, _) = parse_forward(&form)?;
+        form.local_port = local.to_string();
+        form.host = Some(key.clone());
         self.start_port_forward(&form)?;
         Ok(local)
     }
@@ -439,6 +618,7 @@ mod tests {
             label: String::new(),
             error: None,
             editing: None,
+            host: None,
         }
     }
 

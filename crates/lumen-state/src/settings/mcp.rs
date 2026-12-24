@@ -259,6 +259,7 @@ pub struct McpUi {
     pub(crate) file_error: Option<String>,
     pub(crate) catalog_open: bool,
     pub(crate) catalog_view: String,
+    pub(crate) auth: super::mcp_auth::McpAuthState,
 }
 
 impl McpUi {
@@ -526,6 +527,30 @@ impl State {
             }
         });
         self.settings_ui.mcp = ui;
+        self.mcp_auth_refresh();
+    }
+
+    /// The enabled HTTP servers of the user's file: name, address and whether a key header is set.
+    pub(super) fn mcp_http_servers(&self) -> Vec<(String, String, bool)> {
+        let Ok(file) = self.mcp_read_user() else {
+            return Vec::new();
+        };
+        file.section(ENABLED_KEY)
+            .into_iter()
+            .filter_map(|(name, value)| {
+                let url = value.get("url")?.as_str()?.to_owned();
+                let has_key =
+                    value
+                        .get("headers")
+                        .and_then(Value::as_object)
+                        .is_some_and(|headers| {
+                            headers
+                                .keys()
+                                .any(|key| key.eq_ignore_ascii_case("authorization"))
+                        });
+                Some((name, url, has_key))
+            })
+            .collect()
     }
 
     fn mcp_fail(&mut self, message: impl Into<String>) {
@@ -822,6 +847,8 @@ impl State {
         if !self.settings_confirm(Confirm::McpRemove(name.to_owned())) {
             return;
         }
+        // The server's token leaves with it.
+        self.mcp_sign_out(name);
         let result = (|| -> Result<(), String> {
             let mut file = self.mcp_read_user()?;
             let mut enabled = file.section(ENABLED_KEY);

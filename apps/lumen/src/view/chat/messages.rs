@@ -7,8 +7,8 @@ use crate::state::i18n::Arg;
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select::{self, Aligner};
-use crate::view::chat::tool_card::{tool_card, tool_card_height};
-use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase, tool_run_sentence};
+use crate::view::chat::subagents;
+use crate::view::chat::tools::{ToolPhase, tool_phase, tool_run_sentence};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -808,12 +808,13 @@ pub(in crate::view) fn assistant_items(
                 .tools
                 .iter()
                 .any(|tool| tool_phase(&tool.status) == ToolPhase::Running);
-        let sentence = tool_run_sentence(&msg.tools, live);
+        // A subagent's own steps are listed under its row, not counted with the main agent's.
+        let top = subagents::top_level(&msg.tools);
+        let sentence = tool_run_sentence(&top, live);
         // `nativeChatToolRunIconName`: the shared category's glyph, the generic wrench when mixed.
         let run_icon = {
-            let first = icons::tool_category(&msg.tools[0].name);
-            if msg
-                .tools
+            let first = icons::tool_category(&top[0].name);
+            if top
                 .iter()
                 .all(|tool| icons::tool_category(&tool.name) == first)
             {
@@ -824,20 +825,17 @@ pub(in crate::view) fn assistant_items(
         };
         // `runSucceeded` after settlement: a faint check ends the header.
         let succeeded = !live
-            && msg
-                .tools
+            && top
                 .iter()
                 .all(|tool| tool_phase(&tool.status) == ToolPhase::Completed);
-        let interrupted = msg
-            .tools
+        let interrupted = top
             .iter()
             .filter(|tool| {
                 let lower = tool.status.to_lowercase();
                 lower.contains("interrupt") || lower.contains("cancel") || lower.contains("stop")
             })
             .count();
-        let failed = msg
-            .tools
+        let failed = top
             .iter()
             .filter(|tool| {
                 let lower = tool.status.to_lowercase();
@@ -847,8 +845,8 @@ pub(in crate::view) fn assistant_items(
                         || lower.contains("stop"))
             })
             .count();
-        let latest = if !live && msg.tools.len() > 1 {
-            msg.tools.last().and_then(|last| {
+        let latest = if !live && top.len() > 1 {
+            top.last().and_then(|last| {
                 let target = crate::view::chat::tools::tool_row_target(
                     icons::tool_category(&last.name),
                     &last.detail,
@@ -876,30 +874,13 @@ pub(in crate::view) fn assistant_items(
         if expanded {
             // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
             // default); a tool with output gets a chevron and opens its card on press.
-            let mut group_h = msg.tools.len() as f32 * 26.0;
-            let mut group = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(0.0);
-            for (n, tool) in msg.tools.iter().enumerate() {
-                let card_key = format!("{key}.{n}");
-                let detail_key = format!("tool.{card_key}");
-                let row_key = format!("thread.tool.{card_key}");
-                let has_detail = tool_card_height(tool) > 0.0;
-                let card_expanded = has_detail && state.is_detail_expanded(&detail_key);
-                group = group.child(activity_row_from_note(
-                    state,
-                    tool,
-                    chat_w,
-                    &row_key,
-                    &detail_key,
-                    has_detail,
-                    card_expanded,
-                ));
-                if card_expanded && let Some((h, card)) = tool_card(state, tool, &card_key, chat_w)
-                {
-                    group_h += h;
-                    group = group.child(card);
-                }
+            let (group_h, rows) = subagents::tool_rows(state, &key, &msg.tools, streaming, chat_w);
+            let mut group = col()
+                .size(Size::Fixed(chat_w), Size::Fixed(group_h))
+                .gap(0.0);
+            for row_el in rows {
+                group = group.child(row_el);
             }
-            group = group.size(Size::Fixed(chat_w), Size::Fixed(group_h));
             items.push((group_h, group));
             items.push((6.0, blank(6.0)));
         }

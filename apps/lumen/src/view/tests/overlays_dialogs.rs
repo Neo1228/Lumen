@@ -1,5 +1,5 @@
 //! Product dialog view probes: shortcut sheet, what's new, update, trust, confirmations,
-//! export, notification setup, large paste and the feature gallery.
+//! export, notification setup and large paste.
 
 use super::*;
 use crate::state::ConfirmFocus;
@@ -58,7 +58,7 @@ fn whats_new_update_and_trust_dialogs_render_and_act() {
     let mut runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
     assert!(tree.contains("What’s new in Lumen"), "{tree}");
-    assert!(has_key(&runtime, "whatsnew.tour"));
+    assert!(has_key(&runtime, "whatsnew.guide"));
     assert!(has_key(&runtime, "whatsnew.close"));
     click(&mut runtime, "whatsnew.close");
     assert!(!runtime.state().whats_new_open());

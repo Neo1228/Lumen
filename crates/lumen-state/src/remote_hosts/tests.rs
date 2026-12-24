@@ -24,21 +24,66 @@ fi
 if [ -f "$dir/hang" ]; then
   sleep 30
 fi
+case "$*" in
+  *'.lumen/drops'*)
+    cat > "$dir/upload.bin"
+    printf '/home/dev/.lumen/drops/1-shot'
+    exit 0 ;;
+  *' -T '*'system=$(uname'*)
+    printf 'system=Linux x86_64\ngit=/usr/bin/git\n'
+    if [ ! -f "$dir/no_lumen" ]; then printf 'lumen=/usr/bin/lumen\ntmux=/usr/bin/tmux\n'; fi
+    exit 0 ;;
+  *' -T '*'kill-session'*) exit 0 ;;
+  *' -T '*'lumen remote --stdio'*)
+    if [ -f "$dir/no_lumen" ]; then echo "sh: lumen: not found" >&2; exit 127; fi ;;
+esac
 has_stdio=0
 has_tt=0
 has_forward=0
 for arg in "$@"; do
   case "$arg" in
-    --stdio) has_stdio=1 ;;
+    *'exec lumen remote --stdio'*) has_stdio=1 ;;
+    --stdio)
+      if [ -f "$dir/no_path" ]; then
+        echo "sh: lumen: command not found" >&2
+        exit 127
+      fi
+      has_stdio=1 ;;
     -tt) has_tt=1 ;;
     -L) has_forward=1 ;;
   esac
 done
 if [ "$has_stdio" = 1 ]; then
   while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$dir/ops.log"
     id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
     path=$(printf '%s' "$line" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
     case "$line" in
+      *'"op":"search_files"'*)
+        printf '{"id":%s,"ok":true,"paths":["src/main.rs"],"truncated":false}\n' "$id" ;;
+      *'"op":"search_text"'*)
+        printf '{"id":%s,"ok":true,"matches":[{"path":"src/main.rs","line":1,"column":4,"text":"fn main() {}"}],"truncated":true}\n' "$id" ;;
+      *'"op":"git_stage"'*|*'"op":"git_unstage"'*)
+        printf '{"id":%s,"ok":true}\n' "$id" ;;
+      *'"op":"git_commit"'*)
+        printf '{"id":%s,"ok":true,"commit":"abc1234","subject":"round once"}\n' "$id" ;;
+      *'"op":"git_branches"'*)
+        printf '{"id":%s,"ok":true,"current":"main","branches":["main","feature/x"]}\n' "$id" ;;
+      *'"op":"git_switch"'*)
+        printf '{"id":%s,"ok":true,"branch":"feature/x"}\n' "$id" ;;
+      *'"op":"worktrees"'*)
+        printf '{"id":%s,"ok":true,"worktrees":[{"path":"%s","branch":"main","head":"1234abcd","main":true,"active":true}]}\n' "$id" "$dir/ws" ;;
+      *'"op":"worktree_create"'*)
+        printf '{"id":%s,"ok":true,"path":"%s","branch":"fix"}\n' "$id" "$dir/other" ;;
+      *'"op":"models"'*)
+        printf '{"id":%s,"ok":true,"models":[{"provider":"claude-cli","provider_label":"Claude Code","id":"opus","label":"Opus","efforts":["Low","High"],"available":true,"note":"","agentic":true}],"current":{"provider":"claude-cli","id":"opus"}}\n' "$id" ;;
+      *'"op":"prompt"'*'ask me'*)
+        printf '{"id":%s,"event":"started","turn":"a1","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"approval","approval":7,"tool":"AskUserQuestion","detail":"","questions":[{"id":"q1","question":"Which database?","options":[{"label":"SQLite"}],"allow_other":true}]}\n' "$id"
+        IFS= read -r answer
+        printf '%s\n' "$answer" >> "$dir/ops.log"
+        printf '{"id":%s,"event":"delta","text":"Noted."}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
       *'"op":"hello"'*)
         printf '{"id":%s,"ok":true,"version":"0.1.0-test","hostname":"build","workspace":"%s"}\n' "$id" "$dir/ws" ;;
       *'"op":"list_workspaces"'*)
@@ -54,6 +99,21 @@ if [ "$has_stdio" = 1 ]; then
           *)
             printf '{"id":%s,"ok":true,"path":"","entries":[{"name":"src","path":"src","kind":"dir","size":0},{"name":"README.md","path":"README.md","kind":"file","size":10}],"truncated":false}\n' "$id" ;;
         esac ;;
+      *'"op":"read_file"'*)
+        printf '{"id":%s,"ok":true,"path":"src/main.rs","size":13,"truncated":false,"content":"fn main() {}\\n","sha256":"aaaa"}\n' "$id" ;;
+      *'"op":"write_file"'*)
+        printf '%s\n' "$line" >> "$dir/writes.log"
+        if [ -f "$dir/changed_on_host" ]; then
+          printf '{"id":%s,"ok":true,"conflict":true,"sha256":"bbbb"}\n' "$id"
+        else
+          printf '{"id":%s,"ok":true,"conflict":false,"sha256":"cccc"}\n' "$id"
+        fi ;;
+      *'"op":"ports"'*)
+        printf '{"id":%s,"ok":true,"ports":[{"port":3000,"process":"node","workspace":true}]}\n' "$id" ;;
+      *'"op":"git_status"'*)
+        printf '{"id":%s,"ok":true,"repo":true,"branch":"main","files":[{"code":" M","path":"src/main.rs"}]}\n' "$id" ;;
+      *'"op":"git_diff"'*)
+        printf '{"id":%s,"ok":true,"diff":"+added line\\n","truncated":false}\n' "$id" ;;
       *'"op":"prompt"'*)
         if [ -f "$dir/drop_once" ]; then
           rm -f "$dir/drop_once"
@@ -157,7 +217,7 @@ fn unset_fields_are_left_to_ssh_and_set_ones_are_passed() {
     };
     for args in [
         stdio_args(&full, control),
-        terminal_args(&full, control, None),
+        terminal_args(&full, control, None, None),
         forward_args(&full, control, 41000, 7341),
     ] {
         let joined = args.join(" ");
@@ -218,7 +278,7 @@ fn a_saved_host_can_carry_its_own_login() {
         stdio.contains("-T -p 2222 -- deploy@build.internal lumen remote --stdio"),
         "{stdio}"
     );
-    let terminal = terminal_args(&host("deploy@build.internal", 22), control, None).join(" ");
+    let terminal = terminal_args(&host("deploy@build.internal", 22), control, None, None).join(" ");
     assert!(
         terminal.contains("-tt -p 22 -- deploy@build.internal"),
         "{terminal}"
@@ -279,8 +339,13 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
         "host key / password prompts stay with ssh"
     );
 
-    let terminal =
-        terminal_args(&host("build.internal", 2222), control, Some("/srv/app")).join(" ");
+    let terminal = terminal_args(
+        &host("build.internal", 2222),
+        control,
+        Some("/srv/app"),
+        None,
+    )
+    .join(" ");
     assert!(
         terminal.contains("-tt -p 2222 -- build.internal"),
         "{terminal}"
@@ -411,7 +476,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     assert_eq!(main.kind, "file");
     assert_eq!(main.size, 12);
 
-    // Open another remote workspace and run a prompt there.
+    // Open another remote workspace and run a turn there, in a chat of its own.
     let other = fake.dir.join("other");
     state.settings_remote_open_workspace(0, &other.to_string_lossy());
     settle(&mut state);
@@ -421,15 +486,26 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
         session.workspace.as_deref(),
         Some(other.to_string_lossy().as_ref())
     );
-    state.settings_set_text(SettingsField::RemotePrompt, "list the files");
-    state.settings_remote_prompt(0);
-    settle(&mut state);
-    let session = state.remote_session(0).expect("session");
-    assert_eq!(session.messages.len(), 1, "{:?}", session.messages);
-    assert_eq!(session.messages[0].role, "system");
-    assert_eq!(session.messages[0].text, "remote reply");
-    assert_eq!(session.prompt_status.as_deref(), Some("Ready"));
-    assert_eq!(state.settings_ui().text(SettingsField::RemotePrompt), "");
+    state.remote_new_chat(0);
+    let chat = state.active_remote_chat().cloned().expect("remote chat");
+    assert_eq!(chat.host.host, "build.internal");
+    assert_eq!(chat.workspace, other.to_string_lossy());
+    let session = state.active_session().expect("chat");
+    assert_eq!(session.title, "Build box · other");
+    assert!(state.send_prompt_text("list the files"));
+    finish_turn(&mut state);
+    let session = state.active_session().expect("chat");
+    let [user, reply] = session.messages.as_slice() else {
+        panic!("{:?}", session.messages);
+    };
+    assert_eq!(user.text, "list the files");
+    assert_eq!(reply.text, "remote reply");
+    assert!(!reply.error);
+
+    // `!` and `/diff` must not act on this computer in a remote chat.
+    state.draft = "!echo local".to_owned();
+    state.submit();
+    assert!(state.status().contains("Build box"), "{}", state.status());
 
     let calls = fake.calls();
     // A temp dir too long for a socket path connects without sharing.
@@ -449,6 +525,164 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     assert_eq!(session.status, RemoteStatus::Disconnected);
     assert!(!session.connected());
     assert!(state.remote_connected().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn detected_ports_forward_in_one_step_and_come_back_with_the_host() {
+    let fake = Fake::new("ports");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    let detected = state.remote_ports_view();
+    assert_eq!(detected.len(), 1, "{detected:?}");
+    assert_eq!(detected[0].ports[0].port, 3000);
+
+    state.remote_forward_port(0, 3000);
+    let local = state.port_forwards()[0].local_port;
+    assert_eq!(state.port_forwards()[0].remote_port, 3000);
+    assert!(state.remote_ports_view().is_empty(), "already forwarded");
+
+    state.settings_remote_disconnect(0);
+    assert!(state.port_forwards().is_empty(), "stopped with its host");
+    // A new run of the app remembers the forward and starts it when the host connects.
+    let mut again = fake.state(&ws, &data);
+    again.settings_remote_connect(0);
+    settle(&mut again);
+    let restored = again.port_forwards();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].remote_port, 3000);
+    assert_eq!(restored[0].local_port, local);
+}
+
+#[cfg(unix)]
+#[test]
+fn changes_on_the_host_show_in_its_chat() {
+    let fake = Fake::new("changes");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    state.remote_new_chat(0);
+    state.draft = "/diff".to_owned();
+    state.submit();
+    settle(&mut state);
+    let message = state
+        .active_session()
+        .and_then(|session| session.messages.last())
+        .expect("changes");
+    assert!(message.text.contains(" M src/main.rs"), "{}", message.text);
+    assert!(message.text.contains("+added line"), "{}", message.text);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dropped_file_is_copied_to_the_host() {
+    let fake = Fake::new("upload");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    let connect = state.remote_connect_for(0).expect("host");
+    let path = upload::upload_bytes(&connect, "shot (1).png", b"png bytes").expect("upload");
+    assert_eq!(path, "/home/dev/.lumen/drops/1-shot");
+    let sent = std::fs::read(fake.dir.join("upload.bin")).expect("sent");
+    assert_eq!(sent, b"png bytes");
+    let calls = fake.calls();
+    assert!(calls.contains("shot--1-.png"), "no quoting needed: {calls}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_host_with_lumen_off_the_login_path_is_still_reached() {
+    let fake = Fake::new("path");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    std::fs::write(fake.dir.join("no_path"), "1").expect("marker");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    let session = state.remote_session(0).expect("session");
+    assert_eq!(session.status, RemoteStatus::Connected, "{session:?}");
+    assert!(fake.calls().contains(".cargo/bin"), "{}", fake.calls());
+}
+
+/// Tick until the running turn has ended.
+#[cfg(unix)]
+fn finish_turn(state: &mut State) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while state.busy() && Instant::now() < deadline {
+        state.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!state.busy(), "the turn ended");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_remote_turn_whose_connection_closes_says_so() {
+    let fake = Fake::new("drop");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    state.remote_new_chat(0);
+    std::fs::write(fake.dir.join("drop_once"), "1").expect("marker");
+    assert!(state.send_prompt_text("hello"));
+    finish_turn(&mut state);
+    let reply = state
+        .active_session()
+        .and_then(|session| session.messages.last())
+        .expect("reply");
+    assert!(reply.error, "{reply:?}");
+    assert!(reply.text.contains("build.internal"), "{}", reply.text);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_remote_file_opens_in_the_editor_and_saves_back_to_the_host() {
+    let fake = Fake::new("files");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let mut state = fake.state(&ws, &data);
+    // A window always has a chat tab; the headless state starts without one.
+    state.new_session();
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    state.remote_open_file(0, "src/main.rs");
+    settle(&mut state);
+    state.settle_for_snapshot(Duration::from_secs(10));
+    let path = state.inspector().viewer.expect("viewer").path.clone();
+    let label = state.remote_file_label(&path).expect("label");
+    assert!(
+        label.contains("Build box") && label.contains("src/main.rs"),
+        "{label}"
+    );
+
+    state.enter_edit_mode();
+    state.handle_key(lumen_input::KeyInput::Text("// edited ".into()));
+    state.save_editor(false);
+    settle(&mut state);
+    let writes = std::fs::read_to_string(fake.dir.join("writes.log")).expect("write sent");
+    assert!(writes.contains("// edited"), "{writes}");
+    assert!(writes.contains("\"expected\":\"aaaa\""), "{writes}");
+    assert!(state.status().contains("Build box"), "{}", state.status());
+
+    // A file changed on the host is not overwritten silently.
+    std::fs::write(fake.dir.join("changed_on_host"), "1").expect("marker");
+    state.handle_key(lumen_input::KeyInput::Text("// again ".into()));
+    state.save_editor(false);
+    settle(&mut state);
+    assert!(state.status().contains("changed on"), "{}", state.status());
 }
 
 #[cfg(unix)]
@@ -595,6 +829,9 @@ fn a_dead_session_stops_reading_as_connected() {
         Some(RemoteStatus::Failed)
     );
 }
+
+#[cfg(unix)]
+mod panel;
 
 #[cfg(unix)]
 #[test]

@@ -32,6 +32,7 @@ Task-oriented guides for each area of the app.
 | [Forge integrations](guide/forge.md) | GitHub, GitLab, Linear, Jira, checks, and the Tasks page |
 | [Search](guide/search.md) | Workspace search panel, /grep, in-file find, and session search |
 | [Files and viewer](guide/files.md) | File tree, viewer, file operations, trash restore, and secret blocking |
+| [Notebooks and the emulator pane](guide/notebooks-and-emulator.md) | Running Jupyter notebook cells and using the device emulator pane |
 | [Browser](guide/browser.md) | CDP browser discovery, navigation, logs, emulation, screenshots, annotations, and agent browser tools |
 | [Computer use](guide/computer-use.md) | Desktop screenshots and pointer/keyboard input through platform helpers |
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |

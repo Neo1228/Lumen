@@ -75,7 +75,7 @@ impl State {
         match scope {
             super::Scope::Global => true,
             super::Scope::Editor => self.focus() == FocusArea::Viewer,
-            super::Scope::Browser => self.browser_ui.open,
+            super::Scope::Browser => self.browser_has_focus(),
             super::Scope::Settings => self.center_tab() == CenterTab::Settings,
             super::Scope::Explorer => {
                 self.focus() == FocusArea::Files
@@ -137,6 +137,7 @@ impl State {
             "palette.quickOpen" => self.handle_key(KeyInput::QuickOpen),
             "palette.jump" => self.handle_key(KeyInput::JumpPalette),
             "session.new" => self.handle_key(KeyInput::NewSession),
+            "project.openFolder" => self.open_folder_dialog(),
             "window.new" => self.new_window(),
             "sidebar.toggle" => self.handle_key(KeyInput::ToggleSidebar),
             "inspector.toggle" => self.handle_key(KeyInput::ToggleInspector),
@@ -454,7 +455,7 @@ impl State {
 
     /// `Mod+F`: the session search field (the editor and terminal own their own find bars).
     pub(super) fn find_in_view(&mut self) {
-        match self.center_tab() {
+        match self.focused_view() {
             CenterTab::Settings => {
                 self.settings_focus_field(crate::SettingsField::Search);
             }

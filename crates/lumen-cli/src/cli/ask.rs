@@ -4,7 +4,7 @@ use crate::error::CliError;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_state::ApprovalMode;
+use lumen_state::{ApprovalMode, State};
 
 use super::{invalid_argument, spec, state_with_data_dir};
 
@@ -19,6 +19,31 @@ pub(super) struct AskAnswer {
     pub error: bool,
     pub failure: Option<String>,
     pub json: serde_json::Value,
+}
+
+/// What to do when no provider can serve a turn; there is no window to set one up in.
+const CONNECT_HINT: &str = "\nTo connect one: sign in to Claude Code (`claude`) or Codex (`codex login`), \
+    or set ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENGATEWAY_API_KEY, then run the command again.";
+
+/// The reason a prompt was refused: the error the turn left in the transcript, else the status.
+fn not_sent(state: &State, message_start: usize) -> String {
+    let reason = state
+        .active_session()
+        .and_then(|session| {
+            session
+                .messages
+                .iter()
+                .skip(message_start)
+                .rev()
+                .find(|message| message.error)
+        })
+        .map_or_else(|| state.status().to_owned(), |message| message.text.clone());
+    let hint = if state.has_connection() {
+        ""
+    } else {
+        CONNECT_HINT
+    };
+    format!("prompt was not sent: {reason}{hint}")
 }
 
 /// Run one prompt headlessly in a throwaway state, without printing. Used by `ask` and by
@@ -52,7 +77,7 @@ pub(super) fn ask_once(
     // The prompt is data (often pasted from an issue or a log): `!cmd` and `/cmd` text goes to the
     // model like any other, never to the shell or the app commands.
     if !state.send_prompt_text(prompt) {
-        return Err(format!("prompt was not sent: {}", state.status()).into());
+        return Err(not_sent(&state, message_start).into());
     }
     let deadline = Instant::now() + Duration::from_secs(ASK_TIMEOUT_SECS);
     loop {
@@ -151,4 +176,24 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
             0
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_prompt_names_the_reason_and_the_way_to_connect() {
+        let dir = std::env::temp_dir().join(format!("lumen-ask-refused-{}", std::process::id()));
+        let mut state = state_with_data_dir(Some(&dir));
+        state.new_session();
+        let message = not_sent(&state, 0);
+        assert!(message.starts_with("prompt was not sent: "), "{message}");
+        assert_eq!(
+            message.contains("ANTHROPIC_API_KEY"),
+            !state.has_connection(),
+            "{message}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

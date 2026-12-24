@@ -15,9 +15,7 @@ use crate::theme_tokens::{mix, mix_alpha};
 use crate::view::field::key_rects;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
-    ACTION_BTN_PX, BADGE_FS_PX, BADGE_H_PX, BADGE_LINE_H_PX, BADGE_MIN_W_PX, BADGE_OFFSET_X_PX,
-    BADGE_OFFSET_Y_PX, BADGE_PAD_X_PX, BADGE_RADIUS_PX, TAB_HIT_H_PX, TAB_HIT_W_PX, TAB_ICON_PX,
-    TAB_PILL_PX,
+    ACTION_BTN_PX, TAB_HIT_H_PX, TAB_HIT_W_PX, TAB_ICON_PX, TAB_PILL_PX,
 };
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
@@ -83,30 +81,62 @@ pub(super) fn glyph_button(
         ))
 }
 
+/// Which of `count` tabs get a slot in a bar `room` wide, and whether the rest need the overflow
+/// button. The active tab always keeps a slot.
+fn tab_slots(count: usize, active: Option<usize>, room: f32) -> (Vec<usize>, bool) {
+    let fits = (room / TAB_HIT_W_PX).floor().max(0.0) as usize;
+    if count <= fits {
+        return ((0..count).collect(), false);
+    }
+    // One slot goes to the overflow button.
+    let mut shown: Vec<usize> = (0..fits.saturating_sub(1).max(1).min(count)).collect();
+    if let Some(active) = active
+        && !shown.contains(&active)
+        && let Some(last) = shown.last_mut()
+    {
+        *last = active;
+    }
+    (shown, true)
+}
+
 /// The tab pills of the right inspector's activity bar (`activity-bar-buttons.tsx`: a 36x36 hit
-/// area around a 28px `rounded-md` pill and a 14px icon, count badge on inactive tabs).
-pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El {
-    let mut tabs: Vec<(InspectorTab, &'static str, String, AppIcon)> = vec![
+/// area around a 28px `rounded-md` pill and a 14px icon), `room` wide at most: tabs that do not
+/// fit move into an overflow menu.
+pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab, room: f32) -> El {
+    // `None` is the checks panel, which lies over whichever tab was showing.
+    let mut tabs: Vec<(Option<InspectorTab>, &'static str, String, AppIcon)> = vec![
         (
-            InspectorTab::Files,
+            Some(InspectorTab::Files),
             "inspector.tab.files",
             tr("scm.tab.files"),
             AppIcon::Files,
         ),
         (
-            InspectorTab::SourceControl,
+            Some(InspectorTab::Agents),
+            "inspector.tab.agents",
+            tr("agents.continue_session"),
+            AppIcon::History,
+        ),
+        (
+            Some(InspectorTab::SourceControl),
             "inspector.tab.source-control",
             tr("scm.tab.source_control"),
             AppIcon::GitBranch,
         ),
         (
-            InspectorTab::Search,
+            None,
+            "inspector.tab.checks",
+            tr("forge.checks.checks"),
+            AppIcon::ListChecks,
+        ),
+        (
+            Some(InspectorTab::Search),
             "inspector.tab.search",
             tr("scm.tab.search"),
             AppIcon::Search,
         ),
         (
-            InspectorTab::Notes,
+            Some(InspectorTab::Notes),
             "inspector.tab.notes",
             tr("scm.tab.notes"),
             AppIcon::FileText,
@@ -114,23 +144,30 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El 
     ];
     if !state.plugin_dock_panels().is_empty() {
         tabs.push((
-            InspectorTab::Plugins,
+            Some(InspectorTab::Plugins),
             "inspector.tab.plugins",
             tr("scm.tab.plugins"),
             AppIcon::Plug,
         ));
     }
-    let changes = state.scm_snapshot().map_or(0, |s| {
-        s.count(ScmArea::Staged)
-            + s.count(ScmArea::Changes)
-            + s.count(ScmArea::Untracked)
-            + s.count(ScmArea::Conflicts)
-    });
+    // Source Control and Checks have nothing to work on outside a repository.
+    if !state.workspace_has_repo() {
+        tabs.retain(|(tab, ..)| !matches!(tab, Some(InspectorTab::SourceControl) | None));
+    }
+    let active = (!state.forge_checks().open).then_some(active);
+    let at = tabs.iter().position(|(tab, ..)| *tab == active);
+    let (shown, overflow) = tab_slots(tabs.len(), at, room);
+    let hidden: Vec<&'static str> = tabs
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !shown.contains(index))
+        .map(|(_, (tab, ..))| tab.map_or("checks", InspectorTab::key))
+        .collect();
     let mut bar = row().size(
-        Size::Fixed(TAB_HIT_W_PX * tabs.len() as f32),
+        Size::Fixed(TAB_HIT_W_PX * (shown.len() + usize::from(overflow)) as f32),
         Size::Fixed(TAB_HIT_H_PX),
     );
-    for (tab, key, label, icon) in tabs {
+    for (tab, key, label, icon) in shown.iter().filter_map(|&index| tabs.get(index).cloned()) {
         let is_active = tab == active;
         let hovered = is_hovered(state, key);
         let fill = if is_active {
@@ -145,7 +182,7 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El 
         } else {
             t().tab_inactive_foreground
         };
-        let mut hit = crate::view::widgets::press::Pressable::new(key, &label).build(
+        let hit = crate::view::widgets::press::Pressable::new(key, &label).build(
             row()
                 .checked(is_active)
                 .size(Size::Fixed(TAB_HIT_W_PX), Size::Fixed(TAB_HIT_H_PX))
@@ -158,35 +195,49 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El 
                         .center()
                         .child(El::icon(icons::svg(icon), TAB_ICON_PX, color)),
                 ),
-            move |s: &mut State| s.set_inspector_tab(tab),
+            move |s: &mut State| match tab {
+                Some(tab) => s.set_inspector_tab(tab),
+                None => s.show_checks_tab(),
+            },
         );
-        if tab == InspectorTab::SourceControl && changes > 0 && !is_active {
-            hit = hit.child(count_badge(changes).absolute(BADGE_OFFSET_X_PX, BADGE_OFFSET_Y_PX));
-        }
         bar = bar.child(hit);
+    }
+    if overflow {
+        bar = bar.child(overflow_tab(state, hidden));
     }
     bar
 }
 
-/// `absolute flex h-3.5 min-w-3.5 rounded-full border border-border bg-background px-0.5 text-3xs`.
-fn count_badge(count: usize) -> El {
-    let text = if count > 99 {
-        "99+".to_owned()
-    } else {
-        count.to_string()
-    };
-    let text_w = text_width(&text, BADGE_FS_PX, false);
-    let w = (text_w + BADGE_PAD_X_PX).max(BADGE_MIN_W_PX);
-    row()
-        .size(Size::Fixed(w), Size::Fixed(BADGE_H_PX))
-        .fill(t().background)
-        .border(t().border, 1.0)
-        .radius(BADGE_RADIUS_PX)
-        .center()
-        .child(
-            El::text(text, BADGE_FS_PX, fg_text())
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(BADGE_LINE_H_PX)),
-        )
+/// The button listing the tabs that did not fit.
+fn overflow_tab(state: &State, hidden: Vec<&'static str>) -> El {
+    let key = "inspector.tab.more";
+    let hovered = is_hovered(state, key);
+    crate::view::widgets::press::Pressable::new(key, tr("overlays.more_tabs")).build(
+        row()
+            .size(Size::Fixed(TAB_HIT_W_PX), Size::Fixed(TAB_HIT_H_PX))
+            .center()
+            .child(
+                row()
+                    .size(Size::Fixed(TAB_PILL_PX), Size::Fixed(TAB_PILL_PX))
+                    .fill(if hovered {
+                        mix(t().foreground, sidebar_surface(), 4.0)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(El::icon(
+                        glyphs::ELLIPSIS,
+                        TAB_ICON_PX,
+                        if hovered {
+                            t().tab_active_foreground
+                        } else {
+                            t().tab_inactive_foreground
+                        },
+                    )),
+            ),
+        move |s: &mut State| s.open_inspector_tabs_menu(&hidden),
+    )
 }
 
 /// Tooltips of the tab's controls.
@@ -197,13 +248,21 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "Ctrl+Shift+"
     };
     Some(match key {
-        "inspector.tab.files" => tr("scm.tab.files"),
+        "inspector.tab.files" => tr_args(
+            "sidebar_home.tab.explorer_key",
+            &[("key", Arg::Str(mod_key))],
+        ),
+        "inspector.tab.agents" => tr("agents.continue_session"),
+        "inspector.tab.checks" => tr("forge.checks.checks"),
         "inspector.tab.source-control" => {
             tr_args("scm.tab.source_control_key", &[("key", Arg::Str(mod_key))])
         }
-        "inspector.tab.search" => tr("scm.tab.search"),
+        "inspector.tab.search" => {
+            tr_args("sidebar_home.tab.search_key", &[("key", Arg::Str(mod_key))])
+        }
         "inspector.tab.notes" => tr("scm.tab.notes"),
         "inspector.tab.plugins" => tr("scm.tab.plugins"),
+        "inspector.tab.more" => tr("overlays.more_tabs"),
         "scm.refresh" => tr("scm.refresh"),
         "scm.base" => tr("scm.change_base"),
         "scm.scope" => tr("scm.scope.pick"),

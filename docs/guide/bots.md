@@ -44,7 +44,7 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 - **Group rooms**: chats where the bot answers with other bots. A room records a name, the service and chat id, its member bots and the mention rule. Members automatically get the room's chat allowed on that service and answer only messages that mention them or reply to them. Rooms live in `bots/rooms.json`.
 - **Tools and MCP servers**: a tool allow-list (comma-separated names, added to the system prompt; empty uses the agent's own choice) and a server selection from the bot's `mcp.json` plus the workspace files (comma-separated names; empty uses every configured server). The selected servers are passed to the provider for every run.
 - **Pull request watch**: polls `owner/name` repositories against a GitHub-compatible API (default `https://api.github.com`, token saved apart from the bot's files) every five minutes and runs the bot when a pull request opens, changes, merges or closes. Only changes since the previous poll trigger a run; the bot reports back in its home chat and announces the change.
-- **Webhooks**: signed deliveries from GitHub (`X-Hub-Signature-256`, HMAC-SHA256 over the raw body) or Linear (`Linear-Signature`) are accepted by the companion server at `POST /api/bots/webhooks/<bot>/<hook>`, verified against the secret stored for that hook, and queued in `bots/webhook-inbox.jsonl`. The app drains the inbox and starts the bot with the event payload. **Add a webhook** stores the signing secret shown in the field and creates the hook; **Remove** deletes both.
+- **Webhooks**: signed deliveries from GitHub (`X-Hub-Signature-256`, HMAC-SHA256 over the raw body), Linear (`Linear-Signature`) or any other service (`Authorization: Bearer <secret>`, or `X-Hub-Signature-256`) are accepted by the companion server at `POST /api/bots/webhooks/<bot>/<hook>`, verified against the secret stored for that hook, and queued in `bots/webhook-inbox.jsonl`. The app drains the inbox and starts the bot with the event payload. **Add a webhook** stores the signing secret shown in the field and creates the hook; **Remove** deletes both. Each hook shows its full address with **Copy**. That address is not on the public internet: for a service that sends from there, run `tailscale funnel --bg <port>` and use the https address it prints with the same path.
 - **Schedules**: five-field cron prompts the bot runs by itself; the answer goes to the first allowed chat. New schedules start off; **Run now** runs one immediately.
 - **Activity**: the last events (messages, replies, declined senders, errors, look-around runs, pull request events, webhooks, cleanups, memory tidies).
 
@@ -71,7 +71,7 @@ Templates come with original skills. Skills and the two preview chat lines are t
 ## Settings
 
 - **Enable bots**: off stops every connector and schedule and hides the bots; files, memory and chats are kept.
-- **Ask before switching a bot's agent**, **Queue follow-ups while a bot works** and **Delete finished bot workspaces** are stored in `bots/prefs.json`.
+- **Delete finished bot workspaces** is stored in `bots/prefs.json`. Messages that arrive while a bot works always wait their turn (up to three per conversation).
 
 Bots run while Lumen is open.
 

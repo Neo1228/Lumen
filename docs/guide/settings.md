@@ -13,7 +13,8 @@ Navigation groups, in order: **App**, **Agents & models**, **Workspace**, **Edit
 | Notifications | App | Desktop banners, sounds, per-event switches, do not disturb, quiet hours, focus muting, test notification, muted workspaces |
 | Keyboard shortcuts | App | Keymap editor with recording, per-action disable and reset, filters, conflict notes |
 | Privacy & security | App | Telemetry, provider endpoints, API key storage, permissions, data directory, clear history, forget workspace trust |
-| Account & sharing | App | Lumen account, usage and session history sources, shared links and publish gates, skills and commands, artifacts |
+| Sharing | App | Shared links, sharing targets and publish gates, skills and commands, artifacts. Lumen has no account service: every destination is a local file, your phone over the companion, your GitHub or your bucket |
+| Usage & history | App | Agent session sources, plan limits, a per-chat spending pause, token usage and cost, session history |
 | Agents | Agents & models | Model, reasoning effort, harness mode, approval policy, default agent, agent permissions, folder trust, hibernation, status hooks, keep computer awake, automations, orchestration |
 | AI Accounts | Agents & models | Claude and Codex logins, provider account profiles, switch on rate limit |
 | Bots | Agents & models | Enable bots, create and configure bots ([Bots](bots.md)) |
@@ -28,7 +29,7 @@ Navigation groups, in order: **App**, **Agents & models**, **Workspace**, **Edit
 | MCP servers | Connections | User and workspace MCP servers |
 | Plugins | Connections | Installed plugins, trust, catalogs |
 | Browser & computer use | Connections | Search engine, home page, zoom, session data, agent browser tools, computer use |
-| Remote Lumen servers | Connections | Saved SSH hosts: add, edit, remove, import from `~/.ssh/config`, connect ([Remote](remote-companion.md)) |
+| SSH hosts | Connections | Saved SSH hosts: add, edit, remove, import from `~/.ssh/config`, connect ([Remote](remote-companion.md)) |
 | Mobile | Connections | Companion server, pairing, paired devices, Tailscale, local discovery |
 | Advanced | Advanced | Diagnostics, environment doctor, experimental features (pet, idle-agent sleep, app rail, Activity Center) |
 | About | Advanced | Version and update check |

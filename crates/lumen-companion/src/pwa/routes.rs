@@ -38,6 +38,10 @@ enum Route<'a> {
     Approval,
     Stop,
     OpenSession,
+    Task,
+    Changes,
+    Diff,
+    Strings,
     Terminal,
     TerminalInput,
     TerminalViewport,
@@ -65,6 +69,10 @@ impl<'a> Route<'a> {
             "/" => Self::App,
             "/manifest.webmanifest" => Self::Manifest,
             "/sw.js" => Self::ServiceWorker,
+            "/strings.js" => Self::Strings,
+            "/api/task" => Self::Task,
+            "/api/changes" => Self::Changes,
+            "/api/diff" => Self::Diff,
             "/icon.svg" => Self::Icon,
             "/icon-192.png" => Self::Icon192,
             "/icon-512.png" => Self::Icon512,
@@ -116,6 +124,7 @@ impl<'a> Route<'a> {
             | Self::Icon512
             | Self::TlsInfo
             | Self::CaCert
+            | Self::Strings
             | Self::Pair => (Method::Get, Access::Public),
             Self::PairSubmit | Self::BotWebhook(_, _) => (Method::Post, Access::Public),
             Self::Share(_) => (Method::Get, Access::Public),
@@ -123,9 +132,12 @@ impl<'a> Route<'a> {
             | Self::Transcript
             | Self::Events
             | Self::Devices
+            | Self::Changes
+            | Self::Diff
             | Self::Terminal
             | Self::PushKey => (Method::Get, Access::PairedDevice),
             Self::Reply
+            | Self::Task
             | Self::Approval
             | Self::Stop
             | Self::OpenSession
@@ -224,6 +236,10 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::Events => api::events(inner, req),
         Route::Devices => api::devices(inner),
         Route::Reply => api::reply(inner, req),
+        Route::Task => api::task(inner, req),
+        Route::Changes => api::changes(inner, req),
+        Route::Diff => api::diff(inner, req),
+        Route::Strings => Ok(assets::STRINGS.serve(req)),
         Route::Approval => api::approval(inner, req),
         Route::Stop => api::stop(inner, req),
         Route::OpenSession => api::open_session(inner, req),
@@ -267,6 +283,7 @@ mod tests {
             Route::Icon512,
             Route::TlsInfo,
             Route::CaCert,
+            Route::Strings,
             Route::Pair,
             Route::PairSubmit,
             Route::BotWebhook("bot", "hook"),
@@ -288,6 +305,9 @@ mod tests {
             Route::Approval,
             Route::Stop,
             Route::OpenSession,
+            Route::Task,
+            Route::Changes,
+            Route::Diff,
             Route::Terminal,
             Route::TerminalInput,
             Route::TerminalViewport,

@@ -37,6 +37,19 @@ pub struct EditorState {
     pub mixed_eols: Option<Vec<bool>>,
     /// Modification time of the file when it was read or last saved.
     pub disk_mtime: Option<SystemTime>,
+    /// For a `.ipynb` edited as cells: the notebook the buffer's text was made from. A save
+    /// writes the notebook again, never the cell text.
+    pub notebook: Option<String>,
+}
+
+/// The buffer's text for a decoded file, and the notebook behind it for a `.ipynb`.
+fn buffer_text(path: &str, text: String) -> (String, Option<String>) {
+    if path.to_ascii_lowercase().ends_with(".ipynb")
+        && let Some(cells) = crate::notebook::to_percent(&text)
+    {
+        return (cells, Some(text));
+    }
+    (text, None)
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -47,6 +60,8 @@ const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// Attempts to create a unique sibling temp file before giving up.
 const TEMP_FILE_ATTEMPTS: u32 = 16;
+/// How old an mtime must be before an equal one proves the content is unchanged.
+const MTIME_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Stable FNV-1a 64-bit hash rendered as 16 lowercase hex digits.
 pub fn content_hash(text: &str) -> String {
@@ -87,10 +102,12 @@ fn hash_file(path: &Path) -> Result<String, String> {
 pub fn load(cwd: &Path, path: &str, max_bytes: usize) -> Result<EditorState, String> {
     let (resolved, stored_path) = resolve_path(cwd, path)?;
     let (doc, hash) = read_document(&resolved, Some(max_bytes))?;
+    let (text, notebook) = buffer_text(&stored_path, doc.text);
     Ok(EditorState {
         path: stored_path,
-        text: doc.text.clone(),
-        original_text: doc.text,
+        text: text.clone(),
+        original_text: text,
+        notebook,
         original_hash: hash,
         cursor: 0,
         anchor: None,
@@ -221,6 +238,10 @@ impl EditorState {
 
     /// The bytes a save would write: the buffer in the file's own encoding and line endings.
     pub fn encoded(&self) -> Vec<u8> {
+        if let Some(base) = &self.notebook {
+            let json = self.disk_text();
+            return encode(&json, self.encoding, self.eol, base, None);
+        }
         encode(
             &self.text,
             self.encoding,
@@ -230,13 +251,27 @@ impl EditorState {
         )
     }
 
+    /// The file as text, as a save would write it: the buffer, or the notebook its cells make.
+    #[must_use]
+    pub fn disk_text(&self) -> String {
+        match &self.notebook {
+            Some(base) => {
+                crate::notebook::from_percent(&self.text, base).unwrap_or_else(|| base.clone())
+            }
+            None => self.text.clone(),
+        }
+    }
+
     /// Whether the file on disk differs from what was read: by size/mtime first, by content when
     /// those moved. A file that vanished counts as changed.
     pub fn changed_on_disk(&self, cwd: &Path) -> bool {
         let Ok((target, _)) = resolve_path(cwd, &self.path) else {
             return true;
         };
-        if modified(&target) == self.disk_mtime && self.disk_mtime.is_some() {
+        // A write in the same clock tick as the read keeps the mtime (NTFS ticks are coarse),
+        // so a freshly written file is compared by content too.
+        let settled = |time: SystemTime| time.elapsed().is_ok_and(|age| age >= MTIME_SETTLE);
+        if modified(&target) == self.disk_mtime && self.disk_mtime.is_some_and(settled) {
             return false;
         }
         hash_file(&target).map_or(true, |hash| hash != self.original_hash)
@@ -314,8 +349,10 @@ impl EditorState {
     ) -> Result<(), String> {
         let (target, _) = resolve_path(cwd, &self.path)?;
         let (doc, hash) = read_document(&target, max_bytes)?;
-        self.text.clone_from(&doc.text);
-        self.original_text = doc.text;
+        let (text, notebook) = buffer_text(&self.path, doc.text);
+        self.text.clone_from(&text);
+        self.original_text = text;
+        self.notebook = notebook;
         self.original_hash = hash;
         self.encoding = doc.encoding;
         self.eol = doc.eol;
@@ -350,6 +387,28 @@ fn byte_for_column(line: &str, column: usize) -> usize {
     line.char_indices()
         .nth(column)
         .map_or(line.len(), |(index, _)| index)
+}
+
+/// Directories outside the workspace whose files the editor may also open: the application's
+/// local copies of remote files.
+static EXTERNAL_ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Let the editor open and save files below `root` (a canonical path). Their paths stay
+/// absolute.
+pub fn allow_external_root(root: &Path) {
+    if let Ok(mut roots) = EXTERNAL_ROOTS.lock()
+        && !roots.iter().any(|known| known == root)
+    {
+        roots.push(root.to_path_buf());
+    }
+}
+
+/// Is canonical `path` below a directory given to [`allow_external_root`]?
+#[must_use]
+pub fn in_external_root(path: &Path) -> bool {
+    EXTERNAL_ROOTS
+        .lock()
+        .is_ok_and(|roots| roots.iter().any(|root| path.starts_with(root)))
 }
 
 fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
@@ -399,6 +458,11 @@ fn resolve_path(cwd: &Path, path: &str) -> Result<(PathBuf, String), String> {
     };
 
     if !resolved.starts_with(&root) {
+        // A mirrored remote file keeps its absolute path as the buffer's name.
+        if raw.is_absolute() && in_external_root(&resolved) {
+            let stored = resolved.display().to_string();
+            return Ok((resolved, stored));
+        }
         return Err("path outside cwd rejected".to_owned());
     }
     let relative = resolved

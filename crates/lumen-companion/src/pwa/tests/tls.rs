@@ -253,8 +253,18 @@ fn wrong_pinned_fingerprint_does_not_match_server_info() -> Result<(), String> {
     let swapped = format!("{:0>64}", "0");
     assert_ne!(swapped, fingerprint);
     let pair = tls_request(port_of(&server), ca_der(&dir)?, "GET", "/pair", "", "")?;
+    // The page is localised: it blocks through `failTls` with the served mismatch text.
+    let strings = tls_request(
+        port_of(&server),
+        ca_der(&dir)?,
+        "GET",
+        "/strings.js",
+        "",
+        "",
+    )?;
     assert!(
-        pair.text().contains("Certificate fingerprint mismatch"),
+        pair.text().contains("failTls(_t('pair.mismatch'")
+            && strings.text().contains("Certificate fingerprint mismatch"),
         "pair page must block on a mismatched pinned fingerprint"
     );
     Ok(())

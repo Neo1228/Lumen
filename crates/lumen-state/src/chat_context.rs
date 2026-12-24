@@ -73,7 +73,8 @@ fn truncate_with_note(text: &str, max_chars: usize) -> String {
 pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
     let mut out = String::new();
     let mut shown = 0usize;
-    for tool in tools {
+    // A subagent's own steps are not the model's: its report is the call's result.
+    for tool in tools.iter().filter(|tool| tool.parent.is_empty()) {
         if shown >= TOOL_REPLAY_MAX_TOOLS || out.len() >= TOOL_REPLAY_BLOCK_CHARS {
             break;
         }
@@ -617,13 +618,24 @@ fn collect_command_files(
     }
 }
 
-/// Slash commands defined by the workspace in `.claude/commands` (and `.agents/commands`), one
-/// markdown file per command; subdirectories namespace commands as `dir:name`.
+/// Slash commands defined in `.claude/commands` (and `.agents/commands`) of the workspace and of
+/// the user's home, one markdown file per command; subdirectories namespace commands as
+/// `dir:name`. A workspace command shadows a personal one of the same name.
 pub(crate) fn load_custom_commands(cwd: &Path) -> Vec<CustomCommand> {
+    // Test builds stay independent of this machine's home.
+    let home = (!cfg!(any(test, feature = "test-support")))
+        .then(lumen_core::proc::home_dir)
+        .flatten();
+    load_commands_from(cwd, home.as_deref())
+}
+
+fn load_commands_from(cwd: &Path, home: Option<&Path>) -> Vec<CustomCommand> {
     let mut commands = Vec::new();
     let mut seen = HashSet::new();
-    for relative in [".claude/commands", ".agents/commands"] {
-        let dir = cwd.join(relative);
+    let roots = std::iter::once(cwd).chain(home);
+    for dir in roots.flat_map(|root| {
+        [".claude/commands", ".agents/commands"].map(|relative| root.join(relative))
+    }) {
         let Ok(meta) = fs::symlink_metadata(&dir) else {
             continue;
         };

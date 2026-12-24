@@ -16,7 +16,9 @@ use crate::view::theme::{
     STATUS_H, dim, edges, fg_text, header_surface, muted, over, red,
 };
 use crate::view::theme::{ICON_MD, ICON_SM};
-use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::controls::{
+    Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
+};
 use crate::view::widgets::{
     ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
     modal_overlay, popover_surface, scrim, spacer,
@@ -123,6 +125,9 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
     } else {
         PORT_SECTION_H + FORWARD_ROW_H * forwards.len() as f32
     };
+    // Ports detected on connected hosts, one click each to forward.
+    let (remote_rows, remote_h) = remote_port_rows(state, inner);
+    let forward_h = forward_h + remote_h;
     // Rows that fit: the modal keeps 32px above and below.
     let chrome =
         2.0 * (PAD + 1.0) + PORTS_HEADER_H + PORTS_FOOT_H + 2.0 * PORT_SECTION_H + forward_h;
@@ -141,7 +146,8 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
         .enumerate()
         .filter(|(at, (_, port))| *at == 0 || shown[*at - 1].1.current != port.current)
         .count();
-    let body_h = if shown.is_empty() && forwards.is_empty() {
+    let empty = shown.is_empty() && forwards.is_empty() && remote_rows.is_empty();
+    let body_h = if empty {
         PORTS_EMPTY_H
     } else {
         PORT_ROW_H * shown.len() as f32 + PORT_SECTION_H * section_count as f32 + forward_h
@@ -185,7 +191,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     .on_press(|s: &mut State| s.refresh_ports()),
                 ),
         );
-    if shown.is_empty() && forwards.is_empty() {
+    if empty {
         menu = menu.child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(PORTS_EMPTY_H))
@@ -311,6 +317,9 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 ),
         );
     }
+    for child in remote_rows {
+        menu = menu.child(child);
+    }
     let mut previous: Option<bool> = None;
     for (index, port) in shown {
         if previous != Some(port.current) {
@@ -327,14 +336,14 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
         let open_key = format!("ports.open.{index}");
         let openbtn_key = format!("ports.openbtn.{index}");
         let copy_key = format!("ports.copy.{index}");
-        let forward_key = format!("ports.forward.{index}");
         let kill_key = format!("ports.kill.{index}");
         // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
+        // These listen on this computer, so there is nothing to forward.
         let reveal = highlighted
-            || [&open_key, &openbtn_key, &copy_key, &forward_key, &kill_key]
+            || [&open_key, &openbtn_key, &copy_key, &kill_key]
                 .iter()
                 .any(|key| is_hovered(state, key));
-        let text_w = (inner - 4.0 - 13.0 - 10.0 - 4.0 * 24.0 - 6.0 - 8.0).max(40.0);
+        let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
         let label_shown = fit_text(&label, FS_SMALL, text_w * 0.4, true);
         let process_shown = fit_text(
             &port.process,
@@ -429,17 +438,6 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 )
                 .child(
                     port_action(
-                        forward_key,
-                        tr("terminal_browser.ports.forward"),
-                        icons::svg(AppIcon::Plug),
-                        reveal,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.ports_open_forward(Some(port_number))),
-                )
-                .child(
-                    port_action(
                         kill_key,
                         tr("terminal_browser.ports.act_stop"),
                         icons::svg(AppIcon::Trash),
@@ -477,14 +475,126 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), 16.0)),
             ),
     );
-    super::super::terminal_browser_parts::dialog_kit::frame(
+    // A popover of the status bar chip: it sits above its trigger, not mid-window.
+    let below = if state.pane_prefs().status_bar_visible {
+        state.status_bar_h()
+    } else {
+        0.0
+    };
+    let panel = menu
+        .role("dialog")
+        .label(tr("shell.popovers.ports"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .shadow(lumen_framework::Shadow::dialog(t().dark))
+        .absolute(
+            (width - panel_w - 8.0).max(8.0),
+            (height - below - panel_h - 4.0).max(8.0),
+        );
+    let scrim = scrim(
         "ports.scrim",
-        &tr("shell.popovers.ports"),
-        menu,
-        (panel_w, panel_h),
-        (width, height),
+        &tr("common.close_dialog"),
+        width,
+        height,
+        0,
         |s: &mut State| s.close_nav_overlay(),
-    )
+    );
+    modal_overlay(width, height, scrim, panel)
+}
+
+/// Most detected remote ports listed; the rest are counted.
+const REMOTE_PORT_ROWS: usize = 6;
+const REMOTE_PORT_ROW_H: f32 = 28.0;
+
+/// A section per connected host with its listening ports, each with one-click forwarding, and
+/// the height they take.
+fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
+    let mut rows = Vec::new();
+    let mut height = 0.0;
+    let mut room = REMOTE_PORT_ROWS;
+    for host in state.remote_ports_view() {
+        let title = tr_args(
+            "terminal_browser.ports.on_host",
+            &[("host", Arg::Str(&host.label))],
+        );
+        rows.push(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label_semibold(
+                    &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
+                    FS_3XS,
+                    dim(),
+                    14.0,
+                )),
+        );
+        height += PORT_SECTION_H;
+        let index = host.host;
+        let shown = host.ports.len().min(room);
+        room -= shown;
+        for port in host.ports.iter().take(shown) {
+            let number = port.port;
+            let key = format!("ports.remote.{index}.{number}");
+            let address = format!(":{number}"); // i18n-ignore
+            let address_w = text_width_px(&address, FS_SMALL, false).ceil() + 2.0;
+            rows.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(REMOTE_PORT_ROW_H))
+                    .padding(edges(8.0, 0.0, 2.0, 0.0))
+                    .gap(10.0)
+                    .align(Align::Center)
+                    .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
+                    .child(
+                        row()
+                            .size(Size::Grow(1.0), Size::Fixed(16.0))
+                            .gap(8.0)
+                            .child(fixed_label(&address, FS_SMALL, fg_text(), 16.0))
+                            .child(fixed_label(
+                                &fit_text(
+                                    &port.process,
+                                    FS_SMALL,
+                                    (inner - 88.0 - address_w).max(24.0),
+                                    false,
+                                ),
+                                FS_SMALL,
+                                fg_text(),
+                                16.0,
+                            )),
+                    )
+                    .child(
+                        port_action(
+                            key,
+                            tr("terminal_browser.ports.forward"),
+                            icons::svg(AppIcon::Plug),
+                            true,
+                            muted(),
+                        )
+                        .hover_wash(state)
+                        .on_press(move |s: &mut State| s.remote_forward_port(index, number)),
+                    ),
+            );
+            height += REMOTE_PORT_ROW_H;
+        }
+        if host.ports.len() > shown {
+            rows.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label(
+                        &tr_args(
+                            "terminal_browser.remote.more",
+                            &[("n", Arg::Usize(host.ports.len() - shown))],
+                        ),
+                        FS_TINY,
+                        dim(),
+                        14.0,
+                    )),
+            );
+            height += PORT_SECTION_H;
+        }
+    }
+    (rows, height)
 }
 
 // ---- usage ------------------------------------------------------------------------------------
@@ -517,6 +627,8 @@ fn coarse_span(seconds: u64) -> String {
 }
 /// Section caption row height in the usage popover.
 const USAGE_GROUP_H: f32 = 24.0;
+/// The note and button that turn plan limits on.
+const OFFER_H: f32 = 48.0;
 
 /// One line of the usage popover: a section caption or a label/value row.
 enum UsageLine {
@@ -524,6 +636,8 @@ enum UsageLine {
     Row(String, String, &'static str),
     /// A 0..=100 quota bar under the rate-limit row.
     Bar(u8),
+    /// Plan limits are not read yet: the button that turns reading them on.
+    OfferLimits,
 }
 
 /// The usage popover, anchored above the status bar's usage segment: this session's tokens,
@@ -676,6 +790,9 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
         ));
         lines.push(UsageLine::Bar(pct));
     }
+    if !state.agent_history_prefs().rate_limit_polling {
+        lines.push(UsageLine::OfferLimits);
+    }
     let external_limits = state.agent_history_limits();
     if !external_limits.is_empty() {
         lines.push(UsageLine::Section(tr("shell.popovers.external_usage")));
@@ -729,6 +846,7 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
             UsageLine::Section(_) => USAGE_GROUP_H,
             UsageLine::Row(..) => ROW_H,
             UsageLine::Bar(_) => 14.0,
+            UsageLine::OfferLimits => OFFER_H,
         })
         .sum();
     let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
@@ -776,6 +894,36 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
                         .padding(Edges::xy(8.0, 0.0))
                         .align(Align::Center)
                         .child(fixed_label_medium(title, FS_TINY, dim(), 15.0)),
+                );
+            }
+            UsageLine::OfferLimits => {
+                let label = tr("sidebar_home.usage_limits.show");
+                let note = tr("sidebar_home.usage_limits.offer_desc");
+                menu = menu.child(
+                    col()
+                        .key("usage.offer_limits")
+                        .size(Size::Grow(1.0), Size::Fixed(OFFER_H))
+                        .padding(Edges::xy(8.0, 2.0))
+                        .gap(2.0)
+                        .child(fixed_label(
+                            &fit_text(&note, FS_TINY, inner - 16.0, false),
+                            FS_TINY,
+                            muted(),
+                            16.0,
+                        ))
+                        .child(
+                            Button::new(
+                                ButtonSpec::new("usage.show_limits", &label)
+                                    .variant(ButtonVariant::Outline)
+                                    .size(ButtonSize::Md32)
+                                    .height(24.0)
+                                    .width((inner - 16.0).max(80.0))
+                                    .font(FS_TINY)
+                                    .radius(RADIUS_SM),
+                            )
+                            .on_press(|s: &mut State| s.set_agent_history_rate_polling(true))
+                            .build(state),
+                        ),
                 );
             }
             UsageLine::Bar(pct) => {
@@ -1373,7 +1521,7 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     for (index, host) in hosts.iter().enumerate() {
         let status = state
             .remote_session(index)
-            .map(|session| tr(session.status.label()).to_string())
+            .map(|session| crate::view::settings::i18n::tr(session.status.label()))
             .unwrap_or_else(|| tr("shell.popovers.disconnected"));
         let budget = (inner - 16.0 - 14.0 - 8.0).max(40.0);
         let detail = fit_text(

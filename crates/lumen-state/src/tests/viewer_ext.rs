@@ -245,3 +245,95 @@ fn a_notebook_opens_as_a_rendered_preview_and_other_json_stays_source() {
     assert!(!state.viewer_preview && state.viewer_notebook_lines().is_none());
     drop(dir);
 }
+
+const CELLS: &str = r##"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"cell_type":"markdown","id":"a","metadata":{},"source":["# Hi"]},{"cell_type":"code","id":"b","metadata":{},"execution_count":null,"source":["1 + 1"],"outputs":[]}]}"##;
+
+/// A driver that answers every request with one line of text, standing in for a kernel.
+#[cfg(unix)]
+fn scripted_kernel(dir: &Path, reply: &str) -> (PathBuf, Vec<String>) {
+    let script = dir.join("kernel.sh");
+    fs::write(
+        &script,
+        format!(
+            "n=0\nwhile IFS= read -r line; do n=$((n+1)); printf '%s\\n' '{reply}' | sed \"s/ID/$n/\"; done\n"
+        ),
+    )
+    .expect("script");
+    (
+        "/bin/sh".into(),
+        vec![script.to_string_lossy().into_owned()],
+    )
+}
+
+fn open_notebook_file(state: &mut State, dir: &Path) -> PathBuf {
+    let path = dir.join("workspace").join("run.ipynb");
+    fs::write(&path, CELLS).expect("notebook");
+    state.open_file("run.ipynb");
+    wait_for(state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "run.ipynb")
+    });
+    path
+}
+
+#[test]
+fn a_notebook_is_edited_as_cells_and_saved_as_a_notebook() {
+    let (mut state, dir) = fresh_state("notebook-edit");
+    let path = open_notebook_file(&mut state, &dir);
+    state.enter_edit_mode();
+    let editor = state.editor.as_mut().expect("editor");
+    assert_eq!(editor.text, "# %% [markdown]\n# # Hi\n\n# %%\n1 + 1\n");
+    editor.text = editor.text.replace("1 + 1", "2 + 2");
+    editor.dirty = true;
+    state.save_editor(false);
+    wait_for(&mut state, |s| {
+        !s.editor.as_ref().is_some_and(|editor| editor.dirty)
+    });
+    let saved = fs::read_to_string(&path).expect("saved");
+    let book = lumen_editor::notebook::parse(&saved).expect("still a notebook");
+    assert_eq!(book.cells[1].source, "2 + 2");
+    assert!(saved.contains("\"id\": \"b\""), "{saved}");
+    let (_, shown) = state.open_notebook().expect("preview follows the buffer");
+    assert_eq!(shown.cells[1].source, "2 + 2");
+}
+
+#[cfg(unix)]
+#[test]
+fn running_cells_writes_the_kernels_outputs_into_the_notebook() {
+    let (mut state, dir) = fresh_state("notebook-run");
+    let path = open_notebook_file(&mut state, &dir);
+    state.tools.ext.kernel.program = Some(scripted_kernel(
+        &dir,
+        r#"{"id": ID, "execution_count": 3, "outputs": [{"output_type": "stream", "name": "stdout", "text": "two"}]}"#,
+    ));
+    state.notebook_run(None);
+    assert_eq!(state.notebook_running_cells().len(), 1);
+    wait_for(&mut state, |s| s.notebook_running_cells().is_empty());
+    let saved = fs::read_to_string(&path).expect("saved");
+    let book = lumen_editor::notebook::parse(&saved).expect("notebook");
+    assert_eq!(book.cells[1].count, Some(3));
+    assert_eq!(
+        book.cells[1].outputs,
+        [lumen_editor::notebook::Output::Text("two".into())]
+    );
+    let (_, shown) = state.open_notebook().expect("shown");
+    assert_eq!(shown.cells[1].count, Some(3));
+    state.notebook_stop_kernel();
+    assert!(!state.notebook_has_kernel());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_jupyter_says_how_to_get_it() {
+    let (mut state, dir) = fresh_state("notebook-nojupyter");
+    open_notebook_file(&mut state, &dir);
+    state.tools.ext.kernel.program = Some((
+        "/bin/sh".into(),
+        vec![
+            "-c".into(),
+            r#"printf '%s\n' '{"fatal": "jupyter_client"}'"#.into(),
+        ],
+    ));
+    state.notebook_run(Some(1));
+    wait_for(&mut state, |s| !s.notebook_has_kernel());
+    assert!(state.status.contains("jupyter_client"), "{}", state.status);
+}

@@ -11,6 +11,7 @@
 mod api;
 mod assets;
 mod auth;
+mod changes;
 mod events;
 mod http;
 mod inner;
@@ -37,8 +38,22 @@ pub fn list_paired_devices(data_dir: &std::path::Path) -> Vec<PairedDevice> {
     store::Devices::load(data_dir).snapshot()
 }
 
+/// Issue a fresh one-time pairing code to the server running under `data_dir` (any process), valid
+/// for [`PAIRING_TTL_MINUTES`]. Returns the code and the server's pairing URL.
+///
+/// # Errors
+/// No companion server is running for that data directory, or the code cannot be stored.
+pub fn issue_pairing_code(data_dir: &std::path::Path) -> Result<(String, String), String> {
+    let url = store::invite::running_url(data_dir).ok_or_else(|| {
+        "no companion server is running: start `lumen serve` or `lumen companion`, or turn it on in Settings".to_owned()
+    })?;
+    let code = auth::token::pairing_code();
+    store::invite::issue(data_dir, &code, lumen_core::timeutil::now_secs())?;
+    Ok((code, url))
+}
+
 /// Remove device `id` from the store under `data_dir`; `Ok(false)` when it is not paired. A
-/// server that is already running keeps its own list until it restarts.
+/// server that is already running picks the change up on its next request.
 pub fn revoke_paired_device(data_dir: &std::path::Path, id: &str) -> Result<bool, String> {
     store::Devices::load(data_dir).remove(id)
 }

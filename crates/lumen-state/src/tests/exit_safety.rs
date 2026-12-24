@@ -20,6 +20,23 @@ fn close_asks_about_unsaved_text_and_save_all_writes_it() {
 }
 
 #[test]
+fn close_asks_before_stopping_a_running_turn() {
+    let (mut state, _dir) = fresh_state("exit-turn");
+    assert!(state.allow_close(), "nothing is running yet");
+
+    state.new_session();
+    state.simulate_turn(None);
+    assert!(!state.allow_close(), "a running turn must veto the close");
+    assert!(matches!(
+        state.confirm_state().map(|confirm| &confirm.kind),
+        Some(ConfirmKind::QuitBusy)
+    ));
+    state.confirm_cancel();
+    state.end_simulated_turn();
+    assert!(state.allow_close());
+}
+
+#[test]
 fn switching_workspace_asks_about_a_dirty_background_tab() {
     let (mut state, dir) = editing_state("switch-safety", "old\n");
     let other_file = dir.join("workspace/other.rs");

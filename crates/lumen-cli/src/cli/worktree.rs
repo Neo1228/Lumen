@@ -494,6 +494,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         })
         .to_string();
         let cancel = AtomicBool::new(false);
+        let env = lumen_workspace::worktree_env::env_for(&data, &dest_canon);
         let hooks = lumen_workspace::hooks::event_hooks(&data, &repo_canon, SETUP_EVENT);
         if !hooks.is_empty() {
             let mut sink = |stream: lumen_workspace::hooks::HookStream, line: &str| {
@@ -507,6 +508,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
                 &dest_canon,
                 SETUP_EVENT,
                 &payload,
+                &env,
                 &hooks,
                 &cancel,
                 &mut sink,
@@ -558,8 +560,11 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
                 }
             };
             let outcome = lumen_workspace::hooks::run_shell_streaming(
-                &dest_canon,
-                &script,
+                &lumen_workspace::hooks::Script {
+                    cwd: &dest_canon,
+                    command: &script,
+                    env: &env,
+                },
                 SETUP_EVENT,
                 &payload,
                 timeout,

@@ -4,7 +4,7 @@ use crate::state::i18n::Arg;
 use crate::state::{SettingsPane, UpdateStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, SCRIM_ALPHA, fg_body, fg_text, muted};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
@@ -12,7 +12,7 @@ use crate::view::widgets::{
 
 const PANEL_PAD: f32 = 24.0;
 const PANEL_W: f32 = 440.0;
-const PANEL_H: f32 = 278.0;
+const PANEL_H: f32 = 298.0;
 
 fn update_status(state: &State) -> String {
     match state.update_status() {
@@ -36,24 +36,45 @@ fn update_status(state: &State) -> String {
     }
 }
 
+/// The release feed as a person reads it: a GitHub API address becomes the repository.
+fn feed_label(url: &str) -> String {
+    let short = url.trim_start_matches("https://");
+    short.strip_prefix("api.github.com/repos/").map_or_else(
+        || short.to_owned(),
+        |path| {
+            let repo: Vec<&str> = path.split('/').take(2).collect();
+            format!("github.com/{}", repo.join("/"))
+        },
+    )
+}
+
+/// A labelled fact; a long value takes a second line instead of being cut off.
 fn info_row(label: &str, value: &str, width: f32) -> El {
     let value_w = (width - 106.0).max(80.0);
+    let mut lines = wrap_to_width(value, FS_SMALL, value_w, false);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(fit_text(&rest, FS_SMALL, value_w, false));
+    }
+    let mut column = col().size(Size::Fixed(value_w), Size::Fixed(16.0 * lines.len() as f32));
+    for text in &lines {
+        column = column.child(
+            El::text(text.clone(), FS_SMALL, fg_body())
+                .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+        );
+    }
     row()
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(6.0 + 16.0 * lines.len().max(1) as f32),
+        )
         .gap(10.0)
         .align(Align::Center)
         .child(
             El::text(label.to_owned(), FS_CAPTION, muted())
                 .size(Size::Fixed(96.0), Size::Fixed(16.0)),
         )
-        .child(
-            El::text(
-                fit_text(value, FS_SMALL, value_w, false),
-                FS_SMALL,
-                fg_body(),
-            )
-            .size(Size::Fixed(value_w), Size::Fixed(16.0)),
-        )
+        .child(column)
 }
 
 /// The About dialog overlay, when open.
@@ -71,7 +92,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
     } else {
         "release"
     };
-    let channel = state.feed_url();
+    let channel = feed_label(&state.feed_url());
     let status = update_status(state);
     let title = tr("about.title");
     let panel = dialog_surface("about.dialog")

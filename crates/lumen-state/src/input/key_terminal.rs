@@ -275,6 +275,7 @@ impl State {
     /// `AppSpec::on_raw_chord`: the keys a terminal needs that [`Chord`] cannot carry (F1-F12,
     /// Insert, Ctrl+arrows, Ctrl+Shift+letter, Alt+letter as Meta). `true` consumes the key.
     pub fn handle_raw_chord(&mut self, chord: RawChord) -> bool {
+        self.note_user_input();
         self.sync_terminal_pane();
         if self.context_menu.is_some()
             || self.focused_seam.is_some()

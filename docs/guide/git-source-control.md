@@ -40,7 +40,7 @@ A failed push, pull, sync or fetch keeps the git output in the notice and adds a
 
 ## Pull request dialog
 
-**Create pull request…** opens a dialog with title, description, reviewers and **Open as draft**. The title and description are generated from the branch's commits and changed files against the base (**Regenerate** rebuilds them). **Create** pushes the branch first when it is not published, then runs `gh pr create` (or `glab mr create` for GitLab remotes) with the reviewers, draft flag and base; the link appears in the dialog with **Copy link**. `Cmd/Ctrl+Enter` creates, `Esc` closes.
+**Create pull request…** opens a dialog with title, description, reviewers and **Open as draft**. The title and description are generated from the branch's commits and changed files against the base (**Regenerate** rebuilds them). **Draft with AI** asks the agent to write them from the branch's diff. **Create** pushes the branch first when it is not published, then runs `gh pr create` (or `glab mr create` for GitLab remotes) with the reviewers, draft flag and base; the link appears in the dialog with **Copy link**. `Cmd/Ctrl+Enter` creates, `Esc` closes.
 
 ## Commit and remote actions
 
@@ -81,13 +81,14 @@ Open a diff from the panel or `/diff [staged] [path]`.
 - **Ignore whitespace changes** hides whitespace-only edits, and **Show all changed files** reviews every changed file in one diff.
 - Hunk actions stage, unstage, or discard individual hunks where allowed.
 - Line selection supports review notes. Shift-click the `+` of a second line (or Shift-click after clicking a line) to make one note cover a range: the lines get a rule in the gutter and the card quotes up to four lines of the code. Notes sent to the agent carry `Lines: a-b` and a `Quote:` block.
+- **Send notes** hands the unsent notes to the workspace's agent: the agent CLI running in a terminal tab when it is newer than the chat conversation, otherwise the chat. While a chat turn runs, the notes are queued and sent after it.
 - `/note <text>` sends the selected viewer line to the chat as a review note.
 - A note card has **Edit note** and **Delete note**. Editing turns the card into the draft with its text filled in; saving replaces the text and marks the note unsent again.
 - Review notes are stored per repository under `review-notes/<hash>.json` in the data directory.
 
 ## Merge conflicts
 
-Conflict files open in the conflict view with each block labeled by branch side and optional base. Each block offers **Accept Ours**, **Accept Theirs**, and **Accept Both** in place. Resolving the last block stages the file and clears the **Conflicts** section. You can also edit the file manually in the editor and stage it.
+Conflict files open in the conflict view with each block labeled by branch side and optional base. Each block offers **Accept Ours**, **Accept Theirs**, and **Accept Both** in place. Resolving the last block stages the file and clears the **Conflicts** section. You can also edit the file manually in the editor and stage it. **Resolve with agent** hands the conflicted files to the workspace's agent.
 
 ## Related pages
 

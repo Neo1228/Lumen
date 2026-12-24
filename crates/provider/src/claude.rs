@@ -21,45 +21,49 @@ const PROMPT_HISTORY: usize = 12;
 /// Tool ids remembered for matching later `tool_result` blocks.
 const MAX_TRACKED_TOOLS: usize = 256;
 
-pub(crate) fn models(executable: &Option<PathBuf>) -> Vec<ModelSpec> {
+/// The models the installed CLI reported at the last catalog refresh, else the aliases every
+/// Claude Code release accepts.
+pub(crate) fn models(
+    executable: &Option<PathBuf>,
+    reported: &[crate::discovery::CliModel],
+) -> Vec<ModelSpec> {
     let available = executable.is_some();
     let note = if available {
         String::new()
     } else {
         "claude executable not found on PATH".to_string()
     };
-    vec![
-        ModelSpec {
-            provider: PROVIDER_ID.to_string(),
-            provider_label: "Claude Code".to_string(),
-            id: "opus".to_string(),
-            label: "Claude Opus 5.5".to_string(),
-            efforts: Effort::for_provider(PROVIDER_ID),
-            available,
-            note: note.clone(),
-            agentic: true,
-        },
-        ModelSpec {
-            provider: PROVIDER_ID.to_string(),
-            provider_label: "Claude Code".to_string(),
-            id: "sonnet".to_string(),
-            label: "Claude Sonnet".to_string(),
-            efforts: Effort::for_provider(PROVIDER_ID),
-            available,
-            note: note.clone(),
-            agentic: true,
-        },
-        ModelSpec {
-            provider: PROVIDER_ID.to_string(),
-            provider_label: "Claude Code".to_string(),
-            id: "fable".to_string(),
-            label: "Claude Fable".to_string(),
-            efforts: Effort::for_provider(PROVIDER_ID),
-            available,
-            note,
-            agentic: true,
-        },
+    let fallback = [
+        ("opus", "Claude Opus"),
+        ("sonnet", "Claude Sonnet"),
+        ("fable", "Claude Fable"),
     ]
+    .map(|(id, label)| crate::discovery::CliModel {
+        id: id.to_string(),
+        label: label.to_string(),
+        efforts: Vec::new(),
+    });
+    let list = if reported.is_empty() {
+        fallback.as_slice()
+    } else {
+        reported
+    };
+    list.iter()
+        .map(|model| ModelSpec {
+            provider: PROVIDER_ID.to_string(),
+            provider_label: "Claude Code".to_string(),
+            id: model.id.clone(),
+            label: model.label.clone(),
+            efforts: if model.efforts.is_empty() {
+                Effort::for_provider(PROVIDER_ID)
+            } else {
+                model.efforts.clone()
+            },
+            available,
+            note: note.clone(),
+            agentic: true,
+        })
+        .collect()
 }
 
 pub(crate) fn permission_mode(mode: HarnessMode) -> &'static str {
@@ -173,13 +177,70 @@ fn input_detail(input: Option<&Value>) -> String {
     }
 }
 
+/// The tool name of a subagent's own messages, listed under the call that runs it.
+pub(crate) const SUBAGENT_TEXT: &str = "subagent_message";
+/// The tool name of the row saying a subagent reached its token budget.
+pub(crate) const SUBAGENT_BUDGET_ROW: &str = "subagent_budget";
+
+/// What the parser remembers of a call to label its later events.
+#[derive(Default)]
+struct Seen {
+    name: String,
+    detail: String,
+    parent: String,
+}
+
 pub(crate) struct ClaudeParser {
     pub text: String,
     pub saw_error: bool,
     pub done_emitted: bool,
+    /// The requested model, under which a reported context window is remembered.
+    pub model: String,
     streamed_since_message_start: bool,
     last_assistant_id: Option<String>,
-    tool_names: HashMap<String, String>,
+    tool_names: HashMap<String, Seen>,
+    /// Claude's task id of each subagent call, needed to stop it.
+    tasks: HashMap<String, String>,
+    subagent_texts: usize,
+    /// Token cap of each subagent (input plus output); zero is no cap.
+    pub budget: u64,
+    /// Per subagent call: tokens spent and the last message counted.
+    spent: HashMap<String, (u64, String)>,
+    /// Subagent calls that just reached the cap, for the driver to stop.
+    over_budget: Vec<String>,
+}
+
+/// The `parent_tool_use_id` of a message a subagent sent (`""` for the main agent).
+fn parent_of(value: &Value) -> &str {
+    value
+        .get("parent_tool_use_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+}
+
+/// The call id a subagent goes by, and whether `name` starts one.
+pub(crate) fn is_subagent_tool(name: &str) -> bool {
+    matches!(name, "Task" | "Agent" | "task")
+}
+
+/// What a tool row says about its input: a subagent's type and task, else the arguments.
+fn call_detail(name: &str, input: Option<&Value>) -> String {
+    if is_subagent_tool(name)
+        && let Some(input) = input
+        && let Some(task) = input.get("description").and_then(Value::as_str)
+    {
+        let kind = input
+            .get("subagent_type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let line = if kind.is_empty() {
+            task.to_string()
+        } else {
+            format!("{kind}: {task}")
+        };
+        return truncate_chars(&line, 160);
+    }
+    input_detail(input)
 }
 
 impl ClaudeParser {
@@ -188,9 +249,15 @@ impl ClaudeParser {
             text: String::new(),
             saw_error: false,
             done_emitted: false,
+            model: String::new(),
             streamed_since_message_start: false,
             last_assistant_id: None,
             tool_names: HashMap::new(),
+            tasks: HashMap::new(),
+            subagent_texts: 0,
+            budget: 0,
+            spent: HashMap::new(),
+            over_budget: Vec::new(),
         }
     }
 
@@ -215,9 +282,101 @@ impl ClaudeParser {
         true
     }
 
-    fn remember_tool(&mut self, id: &str, name: &str) {
+    /// Claude's task id for the subagent call `id`.
+    pub(crate) fn task_id(&self, call: &str) -> Option<&str> {
+        self.tasks.get(call).map(String::as_str)
+    }
+
+    fn remember_tool(&mut self, id: &str, name: &str, detail: &str, parent: &str) {
+        if id.is_empty() {
+            return;
+        }
         if self.tool_names.len() < MAX_TRACKED_TOOLS || self.tool_names.contains_key(id) {
-            self.tool_names.insert(id.to_string(), name.to_string());
+            self.tool_names.insert(
+                id.to_string(),
+                Seen {
+                    name: name.to_string(),
+                    detail: detail.to_string(),
+                    parent: parent.to_string(),
+                },
+            );
+        }
+    }
+
+    /// Start a tool row, or fill in the input of one already started.
+    fn call_started(&mut self, block: &Value, parent: &str, emit: &mut dyn FnMut(ChatEvent)) {
+        let id = block
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let name = block
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("tool")
+            .to_string();
+        let detail = call_detail(&name, block.get("input"));
+        if let Some(seen) = self.tool_names.get(&id)
+            && (detail.is_empty() || seen.detail == detail)
+        {
+            return;
+        }
+        self.remember_tool(&id, &name, &detail, parent);
+        emit(ChatEvent::Tool(ToolActivity {
+            id,
+            parent: parent.to_string(),
+            name,
+            detail,
+            status: ToolStatus::Running,
+            result: String::new(),
+        }));
+    }
+
+    /// `system` messages: the commands the agent runs, and the life of its background tasks.
+    fn parse_system(&mut self, value: &Value, emit: &mut dyn FnMut(ChatEvent)) {
+        match value.get("subtype").and_then(Value::as_str).unwrap_or("") {
+            "init" => crate::discovery::report_commands(
+                PROVIDER_ID,
+                crate::discovery::parse_commands(value.get("slash_commands")),
+            ),
+            "commands_changed" => crate::discovery::report_commands(
+                PROVIDER_ID,
+                crate::discovery::parse_commands(value.get("commands")),
+            ),
+            "task_started" => {
+                if let Some(call) = value.get("tool_use_id").and_then(Value::as_str)
+                    && let Some(task) = value.get("task_id").and_then(Value::as_str)
+                    && self.tasks.len() < MAX_TRACKED_TOOLS
+                {
+                    self.tasks.insert(call.to_string(), task.to_string());
+                }
+            }
+            "task_notification" => {
+                let Some(call) = value.get("tool_use_id").and_then(Value::as_str) else {
+                    return;
+                };
+                let Some(seen) = self.tool_names.get(call) else {
+                    return;
+                };
+                if !is_subagent_tool(&seen.name) {
+                    return;
+                }
+                let status = value.get("status").and_then(Value::as_str);
+                let summary = value.get("summary").and_then(Value::as_str).unwrap_or("");
+                emit(ChatEvent::Tool(ToolActivity {
+                    id: call.to_string(),
+                    parent: seen.parent.clone(),
+                    name: seen.name.clone(),
+                    detail: seen.detail.clone(),
+                    status: if status == Some("completed") {
+                        ToolStatus::Done
+                    } else {
+                        ToolStatus::Error
+                    },
+                    result: truncate_chars(summary, 2_000),
+                }));
+            }
+            _ => {}
         }
     }
 
@@ -235,6 +394,7 @@ impl ClaudeParser {
             "assistant" => self.parse_assistant(&value, emit),
             "user" => self.parse_user(&value, emit),
             "result" => self.parse_result(&value, emit),
+            "system" => self.parse_system(&value, emit),
             "rate_limit_event" => {
                 let status = value
                     .pointer("/rate_limit_info/status")
@@ -251,6 +411,10 @@ impl ClaudeParser {
     }
 
     fn parse_stream_event(&mut self, value: &Value, emit: &mut dyn FnMut(ChatEvent)) {
+        // A subagent's partial messages are not the reply; its whole messages follow.
+        if !parent_of(value).is_empty() {
+            return;
+        }
         let Some(event) = value.get("event") else {
             return;
         };
@@ -290,25 +454,7 @@ impl ClaudeParser {
                     return;
                 };
                 if block.get("type").and_then(Value::as_str) == Some("tool_use") {
-                    let id = block
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let name = block
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("tool")
-                        .to_string();
-                    if !id.is_empty() {
-                        self.remember_tool(&id, &name);
-                    }
-                    emit(ChatEvent::Tool(ToolActivity {
-                        name,
-                        detail: input_detail(block.get("input")),
-                        status: ToolStatus::Running,
-                        result: String::new(),
-                    }));
+                    self.call_started(block, "", emit);
                 }
             }
             _ => {}
@@ -319,6 +465,12 @@ impl ClaudeParser {
         let Some(message) = value.get("message") else {
             return;
         };
+        let parent = parent_of(value);
+        if !parent.is_empty() {
+            self.meter_subagent(message, parent, emit);
+            self.parse_subagent(message, parent, emit);
+            return;
+        }
         let message_id = message
             .get("id")
             .and_then(Value::as_str)
@@ -348,35 +500,82 @@ impl ClaudeParser {
                         }
                     }
                 }
-                "tool_use" => {
-                    let id = block
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let name = block
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("tool")
-                        .to_string();
-                    if !id.is_empty() && self.tool_names.contains_key(&id) {
-                        continue;
-                    }
-                    if !id.is_empty() {
-                        self.remember_tool(&id, &name);
-                    }
-                    emit(ChatEvent::Tool(ToolActivity {
-                        name,
-                        detail: input_detail(block.get("input")),
-                        status: ToolStatus::Running,
-                        result: String::new(),
-                    }));
-                }
+                "tool_use" => self.call_started(block, "", emit),
                 _ => {}
             }
         }
         if synthetic && !assistant_text.is_empty() && looks_like_limit(&assistant_text) {
             self.mark_error(truncate_chars(&assistant_text, ERROR_TEXT_CHARS), emit);
+        }
+    }
+
+    /// The subagent calls that reached the token cap since the last call.
+    pub(crate) fn take_over_budget(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.over_budget)
+    }
+
+    /// Count one message's tokens against the cap of the subagent that sent it. The CLI repeats a
+    /// message once per content block, so each message id counts once.
+    fn meter_subagent(&mut self, message: &Value, parent: &str, emit: &mut dyn FnMut(ChatEvent)) {
+        if self.budget == 0 {
+            return;
+        }
+        let id = message.get("id").and_then(Value::as_str).unwrap_or("");
+        let Some(usage) = message.get("usage") else {
+            return;
+        };
+        if self.spent.len() >= MAX_TRACKED_TOOLS && !self.spent.contains_key(parent) {
+            return;
+        }
+        let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let entry = self.spent.entry(parent.to_string()).or_default();
+        if !id.is_empty() && entry.1 == id {
+            return;
+        }
+        entry.1 = id.to_string();
+        let before = entry.0;
+        entry.0 = before
+            .saturating_add(count("input_tokens"))
+            .saturating_add(count("cache_creation_input_tokens"))
+            .saturating_add(count("output_tokens"));
+        if before < self.budget && entry.0 >= self.budget {
+            self.over_budget.push(parent.to_string());
+            emit(ChatEvent::Tool(ToolActivity {
+                id: format!("{parent}/budget"),
+                parent: parent.to_string(),
+                name: SUBAGENT_BUDGET_ROW.to_string(),
+                detail: self.budget.to_string(),
+                status: ToolStatus::Done,
+                result: String::new(),
+            }));
+        }
+    }
+
+    /// A subagent's words and calls, listed under the call that runs it.
+    fn parse_subagent(&mut self, message: &Value, parent: &str, emit: &mut dyn FnMut(ChatEvent)) {
+        let Some(blocks) = message.get("content").and_then(Value::as_array) else {
+            return;
+        };
+        for block in blocks {
+            match block.get("type").and_then(Value::as_str) {
+                Some("tool_use") => self.call_started(block, parent, emit),
+                Some("text") => {
+                    let text = block.get("text").and_then(Value::as_str).unwrap_or("");
+                    if text.trim().is_empty() || self.subagent_texts >= MAX_TRACKED_TOOLS {
+                        continue;
+                    }
+                    self.subagent_texts += 1;
+                    emit(ChatEvent::Tool(ToolActivity {
+                        id: format!("{parent}/text{}", self.subagent_texts),
+                        parent: parent.to_string(),
+                        name: SUBAGENT_TEXT.to_string(),
+                        detail: truncate_chars(text.trim().lines().next().unwrap_or_default(), 160),
+                        status: ToolStatus::Done,
+                        result: truncate_chars(text, 2_000),
+                    }));
+                }
+                _ => {}
+            }
         }
     }
 
@@ -395,18 +594,19 @@ impl ClaudeParser {
                 .get("tool_use_id")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let name = self
-                .tool_names
-                .get(tool_id)
-                .cloned()
-                .unwrap_or_else(|| "tool".to_string());
+            let seen = self.tool_names.get(tool_id);
+            let name = seen.map_or_else(|| "tool".to_string(), |seen| seen.name.clone());
+            let parent = seen.map_or_else(String::new, |seen| seen.parent.clone());
             let is_error = block
                 .get("is_error")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let result_text = tool_result_text(block.get("content").unwrap_or(&Value::Null));
+            // The row keeps the input summary it already has; a row without one shows this.
             let detail = truncate_chars(&result_text, 200);
             emit(ChatEvent::Tool(ToolActivity {
+                id: tool_id.to_string(),
+                parent,
                 name,
                 detail,
                 status: if is_error {
@@ -420,6 +620,9 @@ impl ClaudeParser {
     }
 
     fn parse_result(&mut self, value: &Value, emit: &mut dyn FnMut(ChatEvent)) {
+        if let Some(window) = result_window(value) {
+            crate::discovery::report_context_window(PROVIDER_ID, &self.model, window);
+        }
         let usage = value.get("usage").filter(|u| u.is_object());
         if let Some(usage) = usage {
             let numbers = usage_numbers(usage);
@@ -488,6 +691,28 @@ impl ClaudeParser {
     }
 }
 
+/// The context window of the model that did most of the reading (`modelUsage` also lists the
+/// small models Claude Code uses for side work).
+fn result_window(value: &Value) -> Option<u64> {
+    let read = |usage: &Value| {
+        [
+            "inputTokens",
+            "cacheReadInputTokens",
+            "cacheCreationInputTokens",
+        ]
+        .iter()
+        .filter_map(|key| usage.get(*key).and_then(Value::as_u64))
+        .sum::<u64>()
+    };
+    value
+        .get("modelUsage")?
+        .as_object()?
+        .values()
+        .max_by_key(|usage| read(usage))?
+        .get("contextWindow")?
+        .as_u64()
+}
+
 impl Default for ClaudeParser {
     fn default() -> Self {
         Self::new()
@@ -511,7 +736,10 @@ pub(crate) fn send_claude(
     if let Err(err) = refuse_unapprovable(request, "Claude Code") {
         return fail(emit, err);
     }
-    let prompt = build_prompt(&request.system, &request.messages, PROMPT_HISTORY);
+    let prompt = crate::config::slash_command(&request.messages).map_or_else(
+        || build_prompt(&request.system, &request.messages, PROMPT_HISTORY),
+        str::to_owned,
+    );
     let mut cmd = Command::new(executable);
     cmd.args(command_args(request));
     let child = match StreamingChild::spawn(cmd, Some(&prompt)) {
@@ -519,6 +747,8 @@ pub(crate) fn send_claude(
         Err(err) => return fail(emit, err),
     };
     let mut parser = ClaudeParser::new();
+    parser.model.clone_from(&request.model);
+    parser.budget = request.budget.subagent;
     let finished = child.wait(&request.cancel, |line| {
         parser.parse_line(line, emit);
     });

@@ -7,7 +7,8 @@ use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    EditorMenuAction, MenuAction, ScmCommitOp, ScmRowOp, State, TabAction, TerminalAction,
+    EditorMenuAction, InspectorTab, MenuAction, ScmCommitOp, ScmRowOp, State, TabAction,
+    TerminalAction,
 };
 use crate::view::app_glyphs::open_in_glyph;
 
@@ -45,6 +46,7 @@ glyphs! {
     CIRCLE_CHECK => lucide!("circle-check"),
     GIT_PULL_REQUEST => lucide!("git-pull-request"),
     PIN => lucide!("pin"),
+    PLAY => lucide!("play"),
     PENCIL => lucide!("pencil"),
     COPY => lucide!("copy"),
     FILES => lucide!("files"),
@@ -76,6 +78,9 @@ glyphs! {
     GLOBE => lucide!("globe"),
     SEARCH => lucide!("search"),
     HISTORY => lucide!("history"),
+    GIT_BRANCH => icons::svg(AppIcon::GitBranch),
+    FILE_TEXT => icons::svg(AppIcon::FileText),
+    PLUG => icons::svg(AppIcon::Plug),
     CHECKS => lucide!("check-check"),
     PLUS => lucide!("plus"),
     MINUS => lucide!("minus"),
@@ -153,6 +158,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::RenameWorkspace(_)
         | MenuAction::EditWorkspaceDetails(_) => &PENCIL,
         MenuAction::ToggleWorkspacePin(_) => &PIN,
+        MenuAction::ToggleWorkspaceRun(_) => &PLAY,
         MenuAction::ToggleWorkspaceUnread(_) => &BELL,
         MenuAction::ToggleWorkspaceMute(_) => &BELL_OFF,
         MenuAction::SetWorkspaceStatus { status, .. } => match status.as_str() {
@@ -272,11 +278,20 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::OpenAgentCatalog => &BOT,
         MenuAction::ToggleSidebar => &SIDEBAR,
         MenuAction::ToggleInspector => &PANEL_RIGHT,
+        MenuAction::ShowInspectorTab(tab) => match tab {
+            InspectorTab::Files => &FILES,
+            InspectorTab::Agents => &HISTORY,
+            InspectorTab::SourceControl => &GIT_BRANCH,
+            InspectorTab::Search => &SEARCH,
+            InspectorTab::Notes => &FILE_TEXT,
+            InspectorTab::Plugins => &PLUG,
+        },
+        MenuAction::ShowInspectorChecks => &LIST_CHECKS,
         MenuAction::OpenSettings => &SETTINGS,
         MenuAction::OpenSetupGuide => &LIST_CHECKS,
         MenuAction::MoveDashboardCard { .. } => &ARROW_RIGHT,
         MenuAction::ResetDashboardCard(_) => &UNDO,
-        MenuAction::ShowTourAgain => &LIST_CHECKS,
+        MenuAction::ShowOnboarding => &LIST_CHECKS,
         MenuAction::OpenShortcutsSheet => &SETTINGS,
         MenuAction::OpenHelp => &FOLDER_OPEN,
         MenuAction::ToggleRailTasks
@@ -287,7 +302,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::ToggleRailMobile
         | MenuAction::ToggleRailAutoHide => &LIST_CHECKS,
         MenuAction::ReplyToMessage(_) => &REPLY,
-        MenuAction::QuoteChatSelection => &CHAT_SQUARE,
+        MenuAction::QuoteChatSelection | MenuAction::AddSelectionToChat { .. } => &CHAT_SQUARE,
+        MenuAction::ContinueInTerminal(_) => &TERMINAL,
         MenuAction::RestartTerminal => &RESTART,
         MenuAction::Browser(action) => {
             use crate::state::BrowserMenuAction as B;
@@ -319,6 +335,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             | TerminalAction::CopyPaneId
             | TerminalAction::CopySessionId => &COPY,
             TerminalAction::ForkAgentSession => &FORK,
+            TerminalAction::ContinueInChat => &CHAT_SQUARE,
             TerminalAction::History => &HISTORY,
             TerminalAction::ToggleBroadcast => &LINK,
             TerminalAction::EqualizePanes | TerminalAction::ToggleExpandPane => &COLUMNS,

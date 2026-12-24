@@ -54,6 +54,11 @@ impl EditorState {
         self.original_hash = receipt.hash;
         self.disk_mtime = receipt.mtime;
         self.dirty = self.text != receipt.snapshot;
+        if let Some(base) = &self.notebook
+            && let Some(json) = crate::notebook::from_percent(&receipt.snapshot, base)
+        {
+            self.notebook = Some(json);
+        }
         self.original_text = receipt.snapshot;
         self.conflict = false;
     }

@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use lumen_core::proc::{CaptureLimits, WaitOutcome, capture};
@@ -21,8 +21,6 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_BYTES: usize = 4_096;
 /// Probes running at the same time.
 const PROBE_WORKERS: usize = 3;
-/// How long asking the login shell for its PATH may take.
-const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// What detection found for one agent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,70 +94,13 @@ impl Search {
     }
 }
 
-/// Folders agent CLIs commonly install into when PATH misses them (an app started from the dock).
-#[must_use]
-pub fn common_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs = vec![
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ];
-    if let Some(home) = home {
-        for sub in [
-            ".local/bin",
-            ".cargo/bin",
-            ".bun/bin",
-            ".npm-global/bin",
-            ".claude/local",
-            ".volta/bin",
-            ".local/share/mise/shims",
-            ".opencode/bin",
-            ".cursor/bin",
-            ".kiro/bin",
-            ".factory/bin",
-        ] {
-            dirs.push(home.join(sub));
-        }
-    }
-    dirs
-}
+pub use lumen_core::proc::common_install_dirs;
 
 /// The `PATH` a login shell exports, asked once and cached. `None` on Windows, without `$SHELL`
 /// or when the shell does not answer in time.
 #[must_use]
 pub fn login_shell_path() -> Option<String> {
-    static CACHE: LazyLock<Option<String>> = LazyLock::new(ask_login_shell);
-    CACHE.clone()
-}
-
-fn ask_login_shell() -> Option<String> {
-    if cfg!(windows) {
-        return None;
-    }
-    let shell = std::env::var_os("SHELL")?;
-    // A fixed script: nothing from the caller reaches the shell.
-    let mut child = Command::new(shell)
-        .args(["-lc", "printf %s \"$PATH\""])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let captured = capture(
-        &mut child,
-        CaptureLimits {
-            timeout: LOGIN_SHELL_TIMEOUT,
-            max_bytes: 16_384,
-            grace: Duration::from_millis(150),
-            timeout_grace: Duration::from_millis(150),
-        },
-    );
-    if !matches!(captured.outcome, WaitOutcome::Exited(status) if status.success()) {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&captured.stdout).trim().to_owned();
-    // Rc files may print a banner: keep only the last line that looks like a PATH.
-    let line = text.lines().rev().find(|line| line.contains('/'))?;
-    Some(line.to_owned())
+    lumen_core::proc::shell_environment()?.get("PATH").cloned()
 }
 
 /// File names that can start `program` on `platform` (PATHEXT on Windows).

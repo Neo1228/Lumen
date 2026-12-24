@@ -13,6 +13,9 @@ use crate::workspaces::TabAction;
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
+/// Key prefix of the menu listing the inspector tabs that did not fit the activity bar.
+pub(super) const INSPECTOR_TABS_MENU: &str = "inspector.tabs.more:";
+
 impl State {
     /// Rows of the menu opened on the element key `key`: `session.<index>`, `file.<path>`,
     /// `dir.<path>`, tab keys (`tab.*`, `dock.<n>.tab.*`), message keys (`msg.hit.*`,
@@ -38,6 +41,9 @@ impl State {
         }
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
+        }
+        if let Some(hidden) = key.strip_prefix(INSPECTOR_TABS_MENU) {
+            return Some(hidden.split(',').filter_map(inspector_tab_entry).collect());
         }
         // The floating terminal's trigger: the status bar button and the terminal toolbar toggle.
         if key == "status.floating" || key.ends_with("terminal.floating") {
@@ -86,7 +92,7 @@ impl State {
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
                 after_separator(entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet)),
                 entry("Help", MenuAction::OpenHelp),
-                entry("Show tour", MenuAction::ShowTourAgain),
+                entry("Show onboarding", MenuAction::ShowOnboarding),
             ]);
         }
         if key == "rail.more" {
@@ -184,6 +190,21 @@ impl State {
         }
         if key.starts_with("edit.") || key.starts_with("split.line.") {
             return Some(editor_body_menu_entries());
+        }
+        if let Some(line) = key
+            .strip_prefix("viewline.")
+            .and_then(|text| text.parse::<usize>().ok())
+        {
+            return Some(vec![entry(
+                "Add to Chat",
+                MenuAction::AddSelectionToChat { line: Some(line) },
+            )]);
+        }
+        if key.starts_with("viewer.page") {
+            return Some(vec![disabled_unless(
+                entry("Add selection to chat", MenuAction::QuoteChatSelection),
+                self.has_chat_selection(),
+            )]);
         }
         if let Some(path) = key.strip_prefix("file.") {
             return Some(super::file_menu::path_menu_entries(self, path, false));
@@ -349,7 +370,7 @@ impl State {
         } else {
             "Mark Unread"
         };
-        Some(vec![
+        let mut rows = vec![
             entry("Open", MenuAction::OpenSession(index)),
             after_separator(entry("Copy Path", MenuAction::CopySessionPath(index))),
             entry("Copy Title", MenuAction::CopySessionTitle(index)),
@@ -360,7 +381,17 @@ impl State {
                 destructive: true,
                 ..after_separator(entry("Delete Session", MenuAction::DeleteSession(index)))
             },
-        ])
+        ];
+        if self.chat_has_agent_session(&session.id) {
+            rows.insert(
+                5,
+                entry(
+                    "Continue in Terminal",
+                    MenuAction::ContinueInTerminal(index),
+                ),
+            );
+        }
+        Some(rows)
     }
 
     /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
@@ -436,6 +467,7 @@ impl State {
             entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
             !hidden_reason || row.sleeping,
         )];
+        rows.splice(0..0, run_menu_entry(&row));
         if !nested.is_empty() && !row.sleeping {
             rows.push(disabled_unless(
                 entry(
@@ -746,8 +778,20 @@ impl State {
             && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
         {
             rows.push(entry("Fork", MenuAction::ForkSession(index)));
+            if self.chat_has_agent_session(id) {
+                rows.push(entry(
+                    "Continue in Terminal",
+                    MenuAction::ContinueInTerminal(index),
+                ));
+            }
         }
         if *kind == TabKind::Terminal && self.term.group == group && self.terminal_has_agent() {
+            if self.terminal_agent_can_fork() {
+                rows.push(entry(
+                    "Continue in Chat",
+                    MenuAction::Terminal(crate::terminal::TerminalAction::ContinueInChat),
+                ));
+            }
             rows.push(disabled_unless(
                 entry(
                     "Fork Agent Session",
@@ -869,6 +913,27 @@ impl State {
     }
 }
 
+/// The row of the overflow menu for the tab stored as `name` (`checks` is the checks panel).
+fn inspector_tab_entry(name: &str) -> Option<MenuEntry> {
+    use crate::InspectorTab;
+    if name == "checks" {
+        return Some(entry(
+            &crate::i18n::tr("forge.checks.checks"),
+            MenuAction::ShowInspectorChecks,
+        ));
+    }
+    let tab = InspectorTab::parse(name)?;
+    let label = crate::i18n::tr(match tab {
+        InspectorTab::Files => "scm.tab.files",
+        InspectorTab::Agents => "agents.continue_session",
+        InspectorTab::SourceControl => "scm.tab.source_control",
+        InspectorTab::Search => "scm.tab.search",
+        InspectorTab::Notes => "scm.tab.notes",
+        InspectorTab::Plugins => "scm.tab.plugins",
+    });
+    Some(entry(&label, MenuAction::ShowInspectorTab(tab)))
+}
+
 fn app_menu() -> Vec<MenuEntry> {
     vec![
         entry(crate::model::NEW_SESSION_TITLE, MenuAction::NewSession),
@@ -881,10 +946,17 @@ fn app_menu() -> Vec<MenuEntry> {
 
 /// Flat workspace row index behind a card key (`ws.card.<n>`, `ws.open.<n>`, ...).
 fn workspace_card_index(key: &str) -> Option<usize> {
-    ["ws.card.", "ws.open.", "ws.sleep.", "ws.archive.", "ws.pr."]
-        .iter()
-        .find_map(|prefix| key.strip_prefix(prefix))
-        .and_then(|index| index.parse().ok())
+    [
+        "ws.card.",
+        "ws.open.",
+        "ws.sleep.",
+        "ws.archive.",
+        "ws.pr.",
+        "ws.run.",
+    ]
+    .iter()
+    .find_map(|prefix| key.strip_prefix(prefix))
+    .and_then(|index| index.parse().ok())
 }
 
 /// Chrome elements with no context menu of their own: right-clicking them opens nothing instead
@@ -915,6 +987,7 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             "Select All",
             MenuAction::Editor(EditorMenuAction::SelectAll),
         ),
+        entry("Add to Chat", MenuAction::AddSelectionToChat { line: None }),
         after_separator(entry(
             "Format Document",
             MenuAction::Editor(EditorMenuAction::Format),
@@ -933,6 +1006,21 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             MenuAction::Editor(EditorMenuAction::CommandPalette),
         )),
     ]
+}
+
+/// Run or Stop for a card whose repository has a run script.
+fn run_menu_entry(row: &crate::workspaces::WorkspaceRowView) -> Option<MenuEntry> {
+    let label = if row.running {
+        "review_loop.run.stop"
+    } else {
+        "review_loop.run.start"
+    };
+    row.runnable.then(|| {
+        entry(
+            &crate::i18n::tr(label),
+            MenuAction::ToggleWorkspaceRun(row.path.clone()),
+        )
+    })
 }
 
 /// "Move to Status" submenu rows of the workspace at `path`.

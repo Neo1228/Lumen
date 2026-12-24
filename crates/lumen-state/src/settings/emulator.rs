@@ -117,11 +117,15 @@ impl State {
             return;
         }
         let dir = self.data_dir.clone();
+        let service = self.emulator_screen.service.clone();
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("emulator-probe".to_owned())
             .spawn(crate::i18n::inherit(move || {
-                let _ = tx.send(Emulators::new(&dir).availability());
+                let _ = tx.send(service.map_or_else(
+                    || Emulators::new(&dir).availability(),
+                    |service| service.availability(),
+                ));
             }));
         if spawned.is_ok() {
             self.settings_ui.emulator.pending = Some(rx);

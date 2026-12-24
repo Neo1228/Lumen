@@ -72,6 +72,26 @@ fn switching_workspaces_saves_and_restores_each_tabs_buffers_and_inspector_tab()
 }
 
 #[test]
+fn the_sessions_and_checks_tabs_take_the_panel_and_give_it_back() {
+    let dir = fresh_dir("inspector-tabs");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_inspector_tab(InspectorTab::Agents);
+    assert_eq!(state.inspector_tab(), InspectorTab::Agents);
+    assert_eq!(
+        InspectorTab::parse(InspectorTab::Agents.key()),
+        Some(InspectorTab::Agents)
+    );
+    state.open_forge_checks("feature/x");
+    assert!(state.forge_checks().open);
+    state.set_inspector_tab(InspectorTab::Files);
+    assert!(
+        !state.forge_checks().open,
+        "choosing a tab leaves the checks"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn workspace_snapshots_survive_a_restart() {
     let dir = fresh_dir("ws-sessions-restart");
     let data = dir.join("data");

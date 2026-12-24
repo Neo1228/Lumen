@@ -22,8 +22,6 @@ pub enum FeatureFlag {
     Translucency,
     /// More than one window process on this data folder.
     MultiWindow,
-    /// The guided product tour and its entry points.
-    Tour,
     /// Floating animated pet in the bottom-right corner.
     Pet,
     /// Stop idle background agent terminals after a delay.
@@ -36,11 +34,10 @@ pub enum FeatureFlag {
 
 impl FeatureFlag {
     /// Every flag in the order the Experimental pane lists them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::NativeMenu,
         Self::Translucency,
         Self::MultiWindow,
-        Self::Tour,
         Self::Pet,
         Self::Hibernate,
         Self::AppRail,
@@ -54,7 +51,6 @@ impl FeatureFlag {
             Self::NativeMenu => "native-menu",
             Self::Translucency => "translucency",
             Self::MultiWindow => "multi-window",
-            Self::Tour => "tour",
             Self::Pet => "pet",
             Self::Hibernate => "hibernate",
             Self::AppRail => "app-rail",
@@ -68,7 +64,6 @@ impl FeatureFlag {
             Self::NativeMenu => "Native menu bar",
             Self::Translucency => "Translucent window",
             Self::MultiWindow => "Multiple windows",
-            Self::Tour => "Product tour",
             Self::Pet => "Pet",
             Self::Hibernate => "Put idle agents to sleep",
             Self::AppRail => "App rail",
@@ -86,7 +81,6 @@ impl FeatureFlag {
             Self::MultiWindow => {
                 "Allow New window and Move workspace to a new window. Off keeps one window."
             }
-            Self::Tour => "Offer the guided tour from General and the command palette.",
             Self::Pet => "Floating animated pet in the bottom-right corner.",
             Self::Hibernate => {
                 "Stop idle background agent terminals after a delay. Reopen to resume supported sessions."
@@ -105,7 +99,7 @@ impl FeatureFlag {
     pub const fn default_enabled(self) -> bool {
         matches!(
             self,
-            Self::MultiWindow | Self::Tour | Self::AppRail | Self::ActivityCenter
+            Self::MultiWindow | Self::AppRail | Self::ActivityCenter
         )
     }
 
@@ -121,7 +115,6 @@ impl FeatureFlag {
                 all(unix, not(target_os = "macos"))
             )),
             Self::MultiWindow
-            | Self::Tour
             | Self::Pet
             | Self::Hibernate
             | Self::AppRail
@@ -256,7 +249,7 @@ impl State {
             FeatureFlag::Translucency => self.settings_ui.prefs.window_translucency,
             FeatureFlag::Pet => self.pet_enabled(),
             FeatureFlag::Hibernate => self.pane_prefs().hibernate_agents,
-            FeatureFlag::MultiWindow | FeatureFlag::Tour => self
+            FeatureFlag::MultiWindow => self
                 .settings_ui
                 .workflow
                 .flags
@@ -287,10 +280,7 @@ impl State {
             FeatureFlag::Translucency => self.set_window_translucency(on),
             FeatureFlag::Pet => self.set_pet_enabled(on),
             FeatureFlag::Hibernate => self.set_hibernate_agents(on),
-            FeatureFlag::MultiWindow
-            | FeatureFlag::Tour
-            | FeatureFlag::AppRail
-            | FeatureFlag::ActivityCenter => {
+            FeatureFlag::MultiWindow | FeatureFlag::AppRail | FeatureFlag::ActivityCenter => {
                 self.settings_ui
                     .workflow
                     .flags

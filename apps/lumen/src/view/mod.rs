@@ -42,6 +42,7 @@ mod bot_avatar;
 mod bots_templates;
 pub(in crate::view) mod brand;
 mod browser;
+mod browser_design;
 mod chat;
 mod chat_agents_parts;
 mod composer;
@@ -69,6 +70,7 @@ mod inspector;
 mod mention_popup;
 mod menu_icons;
 mod mobile;
+mod mobile_screen;
 mod motion_parts;
 mod onboarding;
 mod orchestration;
@@ -99,7 +101,6 @@ mod text;
 mod theme;
 mod toasts;
 mod todo_panel;
-mod tour;
 mod widgets;
 mod worker;
 
@@ -119,6 +120,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let widths = state.layout_widths();
     // The transcript re-reports its text lines below when a chat is on screen.
     state.report_selectable_lines(Vec::new());
+    state.report_preview_lines("", Vec::new());
     state.clear_field_boxes();
     state.begin_dialog_frame();
     // A terminal on screen reports its grid again below.
@@ -191,26 +193,30 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
         // Right-to-left languages mirror the shell: inspector on the left, sidebar on the right.
         let main_x = if rtl {
-            widths.inspector
+            if widths.inspector_overlay {
+                0.0
+            } else {
+                widths.inspector
+            }
         } else {
             (widths.rail + widths.sidebar).max(widths.rail)
         };
-        let main = main_pane(
-            state,
-            widths.main,
-            content_h,
-            widths.inspector > 0.0,
-            main_x,
-        );
+        // A drawer floats over the main pane, so only a column joins the row below.
+        let column_w = if widths.inspector_overlay {
+            0.0
+        } else {
+            widths.inspector
+        };
+        let main = main_pane(state, widths.main, content_h, column_w > 0.0, main_x);
         if rtl {
-            if widths.inspector > 0.0 {
-                top = top.child(inspector(state, widths.inspector, content_h));
+            if column_w > 0.0 {
+                top = top.child(inspector(state, column_w, content_h));
             }
             top = top.child(main).child(left_column(state, widths, content_h));
         } else {
             top = top.child(left_column(state, widths, content_h)).child(main);
-            if widths.inspector > 0.0 {
-                top = top.child(inspector(state, widths.inspector, content_h));
+            if column_w > 0.0 {
+                top = top.child(inspector(state, column_w, content_h));
             }
         }
         root = root.child(top);
@@ -236,6 +242,16 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         window_controls(state, width)
     });
 
+    if widths.inspector_overlay && !state.page_fullscreen() {
+        let area_h = (height - state.status_bar_h() - menu_h).max(200.0);
+        root = root.child(shell::drawer::inspector_drawer(
+            inspector(state, widths.inspector, area_h),
+            width,
+            widths.inspector,
+            menu_h,
+            area_h,
+        ));
+    }
     // Resize seams sit above the panes so the pointer can grab them.
     if widths.sidebar > 0.0 {
         let left_width = (widths.rail + widths.sidebar).max(widths.rail);
@@ -403,7 +419,6 @@ fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u
             lift::ONBOARDING,
         ),
         (onboarding::crash_overlay(state, width, height), lift::CRASH),
-        (tour::tour_overlay(state, width, height), lift::TOUR),
         (
             about_dialog::about_dialog_overlay(state, width, height),
             lift::ABOUT,

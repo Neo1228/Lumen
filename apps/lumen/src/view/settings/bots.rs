@@ -62,24 +62,6 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::bots_set_enabled,
             ),
         ),
-        settings_switch_row(
-            state,
-            cols,
-            "Ask before switching a bot's agent",
-            "settings_a.bots.confirm_agent_desc",
-            prefs.confirm_agent_switch,
-            &format!("{kp}settings.bots.confirm_agent"),
-            State::bots_set_confirm_agent_switch,
-        ),
-        settings_switch_row(
-            state,
-            cols,
-            "Queue follow-ups while a bot works",
-            "settings_a.bots.queue_desc",
-            prefs.queue_followups,
-            &format!("{kp}settings.bots.queue"),
-            State::bots_set_queue_followups,
-        ),
         settings_group_marker("Automatic cleanup"),
         anchored(
             state,
@@ -222,6 +204,15 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             SettingsField::BotAvatarPath,
             "Path to a PNG, JPEG, GIF or WebP image",
             field_w,
+        ),
+        action_button(
+            state,
+            kp,
+            "bots.photo.browse",
+            "a11y_i18n.settings.browse",
+            |s| {
+                s.pick_settings_file(SettingsField::BotAvatarPath);
+            },
         ),
         bots_controls::gated_button(
             state,
@@ -1275,12 +1266,24 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
     )];
     for hook in &bot.webhooks {
         let id = hook.id.clone();
-        let path = state.bots_webhook_path(bot, hook);
+        let url = state.bots_webhook_url(bot, hook);
+        let copied = url.clone();
         rows.push(settings_action_row(
             cols,
-            &format!("{} webhook", hook.provider.title()),
-            &path,
+            &if hook.provider == WebhookProvider::Generic {
+                crate::view::i18n::tr("phone.webhook_other").to_string()
+            } else {
+                format!("{} webhook", hook.provider.title())
+            },
+            &url,
             vec![
+                action_button(
+                    state,
+                    kp,
+                    &format!("bots.webhook.copy.{}", hook.id),
+                    "settings.copy",
+                    move |s| s.bots_copy_webhook_url(&copied),
+                ),
                 danger_button(
                     state,
                     kp,
@@ -1297,6 +1300,19 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                     hook.provider.title()
                 )),
             ],
+        ));
+    }
+    if !bot.webhooks.is_empty() {
+        // A webhook sender is on the internet; this computer's address is not.
+        rows.push(settings_info_row(
+            "phone.webhook_reach_title",
+            tr_args(
+                "phone.webhook_not_public",
+                &[(
+                    "port",
+                    Arg::Str(&state.settings_ui().mobile().port().to_string()),
+                )],
+            ),
         ));
     }
     let secret_ready = state
@@ -1346,8 +1362,27 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::Linear),
             ),
+            bots_controls::gated_button(
+                state,
+                kp,
+                "bots.webhook.add.generic",
+                "phone.webhook_other",
+                Some(crate::view::i18n::tr("phone.webhook_add_other").to_string()),
+                secret_ready,
+                |s| s.bots_add_webhook(WebhookProvider::Generic),
+            ),
         ],
     ));
+    if bot
+        .webhooks
+        .iter()
+        .any(|hook| hook.provider == WebhookProvider::Generic)
+    {
+        rows.push(settings_info_row(
+            "phone.webhook_other",
+            crate::view::i18n::tr("phone.webhook_other_how").to_string(),
+        ));
+    }
     rows
 }
 

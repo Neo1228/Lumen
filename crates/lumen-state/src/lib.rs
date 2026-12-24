@@ -16,6 +16,7 @@
 pub mod a11y_i18n_parts;
 mod accounts;
 mod agent_backend;
+mod agent_handoff;
 mod agent_hibernate;
 mod agent_history;
 mod agent_keys;
@@ -25,6 +26,8 @@ mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agent_maintain;
 mod agent_scenes;
+mod agent_session_list;
+pub use agent_session_list::{AGENT_SESSION_PAD_Y, AGENT_SESSION_ROW_H};
 pub mod agent_status;
 mod agent_surface;
 mod agents;
@@ -64,10 +67,13 @@ mod dictation;
 mod dock;
 mod draft;
 mod drag;
+mod model_catalog;
 mod os_ui;
 pub use drag::WorkspaceDropZone;
+mod continue_in;
 mod editor;
 pub mod editor_files_parts;
+mod emulator_screen;
 mod error_text;
 mod errors;
 mod extents;
@@ -108,6 +114,7 @@ mod pages;
 mod palette;
 mod palette_sources;
 mod pane_prefs;
+mod panes;
 mod perf_notices;
 mod persist;
 mod pet;
@@ -123,6 +130,7 @@ mod projects;
 mod provider_headers;
 mod reads;
 mod remote_hosts;
+mod remote_prompt;
 mod report;
 mod sample;
 mod scenes;
@@ -142,11 +150,13 @@ mod sidebar_plan;
 mod skills;
 mod slash;
 mod slash_popup;
+mod spend_limit;
+pub use spend_limit::SPEND_LIMIT_CHOICES;
 mod stats;
 mod status;
 mod status_bar;
+mod subagents;
 pub mod terminal_browser_parts;
-pub mod tour;
 mod usage_limit;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
@@ -180,7 +190,9 @@ pub mod plugin_ui {
     pub use lumen_workspace::plugins::v2::ui_tree::*;
     pub use serde_json::{Value, json};
 }
-pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
+pub use self::accounts::{
+    AccountModel, AccountProfile, AccountRow, LimitNote, PROFILE_PROVIDERS, profile_provider_for,
+};
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
@@ -241,8 +253,9 @@ pub use self::automations_ui::{
 };
 pub use self::browser::{
     BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
-    FrozenTab, LinkAsk,
+    FrozenTab, LinkAsk, PickMode,
 };
+pub use self::browser::{BrowserChrome, DESIGN_NOTE_KEY, DesignPick};
 pub use self::browser::{
     download_text as browser_download_text, status_text as browser_status_text,
 };
@@ -252,7 +265,7 @@ pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
     CheckpointTurn, FileAction, PendingFileRewind, RewindPath, TurnChange,
 };
-pub use self::cli_accounts::{CliAccountRow, CliKind};
+pub use self::cli_accounts::{CliAccountRow, CliKind, LoginCommand};
 pub use self::clipboard::Clipboard;
 pub use self::composer_field::field::{
     FieldBox, FieldDisplay, field_display, index_at_x, line_scroll,
@@ -328,6 +341,7 @@ pub use self::notify::{
     minutes_in_quiet_window, parse_minutes_of_day,
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
+pub use self::panes::PeekView;
 pub use connections::{Connection, ConnectionStatus};
 pub use editor::{Carry, Syntax, indent_guides, indent_unit};
 /// Lower-crate error or reason text in the UI language, for a field a view shows directly.
@@ -336,6 +350,7 @@ pub use editor::{Carry, Syntax, indent_guides, indent_unit};
 pub fn localized_error(raw: &str) -> String {
     error_text::localize(raw)
 }
+pub use self::emulator_screen::{EmulatorScreen, ScreenFrame};
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
@@ -346,9 +361,9 @@ pub use self::os_ui::{
     sound_volume_supported, unread_badge_id,
 };
 pub use self::overlay_dialogs::{
-    ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
-    NotificationCard, OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState,
-    UpdateDialog, WORKSPACE_COLORS, WorkspaceDetails,
+    ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
+    OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState, UpdateDialog,
+    WORKSPACE_COLORS, WorkspaceDetails,
 };
 pub use self::pages::PageKind;
 pub use self::palette::PaletteCommand;
@@ -364,7 +379,10 @@ pub use self::reads::{
     SettingsView, TabDragView,
 };
 pub use self::remote_hosts::{
-    RemoteEntry, RemoteHostsUi, RemoteMessage, RemoteSession, RemoteStatus, RemoteWorkspace,
+    AskpassPrompt, HostKey, RemoteChange, RemoteChat, RemoteEntry, RemoteFound, RemoteHostPorts,
+    RemoteHostsUi, RemoteLink, RemoteModel, RemotePanel, RemotePort, RemoteRepo, RemoteSession,
+    RemoteSetup, RemoteSidebarRow, RemoteStatus, RemoteTab, RemoteWorkspace, RemoteWorktree,
+    TurnEnd, TurnHooks, askpass_helper, install_script,
 };
 pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scenes, scenes};
 pub use self::selection::{SelectableLine, TextPos};
@@ -377,16 +395,16 @@ pub use self::settings::{
     Confirm, Density, DiffDefaultView, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX,
     EDITOR_FONT_MIN, EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT,
     EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
-    LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpCatalogEntry, McpEntry, McpForm,
+    LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpAuth, McpCatalogEntry, McpEntry, McpForm,
     McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi,
-    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry,
-    SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi,
-    TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT,
-    TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES,
-    TerminalFontFamily, TerminalScheme, TerminalSchemeColors, ThemeFile, ToolProbe,
-    WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml, parse_ghostty_conf,
-    parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme, quote_word,
-    search_settings, settings_row_shown, split_words,
+    ReduceMotion, RepoEnvRow, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES,
+    SettingsEntry, SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane,
+    SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
+    TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
+    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme, TerminalSchemeColors,
+    ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml,
+    parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme,
+    quote_word, search_settings, settings_row_shown, split_words,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -407,7 +425,6 @@ pub use self::terminal::{
     FloatingBounds, GridRect, HistoryPickerView, PastePromptView, RenameView, SearchBarView,
     TerminalAction, TerminalGrid, TerminalTabInfo, TerminalView,
 };
-pub use self::tour::TourStep;
 pub use self::types::CenterTab;
 pub use self::types::DragKind;
 pub use self::types::InboxEntry;
@@ -416,7 +433,9 @@ pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
 pub use self::updates::{UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
-pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
+pub use self::viewer_ext::{
+    MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom, notebook_image_bytes,
+};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
@@ -428,13 +447,14 @@ pub use self::workspaces::{
     EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab,
     LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
     NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand, QuickField,
-    QuickManageView, QuickScope, SetupAction, SetupGuideView, SetupMilestone, SetupStepView,
-    SidebarSection, SortBy, SourceTab, TabAction, ViewFilter, WORKSPACE_CARD_AGENT_H,
-    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
-    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
-    WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height,
-    fetch_linked_item, hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference,
-    repo_name_from_url, row_height, row_two_line, set_hidden_kind,
+    QuickManageView, QuickScope, RowOverlap, SetupAction, SetupGuideView, SetupMilestone,
+    SetupStepView, SidebarSection, SortBy, SourceTab, TabAction, ViewFilter,
+    WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H,
+    WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView,
+    WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView,
+    WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for, looks_like_git_url,
+    parse_clone_progress, parse_reference, repo_name_from_url, row_height, row_two_line,
+    set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
@@ -573,6 +593,7 @@ pub struct State {
     pub(crate) scroll_up: f32,
     chat_scroll_extra: Cell<f32>,
     pub(crate) chat_extras: chat_extras::ChatExtras,
+    pub(crate) model_catalog: model_catalog::ModelCatalogState,
     /// Code blocks whose lines wrap, keyed by view-chosen block key; owned by `code_wrap_session`, never persisted.
     code_wrap_blocks: HashSet<String>,
     code_wrap_session: String,
@@ -588,6 +609,8 @@ pub struct State {
     pub(crate) sidebar_open: bool,
     /// The user opened the sidebar in a window narrow enough to fold it.
     pub(crate) sidebar_peek: bool,
+    /// The inspector drawer of a window too narrow for an inspector column is showing.
+    pub(crate) inspector_peek: bool,
     pub(crate) inspector_open: bool,
     pub(crate) inspector_wide: bool,
     pub(crate) sidebar_width: f32,
@@ -678,6 +701,8 @@ pub struct State {
     pub(crate) bots: bots_ui::BotsUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
+    /// The live device screen on the Mobile page.
+    pub(crate) emulator_screen: emulator_screen::ScreenUi,
     pub(crate) orchestration: orchestration::OrchestrationUi,
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
@@ -715,12 +740,13 @@ pub struct State {
     notes: notes::NotesState,
     /// First-run onboarding card and its seen marker.
     onboarding: OnboardingState,
+    pub(crate) spend: spend_limit::SpendPause,
     /// Update check state for the About pane.
     updates: updates::UpdatesState,
     /// Platform services: updater flow, telemetry, crash dialog, local IPC.
     platform: platform::PlatformState,
     /// Product dialogs: shortcut sheet, what's new, update, trust, confirm, export, notifications,
-    /// large paste and the feature gallery.
+    /// large paste.
     overlay_dialogs: OverlayDialogs,
     /// Crash record left by the previous run, shown on this start until dismissed.
     pub(crate) crash_report: Option<CrashReport>,
@@ -737,7 +763,6 @@ pub struct State {
     pub(crate) jump_filter: JumpFilter,
     /// The Jump palette's Filter menu is open.
     pub(crate) jump_filter_open: bool,
-    pub(crate) tour: tour::TourState,
     quick_index: lumen_workspace::quick::QuickIndex,
     quick_root: Option<PathBuf>,
     quick_refresh_attempted: bool,
@@ -814,6 +839,8 @@ pub struct State {
     pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
     /// Terminals of the workspaces that are not shown; they keep running.
     pub(crate) parked_terminals: terminal::ParkedTerminals,
+    /// A paste into a terminal agent waiting for its Enter.
+    pub(crate) handoff: agent_handoff::HandoffState,
     floating: terminal::FloatingTerminalState,
     tools: EditorToolsState,
     scm: ScmState,
@@ -879,7 +906,9 @@ impl State {
         // dialog, no consumed install record.
         if !platform::launched_headless() {
             state.settings_ui.watch_os();
+            state.adopt_launch_folder();
             state.start_platform_services(true);
+            state.mobile_arm_restore();
             state.agent_updates_arm();
             state.notice_unsaved_backups();
         }
@@ -939,6 +968,7 @@ impl State {
         let mut state = Self::blank(data_dir);
         lumen_platform::logging::startup_mark("state_blank");
         state.install_integration_credentials();
+        state.install_worktree_env();
         if let Some(workspace) = workspace {
             state.cwd = workspace;
         }
@@ -964,7 +994,7 @@ impl State {
         reason = "one initialiser per field; a split would only move the list"
     )]
     fn blank(data_dir: PathBuf) -> Self {
-        let providers = Arc::new(ProviderRegistry::discover());
+        let providers = Arc::new(ProviderRegistry::discover_in(&data_dir));
         let bots = bots_ui::BotsUi::new(&data_dir);
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
         let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
@@ -990,6 +1020,7 @@ impl State {
             scroll_up: 0.0,
             chat_scroll_extra: Cell::new(0.0),
             chat_extras: chat_extras::ChatExtras::default(),
+            model_catalog: model_catalog::ModelCatalogState::default(),
             code_wrap_blocks: HashSet::new(),
             code_wrap_session: String::new(),
             rewind_backups: Vec::new(),
@@ -1001,6 +1032,7 @@ impl State {
             viewport: DEFAULT_SIZE,
             sidebar_open: true,
             sidebar_peek: false,
+            inspector_peek: false,
             inspector_open: true,
             inspector_wide: false,
             sidebar_width: default_sidebar_width(),
@@ -1062,6 +1094,7 @@ impl State {
             forge: forge_pages::ForgeUi::default(),
             bots,
             pages: pages::Pages::default(),
+            emulator_screen: emulator_screen::ScreenUi::default(),
             orchestration: orchestration::OrchestrationUi::default(),
             expanded_details: HashSet::new(),
             vim_mode: false,
@@ -1089,6 +1122,7 @@ impl State {
             data_dir: data_dir.clone(),
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
+            spend: spend_limit::SpendPause::default(),
             updates: updates::UpdatesState::load(&data_dir),
             platform: platform::PlatformState::new(&data_dir),
             overlay_dialogs: OverlayDialogs::load(&data_dir),
@@ -1103,7 +1137,6 @@ impl State {
             jump_results: Vec::new(),
             jump_filter: JumpFilter::All,
             jump_filter_open: false,
-            tour: tour::TourState::default(),
             quick_index: lumen_workspace::quick::QuickIndex::default(),
             quick_root: None,
             quick_refresh_attempted: false,
@@ -1161,6 +1194,7 @@ impl State {
             term: TerminalState::default(),
             term_panes: std::collections::BTreeMap::new(),
             parked_terminals: Default::default(),
+            handoff: Default::default(),
             floating: terminal::FloatingTerminalState::load(&data_dir),
             tools: EditorToolsState::new(),
             scm: ScmState::default(),
@@ -1231,6 +1265,10 @@ impl State {
         }
         self.refresh_runtime_extensions();
         self.ensure_valid_model();
+        settings::install_token_source(self.data_dir.clone());
+        if !self.headless {
+            self.refresh_model_catalog();
+        }
         self.agent_status_startup();
         if !self.headless {
             if self.has_restore_seed() {
@@ -1299,6 +1337,9 @@ impl State {
     }
 
     pub fn model_label(&self) -> String {
+        if let Some(label) = self.remote_model_label() {
+            return label;
+        }
         self.selected_model()
             .map(|m| m.label.clone())
             .unwrap_or_else(|| self.model.clone())

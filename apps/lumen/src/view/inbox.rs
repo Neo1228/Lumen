@@ -471,19 +471,14 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .gap(8.0)
                     .child(El::icon(icons::svg(AppIcon::Inbox), ICON_2XL, muted()))
                     .children(
-                        wrap_to_width(
-                            &tr("settings_a.inbox.select_placeholder"),
-                            FS_BODY,
-                            right_w - 44.0,
-                            false,
-                        )
-                        .into_iter()
-                        .map(|line| {
-                            El::text(line, FS_BODY, muted())
-                                .medium()
-                                .fit_content()
-                                .height(Size::Fixed(20.0))
-                        }),
+                        wrap_to_width(&tr("shell_ux.inbox.pick"), FS_BODY, right_w - 44.0, false)
+                            .into_iter()
+                            .map(|line| {
+                                El::text(line, FS_BODY, muted())
+                                    .medium()
+                                    .fit_content()
+                                    .height(Size::Fixed(20.0))
+                            }),
                     ),
             )
             .child(row().size(Size::Grow(1.0), Size::Grow(1.0)));

@@ -96,6 +96,7 @@ impl Effort {
                 Effort::Max,
             ],
             "claude-cli" => vec![Effort::Low, Effort::Medium, Effort::High, Effort::Max],
+            "openai" => vec![Effort::Low, Effort::Medium, Effort::High],
             "ollama" => vec![Effort::Medium],
             acp if acp.starts_with("acp-") => vec![Effort::Medium],
             _ => Self::ALL.to_vec(),
@@ -184,6 +185,13 @@ pub struct ToolActivity {
     pub status: ToolStatus,
     /// Bounded tool output when the call finished (`""` while running or unknown).
     pub result: String,
+    /// The provider's id of this call: later events of the same call carry it (`""` when the
+    /// protocol has none, and calls are then matched by name and detail).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// The `id` of the subagent call this call ran under (`""` for the main agent).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
 }
 
 /// Rate-limit, retry and request-id headers captured from the provider's HTTP response.
@@ -477,6 +485,8 @@ pub struct AgentSession {
     /// ACP agents report the cost of the whole session, so a resumed turn charges only what
     /// it adds to this.
     cost: std::sync::Mutex<Option<f64>>,
+    /// Subagent calls the user asked to stop, waiting for the driver to pick them up.
+    stops: std::sync::Mutex<Vec<String>>,
 }
 
 impl AgentSession {
@@ -485,6 +495,7 @@ impl AgentSession {
         Self {
             id: std::sync::Mutex::new(id),
             cost: std::sync::Mutex::new(None),
+            stops: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -494,6 +505,7 @@ impl AgentSession {
         Self {
             id: std::sync::Mutex::new(id),
             cost: std::sync::Mutex::new(cost),
+            stops: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -507,6 +519,20 @@ impl AgentSession {
         if let Ok(mut guard) = self.cost.lock() {
             *guard = cost;
         }
+    }
+
+    /// Ask the running turn to stop the subagent call `call`.
+    pub fn request_stop(&self, call: &str) {
+        if let Ok(mut guard) = self.stops.lock() {
+            guard.push(call.to_owned());
+        }
+    }
+
+    pub(crate) fn take_stops(&self) -> Vec<String> {
+        self.stops
+            .lock()
+            .map(|mut guard| std::mem::take(&mut *guard))
+            .unwrap_or_default()
     }
 
     #[must_use]
@@ -554,6 +580,17 @@ pub struct ChatRequest {
     pub agent_session: Option<Arc<AgentSession>>,
     /// Extra MCP servers supplied by the host (such as trusted local plugins).
     pub mcp_servers: Vec<crate::mcp::McpServerConfig>,
+    /// Token caps for delegated work.
+    pub budget: TokenBudget,
+}
+
+/// Token caps (input plus output) for delegated work; zero means no cap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TokenBudget {
+    /// This request is itself a subagent and stops at this many tokens.
+    pub own: u64,
+    /// Each subagent this turn starts stops at this many tokens.
+    pub subagent: u64,
 }
 
 impl std::fmt::Debug for ChatRequest {

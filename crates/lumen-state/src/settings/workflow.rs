@@ -152,6 +152,8 @@ pub struct WorkflowPrefs {
     pub pr_use_template: bool,
     /// Open a hosted review in the browser after creation.
     pub pr_open_after_create: bool,
+    /// Archive a workspace once its pull request is merged or closed.
+    pub archive_merged_workspaces: bool,
     /// How often pull requests and checks refresh: `default`, `reduced` or `off`.
     pub pr_auto_refresh: String,
     /// Repository roots hidden from the sidebar.
@@ -196,6 +198,7 @@ impl Default for WorkflowPrefs {
             source_control_ai_enabled: true,
             pr_use_template: true,
             pr_open_after_create: false,
+            archive_merged_workspaces: false,
             pr_auto_refresh: "default".to_owned(),
             hidden_repositories: Vec::new(),
         }
@@ -618,6 +621,12 @@ impl State {
 
     pub fn settings_set_pr_open_after_create(&mut self, on: bool) {
         self.settings_ui.workflow.pr_open_after_create = on;
+        self.save_workflow();
+    }
+
+    /// Toggle archiving workspaces whose pull request ended.
+    pub fn settings_set_archive_merged_workspaces(&mut self, on: bool) {
+        self.settings_ui.workflow.archive_merged_workspaces = on;
         self.save_workflow();
     }
 

@@ -1,7 +1,10 @@
 name: ci
 
-# Pull request gate. Target wall time: under 12 minutes.
-# Slow, platform-specific and flaky checks live in extended.yml (main push, manual).
+# Pull request gate. Target wall time with warm caches: under 8 minutes.
+# The critical path is one Windows test slice. Slow, platform-specific and flaky
+# checks live in extended.yml (main push, nightly, manual).
+# Each matrix has one aggregate job with a stable name (`nextest`, `windows`), so
+# branch protection does not change with the number of slices.
 on:
   pull_request:
   # Pushes to main seed the Linux build caches: pull requests can only restore
@@ -111,7 +114,7 @@ jobs:
 
   # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
   nextest-shard:
-    name: nextest-shard (${{ matrix.shard }}/2)
+    name: nextest-shard (${{ matrix.shard }}/4)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
@@ -119,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - name: Linux system packages
@@ -142,14 +145,14 @@ jobs:
       # here; extended.yml enforces them.
       - run: >-
           cargo nextest run --locked --workspace --profile ci --no-fail-fast
-          --partition slice:${{ matrix.shard }}/2
+          --partition slice:${{ matrix.shard }}/4
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
       - if: matrix.shard == 1
         run: cargo test --locked --workspace --doc
       # Launch smoke: the binary starts and answers without a window.
-      - if: matrix.shard == 2
+      - if: matrix.shard == 3
         run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
@@ -165,27 +168,56 @@ jobs:
   # The required check. It passes only when every test slice passed, or when
   # the path filter skipped them (documentation-only changes).
   nextest:
-    needs: nextest-shard
+    needs: [changes, nextest-shard]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
+          CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.nextest-shard.result }}
-        run: test "$RESULT" = success || test "$RESULT" = skipped
+        # A failed path filter skips the slices, which must not read as a pass.
+        run: |
+          test "$CHANGES" = success
+          test "$RESULT" = success || test "$RESULT" = skipped
 
-  # Windows lint and tests. The whole workspace gates, split into two slices;
-  # clippy runs once on slice 1 and the launch smoke once on slice 2.
-  windows:
-    name: windows (${{ matrix.shard }}/2)
+  # Windows clippy and launch smoke, beside the test slices so that neither
+  # lengthens one of them.
+  windows-lint:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-lint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  # The whole workspace test suite on Windows, in round-robin slices. Every slice
+  # compiles for itself: one build job that archives the binaries would put the
+  # compile time in front of the tests instead of beside them.
+  windows-shard:
+    name: windows-shard (${{ matrix.shard }}/10)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     defaults:
       run:
         shell: bash
@@ -194,15 +226,14 @@ jobs:
       - run: git config --global core.autocrlf false
       # TEMP defaults to C:, which is 2-6x slower than D: for many small files
       # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
-      # tests write their scratch repositories there.
+      # tests write their scratch repositories there. The workspace and target
+      # directory are on D: already.
       - name: Temporary files on D
         run: |
           echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
           echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-test
@@ -211,22 +242,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
-      - name: Clippy
-        if: matrix.shard == 1
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # ci-windows adds a global timeout; fit_* sweeps only report outside macOS.
       - name: Tests
         run: >-
           cargo nextest run --locked --workspace --profile ci-windows --no-fail-fast
-          --partition slice:${{ matrix.shard }}/2
+          --partition slice:${{ matrix.shard }}/10
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
-      - name: Launch smoke
-        if: ${{ !cancelled() && matrix.shard == 2 }}
-        run: |
-          cargo run --locked -p lumen -- --version
-          cargo run --locked -p lumen -- --help
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -235,3 +258,44 @@ jobs:
           path: target/nextest/ci-windows/junit.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  # Launch smoke: the binary starts and answers without a window. Its own job,
+  # so that it neither follows clippy nor lengthens one of the test slices.
+  windows-smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-test
+          save-if: false
+      - name: Launch smoke
+        run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
+
+  # One stable check for all of Windows.
+  windows:
+    needs: [changes, windows-lint, windows-shard, windows-smoke]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.windows-lint.result }}
+          TESTS: ${{ needs.windows-shard.result }}
+          SMOKE: ${{ needs.windows-smoke.result }}
+        run: |
+          test "$CHANGES" = success
+          for result in "$LINT" "$TESTS" "$SMOKE"; do
+            test "$result" = success || test "$result" = skipped
+          done

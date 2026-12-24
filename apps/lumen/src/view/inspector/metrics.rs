@@ -31,15 +31,6 @@ pub(super) const TAB_HIT_W_PX: f32 = 36.0;
 pub(super) const TAB_HIT_H_PX: f32 = 35.0;
 pub(super) const TAB_PILL_PX: f32 = 28.0;
 pub(super) const TAB_ICON_PX: f32 = 14.0;
-/// Change-count badge: `h-3.5 min-w-3.5 px-0.5 text-3xs` (9px text), offset 21,2.
-pub(super) const BADGE_FS_PX: f32 = 9.0;
-pub(super) const BADGE_PAD_X_PX: f32 = 7.0;
-pub(super) const BADGE_MIN_W_PX: f32 = 14.0;
-pub(super) const BADGE_H_PX: f32 = 14.0;
-pub(super) const BADGE_LINE_H_PX: f32 = 12.0;
-pub(super) const BADGE_RADIUS_PX: f32 = 7.0;
-pub(super) const BADGE_OFFSET_X_PX: f32 = 21.0;
-pub(super) const BADGE_OFFSET_Y_PX: f32 = 2.0;
 
 /// Search panel leading icon/expand box width and line-number column.
 pub(super) const SEARCH_TOGGLE_ICON_W_PX: f32 = 10.0;

@@ -79,7 +79,7 @@ impl State {
             "colour-theme" => {
                 self.store.clock.freeze();
                 self.show_settings_pane(SettingsPane::Appearance);
-                self.settings_toggle_select("colour-theme");
+                self.settings_toggle_select("theme-dark-slot");
             }
             _ => {}
         }

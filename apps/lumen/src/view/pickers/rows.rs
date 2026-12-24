@@ -782,6 +782,12 @@ pub(in crate::view) fn model_row(
     // The name has priority: the provider takes what is left, and a missing key is a short badge
     // (the variable name stays in the accessible name).
     let name_w = text_width_px(&label_raw, FS_BODY, true) + 1.0;
+    // A model that cannot answer names the step that makes it usable; its row runs it.
+    let fix = if model.available {
+        None
+    } else {
+        state.provider_fix(&model.provider)
+    };
     let note = if model.available {
         let budget = row_w - 63.0 - name_w;
         if budget < 24.0 {
@@ -790,7 +796,7 @@ pub(in crate::view) fn model_row(
             fit_text(&model.provider_label, FS_CAPTION, budget, false)
         }
     } else {
-        tr("visual_fix.picker.no_key")
+        tr(fix.map_or("visual_fix.picker.no_key", |fix| fix.label_id()))
     };
     let label_budget = (row_w - 63.0 - text_width_px(&note, FS_CAPTION, false)).max(32.0);
     let label_text = fit_text(&label_raw, FS_BODY, label_budget, false);
@@ -801,7 +807,10 @@ pub(in crate::view) fn model_row(
             "{} ({} · {})",
             label_raw,
             model.provider_label,
-            crate::state::localized_error(&model.note)
+            fix.map_or_else(
+                || crate::state::localized_error(&model.note),
+                |fix| tr(fix.label_id())
+            )
         )
     };
     let mut item = row()
@@ -844,8 +853,16 @@ pub(in crate::view) fn model_row(
     } else if hovered {
         item = item.fill(fg_u8(ALPHA_TINT));
     }
-    item = crate::view::widgets::press::gate(item, model.available, move |s: &mut State| {
-        s.select_model(&provider, &id)
-    });
+    let available = model.available;
+    item = crate::view::widgets::press::gate(
+        item,
+        available || fix.is_some(),
+        move |s: &mut State| {
+            s.select_model(&provider, &id);
+            if !available {
+                s.run_provider_fix(&provider);
+            }
+        },
+    );
     item
 }

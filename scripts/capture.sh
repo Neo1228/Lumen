@@ -55,7 +55,6 @@ capture settings-light           light-settings 1568x1005
 capture shortcuts-dark           shortcuts 1568x1005
 capture shortcuts-recording-dark shortcuts-recording 1568x1005
 capture inbox-dark               inbox-populated 1568x1005
-capture tour-dark                tour 1568x1005
 capture toasts-dark              toasts 1568x1005
 capture nested-dark              nested 1568x1005
 capture nested-light             nested-light 1568x1005
@@ -209,8 +208,6 @@ capture confirm-rename-dark      confirm-rename 1568x1005
 capture export-dialog-dark       export-dialog 1568x1005
 capture notification-setup-dark  notification-setup 1568x1005
 capture large-paste-dark         large-paste 1568x1005
-capture feature-wall-dark        feature-wall 1568x1005
-capture feature-wall-light       light-feature-wall 1568x1005
 
 # Shell feature states: new-tab menu, folded sidebar sections and the usage popover.
 capture new-tab-menu-dark       new-tab-menu 1568x1005

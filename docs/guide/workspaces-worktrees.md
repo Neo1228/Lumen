@@ -28,11 +28,13 @@ Open **New workspace** from the workspace list header, the board, the command pa
 1. Repository folder; multiple known repositories cycle with Left/Right.
 2. **Issue or PR** (optional): enter `#42`, a forge issue or pull-request URL, or `owner/repo#42` and press Enter or **Fetch**. Lumen reads the item from the repository's GitHub or GitLab forge and prefills the worktree name, branch, base branch and prompt. A pull request uses its head branch and target branch; an issue gets `issue-<number>-<slug>`.
 3. Worktree name; the new directory is created next to the repository as `<repo>-<name>`.
-4. Base branch, with a **Fetch** switch that fetches the branch from the remote before branching.
+4. Base branch, with a **Fetch** switch that fetches the branch from the remote before branching. It is on when the repository has a remote, and turning it off is remembered for that repository. When the fetch fails (offline, no access) the worktree is still created from the local base and a warning says so. With Fetch off, the dialog shows how many commits the local base is behind its remote.
 5. Optional first prompt prefilled in the composer.
 6. **Prompt queue**: type a prompt and press Enter to append it; queued prompts run one at a time, in order, after creation as each turn finishes.
 7. **Sparse checkout**: Full checkout or one of the repository's sparse-checkout presets (`sparsePresets` in `.lumen/repo.json`), chosen with Left/Right or Space.
 8. **Run setup**: copies `.worktreeinclude` entries and include globs, then runs trusted `on_worktree_created` hooks and the trusted repository setup script.
+
+A workspace started from an issue or pull request keeps the link to it. From a Linear or Jira issue (Tasks page or the issue page) the prompt carries the issue's description and comments.
 
 Creation runs on a worker and keeps the dialog open with its progress step and a streaming output panel. **Cancel setup** (or Escape) stops the running command; the worktree is kept. Per-command timeouts come from `timeoutSeconds` in `.lumen/hooks.json`, or `setupTimeoutSeconds` for the repository setup script. The default is 300 seconds for `on_worktree_created` commands and 3 seconds for other events.
 
@@ -46,7 +48,10 @@ Creation runs on a worker and keeps the dialog open with its progress step and a
   "setupScript": "npm ci",
   "setupTimeoutSeconds": 600,
   "includeGlobs": [".env*", "config/{local,dev}.toml"],
-  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }]
+  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }],
+  "env": { "STAGE": "local" },
+  "runScript": "npm run dev -- --port $LUMEN_PORT",
+  "archiveScript": "docker compose down"
 }
 ```
 
@@ -54,8 +59,38 @@ Creation runs on a worker and keeps the dialog open with its progress step and a
 - `setupScript` runs inside each new worktree, bounded by `setupTimeoutSeconds` (1–3600, default 300). It only runs after **Settings → Repository** shows the file as trusted; editing the file withdraws trust.
 - `includeGlobs` are comma-separated globs of extra files copied into new worktrees beside `.worktreeinclude` entries (symlinks, `.git`, `target` and `node_modules` skipped, existing files kept, 500-file cap).
 - `sparsePresets` name path selections offered by the dialog and `--sparse <preset>` in the CLI.
+- `env` sets variables for terminals, agents and scripts of the repository. The file is committed, so keep secrets out of it (see [Project variables](#project-variables-and-ports)).
+- `runScript` is what **Run** on a workspace card starts.
+- `archiveScript` runs inside a worktree before it is removed; a failure keeps the worktree. Trusted `on_worktree_archive` hooks run with it.
 
 Edit these values in **Settings → Repository → Repository settings**; press Enter in a field or **Save settings**. Trust states appear as **Trust** / **Untrust** under the same pane.
+
+## Project variables and ports
+
+Every worktree owns a block of ten ports, so parallel worktrees do not fight over one. The block is remembered across restarts. Terminals, agent CLIs, agent commands, hooks and the setup, run and archive scripts get:
+
+| Variable | Value |
+| --- | --- |
+| `LUMEN_PORT` | First port of the worktree's block (`LUMEN_PORT` to `LUMEN_PORT + 9`). |
+| `LUMEN_WORKTREE` | The worktree's directory. |
+| `LUMEN_ROOT` | The repository's main checkout. |
+| `LUMEN_WORKSPACE_NAME` | The worktree's directory name. |
+
+Add project variables in **Settings → Repository → Project variables** as `NAME=value`:
+
+- **Keep on this computer** stores the value in the Lumen data folder (readable only by you). It is never written to the repository and wins over a shared value.
+- **Share in repository** writes it to `env` in `.lumen/repo.json`. Shared variables apply only while the file is trusted.
+
+Names starting with `LUMEN_` are reserved.
+
+## Run and stop
+
+When the trusted repository settings have a `runScript`, each workspace card has a **Run** button (also in its context menu). Run opens a terminal tab in that worktree and starts the script with the variables above; **Stop** ends the process and leaves the output in the tab.
+
+## Parallel work
+
+- A workspace card shows a warning mark when another worktree of the repository changes the same files (committed, uncommitted or new). The tooltip names the workspaces and files; the mark turns red when the committed work would already conflict when merged (needs Git 2.38 or newer).
+- **Settings → Git → Archive finished workspaces** (off by default) moves a workspace to the Archived view when its pull request is merged or closed. Files and branch stay; the open workspace and workspaces with a running agent are left alone.
 
 ## Worktree commands
 
@@ -88,7 +123,7 @@ config/secrets.toml
 
 ## Workspace list, cleanup, and ports
 
-- The left column opens with the app title row (name, sidebar toggle and back/forward history), a narrow icon rail (workspaces, inbox with unread dot, tasks, automations, overflow menu with terminal/new workspace/launch agent/settings), a Search field, the Onboarding checklist row (progress ring, open and **Hide**), an Agents section with **+** to launch an agent, a divider, then **Projects** (repository groups with a monogram badge and bold name) with worktree cards: name, elapsed time or a running spinner, the agent glyph and status dot (yellow working, orange attention), a red-orange **Needs you** pill while a tool approval waits, a green pull/merge icon when a PR exists, and a moon plus muted title for idle or sleeping workspaces. The workspace list groups and filters worktrees and can sort them.
+- The left column opens with the app title row (name, sidebar toggle and back/forward history), a narrow icon rail (workspaces, inbox with unread dot, tasks, automations, overflow menu with terminal/new workspace/launch agent/settings), a Search field, the Getting started row (progress ring, open and **Hide**), an Agents section with **+** to launch an agent, a divider, then **Projects** (repository groups with a monogram badge and bold name) with worktree cards: name, elapsed time or a running spinner, the agent glyph and status dot (yellow working, orange attention), a red-orange **Needs you** pill while a tool approval waits, a green pull/merge icon when a PR exists, and a moon plus muted title for idle or sleeping workspaces. The workspace list groups and filters worktrees and can sort them.
 - Grouping cycles through repository, flat, workspace status and pull-request state; sorting cycles through recent, name, status and manual. Dragging a workspace card onto another reorders it, switches to manual sorting and remembers the order. Preferences persist in `workspace-nav.json`. While the first repository scan runs the section shows a **Scanning workspaces…** row; an empty view shows why it is empty and offers **Clear search** (when a query is active) or **New workspace**.
 - Cards show a status lane (agent working, checkpoint status, blocked/failed, missing, locked, sleeping or archived), branch, pull-request state (open, draft, merged, closed) with a CI checks glyph (passing, failing, cancelled, pending), uncommitted count and ahead/behind counts; hover reveals the full branch, review state and CI summary. The card context menu offers Open, Rename…, Copy Path, Copy Branch, reveal in the file manager, Open in Terminal, Sleep/Wake, Archive/Restore and Remove.
 - **Clean up workspaces** opens a cleanup dialog that shows evidence for each worktree: merged into base, clean working tree, ahead/behind upstream, last commit age, and locked state. Unsafe rows carry warnings; deletion requires a second confirmation.

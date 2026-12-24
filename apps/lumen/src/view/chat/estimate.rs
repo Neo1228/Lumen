@@ -68,7 +68,6 @@ const CHIP_PAD: f32 = INLINE_CODE_EXTRA_W_PX;
 
 const LINE_H: f32 = 20.0;
 const CODE_ROW_H: f32 = CODE_ROW_H_PX;
-const TOOL_ROW_H: f32 = 26.0;
 const TABLE_LINE_H: f32 = TABLE_ROW_LINE_H;
 const TABLE_PAD_Y: f32 = CELL_PAD_Y;
 const TABLE_CELL_PAD_X: f32 = 2.0 * CELL_PAD_X;
@@ -756,13 +755,7 @@ impl Builder {
         if !msg.tools.is_empty() {
             self.fixed += META_TOGGLE_H;
             if expanded {
-                self.fixed += msg.tools.len() as f32 * TOOL_ROW_H
-                    + msg
-                        .tools
-                        .iter()
-                        .map(crate::view::chat::tool_card::tool_card_height)
-                        .sum::<f32>()
-                    + 6.0;
+                self.fixed += crate::view::chat::subagents::estimated_rows_height(&msg.tools) + 6.0;
             }
         }
         if msg.text.trim().is_empty() && streaming {

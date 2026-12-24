@@ -55,7 +55,12 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let card_h = paint.geometry.card_h();
     let banner_h = paint.geometry.banner_h;
     let field = composer_field(state, &paint);
-    let effort = crate::state::i18n::tr_source(state.settings().effort.label());
+    // A remote chat's label carries the effort chosen for its host's model.
+    let effort = if state.active_remote_chat().is_some() {
+        String::new()
+    } else {
+        crate::state::i18n::tr_source(state.settings().effort.label())
+    };
     let model_raw = state.model_label();
     // Border 1 + `p-1.5` 6 on each side.
     let inner_w = chat_w - 2.0 * CARD_BORDER_PAD_PX;
@@ -150,11 +155,14 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         controls = controls
             .child(left)
             .child(spacer())
-            .child(if state.has_connection() {
-                composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
-            } else {
-                composer_chrome::connect_pill(state, pill_room)
-            })
+            // A remote chat names the model of its host and chooses among them.
+            .child(
+                if state.active_remote_chat().is_some() || state.has_connection() {
+                    composer_chrome::model_pill(state, &model_raw, &effort, pill_room)
+                } else {
+                    composer_chrome::connect_pill(state, pill_room)
+                },
+            )
             .child(composer_chrome::context_ring(state))
             .child(mic_button(state));
         if let Some(mark) = composer_chrome::draft_mark(state) {
@@ -282,13 +290,37 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         .max(40.0);
     // Chips `(icon, label, key, mono)`; folder, then branch (host chip only for remote hosts).
     let mut chips: Vec<FooterChip> = Vec::new();
+    // A remote chat shows the host and its folder there; the local ones do not apply.
+    let remote = state.active_remote_chat();
+    let (folder, folder_value) = match remote {
+        Some(chat) => (
+            chat.workspace
+                .rsplit(['/', '\\'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(&chat.workspace)
+                .to_owned(),
+            chat.workspace.clone(),
+        ),
+        None => (folder.clone(), folder),
+    };
+    if let Some(chat) = remote {
+        chips.push((
+            AppIcon::Server,
+            tr_args(
+                "terminal_browser.remote.footer",
+                &[("host", Arg::Str(&chat.label))],
+            ),
+            Some(("composer.footer.host", chat.host.host.clone())),
+            false,
+        ));
+    }
     chips.push((
         AppIcon::Folder,
-        folder.clone(),
-        Some(("composer.footer.folder", folder)),
+        folder,
+        Some(("composer.footer.folder", folder_value)),
         false,
     ));
-    if let Some(label) = branch {
+    if let Some(label) = branch.filter(|_| remote.is_none()) {
         let detached = crate::state::is_detached_head(&label);
         let shown = if detached {
             tr_args(
@@ -767,7 +799,7 @@ fn mic_button(state: &State) -> El {
         .border(if active { tint } else { Color::TRANSPARENT }, 1.0)
         .radius(RADIUS_2XL)
         .center()
-        .on_press(|s: &mut State| s.toggle_dictation())
+        .on_press(|s: &mut State| s.toggle_composer_dictation())
         .role("button")
         .label(label)
         .child(icon)

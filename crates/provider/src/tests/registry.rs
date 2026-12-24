@@ -26,6 +26,7 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        budget: Default::default(),
         agent_session: None,
     }
 }

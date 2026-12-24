@@ -5,7 +5,7 @@
 //! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
 
-use lumen_framework::{Color, Easing, Enter, Flash, FlashStop, Transition, transitions};
+use lumen_framework::{Easing, Enter, Flash, FlashStop, Transition, transitions};
 
 /// Where a popover opens relative to its trigger; the slide starts on the trigger's side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,70 +109,6 @@ pub(in crate::view) fn media_stage(key: &str) -> Enter {
 
 /// Opacity a media stage image starts its crossfade from (`media-stage-crossfade`).
 pub(in crate::view) const MEDIA_CROSSFADE_FROM: f32 = 0.28;
-
-/// Contextual tour target ring: `contextual-tour-target-ring`, 1.8 s ease-out infinite, scale
-/// 0.68 -> 2.4 and opacity 0.72 -> 0 (reaching 0 at 72%). Reduced motion shows the static ring at
-/// opacity 0.72 and scale 1.28.
-pub(in crate::view) fn tour_target_ring() -> Flash {
-    let t = transitions::TOUR_RING;
-    Flash::new(t.duration, t.easing)
-        .with_stop(FlashStop::new(0.0, 0.72).scaled(0.68))
-        .with_stop(FlashStop::new(0.72, 0.0).scaled(2.4))
-        .with_stop(FlashStop::new(1.0, 0.0).scaled(2.4))
-        .repeating()
-        .with_reduced_stop(FlashStop::new(0.0, 0.72).scaled(1.28))
-}
-
-/// Feature wall marquee: `feature-wall-marquee-flow`, 36 s linear infinite, translating the
-/// duplicated track by half its own width (`-50%`) so the loop is seamless.
-pub(in crate::view) fn feature_marquee() -> Flash {
-    let t = transitions::FEATURE_MARQUEE;
-    Flash::new(t.duration, t.easing)
-        .with_stop(FlashStop::new(0.0, 1.0).shift_fraction(0.0, 0.0))
-        .with_stop(FlashStop::new(1.0, 1.0).shift_fraction(-0.5, 0.0))
-        .repeating()
-}
-
-/// Feature wall fake cursor click pulse: `feature-wall-click-ring`, 460 ms ease-out, scale 0.4 ->
-/// 1.4 and opacity 0.9 -> 0, holding the settled transparent state (`forwards`).
-pub(in crate::view) fn feature_click_ring() -> Flash {
-    let t = transitions::FEATURE_CLICK_RING;
-    Flash::new(t.duration, t.easing)
-        .with_stop(FlashStop::new(0.0, 0.9).scaled(0.4))
-        .with_stop(FlashStop::new(1.0, 0.0).scaled(1.4))
-        .with_reduced_stop(FlashStop::new(1.0, 0.0).scaled(1.4))
-}
-
-/// Feature wall received-message tint: `feature-wall-msg-pop`, 1100 ms ease-out, colour
-/// `rgb(180 83 9)` held to 70% then fading to the foreground `foreground`.
-pub(in crate::view) fn feature_msg_pop(foreground: Color) -> Flash {
-    let amber = Color::rgb(180, 83, 9);
-    let t = transitions::FEATURE_POP;
-    Flash::new(t.duration, t.easing)
-        .with_stop(FlashStop::new(0.0, 1.0).tinted(amber))
-        .with_stop(FlashStop::new(0.70, 1.0).tinted(amber))
-        .with_stop(FlashStop::new(1.0, 1.0).tinted(foreground))
-        .with_reduced_stop(FlashStop::new(1.0, 1.0).tinted(foreground))
-}
-
-/// Feature wall child card enter: `feature-wall-child-card-in`, 260 ms ease-out, opacity 0 and
-/// translateY(4px) to settled (`both`).
-pub(in crate::view) fn feature_child_card(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), transitions::FEATURE_CHILD_CARD).with_slide(0.0, 4.0)
-}
-
-/// Feature wall limits meta pulse: `feature-wall-meta-pulse`, 1100 ms ease-out once, colour
-/// `rgb(220 38 38)` -> `rgb(22 163 74)` at 20% with scale 1.08 then back to scale 1.
-pub(in crate::view) fn feature_meta_pulse() -> Flash {
-    let red = Color::rgb(220, 38, 38);
-    let green = Color::rgb(22, 163, 74);
-    let t = transitions::FEATURE_POP;
-    Flash::new(t.duration, t.easing)
-        .with_stop(FlashStop::new(0.0, 1.0).tinted(red).scaled(1.0))
-        .with_stop(FlashStop::new(0.20, 1.0).tinted(green).scaled(1.08))
-        .with_stop(FlashStop::new(1.0, 1.0).tinted(green).scaled(1.0))
-        .with_reduced_stop(FlashStop::new(1.0, 1.0).tinted(green).scaled(1.0))
-}
 
 /// Browser agent cursor glow breathe: `browser-agent-glow-breathe`, 2.4 s ease-in-out infinite,
 /// opacity 0.55 -> 1 -> 0.55. Reduced motion holds the glow steady at full opacity.

@@ -229,7 +229,12 @@ pub(crate) fn run(
         wire,
         request,
         emit,
-        parser: ClaudeParser::new(),
+        parser: {
+            let mut parser = ClaudeParser::new();
+            parser.model.clone_from(&request.model);
+            parser.budget = request.budget.subagent;
+            parser
+        },
         asks: HashMap::new(),
         next_token: 0,
         next_req: 0,
@@ -262,7 +267,10 @@ fn user_message(request: &ChatRequest, resumed: bool) -> Value {
             .map(|m| m.content.clone())
             .unwrap_or_default()
     } else {
-        build_prompt(&request.system, &request.messages, PROMPT_HISTORY)
+        crate::config::slash_command(&request.messages).map_or_else(
+            || build_prompt(&request.system, &request.messages, PROMPT_HISTORY),
+            str::to_owned,
+        )
     };
     let images = request
         .messages
@@ -340,6 +348,7 @@ impl Turn<'_> {
             {
                 self.begin_cancel()?;
             }
+            self.stop_requested_tasks()?;
             if let Some(at) = self.cancel_at
                 && at.elapsed() > CANCEL_GRACE
             {
@@ -361,6 +370,25 @@ impl Turn<'_> {
                 Some(Inbox::Line(_)) => {}
             }
         }
+    }
+
+    /// Stop the subagents the user asked to stop; the turn goes on.
+    fn stop_requested_tasks(&mut self) -> Result<(), ProviderError> {
+        let mut calls = self.parser.take_over_budget();
+        if let Some(slot) = &self.request.agent_session {
+            calls.append(&mut slot.take_stops());
+        }
+        for call in calls {
+            if let Some(task) = self.parser.task_id(&call).map(str::to_string) {
+                self.control_request(json!({"subtype": "stop_task", "task_id": task}))?;
+            } else {
+                self.emit(ChatEvent::Status(
+                    "This Claude Code version cannot stop one subagent; stop the turn instead"
+                        .to_string(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn finish(&mut self) -> Result<(), ProviderError> {
@@ -427,8 +455,18 @@ impl Turn<'_> {
                 }
                 Ok(false)
             }
-            "control_response" => Ok(false),
+            "control_response" => {
+                // The `initialize` reply lists the commands this agent runs.
+                if let Some(commands) = value.pointer("/response/response/commands") {
+                    crate::discovery::report_commands(
+                        crate::claude::PROVIDER_ID,
+                        crate::discovery::parse_commands(Some(commands)),
+                    );
+                }
+                Ok(false)
+            }
             "system" => {
+                self.parser.parse_line(trimmed, &mut *self.emit);
                 if value.get("subtype").and_then(Value::as_str) == Some("init")
                     && let Some(id) = value.get("session_id").and_then(Value::as_str)
                     && let Some(slot) = &self.request.agent_session

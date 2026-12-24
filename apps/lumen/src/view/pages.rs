@@ -48,6 +48,22 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     state.report_page_extent(total_h, body_h);
     let max_scroll = (total_h - body_h).max(0.0);
     let offset = state.page_scroll().clamp(0.0, max_scroll);
+    if kind == PageKind::Mobile
+        && let Some((x, y, w, h)) =
+            crate::view::field::key_rect(&body, crate::view::mobile_screen::SCREEN_KEY)
+    {
+        // The body is centred under the header, scrolled by `offset`.
+        let body_w = match body.style.width {
+            Size::Fixed(body_w) => body_w,
+            _ => page_w,
+        };
+        state.report_emulator_screen(
+            widths.rail + widths.sidebar + ((page_w - body_w) / 2.0).max(0.0) + x,
+            menu_h + PAGE_HEADER_H + 1.0 + y - offset,
+            w,
+            h,
+        );
+    }
     let inner = row()
         .size(Size::Fixed(page_w), Size::Fixed(total_h))
         .justify(Justify::Center)
@@ -217,7 +233,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                     .ink(fg_text())
                     .radius(RADIUS_MD),
                     |s: &mut State| {
-                        s.show_settings_anchor(crate::state::SettingsPane::Account, "share-allow");
+                        s.show_settings_anchor(crate::state::SettingsPane::Sharing, "share-allow");
                     },
                 )
                 .border(divider(), 1.0),

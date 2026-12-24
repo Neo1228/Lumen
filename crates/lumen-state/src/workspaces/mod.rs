@@ -14,6 +14,7 @@ mod create;
 pub(crate) mod dialog;
 mod lineage;
 pub(crate) use lineage::is_project_root;
+mod auto_archive;
 mod link;
 mod list;
 mod menu;
@@ -22,6 +23,7 @@ mod ports;
 mod pr;
 mod prefs;
 mod quick;
+mod run;
 mod scene;
 mod setup_guide;
 mod tab_ops;
@@ -46,7 +48,7 @@ pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
-    AgentMark, AgentMarkState, GroupBy, SortBy, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    AgentMark, AgentMarkState, GroupBy, RowOverlap, SortBy, ViewFilter, WORKSPACE_CARD_AGENT_H,
     WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
     WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
     WorkspaceListView, WorkspaceRowView, WorkspaceSection, card_height, row_height, row_two_line,
@@ -250,6 +252,7 @@ impl State {
         changed |= self.poll_ports();
         changed |= self.poll_blame();
         changed |= self.poll_prs();
+        changed |= self.poll_agent_handoff();
         changed
     }
 
@@ -269,6 +272,8 @@ impl State {
         if self.nav.overlay == NavOverlay::Usage {
             self.close_nav_overlay();
         } else {
+            // The popover offers plan limits only while reading them is off.
+            self.agent_history_ensure_loaded();
             self.nav.overlay = NavOverlay::Usage;
         }
     }

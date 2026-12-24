@@ -80,6 +80,7 @@ impl State {
             base: "main".to_owned(),
             hidden: Vec::new(),
             git: true,
+            extras: Default::default(),
             items,
         }];
     }

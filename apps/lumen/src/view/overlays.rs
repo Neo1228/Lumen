@@ -50,6 +50,11 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             let step = *crate::state::OnboardingStep::ALL.get(index)?;
             Some(crate::view::onboarding::step_name(step))
         }
+        key if key.starts_with("provider.") => state
+            .model_providers()
+            .into_iter()
+            .find(|(id, _)| key.strip_prefix("provider.") == Some(id.as_str()))
+            .map(|(_, label)| label),
         "rail.workspaces" => Some(tr("overlays.sessions")),
         "rail.inbox" => Some(tr("overlays.inbox")),
         "rail.terminal" => Some(tr("overlays.terminal")),
@@ -74,7 +79,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
                 &[("name", Arg::Str(&group.name))],
             ))
         }
-        "sidebar.checklist.open" => Some(tr("shell.sidebar.checklist")),
+        "sidebar.checklist.open" => Some(tr("setup.title")),
         "sidebar.checklist.hide" => Some(tr("shell.sidebar.checklist_hide")),
         "usage.close" => Some(tr("shell.popovers.close_menu")),
         "nav.sidebar_toggle" | "sidebar.toggle" => Some(tr_args(
@@ -222,6 +227,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         )),
         key if key.ends_with("terminal.quick") => Some(tr("overlays.quick_commands")),
         "viewer.back" => Some(tr("overlays.back_to_files")),
+        "viewer.notebook.run_cell" => Some(tr("editor_files.notebook.run_cell")),
         "viewer.reload" => Some(tr("overlays.reload_file")),
         "viewer.find" => Some(tr_args(
             "overlays.find_in_file_key",
@@ -323,7 +329,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             state.terminal_view().and_then(|view| view.cwd.clone())
         }
         key if key.ends_with("terminal.empty") || key.ends_with("terminal.empty.text") => {
-            Some(tr("terminal.not_started"))
+            Some(tr("shell_ux.terminal.not_started"))
         }
         key if key.ends_with("terminal.search.field") => state
             .terminal_view()

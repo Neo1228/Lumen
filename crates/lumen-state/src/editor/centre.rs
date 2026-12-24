@@ -8,7 +8,6 @@
 //! With the "Open files in side panel" setting on, none of this applies and the inspector hosts
 //! the viewer as before.
 
-use lumen_core::dock::PRIMARY_GROUP;
 use lumen_core::tabs::TabKind;
 
 use crate::State;
@@ -26,27 +25,33 @@ impl State {
         self.viewer.is_some() && !self.editor_in_centre()
     }
 
-    /// The centre pane is showing the diff or conflict view.
+    /// A workbench pane is showing the diff or conflict view.
     pub fn centre_diff_visible(&self) -> bool {
-        self.center_tab() == CenterTab::Diff
+        !matches!(
+            self.center_tab(),
+            CenterTab::Settings | CenterTab::Inbox | CenterTab::Tasks
+        ) && self.group_showing(&TabKind::Diff).is_some()
             && (self.scm.diff.is_some() || self.scm.conflict.is_some())
     }
 
     /// The diff keys and wheel reach the diff: it is in the centre, or in the inspector with
     /// the Source Control tab in front and no buffer covering it.
     pub(crate) fn diff_has_focus(&self) -> bool {
-        self.centre_diff_visible() || (self.panel_has_inspector_focus() && self.viewer.is_none())
+        (self.centre_diff_visible()
+            && self.group_showing(&TabKind::Diff) == Some(self.focused_group()))
+            || (self.panel_has_inspector_focus() && self.viewer.is_none())
     }
 
     /// Left edge (window x) and width of the pane that draws the file viewer.
     pub fn viewer_pane(&self) -> (f32, f32) {
         let widths = self.layout_widths();
         if self.editor_in_centre() {
+            let live = self.live_editor_group();
             if let Some((_, rect)) = self
                 .dock_geometry_abs()
                 .groups
                 .iter()
-                .find(|(group, _)| *group == PRIMARY_GROUP)
+                .find(|(group, _)| *group == live)
             {
                 return (rect.x, rect.w.max(120.0));
             }
@@ -77,7 +82,7 @@ impl State {
         }
         let kind = TabKind::Editor(path.to_owned());
         self.sync_centre_tabs();
-        self.show_tab(kind);
+        self.reveal_tab(kind);
         self.set_focus(FocusArea::Viewer);
         self.save();
     }
@@ -86,7 +91,7 @@ impl State {
     pub(crate) fn select_editor_centre_tab(&mut self, path: &str) {
         let Some(index) = self.editor_tab_for_path(path) else {
             // Still reading after a restore: keep the strip's choice until the file lands.
-            self.show_tab(TabKind::Editor(path.to_owned()));
+            self.reveal_tab(TabKind::Editor(path.to_owned()));
             return;
         };
         self.switch_editor_tab(index);
@@ -114,7 +119,9 @@ impl State {
             return;
         }
         self.drop_page();
-        self.bench.show_in_primary_after(TabKind::Diff, None);
+        let host = self.viewer_host_group();
+        self.bench.open_in_group_after(host, TabKind::Diff, None);
+        self.reveal_tab(TabKind::Diff);
         self.set_focus(FocusArea::Viewer);
     }
 
@@ -176,10 +183,11 @@ impl State {
         let centre = self.editor_in_centre();
         let mut apply = false;
         let editor_paths: Vec<String> = self
-            .bench
-            .primary()
-            .tabs
-            .iter()
+            .dock()
+            .leaf_groups()
+            .into_iter()
+            .filter_map(|group| self.bench.group(group))
+            .flat_map(|model| model.tabs.iter())
             .filter_map(|tab| tab.editor_path().map(str::to_owned))
             .collect();
         if !centre {
@@ -191,19 +199,17 @@ impl State {
             apply |= self.sync_editor_strip(editor_paths);
             let diff_open = self.scm.diff.is_some() || self.scm.conflict.is_some();
             if diff_open {
-                self.bench.open_in_primary_after(TabKind::Diff, None);
+                let host = self.viewer_host_group();
+                self.bench.open_in_group_after(host, TabKind::Diff, None);
             } else {
                 apply |= self.bench.close(&TabKind::Diff).primary_changed;
             }
         }
-        if self.browser_ui.open && self.center_tab() != CenterTab::Browser {
-            if self.bench.contains(&TabKind::Browser) {
-                // Another tab came forward: the page is no longer on screen.
-                self.browser_hide_panel();
-            } else {
-                self.bench.show_in_primary_after(TabKind::Browser, None);
-            }
+        if self.browser_ui.open && !self.bench.contains(&TabKind::Browser) {
+            self.bench.show_in_primary_after(TabKind::Browser, None);
         }
+        self.sync_browser_pane();
+        self.sync_peek_lines();
         let changed = *self.bench.primary() != before;
         if apply {
             self.apply_active_tab();
@@ -211,8 +217,7 @@ impl State {
         // Keys reach the viewer only while a buffer or diff is in front.
         if centre
             && self.focus() == FocusArea::Viewer
-            && !matches!(self.center_tab(), CenterTab::Editor | CenterTab::Diff)
-            && self.focused_group() == PRIMARY_GROUP
+            && !matches!(self.focused_view(), CenterTab::Editor | CenterTab::Diff)
         {
             self.set_focus(FocusArea::Chat);
         }
@@ -242,24 +247,30 @@ impl State {
             let old = stale.remove(0);
             let new = missing.remove(0);
             self.bench
-                .replace_in_primary(&TabKind::Editor(old), TabKind::Editor(new));
+                .replace(&TabKind::Editor(old), TabKind::Editor(new));
         }
         for path in stale {
             apply |= self.bench.close(&TabKind::Editor(path)).primary_changed;
         }
         let mut anchor: Option<TabKind> = None;
+        let host = self.viewer_host_group();
         for path in missing {
             let kind = TabKind::Editor(path);
             self.bench
-                .open_in_primary_after(kind.clone(), anchor.as_ref());
+                .open_in_group_after(host, kind.clone(), anchor.as_ref());
             anchor = Some(kind);
         }
         for info in &infos {
             let kind = TabKind::Editor(info.path.clone());
-            if self.bench.primary().tabs.contains(&kind)
-                && self.bench.primary().is_pinned(&kind) != info.pinned
+            let Some(group) = self.bench.group_of(&kind) else {
+                continue;
+            };
+            if self
+                .bench
+                .group(group)
+                .is_some_and(|model| model.is_pinned(&kind) != info.pinned)
             {
-                self.bench.toggle_pin(PRIMARY_GROUP, &kind);
+                self.bench.toggle_pin(group, &kind);
             }
         }
         apply

@@ -226,6 +226,8 @@ fn messages_from_bytes(bytes: &[u8]) -> Vec<Msg> {
                         .map(|input| title_text(&input.to_string(), 160))
                         .unwrap_or_default();
                     tools.push(ToolNote {
+                        id: String::new(),
+                        parent: String::new(),
                         name,
                         detail,
                         status: "completed".to_owned(),

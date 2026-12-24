@@ -157,25 +157,7 @@ impl State {
         {
             self.diag.auto_pending = true;
         }
-        self.with_stream_msg(|msg| {
-            if let Some(existing) = msg
-                .tools
-                .iter_mut()
-                .find(|t| t.name == tool.name && t.detail == tool.detail)
-            {
-                existing.status = tool.status.to_string();
-                if !tool.result.is_empty() {
-                    existing.result = tool.result;
-                }
-            } else {
-                msg.tools.push(ToolNote {
-                    name: tool.name,
-                    detail: tool.detail,
-                    status: tool.status.to_string(),
-                    result: tool.result,
-                });
-            }
-        });
+        self.with_stream_msg(|msg| record_tool(&mut msg.tools, tool));
     }
 
     /// Replace the pinned pending placeholder with the summary the compactor produced.
@@ -300,6 +282,8 @@ impl State {
         };
         self.checkpoint_commit_turn();
         self.flush_agent_sessions();
+        // Keep what this turn learned about its agent's models, commands and window.
+        self.refresh_model_catalog();
         let turn_session = run
             .slot
             .and_then(|(session_index, _)| self.sessions.get(session_index))
@@ -343,5 +327,73 @@ impl State {
             self.record_error(&title, &body);
             self.save();
         }
+    }
+}
+
+/// Add a tool event to a message's rows. A call that has an id updates its own row; one without
+/// is matched by name and arguments.
+fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) {
+    let existing = tools.iter_mut().find(|row| {
+        if tool.id.is_empty() {
+            row.id.is_empty() && row.name == tool.name && row.detail == tool.detail
+        } else {
+            row.id == tool.id
+        }
+    });
+    if let Some(row) = existing {
+        row.status = tool.status.to_string();
+        // Arguments arrive while the call runs; a finished event's detail only previews the
+        // result, so it never replaces them.
+        if !tool.detail.is_empty() && (row.detail.is_empty() || tool.status == ToolStatus::Running)
+        {
+            row.detail = tool.detail;
+        }
+        if !tool.result.is_empty() {
+            row.result = tool.result;
+        }
+    } else {
+        tools.push(ToolNote {
+            id: tool.id,
+            parent: tool.parent,
+            name: tool.name,
+            detail: tool.detail,
+            status: tool.status.to_string(),
+            result: tool.result,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tool_row_tests {
+    use super::*;
+
+    fn event(id: &str, parent: &str, detail: &str, status: ToolStatus) -> ToolActivity {
+        ToolActivity {
+            id: id.to_owned(),
+            parent: parent.to_owned(),
+            name: "Read".to_owned(),
+            detail: detail.to_owned(),
+            status,
+            result: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_call_keeps_one_row_under_its_parent_from_start_to_finish() {
+        let mut rows = Vec::new();
+        record_tool(&mut rows, event("a", "task", "", ToolStatus::Running));
+        record_tool(&mut rows, event("a", "task", "a.rs", ToolStatus::Running));
+        record_tool(&mut rows, event("a", "task", "fn main", ToolStatus::Done));
+        // The same arguments in another call are another row.
+        record_tool(&mut rows, event("b", "", "a.rs", ToolStatus::Running));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (
+                rows[0].detail.as_str(),
+                rows[0].status.as_str(),
+                rows[0].parent.as_str()
+            ),
+            ("a.rs", "done", "task")
+        );
     }
 }

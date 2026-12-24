@@ -11,6 +11,18 @@ use crate::{SettingsField, SettingsPane};
 impl State {
     /// Open a routed link; a link that does not parse leaves a status message. Duplicate links
     /// within 3 seconds and bursts over 5 links in 30 seconds are ignored.
+    /// Files and links the system handed the running app, parsed the way launch arguments are.
+    pub fn open_from_system(&mut self, requests: Vec<lumen_companion::cli_queue::CliRequest>) {
+        for request in requests {
+            self.apply_cli_request(request);
+        }
+    }
+
+    /// A file or link from the system that could not be opened, with the reason.
+    pub fn report_open_failure(&mut self, reason: &str) {
+        self.status = StatusMessage::error(reason.to_owned());
+    }
+
     pub(crate) fn open_deep_link(&mut self, url: &str) {
         let Some(link) = parse(url) else {
             self.status =

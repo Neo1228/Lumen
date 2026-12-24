@@ -21,6 +21,8 @@ const IDLE_POLL_SLICE: Duration = Duration::from_millis(80);
 const MAX_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Computed style properties summarised for design annotations.
+/// Longest edge of an element screenshot, in CSS px.
+const MAX_ELEMENT_SHOT_PX: f64 = 1600.0;
 const CAPTURE_ELEMENT_JS: &str = r#"(selector) => {
   let el;
   try { el = document.querySelector(selector); } catch (e) { return 'ERR:' + (e && e.message ? e.message : String(e)); }
@@ -779,6 +781,41 @@ impl CdpClient {
             data: String,
         }
         let result = self.call("Page.captureScreenshot", json!({"format": "png"}))?;
+        let shot: Screenshot = from_result(result, "Page.captureScreenshot")
+            .map_err(|_| "Page.captureScreenshot response missing data".to_owned())?;
+        decode_screenshot_data(&shot.data)
+    }
+
+    /// PNG of the element `selector` alone, clipped from the page (large elements are cut to
+    /// their top-left 1600 CSS px).
+    pub fn element_screenshot(&mut self, selector: &str) -> Result<Vec<u8>, IntegrationsError> {
+        let selector_json = serde_json::to_string(selector).ctx("failed to encode selector")?;
+        let value = self.evaluate(&format!(
+            "((s)=>{{const e=document.querySelector(s);if(!e)return null;\
+e.scrollIntoView({{block:'nearest',inline:'nearest'}});const r=e.getBoundingClientRect();\
+return JSON.stringify([r.left+window.scrollX,r.top+window.scrollY,r.width,r.height]);}})({selector_json})"
+        ))?;
+        let rect: [f64; 4] = value
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .ok_or_else(|| format!("no element matches selector: {selector}"))?;
+        let [x, y, width, height] = rect;
+        if !(width >= 1.0 && height >= 1.0) {
+            return Err("the element has no visible area".to_owned().into());
+        }
+        #[derive(Deserialize)]
+        struct Screenshot {
+            data: String,
+        }
+        let clip = json!({
+            "x": x, "y": y,
+            "width": width.min(MAX_ELEMENT_SHOT_PX), "height": height.min(MAX_ELEMENT_SHOT_PX),
+            "scale": 1,
+        });
+        let result = self.call(
+            "Page.captureScreenshot",
+            json!({"format": "png", "clip": clip, "captureBeyondViewport": true}),
+        )?;
         let shot: Screenshot = from_result(result, "Page.captureScreenshot")
             .map_err(|_| "Page.captureScreenshot response missing data".to_owned())?;
         decode_screenshot_data(&shot.data)

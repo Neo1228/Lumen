@@ -6,6 +6,9 @@
 //! is its raw text). The view reports the visible lines each frame
 //! ([`State::report_selectable_lines`]); the pointer methods turn a pointer position into a
 //! position through that geometry, so state owns the hit mapping and the copy text.
+//!
+//! The rendered Markdown preview of the open file selects the same way: its lines are reported
+//! separately ([`State::report_preview_lines`]) and `msg` counts the document's blocks.
 
 use std::cell::RefCell;
 
@@ -40,6 +43,8 @@ pub struct SelectableLine {
 #[derive(Clone, Debug)]
 pub(crate) struct ChatSelection {
     session_id: String,
+    /// The file whose preview is selected; `None` selects the transcript.
+    doc: Option<String>,
     anchor: TextPos,
     head: TextPos,
     dragging: bool,
@@ -50,6 +55,44 @@ pub(crate) struct ChatSelection {
 pub(crate) struct SelectionState {
     pub(crate) current: Option<ChatSelection>,
     lines: RefCell<Vec<SelectableLine>>,
+    /// Lines of the Markdown preview drawn this frame, and its file.
+    preview: RefCell<(String, Vec<SelectableLine>)>,
+}
+
+fn position_in(lines: &[SelectableLine], x: f32, y: f32) -> Option<TextPos> {
+    // Nearest line vertically: dragging past the first/last line clamps to it.
+    let line = lines
+        .iter()
+        .find(|line| y >= line.top && y < line.bottom)
+        .or_else(|| {
+            lines.iter().min_by(|a, b| {
+                let da = (y - a.top).abs().min((y - a.bottom).abs());
+                let db = (y - b.top).abs().min((y - b.bottom).abs());
+                da.total_cmp(&db)
+            })
+        })?;
+    let col = line
+        .edges
+        .windows(2)
+        .take_while(|pair| x >= (pair[0] + pair[1]) / 2.0)
+        .count()
+        .min(line.len);
+    Some(TextPos {
+        msg: line.msg,
+        offset: line.start + col,
+    })
+}
+
+fn on_text(lines: &[SelectableLine], x: f32, y: f32) -> bool {
+    lines.iter().any(|line| {
+        y >= line.top
+            && y < line.bottom
+            && line
+                .edges
+                .first()
+                .zip(line.edges.last())
+                .is_some_and(|(left, right)| x >= *left && x <= *right)
+    })
 }
 
 impl State {
@@ -69,42 +112,58 @@ impl State {
         *self.selection.lines.borrow_mut() = lines;
     }
 
-    fn position_at(&self, x: f32, y: f32) -> Option<TextPos> {
-        let lines = self.selection.lines.borrow();
-        // Nearest line vertically: dragging past the first/last line clamps to it.
-        let line = lines
-            .iter()
-            .find(|line| y >= line.top && y < line.bottom)
-            .or_else(|| {
-                lines.iter().min_by(|a, b| {
-                    let da = (y - a.top).abs().min((y - a.bottom).abs());
-                    let db = (y - b.top).abs().min((y - b.bottom).abs());
-                    da.total_cmp(&db)
-                })
-            })?;
-        let col = line
-            .edges
-            .windows(2)
-            .take_while(|pair| x >= (pair[0] + pair[1]) / 2.0)
-            .count()
-            .min(line.len);
-        Some(TextPos {
-            msg: line.msg,
-            offset: line.start + col,
-        })
+    /// The view calls this once per frame with the lines of the Markdown preview of `path`.
+    pub fn report_preview_lines(&self, path: &str, lines: Vec<SelectableLine>) {
+        let mut preview = self.selection.preview.borrow_mut();
+        preview.0.clear();
+        preview.0.push_str(path);
+        preview.1 = lines;
+    }
+
+    fn position_at(&self, x: f32, y: f32, preview: bool) -> Option<TextPos> {
+        if preview {
+            position_in(&self.selection.preview.borrow().1, x, y)
+        } else {
+            position_in(&self.selection.lines.borrow(), x, y)
+        }
     }
 
     /// True when `(x, y)` is on drawn selectable text.
     pub fn selectable_text_at(&self, x: f32, y: f32) -> bool {
-        self.selection.lines.borrow().iter().any(|line| {
-            y >= line.top
-                && y < line.bottom
-                && line
-                    .edges
-                    .first()
-                    .zip(line.edges.last())
-                    .is_some_and(|(left, right)| x >= *left && x <= *right)
-        })
+        on_text(&self.selection.lines.borrow(), x, y)
+            || on_text(&self.selection.preview.borrow().1, x, y)
+    }
+
+    /// Plain text of every block of the open file's Markdown preview.
+    fn preview_blocks(&self) -> Option<Vec<String>> {
+        let viewer = self.viewer.as_ref()?;
+        let text = match self.viewer_notebook_lines() {
+            Some(lines) => lines.join("\n"),
+            None => viewer.lines.join("\n"),
+        };
+        let body =
+            lumen_core::markdown::split_front_matter(&text).map_or(text.as_str(), |(_, body)| body);
+        Some(
+            lumen_core::markdown::parse_blocks(body)
+                .iter()
+                .map(lumen_core::markdown::block_plain)
+                .collect(),
+        )
+    }
+
+    /// The text a selection position `index` counts in: a message, or a preview block.
+    fn selection_unit(&self, preview: bool, index: usize) -> Option<String> {
+        if preview {
+            self.preview_blocks()?.into_iter().nth(index)
+        } else {
+            self.message_plain_text(index)
+        }
+    }
+
+    /// The file whose Markdown preview holds the selection.
+    pub(crate) fn preview_selection_path(&self) -> Option<&str> {
+        self.selection_bounds()?;
+        self.selection.current.as_ref()?.doc.as_deref()
     }
 
     /// Press on transcript text: start a drag selection. Returns false (and clears any selection)
@@ -118,6 +177,19 @@ impl State {
     /// the paragraph (text between blank lines).
     pub fn selection_pointer_down_ext(&mut self, x: f32, y: f32, shift: bool, clicks: u8) -> bool {
         let previous = self.selection.current.take();
+        let extending = shift && previous.is_some();
+        // The preview and the transcript sit side by side: the press picks which one.
+        let doc = {
+            let preview = self.selection.preview.borrow();
+            let hit = on_text(&preview.1, x, y)
+                || extending
+                    && previous.as_ref().is_some_and(|prev| prev.doc.is_some())
+                    && preview
+                        .1
+                        .iter()
+                        .any(|line| y >= line.top && y < line.bottom);
+            hit.then(|| preview.0.clone())
+        };
         // Shift-click may land right of a short line; plain presses must hit the glyphs.
         let on_row = self
             .selection
@@ -125,19 +197,24 @@ impl State {
             .borrow()
             .iter()
             .any(|line| y >= line.top && y < line.bottom);
-        let allowed = if shift && previous.is_some() {
-            on_row
-        } else {
-            self.selectable_text_at(x, y)
-        };
+        let allowed = doc.is_some()
+            || if extending {
+                on_row
+            } else {
+                on_text(&self.selection.lines.borrow(), x, y)
+            };
         if !allowed {
             return false;
         }
-        let (Some(pos), Some(session)) = (self.position_at(x, y), self.active_session()) else {
+        let preview = doc.is_some();
+        let (Some(pos), Some(session)) = (self.position_at(x, y, preview), self.active_session())
+        else {
             return false;
         };
         let session_id = session.id.clone();
-        if shift && let Some(mut selection) = previous.filter(|prev| prev.session_id == session_id)
+        if shift
+            && let Some(mut selection) =
+                previous.filter(|prev| prev.session_id == session_id && prev.doc == doc)
         {
             selection.head = pos;
             selection.dragging = true;
@@ -146,7 +223,7 @@ impl State {
         }
         let (anchor, head, dragging) = match clicks {
             0 | 1 => (pos, pos, true),
-            n => match self.message_plain_text(pos.msg) {
+            n => match self.selection_unit(preview, pos.msg) {
                 Some(text) => {
                     let (from, to) = if n == 2 {
                         word_range(&text, pos.offset)
@@ -170,6 +247,7 @@ impl State {
         };
         self.selection.current = Some(ChatSelection {
             session_id,
+            doc,
             anchor,
             head,
             dragging,
@@ -179,7 +257,12 @@ impl State {
 
     /// Drag: move the selection head. True when the visible selection changed.
     pub fn selection_pointer_move(&mut self, x: f32, y: f32) -> bool {
-        let Some(pos) = self.position_at(x, y) else {
+        let preview = self
+            .selection
+            .current
+            .as_ref()
+            .is_some_and(|selection| selection.doc.is_some());
+        let Some(pos) = self.position_at(x, y, preview) else {
             return false;
         };
         match self.selection.current.as_mut() {
@@ -228,6 +311,7 @@ impl State {
             .map_or(0, |text| text.chars().count());
         self.selection.current = Some(ChatSelection {
             session_id,
+            doc: None,
             anchor: TextPos { msg: 0, offset: 0 },
             head: TextPos {
                 msg: count - 1,
@@ -240,7 +324,11 @@ impl State {
     /// Ordered `(start, end)` of the live selection of the active session.
     fn selection_bounds(&self) -> Option<(TextPos, TextPos)> {
         let selection = self.selection.current.as_ref()?;
-        if selection.session_id != self.active_session()?.id || selection.anchor == selection.head {
+        let shown = match &selection.doc {
+            Some(path) => self.viewer.as_ref().is_some_and(|v| &v.path == path),
+            None => selection.session_id == self.active_session()?.id,
+        };
+        if !shown || selection.anchor == selection.head {
             return None;
         }
         Some((
@@ -261,6 +349,24 @@ impl State {
         line_start: usize,
         line_len: usize,
     ) -> Option<(usize, usize)> {
+        if self.selection.current.as_ref()?.doc.is_some() {
+            return None;
+        }
+        self.columns_in(msg, line_start, line_len)
+    }
+
+    /// [`State::selection_columns`] for a line of block `block` of the Markdown preview.
+    pub fn preview_selection_columns(
+        &self,
+        block: usize,
+        line_start: usize,
+        line_len: usize,
+    ) -> Option<(usize, usize)> {
+        self.selection.current.as_ref()?.doc.as_ref()?;
+        self.columns_in(block, line_start, line_len)
+    }
+
+    fn columns_in(&self, msg: usize, line_start: usize, line_len: usize) -> Option<(usize, usize)> {
         let (start, end) = self.selection_bounds()?;
         if msg < start.msg || msg > end.msg {
             return None;
@@ -279,9 +385,16 @@ impl State {
     /// The selected text; messages are separated by a blank line.
     pub fn chat_selection_text(&self) -> Option<String> {
         let (start, end) = self.selection_bounds()?;
+        let blocks = match self.selection.current.as_ref()?.doc {
+            Some(_) => Some(self.preview_blocks()?),
+            None => None,
+        };
         let mut parts = Vec::new();
         for msg in start.msg..=end.msg {
-            let text = self.message_plain_text(msg)?;
+            let text = match &blocks {
+                Some(blocks) => blocks.get(msg)?.clone(),
+                None => self.message_plain_text(msg)?,
+            };
             let from = if msg == start.msg { start.offset } else { 0 };
             let to = if msg == end.msg {
                 end.offset

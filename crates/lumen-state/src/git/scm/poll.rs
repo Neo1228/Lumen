@@ -88,6 +88,7 @@ impl State {
     pub(crate) fn poll_scm(&mut self) -> bool {
         let mut changed = self.scm_poll_ai_commit();
         changed |= self.forge_poll_ai_pr();
+        changed |= self.scm_poll_ai_pr();
         changed |= self.poll_depth();
         if self.scm.pinned {
             return changed;

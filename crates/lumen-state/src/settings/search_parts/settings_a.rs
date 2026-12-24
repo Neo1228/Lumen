@@ -7,12 +7,6 @@ use super::super::nav::{SettingsEntry, SettingsPane as P, entry};
 
 pub(super) const ENTRIES: &[SettingsEntry] = &[
     entry(
-        P::Account,
-        "usage-account",
-        "Account",
-        "lumen account sign in sign out usage mobile",
-    ),
-    entry(
         P::General,
         "confirm-close-pinned",
         "Closing a pinned tab",

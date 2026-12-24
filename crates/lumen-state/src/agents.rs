@@ -154,6 +154,10 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = "Streaming…".into();
             false
         }
+        ChatEvent::Tool(tool) if tool.name == lumen_provider::SUBAGENT_BUDGET => {
+            run.detail = crate::i18n::tr("chat_agents.subagent.budget_stopped");
+            false
+        }
         ChatEvent::Tool(tool) => {
             run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
             false
@@ -181,7 +185,9 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
                 run.output = crate::i18n::tr("korean.msg.empty_response");
             }
             run.status = RunState::Done;
-            run.detail = "Completed".into();
+            if run.detail != crate::i18n::tr("chat_agents.subagent.budget_stopped") {
+                run.detail = "Completed".into();
+            }
             let elapsed = run.started.elapsed().as_secs() as u32;
             run.elapsed_secs = elapsed;
             run.finished_secs = Some(elapsed);
@@ -320,6 +326,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
+            budget: self.agent_run_token_budget(),
             agent_session: None,
         };
         let rx = spawn_provider_turn(providers, request);

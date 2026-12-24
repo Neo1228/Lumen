@@ -323,17 +323,26 @@ pub(super) fn thread_card(
             h += DRAFT_H;
         } else {
             let id = thread.id.clone();
-            body = body.child(
-                row()
-                    .size(Size::Fixed(width - 2.0), Size::Fixed(ACTION_H + 4.0))
-                    .padding(edges(12.0, 0.0, 12.0, 4.0))
-                    .child(small_button(
-                        state,
-                        format!("{key}.reply"),
-                        &tr("forge.pr.threads.reply"),
-                        move |s: &mut State| s.pr_open_draft(PrDraftTarget::Thread(id.clone())),
-                    )),
-            );
+            let mut actions = row()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(ACTION_H + 4.0))
+                .padding(edges(12.0, 0.0, 12.0, 4.0))
+                .gap(8.0)
+                .child(small_button(
+                    state,
+                    format!("{key}.reply"),
+                    &tr("forge.pr.threads.reply"),
+                    move |s: &mut State| s.pr_open_draft(PrDraftTarget::Thread(id.clone())),
+                ));
+            if !thread.resolved {
+                let id = thread.id.clone();
+                actions = actions.child(small_button(
+                    state,
+                    format!("{key}.address"),
+                    &tr("review_loop.threads.address"),
+                    move |s: &mut State| s.ask_agent_about_threads(Some(&id)),
+                ));
+            }
+            body = body.child(actions);
             h += ACTION_H + 4.0;
         }
     }
@@ -381,6 +390,18 @@ pub(super) fn threads_section(state: &State, mut page: El, width: f32, key_prefi
             page = page.child(line(tr("forge.pr.threads.none"), FS_SMALL, muted(), 20.0));
         }
         _ => {}
+    }
+    if pr.threads.iter().filter(|thread| !thread.resolved).count() > 1 {
+        page = page.child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(ACTION_H + BLOCK_GAP))
+                .child(small_button(
+                    state,
+                    format!("{key_prefix}pr.threads.address_all"),
+                    &tr("review_loop.threads.address_all"),
+                    |s: &mut State| s.ask_agent_about_threads(None),
+                )),
+        );
     }
     for thread in &pr.threads {
         let (card, h) = thread_card(state, thread, width, true, key_prefix);

@@ -34,8 +34,8 @@ fn icon_for(provider: Provider) -> &'static str {
 
 fn brand_color(provider: Provider) -> Color {
     match provider {
-        Provider::GitHub => Color::rgba(240, 244, 248, 255), // token-ignore: provider brand mark
-        Provider::GitLab => Color::rgba(252, 109, 38, 255),  // token-ignore: provider brand mark
+        Provider::GitHub => fg_text(),
+        Provider::GitLab => Color::rgba(252, 109, 38, 255), // token-ignore: provider brand mark
         Provider::Bitbucket => Color::rgba(38, 132, 255, 255), // token-ignore: provider brand mark
         Provider::AzureDevOps => Color::rgba(56, 139, 253, 255), // token-ignore: provider brand mark
         Provider::Gitea => Color::rgba(96, 153, 38, 255), // token-ignore: provider brand mark
@@ -523,29 +523,6 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 rows.extend(form_rows(state, cols, kp, provider));
             }
         }
-    }
-    rows.push(settings_group_marker_desc(
-        "settings_a.integrations.task_sources",
-        "settings_a.integrations.task_sources_desc",
-    ));
-    for (provider, title, desc) in [
-        (
-            Provider::GitHub,
-            "GitHub",
-            "settings_a.integrations.github_tasks_desc",
-        ),
-        (
-            Provider::Jira,
-            "Jira",
-            "Connect Jira Cloud or update Jira API token credentials.",
-        ),
-    ] {
-        rows.push(settings_action_row(
-            cols,
-            title,
-            desc,
-            vec![chip(state.integrations().chip(provider))],
-        ));
     }
     rows
 }

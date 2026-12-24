@@ -85,6 +85,7 @@ pub(in crate::view) fn field(
     let fill = t().background;
     let input = El::text_input(key, value.to_owned(), FS_SMALL, fg_text())
         .placeholder(placeholder.to_owned())
+        .label(label.to_owned())
         .fill(fill)
         .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
         .radius(RADIUS_XS)

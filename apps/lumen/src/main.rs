@@ -121,9 +121,50 @@ fn relaunch_without_console(args: &[String]) {
     }
 }
 
+/// A Dock, Finder or launcher start gets a stub `PATH` and none of the shell's exports, so agent
+/// CLIs, `gh` and provider keys look missing. Ask the login shell once and replace this process
+/// with one that has its environment: every lookup and every child then sees what a terminal
+/// does. A start from a terminal (stdin is one) already has it.
+#[cfg(unix)]
+fn adopt_login_environment() {
+    use std::io::IsTerminal;
+    use std::os::unix::process::CommandExt;
+    const MARKER: &str = "LUMEN_LOGIN_ENVIRONMENT";
+    if std::env::var_os(MARKER).is_some() || std::io::stdin().is_terminal() {
+        return;
+    }
+    let home = lumen_core::proc::home_dir();
+    let changes = lumen_core::proc::launch_environment(
+        lumen_core::proc::shell_environment(),
+        |name| std::env::var_os(name),
+        &lumen_core::proc::common_install_dirs(home.as_deref())
+            .into_iter()
+            .filter(|dir| dir.is_dir())
+            .collect::<Vec<_>>(),
+    );
+    if changes.is_empty() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    // `exec` keeps the process id, so the launcher still tracks this app. It only returns on
+    // failure, and then the app runs on with the environment it was given.
+    let err = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .envs(changes)
+        .env(MARKER, "1")
+        .exec();
+    eprintln!("lumen: could not start with the login shell environment: {err}");
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Started by `ssh` to ask the running window for a passphrase or a confirmation.
+    if let Some(code) = state::askpass_helper(&args) {
+        std::process::exit(code);
+    }
     if let Some(code) = lumen_cli::dispatch(&args) {
         std::process::exit(code);
     }
@@ -156,6 +197,11 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
+    // Before any thread, lock or window exists.
+    #[cfg(unix)]
+    if !headless {
+        adopt_login_environment();
+    }
     if !headless {
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
         // Off the launch path: registering spawns `reg` on Windows.
@@ -228,6 +274,21 @@ fn main() {
     lumen_framework::run(app_spec());
 }
 
+/// Open what the system handed the running app, filtered and parsed like a launch from it.
+fn open_system_request(state: &mut State, request: lumen_framework::OpenRequest) {
+    let args: Vec<String> = match request {
+        lumen_framework::OpenRequest::Files(paths) => paths
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        lumen_framework::OpenRequest::Url(url) => vec![url],
+    };
+    match lumen_cli::open::parse_os_open_targets(&args) {
+        Ok(targets) => state.open_from_system(lumen_cli::open::open_target_requests(&targets)),
+        Err(err) => state.report_open_failure(&err.to_string()),
+    }
+}
+
 /// The app's callbacks: what `main` runs and what the scene determinism tests render through,
 /// so a test exercises the same tick, settle and theme wiring as a real launch.
 fn app_spec() -> AppSpec<State> {
@@ -270,6 +331,8 @@ fn app_spec() -> AppSpec<State> {
         .on_file_hover(State::os_file_hover)
         .on_focus_change(State::on_focus_key)
         .on_window_focus(State::set_window_focused)
+        // macOS "Open With", Dock drops and lumen:// links of the running app.
+        .on_open_request(open_system_request)
         .window_command(State::take_window_command)
         .dock_badge(State::dock_badge_count)
         .on_close_request(State::allow_close)

@@ -31,7 +31,6 @@ pub(super) mod nav;
 pub(super) mod orchestration;
 mod platform_rows;
 mod plugin_detail;
-pub(super) mod qr;
 pub(super) mod quick;
 pub(super) mod remote;
 pub(super) mod repo;
@@ -239,14 +238,13 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
             rows
         }
         SettingsPane::About => about::about_rows(state, cols, kp),
-        SettingsPane::Account => {
-            let mut rows = usage::account_rows(state, kp);
-            rows.extend(sharing::sharing_rows(state, cols, kp));
+        SettingsPane::Sharing => {
+            let mut rows = sharing::sharing_rows(state, cols, kp);
             rows.extend(skills::skills_rows(state, cols, kp));
             rows.extend(artifacts::artifacts_rows(state, cols, kp));
-            rows.extend(usage::usage_rows(state, cols, kp));
             rows
         }
+        SettingsPane::Usage => usage::usage_rows(state, cols, kp),
         SettingsPane::Bots => bots::bots_rows(state, cols, kp),
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
         SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),

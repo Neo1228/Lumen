@@ -18,35 +18,48 @@ use crate::wire::usage_numbers;
 pub(crate) const PROVIDER_ID: &str = "codex-cli";
 const PROMPT_HISTORY: usize = 12;
 
-pub(crate) fn models(executable: &Option<PathBuf>) -> Vec<ModelSpec> {
+/// The account's models as `model/list` reported them at the last catalog refresh, else the
+/// built-in pair.
+pub(crate) fn models(
+    executable: &Option<PathBuf>,
+    reported: &[crate::discovery::CliModel],
+) -> Vec<ModelSpec> {
     let available = executable.is_some();
     let note = if available {
         String::new()
     } else {
         "codex executable not found on PATH".to_string()
     };
-    vec![
-        ModelSpec {
+    let fallback = [
+        ("gpt-6.3-astra", "GPT-6.3 Astra"),
+        ("gpt-6-luna", "GPT-6 Luna"),
+    ]
+    .map(|(id, label)| crate::discovery::CliModel {
+        id: id.to_string(),
+        label: label.to_string(),
+        efforts: Vec::new(),
+    });
+    let list = if reported.is_empty() {
+        fallback.as_slice()
+    } else {
+        reported
+    };
+    list.iter()
+        .map(|model| ModelSpec {
             provider: PROVIDER_ID.to_string(),
             provider_label: "Codex CLI".to_string(),
-            id: "gpt-6.3-astra".to_string(),
-            label: "GPT-6.3 Astra".to_string(),
-            efforts: Effort::for_provider(PROVIDER_ID),
+            id: model.id.clone(),
+            label: model.label.clone(),
+            efforts: if model.efforts.is_empty() {
+                Effort::for_provider(PROVIDER_ID)
+            } else {
+                model.efforts.clone()
+            },
             available,
             note: note.clone(),
             agentic: true,
-        },
-        ModelSpec {
-            provider: PROVIDER_ID.to_string(),
-            provider_label: "Codex CLI".to_string(),
-            id: "gpt-6-luna".to_string(),
-            label: "GPT-6 Luna".to_string(),
-            efforts: Effort::for_provider(PROVIDER_ID),
-            available,
-            note,
-            agentic: true,
-        },
-    ]
+        })
+        .collect()
 }
 
 pub(crate) fn sandbox_for_mode(mode: HarnessMode) -> &'static str {
@@ -224,6 +237,8 @@ impl CodexParser {
                             command_status(raw_status)
                         };
                         emit(ChatEvent::Tool(ToolActivity {
+                            id: String::new(),
+                            parent: String::new(),
                             name: "shell".to_string(),
                             detail: truncate_chars(&command, DETAIL_TEXT_CHARS),
                             status,
@@ -257,6 +272,8 @@ impl CodexParser {
                             command_status(raw_status)
                         };
                         emit(ChatEvent::Tool(ToolActivity {
+                            id: String::new(),
+                            parent: String::new(),
                             name: "file_change".to_string(),
                             detail: truncate_chars(&changes.join(", "), DETAIL_TEXT_CHARS),
                             status,
@@ -273,6 +290,8 @@ impl CodexParser {
                             command_status(raw_status)
                         };
                         emit(ChatEvent::Tool(ToolActivity {
+                            id: String::new(),
+                            parent: String::new(),
                             name: format!("mcp__{server}__{tool}"),
                             detail: truncate_chars(&format!("{server}/{tool}"), DETAIL_TEXT_CHARS),
                             status,

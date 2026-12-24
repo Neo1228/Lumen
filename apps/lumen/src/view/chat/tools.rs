@@ -181,7 +181,13 @@ pub(in crate::view) fn activity_row_from_note(
 ) -> El {
     let category = icons::tool_category(&tool.name);
     let phase = tool_phase(&tool.status);
-    let verb_text = tool_row_verb(category, phase);
+    let verb_text = if tool.name == lumen_provider::SUBAGENT_MESSAGE {
+        Some(tr("chat_agents.subagent.said"))
+    } else if tool.name == lumen_provider::SUBAGENT_BUDGET {
+        Some(tr("chat_agents.subagent.budget_row"))
+    } else {
+        tool_row_verb(category, phase)
+    };
     let target_text = tool_row_target(category, &tool.detail);
     let command_alone =
         category == icons::ToolCategory::Command && verb_text.is_some() && !target_text.is_empty();
@@ -287,7 +293,8 @@ pub(in crate::view) fn activity_row_from_note(
                     row()
                         .role("link")
                         .label(tool.detail.clone())
-                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(20.0))
+                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(24.0))
+                        .align(Align::Center)
                         .child(fixed_label(
                             &target,
                             FS_BODY,
