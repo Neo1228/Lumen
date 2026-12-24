@@ -235,6 +235,7 @@ impl State {
         dock.group = dock_group;
         self.term = dock;
         self.term.grid_report.set(None);
+        self.adopt_orphan_terminal_panes();
         if self.focus() == FocusArea::Terminal {
             self.set_focus(FocusArea::Chat);
         }

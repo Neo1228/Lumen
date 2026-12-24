@@ -156,6 +156,31 @@ fn a_background_launch_runs_in_its_folder_and_leaves_the_shown_one() {
 
 #[cfg(unix)]
 #[test]
+fn a_background_launch_from_a_split_is_shown_in_its_folder() {
+    let (mut state, dir) = fresh_state("agent-background-split");
+    state.handle_resize(1512.0, 900.0);
+    let bin = dir.join("bin");
+    let other = dir.join("other");
+    fs::create_dir_all(&bin).expect("bin");
+    fs::create_dir_all(&other).expect("other");
+    let script = fake_cli(&bin, "fake-claude", "#!/bin/sh\nsleep 30\n");
+    state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
+    let other = lumen_common::paths::canonicalize(&other).expect("canonical");
+    state.open_tab_in_split(
+        lumen_core::tabs::TabKind::Terminal,
+        lumen_core::dock::SplitAxis::Horizontal,
+    );
+    state.tick();
+    assert!(state.launch_agent_cli_in_background(&other, "claude", "audit"));
+    state.set_workspace(&other);
+    state.show_center(CenterTab::Terminal);
+    state.tick();
+    assert!(state.term.agent.is_some(), "the agent's tab is shown");
+    assert!(state.term_panes.values().all(|pane| pane.agent.is_none()));
+}
+
+#[cfg(unix)]
+#[test]
 fn launch_adds_the_permission_flag_and_honours_turned_off_agents() {
     let (mut state, dir) = fresh_state("agent-permission");
     let bin = dir.join("bin");
