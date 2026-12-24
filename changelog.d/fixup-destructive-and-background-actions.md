@@ -1,0 +1,11 @@
+section: Fixed
+- `lumen skills install .` and `..` no longer delete the skills folder or the data folder.
+- Chat and inbox menus act on the item they were opened on, even when a new chat arrives meanwhile.
+- Installing or rolling back an update asks about unsaved work first and never exits after you cancel.
+- A plain yes or no in a bot channel thread answers the approval question, which now shows the whole command.
+- Scheduled and manual automation runs start in the background and report why they could not start.
+- Breakpoints move with the lines you add or remove above them.
+- Slack messages that carry files are answered.
+- Dictation recordings in the temporary folder are readable only by you.
+- A remote MCP server that forgot its session or refused its token is reconnected.
+- An answer to a page dialog or sign-in prompt no longer reaches a different prompt.

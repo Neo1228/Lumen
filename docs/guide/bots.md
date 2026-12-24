@@ -53,7 +53,7 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 | Service | Protocol | You need |
 |---|---|---|
 | Telegram | Bot API long polling (`getUpdates`, `sendMessage`, `getFile` for media) | A bot token from @BotFather |
-| Slack | Socket Mode (`apps.connections.open`, events acknowledged by `envelope_id`, `chat.postMessage`) | A configuration token (`xoxe-`) to create the app from the generated manifest, or an existing app's app-level token (`xapp-`, scope `connections:write`) and bot token (`xoxb-`); subscribe to `app_mention` and `message.im` |
+| Slack | Socket Mode (`apps.connections.open`, events acknowledged by `envelope_id`, `chat.postMessage`) | A configuration token (`xoxe-`) to create the app from the generated manifest, or an existing app's app-level token (`xapp-`, scope `connections:write`) and bot token (`xoxb-`); subscribe to `app_mention`, `message.im` and, so that a plain yes or no can answer an approval question in a channel, `message.channels` and `message.groups` |
 | Discord | Gateway (Hello, Identify, heartbeats, Resume, `MESSAGE_CREATE`) and REST | A bot token with the Message Content intent turned on |
 
 Who may ask: a message is answered only when its chat is in **Allowed chats** or its sender is in **Allowed people**. Anyone else gets one notice per hour and shows up as an access request on the bot's page with **Deny** and **Allow** buttons. In groups the bot answers only when mentioned or replied to (Telegram `/command@bot` counts). Each sender may send 6 messages a minute by default.

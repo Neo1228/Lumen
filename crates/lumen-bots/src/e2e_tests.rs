@@ -279,6 +279,47 @@ fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
 }
 
 #[test]
+fn a_plain_yes_in_the_thread_answers_the_approval_question() {
+    let fake = FakeSlack::start("xapp-1-A", "xoxb-1-B");
+    let runner = scripted(|request, _| {
+        let Some(approval) = &request.approval else {
+            return Err("no approval hook".to_owned());
+        };
+        let decision = (approval.0)(lumen_provider::ApprovalRequest::tool(
+            "run_command",
+            "ls".to_owned(),
+        ));
+        Ok(format!("decision {decision:?}"))
+    });
+    let mut world = World::new(runner);
+    let bot = world.bot(
+        ConnectorKind::Slack,
+        &fake.url(),
+        &[("app_token", "xapp-1-A"), ("bot_token", "xoxb-1-B")],
+        &["U1"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_mention("C1", "U1", "tidy up", "Ev1");
+    assert!(eventually(WAIT, || !fake.posted().is_empty()));
+    let thread = "1700000000.000100";
+    fake.push_thread_reply("C1", "U1", "yes", thread, "Ev2");
+    assert!(
+        eventually(WAIT, || fake
+            .posted()
+            .iter()
+            .any(|p| p.text == "decision Approve")),
+        "{:?}",
+        fake.posted().iter().map(|p| &p.text).collect::<Vec<_>>()
+    );
+    // With no question open, an unmentioned yes is chatter.
+    let before = fake.posted().len();
+    fake.push_thread_reply("C1", "U1", "yes", thread, "Ev3");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(fake.posted().len(), before);
+}
+
+#[test]
 fn telegram_attachments_of_a_stranger_are_never_downloaded() {
     use crate::fakes::{FakeHttp, HttpResponse};
     let fake = FakeHttp::start(|request| {

@@ -95,6 +95,34 @@ fn automation_editor_saves_the_chosen_agent_and_a_missing_one_fails_the_run() {
 }
 
 #[test]
+fn a_due_automation_for_another_folder_leaves_the_window_alone() {
+    let (mut state, dir) = fresh_state("automation-background");
+    let other = dir.join("other");
+    fs::create_dir_all(&other).expect("folder");
+    state.new_session();
+    let shown = state.active_session_id();
+    let cwd = state.cwd.clone();
+    state.draft = "half typed".to_owned();
+    state.automation_editor_open_create();
+    if let Some(draft) = state.automation_editor_draft_mut() {
+        draft.name.set_text("Nightly");
+        draft.prompt.set_text("Audit the dependencies");
+        draft.workspace.set_text(&other.to_string_lossy());
+    }
+    state.automation_editor_save();
+    let id = state.automation_rows()[0].id.clone();
+    let result = state.run_automation(&id);
+    assert_eq!(state.cwd, cwd, "{result:?}");
+    assert_eq!(state.active_session_id(), shown);
+    assert_eq!(state.draft, "half typed");
+    // Whether or not a model can answer here, the outcome names the real reason.
+    if let Err(reason) = result {
+        assert!(!reason.contains("New session"), "{reason}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unknown_command_suggests_unambiguous_prefix() {
     assert_eq!(suggest_command("/dif"), Some("/diff"));
     assert_eq!(suggest_command("/ses"), Some("/sessions"));

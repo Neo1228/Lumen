@@ -185,6 +185,10 @@ impl State {
         {
             return self.session_menu_entries(index);
         }
+        if let Some(id) = key.strip_prefix(SESSION_ID_KEY) {
+            // A chat that is gone leaves an empty menu rather than another chat's rows.
+            return self.session_menu_entries(self.session_position(id)?);
+        }
         if let Some(rows) = self.scm_menu_entries(key) {
             return Some(rows);
         }
@@ -229,10 +233,37 @@ impl State {
         if local.starts_with("terminal.") {
             return Some(self.terminal_menu_entries());
         }
+        if let Some(id) = local.strip_prefix(INBOX_ID_KEY) {
+            let index = self
+                .inbox
+                .iter()
+                .position(|item| item.id.to_string() == id)?;
+            return self.inbox_menu_entries(index);
+        }
         local
             .strip_prefix("inbox.entry.")
             .and_then(|text| text.parse::<usize>().ok())
             .and_then(|index| self.inbox_menu_entries(index))
+    }
+
+    /// Rows that shift under an open menu (a phone prompt inserts a chat on top) are keyed by
+    /// identity from the moment the menu opens.
+    pub(crate) fn stable_menu_key(&self, key: &str) -> String {
+        if let Some(session) = key
+            .strip_prefix("session.")
+            .and_then(|text| text.parse::<usize>().ok())
+            .and_then(|index| self.sessions.get(index))
+        {
+            return format!("{SESSION_ID_KEY}{}", session.id);
+        }
+        if let Some(item) = strip_dock_prefix(key)
+            .strip_prefix("inbox.entry.")
+            .and_then(|text| text.parse::<usize>().ok())
+            .and_then(|index| self.inbox.get(index))
+        {
+            return format!("{INBOX_ID_KEY}{}", item.id);
+        }
+        key.to_owned()
     }
 
     /// "Move to…" rows of a dashboard card: the other lanes, then back to the live state.
@@ -675,6 +706,10 @@ impl State {
         ])
     }
 }
+
+/// Menu keys that name a chat or an inbox entry by identity, not by row.
+const SESSION_ID_KEY: &str = "session.id.";
+const INBOX_ID_KEY: &str = "inbox.id.";
 
 /// `dock.<n>.rest` -> `rest`; any other key unchanged.
 fn strip_dock_prefix(key: &str) -> &str {

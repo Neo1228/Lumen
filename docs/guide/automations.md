@@ -50,7 +50,7 @@ Only one precheck job runs at a time. Dispatch cursors and per-automation leases
 ## Runtime behavior
 
 - Scheduled polling runs in the desktop app and in `lumen serve`. One-shot `lumen ask` and other headless CLI commands disable external polling.
-- A due automation switches the app to its workspace, starts a new turn with its prompt, and records the run. Sleeping or archived workspaces are skipped without being woken; wake them from the workspace list, board or `lumen worktree sleep --wake` to let their automations run again.
+- A due automation starts a new chat (or agent terminal) in its workspace without switching the window to it, and records the run. A run that cannot start records the reason. Sleeping or archived workspaces are skipped without being woken; wake them from the workspace list, board or `lumen worktree sleep --wake` to let their automations run again.
 - `/automate history` prints the latest 20 runs with id, status, and detail.
 
 ## Related pages
