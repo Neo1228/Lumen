@@ -61,6 +61,8 @@ pub enum TerminalAction {
     CopySessionId,
     /// Start a copy of the agent's conversation in a new terminal tab.
     ForkAgentSession,
+    /// Open the agent's conversation as a chat bound to the same session.
+    ContinueInChat,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -232,6 +234,14 @@ impl State {
                 self.terminal_agent_can_fork(),
                 false,
             ));
+            if self.terminal_agent_can_fork() {
+                rows.push(row(
+                    "Continue in Chat",
+                    action(TerminalAction::ContinueInChat),
+                    true,
+                    false,
+                ));
+            }
         }
         rows.push(row(
             "Copy Terminal Output",
@@ -379,6 +389,7 @@ impl State {
             TerminalAction::CopyPaneId => self.terminal_copy_pane_id(),
             TerminalAction::CopySessionId => self.terminal_copy_agent_session_id(),
             TerminalAction::ForkAgentSession => self.terminal_fork_agent_session(),
+            TerminalAction::ContinueInChat => self.continue_terminal_in_chat(),
         }
     }
 

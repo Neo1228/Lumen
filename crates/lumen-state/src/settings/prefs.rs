@@ -585,6 +585,8 @@ pub struct Prefs {
     pub dictation_whisper_model: String,
     /// Stop recording after a pause once speech was heard (energy VAD).
     pub dictation_silence_stop: bool,
+    /// Tokens (input plus output) each subagent may spend before it stops; 0 is no cap.
+    pub subagent_token_budget: u64,
     /// Which tab the tab-cycling shortcuts move to.
     pub tab_order: super::TabOrder,
     /// Single-clicking a file opens it in a reusable preview tab (italic title).
@@ -681,6 +683,7 @@ impl Default for Prefs {
             dictation_model: String::new(),
             dictation_whisper_model: String::new(),
             dictation_silence_stop: false,
+            subagent_token_budget: 0,
             tab_order: super::TabOrder::MostRecent,
             preview_tabs: true,
             open_files_in_side_panel: false,

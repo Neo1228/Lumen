@@ -1,5 +1,6 @@
 //! The right-hand inspector: file explorer, file viewer and editor, Markdown preview, debug panel.
 
+mod agent_sessions;
 pub(super) mod debug;
 pub(super) mod diff;
 mod diff_image;
@@ -27,6 +28,7 @@ pub(super) mod viewer_header;
 pub(super) mod viewer_markdown;
 pub(super) mod viewer_media;
 mod viewer_minimap;
+pub(super) mod viewer_notebook;
 pub(super) mod viewer_pdf;
 pub(super) mod viewer_table;
 pub(super) mod viewer_tabs;
@@ -47,6 +49,8 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         .clip();
     if state.forge_checks().open {
         panel = panel
+            .child(inspector_files_header(state))
+            .child(hairline(divider_strong(), 1.0))
             .child(crate::view::forge_checks::inspector_checks_header(
                 state, width,
             ))
@@ -54,7 +58,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
             .child(crate::view::forge_checks::inspector_checks_body(
                 state,
                 width,
-                (height - 36.0).max(80.0),
+                (height - 72.0).max(80.0),
             ));
     } else if state.viewer_in_inspector() {
         panel = panel
@@ -69,16 +73,25 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         && !state.plugin_dock_panels().is_empty()
     {
         panel = panel
-            .child(inspector_files_header(state, width))
+            .child(inspector_files_header(state))
             .child(hairline(divider_strong(), 1.0))
             .child(crate::view::plugin_page::plugin_dock_body(
                 state,
                 width,
                 (height - 36.0).max(80.0),
             ));
+    } else if state.inspector_tab() == crate::state::InspectorTab::Agents {
+        panel = panel
+            .child(inspector_files_header(state))
+            .child(hairline(divider_strong(), 1.0))
+            .child(agent_sessions::inspector_sessions_body(
+                state,
+                width,
+                (height - 36.0).max(80.0),
+            ));
     } else if state.inspector_tab() == crate::state::InspectorTab::Notes {
         panel = panel
-            .child(inspector_files_header(state, width))
+            .child(inspector_files_header(state))
             .child(hairline(divider_strong(), 1.0))
             .child(notes::inspector_notes_body(
                 state,
@@ -87,7 +100,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
             ));
     } else if state.inspector_tab() == crate::state::InspectorTab::SourceControl {
         panel = panel
-            .child(inspector_files_header(state, width))
+            .child(inspector_files_header(state))
             .child(hairline(divider_strong(), 1.0))
             .child(source_control::inspector_source_control(
                 state,
@@ -96,7 +109,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
             ));
     } else if state.inspector_tab() == crate::state::InspectorTab::Search {
         panel = panel
-            .child(inspector_files_header(state, width))
+            .child(inspector_files_header(state))
             .child(hairline(divider_strong(), 1.0))
             .child(search::inspector_search_body(
                 state,
@@ -105,7 +118,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
             ));
     } else {
         panel = panel
-            .child(inspector_files_header(state, width))
+            .child(inspector_files_header(state))
             .child(hairline(divider_strong(), 1.0))
             .child(inspector_path_row(state, width))
             .child(inspector_files_body(

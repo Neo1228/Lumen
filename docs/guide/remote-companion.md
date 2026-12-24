@@ -15,8 +15,9 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 **Settings → SSH hosts → Connect** opens a real remote session with the user's own `ssh`
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
 `StrictHostKeyChecking=no` or replaces the known_hosts file). Saved hosts also have a row under
-**Remote hosts** in the sidebar, with **Connect**, **New chat**, **Changes**, **Terminal** and
-**Files**. Hosts that were connected when Lumen closed are connected again at the next launch.
+**Remote hosts** in the sidebar, with **Connect**, **New chat**, **Search**, **Changes**,
+**Terminal** and **Files**. Hosts that were connected when Lumen closed are connected again at the
+next launch.
 
 - Lumen runs `ssh -T <host> -- lumen remote --stdio` and speaks line-delimited JSON on that
   channel. A saved host may set a user (`user@host`), port, identity file (`-i`) and jump host
@@ -48,7 +49,10 @@ composer names the host. Messages run as agent turns on that machine, with its p
 stream into the chat like local ones.
 
 - Tool calls that need permission show the usual approval card here. The local approval setting
-  applies: Ask, Auto or Deny.
+  applies: Ask, Auto or Deny. Questions and plans from the host's agent show as cards here in
+  every mode, and typed answers go back to the agent.
+- The composer's model button lists the models of the host, with their effort levels. The choice
+  belongs to that chat; **Host model** leaves it to the host.
 - **Stop** ends the turn on the host. A turn has no time limit.
 - A turn keeps running on the host when the connection drops, when you disconnect, or when Lumen
   quits. Connect again and the chat shows the rest of it. An approval that nobody answers for five
@@ -62,14 +66,38 @@ stream into the chat like local ones.
   in the header. Saving writes it to the host. If the file changed there since you opened it,
   nothing is overwritten: open it again, or save once more to overwrite. Files over 2 MiB open
   truncated and cannot be saved.
-- **Changes** shows `git status` and the diff: in the host's chat when it is open, else in the
-  editor.
+- **Search** finds files by name or lines by content (match case and regular expressions
+  included) on the host; a result opens in the editor at its line. Credential files are not
+  searched by content.
+- **Changes** opens the host's source control: stage and unstage files, commit, switch or create
+  a branch. **View diff** shows `git status` and the diff in the host's chat when it is open, else
+  in the editor. In a remote chat, `/diff` does the same.
+- **Worktrees** (a tab of the same dialog) lists the repository's worktrees, opens one as the
+  host's folder, and creates one on a new branch next to the repository or in the host's
+  **Workspace folder** setting. Repository setup scripts are not run.
 - The **Ports** panel lists ports listening on connected hosts. **Forward** maps one to a free
   local port. Forwards are saved and start again when the host connects.
 - A `localhost` link from a host's terminal or chat opens through a forward to that host. Links
   from this computer are not rewritten.
 - Pasting an image or dropping a file into a host's terminal copies it to `~/.lumen/drops/` there
   and types that path.
+
+### Terminals that stay
+
+A shell opened with **Terminal** runs in a `tmux` session on the host (on its own `tmux -L lumen`
+server, apart from yours) when `tmux` is installed. It keeps running when Lumen quits or the
+connection drops; **Restart** on the tab, or a new **Terminal** after relaunch, joins it again.
+Closing the tab ends it. Without `tmux`, the shell ends with the connection. On macOS and Linux
+the local terminal daemon also keeps the `ssh` connection itself across a restart of the app.
+
+### Test and install
+
+**Test connection** (in **Settings → SSH hosts**, or the wrench on a failed host in the sidebar)
+reports whether `ssh` logs in, and whether the host has `lumen`, `tmux` and `git`. When `lumen`
+is missing, **Install lumen** runs a script in a terminal on the host: it downloads the release
+matching this app, verifies its SHA-256 and installs to `~/.local/bin`, or builds with `cargo`
+where no release fits (Linux on Arm, for example). **Copy script** gives you the script to run
+yourself.
 
 The same transport is available from a shell:
 

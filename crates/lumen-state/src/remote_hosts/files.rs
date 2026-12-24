@@ -105,6 +105,16 @@ impl State {
 
     /// Open `path` of the workspace open on saved host `index` in the editor.
     pub fn remote_open_file(&mut self, index: usize, path: &str) {
+        self.remote_open_file_at(index, path, None);
+    }
+
+    /// [`Self::remote_open_file`] with the caret on `position` (1-based line and column).
+    pub(crate) fn remote_open_file_at(
+        &mut self,
+        index: usize,
+        path: &str,
+        position: Option<(u32, u32)>,
+    ) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
             self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
             return;
@@ -135,6 +145,7 @@ impl State {
             && local.is_file()
         {
             self.show_remote_file(&local);
+            self.place_caret(position);
             self.status = StatusMessage::error(crate::i18n::tr_with(
                 "terminal_browser.remote.file_unsent",
                 &[("host", &host.label)],
@@ -194,6 +205,7 @@ impl State {
                         );
                     });
                     state.show_remote_file(&local);
+                    state.place_caret(position);
                     if truncated {
                         state.status = StatusMessage::info(crate::i18n::tr_with(
                             "terminal_browser.remote.file_truncated",
@@ -204,6 +216,26 @@ impl State {
                 Err(err) => state.status = StatusMessage::error(err),
             },
         );
+    }
+
+    /// Put the caret on a 1-based line and column of the open editor.
+    fn place_caret(&mut self, position: Option<(u32, u32)>) {
+        let (Some((line, column)), Some(editor)) = (position, self.editor.as_ref()) else {
+            return;
+        };
+        let before: usize = editor
+            .text
+            .split_inclusive('\n')
+            .take(line.saturating_sub(1) as usize)
+            .map(str::len)
+            .sum();
+        let inside: usize = editor.text[before..]
+            .chars()
+            .take_while(|ch| *ch != '\n')
+            .take(column.saturating_sub(1) as usize)
+            .map(char::len_utf8)
+            .sum();
+        self.set_caret(before + inside);
     }
 
     /// Open the local copy, reading it again when it is already on screen.

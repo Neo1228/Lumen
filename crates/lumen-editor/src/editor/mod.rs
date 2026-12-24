@@ -37,6 +37,19 @@ pub struct EditorState {
     pub mixed_eols: Option<Vec<bool>>,
     /// Modification time of the file when it was read or last saved.
     pub disk_mtime: Option<SystemTime>,
+    /// For a `.ipynb` edited as cells: the notebook the buffer's text was made from. A save
+    /// writes the notebook again, never the cell text.
+    pub notebook: Option<String>,
+}
+
+/// The buffer's text for a decoded file, and the notebook behind it for a `.ipynb`.
+fn buffer_text(path: &str, text: String) -> (String, Option<String>) {
+    if path.to_ascii_lowercase().ends_with(".ipynb")
+        && let Some(cells) = crate::notebook::to_percent(&text)
+    {
+        return (cells, Some(text));
+    }
+    (text, None)
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -87,10 +100,12 @@ fn hash_file(path: &Path) -> Result<String, String> {
 pub fn load(cwd: &Path, path: &str, max_bytes: usize) -> Result<EditorState, String> {
     let (resolved, stored_path) = resolve_path(cwd, path)?;
     let (doc, hash) = read_document(&resolved, Some(max_bytes))?;
+    let (text, notebook) = buffer_text(&stored_path, doc.text);
     Ok(EditorState {
         path: stored_path,
-        text: doc.text.clone(),
-        original_text: doc.text,
+        text: text.clone(),
+        original_text: text,
+        notebook,
         original_hash: hash,
         cursor: 0,
         anchor: None,
@@ -221,6 +236,10 @@ impl EditorState {
 
     /// The bytes a save would write: the buffer in the file's own encoding and line endings.
     pub fn encoded(&self) -> Vec<u8> {
+        if let Some(base) = &self.notebook {
+            let json = self.disk_text();
+            return encode(&json, self.encoding, self.eol, base, None);
+        }
         encode(
             &self.text,
             self.encoding,
@@ -228,6 +247,17 @@ impl EditorState {
             &self.original_text,
             self.mixed_eols.as_deref(),
         )
+    }
+
+    /// The file as text, as a save would write it: the buffer, or the notebook its cells make.
+    #[must_use]
+    pub fn disk_text(&self) -> String {
+        match &self.notebook {
+            Some(base) => {
+                crate::notebook::from_percent(&self.text, base).unwrap_or_else(|| base.clone())
+            }
+            None => self.text.clone(),
+        }
     }
 
     /// Whether the file on disk differs from what was read: by size/mtime first, by content when
@@ -314,8 +344,10 @@ impl EditorState {
     ) -> Result<(), String> {
         let (target, _) = resolve_path(cwd, &self.path)?;
         let (doc, hash) = read_document(&target, max_bytes)?;
-        self.text.clone_from(&doc.text);
-        self.original_text = doc.text;
+        let (text, notebook) = buffer_text(&self.path, doc.text);
+        self.text.clone_from(&text);
+        self.original_text = text;
+        self.notebook = notebook;
         self.original_hash = hash;
         self.encoding = doc.encoding;
         self.eol = doc.eol;

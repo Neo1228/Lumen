@@ -268,6 +268,7 @@ impl State {
             && self.center_tab() == CenterTab::Chat
             && !self.searching
             && !self.chat_find_is_open()
+            && !self.viewer_pane_focused()
     }
 
     /// A picker query changed: restart the highlight and refilter file/jump lists.
@@ -295,7 +296,7 @@ impl State {
                 TextTarget::PickerList
             };
         }
-        if self.edit_mode && self.editor.is_some() {
+        if self.editor_has_keys() {
             return TextTarget::Editor;
         }
         if self.terminal_input_active() {

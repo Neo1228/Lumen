@@ -1218,7 +1218,9 @@ impl State {
                 }
             }
         }
-        if self.agent_launch.catalog_open
+        let sessions_tab =
+            self.inspector_open && self.inspector_tab() == crate::InspectorTab::Agents;
+        if (self.agent_launch.catalog_open || sessions_tab)
             && self.agent_launch.sessions_job.is_none()
             && self.agent_launch.sessions_workspace.as_deref() != Some(self.cwd.as_path())
         {

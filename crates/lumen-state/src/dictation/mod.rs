@@ -1,6 +1,7 @@
-//! Composer voice dictation: microphone capture through an external recorder (ffmpeg, sox,
-//! arecord or parecord), transcription through a local whisper-cli binary or an OpenAI-compatible
-//! `/audio/transcriptions` endpoint, and insertion of the transcript at the composer caret.
+//! Voice dictation: in-process microphone capture (a recorder program such as ffmpeg or arecord
+//! only as a fallback or an override), transcription through a local whisper-cli binary or an OpenAI-compatible
+//! `/audio/transcriptions` endpoint, and insertion of the transcript where typing goes: the
+//! composer, the focused terminal or another focused field.
 //!
 //! Capture and transcription run on a worker thread. The UI polls events through the tick
 //! registry, shows a recording indicator with a small input level meter and offers stop/cancel.
@@ -11,6 +12,7 @@ mod cleanup;
 mod detect;
 pub(crate) mod hold_key;
 mod models;
+pub(crate) mod native;
 pub(crate) mod vad;
 pub(crate) mod wav;
 mod worker;
@@ -39,6 +41,15 @@ const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
 pub(crate) const MIN_HOLD_DURATION: Duration = Duration::from_millis(300);
 /// Delay before a release ends a hold; a press inside it (auto-repeat) cancels it.
 pub(crate) const HOLD_RELEASE_GRACE: Duration = Duration::from_millis(60);
+
+/// The microphone the built-in capture opens. Tests never touch the real one.
+fn default_microphone() -> native::MicOpener {
+    if cfg!(any(test, feature = "test-support")) {
+        std::sync::Arc::new(|| Err("no microphone in tests".to_owned()))
+    } else {
+        std::sync::Arc::new(native::open_default)
+    }
+}
 
 /// How transcription is performed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -167,6 +178,8 @@ pub(crate) struct DictationState {
     pub(crate) backends: DictationBackends,
     /// Fixed backend list for deterministic scenes and tests; `None` probes the machine.
     pub(crate) fixed_backends: Option<DictationBackends>,
+    /// Test override for the built-in microphone; `None` opens the system's default one.
+    pub(crate) microphone: Option<native::MicOpener>,
     /// Test override for provider keys; `None` reads the provider registry.
     pub(crate) key_override: Option<Vec<String>>,
     /// Speech model download in flight (Voice settings pane).
@@ -203,6 +216,7 @@ impl Default for DictationState {
             backends: DictationBackends::default(),
             fixed_backends: None,
             key_override: None,
+            microphone: None,
             model_job: None,
             model_base_override: None,
             pipeline: None,
@@ -483,21 +497,33 @@ impl State {
             return;
         }
         self.refresh_dictation_backends();
-        let recorder = match self.dictation.backends.recorders.first().cloned() {
-            Some(recorder) => recorder,
-            None => {
-                self.status = StatusMessage::error(tr("state.dictation.no_recorder"));
-                return;
-            }
+        let recorders = &self.dictation.backends.recorders;
+        let Some(first) = recorders.first().map(|recorder| recorder.kind) else {
+            self.status = StatusMessage::error(tr("state.dictation.no_recorder"));
+            return;
         };
+        // The built-in capture keeps the first recorder program as its fallback.
+        let external = recorders
+            .iter()
+            .find(|recorder| recorder.kind != RecorderKind::Native)
+            .cloned();
+        let microphone = (first == RecorderKind::Native).then(|| {
+            self.dictation
+                .microphone
+                .clone()
+                .unwrap_or_else(default_microphone)
+        });
         let language = self.settings_ui.prefs.dictation_language;
         let (wav_path, log_path) = unique_temp_paths();
-        let recorder_plan = match recorder_plan(&recorder, &wav_path, MAX_RECORD_SECONDS) {
-            Ok(plan) => plan,
-            Err(message) => {
+        let planned =
+            external.map(|recorder| recorder_plan(&recorder, &wav_path, MAX_RECORD_SECONDS));
+        let recorder = match planned {
+            Some(Ok(plan)) => Some(plan),
+            Some(Err(message)) if microphone.is_none() => {
                 self.status = StatusMessage::error(message);
                 return;
             }
+            _ => None,
         };
         let transcriber = match self.resolve_transcriber(language) {
             Ok(plan) => plan,
@@ -509,7 +535,8 @@ impl State {
         let (tx, cmd_rx) = std::sync::mpsc::channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
         let spec = worker::PipelineSpec {
-            recorder: recorder_plan,
+            recorder,
+            microphone,
             wav_path: wav_path.clone(),
             log_path,
             max_seconds: MAX_RECORD_SECONDS,
@@ -539,9 +566,26 @@ impl State {
         self.dictation.temp_path = Some(wav_path);
         self.dictation.session_id = self.active_session().map(|session| session.id.clone());
         self.dictation.pipeline = Some(DictationPipeline { tx, rx: event_rx });
+        // The transcript goes where typing goes now; only with nothing else holding the keys is
+        // that the composer.
+        if !self.terminal_input_active() && !self.editor_has_keys() {
+            self.focus_composer_for_dictation();
+        }
+        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+    }
+
+    fn focus_composer_for_dictation(&mut self) {
         self.set_focus(crate::types::FocusArea::Chat);
         self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
-        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+    }
+
+    /// The composer's microphone button: what is said goes into the composer, whatever had the
+    /// keys before.
+    pub fn toggle_composer_dictation(&mut self) {
+        if self.dictation.phase == DictationPhase::Idle {
+            self.focus_composer_for_dictation();
+        }
+        self.toggle_dictation();
     }
 
     /// Stop recording and hand the clip to the transcriber.
@@ -717,12 +761,10 @@ impl State {
                 } else {
                     text
                 };
-                let current = self.active_session().map(|session| session.id.clone());
-                if self.dictation.session_id.is_some() && self.dictation.session_id != current {
+                if !self.insert_dictation(text) {
                     self.status = StatusMessage::info(tr("state.dictation.discarded"));
                     return true;
                 }
-                self.insert_draft(text);
                 self.status = StatusMessage::info(tr_args(
                     "a11y_i18n.plural.state.dictation.done",
                     &[("chars", Arg::Usize(text.chars().count()))],
@@ -739,6 +781,25 @@ impl State {
                 true
             }
         }
+    }
+
+    /// Put the transcript where typing goes: the focused terminal (as a paste, never run), or
+    /// whatever field has the keys. False when the composer it was meant for now belongs to
+    /// another chat.
+    fn insert_dictation(&mut self, text: &str) -> bool {
+        if self.terminal_input_active() {
+            self.terminal_request_paste(text);
+            return true;
+        }
+        let current = self.active_session().map(|session| session.id.clone());
+        if !self.editor_has_keys()
+            && self.dictation.session_id.is_some()
+            && self.dictation.session_id != current
+        {
+            return false;
+        }
+        self.handle_key(lumen_input::KeyInput::Text(text.to_owned()));
+        true
     }
 
     fn clear_dictation_after_job(&mut self) {

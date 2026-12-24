@@ -10,9 +10,9 @@
 | Bundle path | `target/release/bundle/osx/Lumen.app` |
 | Executable | `Contents/MacOS/lumen` |
 | Icon | Ten sizes rendered from `assets/lumen-app-icon-1024.png` with `sips`, then `iconutil` into `Contents/Resources/Lumen.icns` |
-| Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 13.4, `NSHighResolutionCapable`, `CFBundleDocumentTypes` for Markdown/tabular documents (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`; Markdown/CSV/TSV UTI), `CFBundleURLTypes` scheme `lumen` |
+| Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 13.4, `NSHighResolutionCapable`, `NSMicrophoneUsageDescription`, `CFBundleDocumentTypes` for Markdown/tabular documents (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`; Markdown/CSV/TSV UTI), `CFBundleURLTypes` scheme `lumen` |
 | Validation | `plutil -lint` when available |
-| Signing | ad-hoc by default: `codesign --force --sign "-" --timestamp=none`, then `codesign --verify --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) and minimal entitlements (app-sandbox false, network client/server; no JIT or unsigned-executable-memory entitlements for this native app); the entitlements plist is linted and duplicate keys are rejected |
+| Signing | ad-hoc by default: `codesign --force --sign "-" --timestamp=none`, then `codesign --verify --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) and minimal entitlements (app-sandbox false, network client/server, audio input for dictation; no JIT or unsigned-executable-memory entitlements for this native app); the entitlements plist is linted and duplicate keys are rejected |
 | DMG | `hdiutil create -format ULFO` from a stage holding `Lumen.app` and an `/Applications` symlink into `Lumen-<version>.dmg` |
 
 | Environment variable | Effect |

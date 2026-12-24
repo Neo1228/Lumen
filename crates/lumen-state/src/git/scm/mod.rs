@@ -55,6 +55,8 @@ pub const SECTION_H: f32 = 40.0;
 pub enum InspectorTab {
     #[default]
     Files,
+    /// Past agent CLI sessions of this workspace.
+    Agents,
     SourceControl,
     Search,
     Notes,
@@ -67,6 +69,7 @@ impl InspectorTab {
     pub fn key(self) -> &'static str {
         match self {
             Self::Files => "files",
+            Self::Agents => "agents",
             Self::SourceControl => "source-control",
             Self::Search => "search",
             Self::Notes => "notes",
@@ -78,6 +81,7 @@ impl InspectorTab {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "files" => Some(Self::Files),
+            "agents" => Some(Self::Agents),
             "source-control" => Some(Self::SourceControl),
             "search" => Some(Self::Search),
             "notes" => Some(Self::Notes),
@@ -574,6 +578,11 @@ impl State {
         self.reveal_inspector();
         self.scm.menu = None;
         self.scm.confirm = None;
+        // The checks panel covers the tabs' bodies; choosing a tab leaves it.
+        self.close_forge_checks();
+        if tab == InspectorTab::Agents {
+            self.refresh_agent_sessions();
+        }
         if self.scm.tab != tab {
             self.scm.tab = tab;
             self.scm.scroll = 0.0;
@@ -775,16 +784,9 @@ impl State {
 
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn scm_wheel(&mut self, delta: f32) -> bool {
-        if self.centre_diff_visible() {
-            if let Some(diff) = self.scm.diff.as_mut() {
-                diff.scroll_by(-delta);
-                return true;
-            }
-            if let Some(conflict) = self.scm.conflict.as_mut() {
-                conflict.scroll_by(-delta);
-                return true;
-            }
-            return false;
+        // With the panes split, the diff pane takes its own wheel (`diff_pane_wheel`).
+        if self.centre_diff_visible() && !self.dock().is_split() {
+            return self.diff_pane_wheel(delta);
         }
         if !self.panel_has_inspector_focus() || self.viewer.is_some() {
             return false;

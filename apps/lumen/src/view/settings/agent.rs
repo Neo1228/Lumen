@@ -171,6 +171,30 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             State::set_keepawake_mode,
         ),
     ));
+    rows.push(anchored(
+        state,
+        kp,
+        "subagent-budget",
+        settings_select_row(
+            state,
+            cols,
+            "chat_agents.subagent.budget_title",
+            "chat_agents.subagent.budget_desc",
+            &choice_options(
+                state.subagent_token_budget(),
+                &[
+                    ("chat_agents.subagent.budget_off", "0", 0),
+                    ("chat_agents.subagent.budget_50k", "50000", 50_000),
+                    ("chat_agents.subagent.budget_200k", "200000", 200_000),
+                    ("chat_agents.subagent.budget_500k", "500000", 500_000),
+                    ("chat_agents.subagent.budget_1m", "1000000", 1_000_000),
+                ],
+            ),
+            "subagent-budget",
+            kp,
+            State::set_subagent_token_budget,
+        ),
+    ));
     rows
 }
 
@@ -1790,9 +1814,9 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<E
         })
         .collect();
     let import_w = if cols.stacked {
-        (cols.content_w - 8.0 - 76.0).max(80.0)
+        (cols.content_w - 16.0 - 152.0).max(80.0)
     } else {
-        (cols.content_w - 16.0 - 76.0).clamp(120.0, 300.0)
+        (cols.content_w - 24.0 - 152.0).clamp(120.0, 220.0)
     };
     let scrollback_custom = state.terminal_scrollback_is_custom();
     let scrollback = state.settings_ui().prefs().terminal_scrollback();
@@ -1908,6 +1932,15 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<E
                         SettingsField::ColorSchemePath,
                         "settings_a.terminal.color_scheme_path",
                         import_w,
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "terminal.browse",
+                        "a11y_i18n.settings.browse",
+                        |s| {
+                            s.pick_settings_file(SettingsField::ColorSchemePath);
+                        },
                     ),
                     action_button(state, kp, "terminal.import", "settings.import", |s| {
                         let path = s

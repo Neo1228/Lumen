@@ -232,6 +232,7 @@ pub(crate) fn run(
         parser: {
             let mut parser = ClaudeParser::new();
             parser.model.clone_from(&request.model);
+            parser.budget = request.budget.subagent;
             parser
         },
         asks: HashMap::new(),
@@ -373,10 +374,11 @@ impl Turn<'_> {
 
     /// Stop the subagents the user asked to stop; the turn goes on.
     fn stop_requested_tasks(&mut self) -> Result<(), ProviderError> {
-        let Some(slot) = &self.request.agent_session else {
-            return Ok(());
-        };
-        for call in slot.take_stops() {
+        let mut calls = self.parser.take_over_budget();
+        if let Some(slot) = &self.request.agent_session {
+            calls.append(&mut slot.take_stops());
+        }
+        for call in calls {
             if let Some(task) = self.parser.task_id(&call).map(str::to_string) {
                 self.control_request(json!({"subtype": "stop_task", "task_id": task}))?;
             } else {

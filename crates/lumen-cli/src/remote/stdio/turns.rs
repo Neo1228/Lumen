@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lumen_core::session::{Msg, RoleKind};
-use lumen_provider::ApprovalDecision;
+use lumen_provider::{ApprovalDecision, ApprovalKind};
 use lumen_state::State;
 use serde_json::{Value, json};
 
@@ -97,7 +97,8 @@ fn latest_reply(state: &State) -> Vec<Value> {
 }
 
 /// Apply an `approve` or `deny` request: `always` remembers the choice, `hunks` approves part of
-/// an edit and `reason` tells the agent why it was refused.
+/// an edit, `answers` replies to the agent's questions and `reason` tells the agent why it was
+/// refused.
 pub(super) fn decide(state: &mut State, request: &Value) -> Result<(), String> {
     let approval = request
         .get("approval")
@@ -366,12 +367,21 @@ impl Turn {
         let pending = state.pending_approvals();
         for approval in &pending {
             if self.sent.approvals.insert(approval.id) {
+                let extra = state.approval_extra(approval.id);
+                let questions = state.approval_questions(approval.id);
+                let plan = match &extra.kind {
+                    ApprovalKind::PlanReview { markdown } => Some(markdown.as_str()),
+                    _ => None,
+                };
                 events.push(json!({
                     "event": "approval",
                     "approval": approval.id,
                     "tool": approval.tool,
                     "detail": approval.detail,
                     "preview": approval.preview,
+                    "questions": (!questions.is_empty()).then_some(questions),
+                    "plan": plan,
+                    "always_label": extra.always_label,
                 }));
             }
         }

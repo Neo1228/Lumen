@@ -329,6 +329,7 @@ impl State {
             split_terminal: self.dock().is_split(),
             split_ratio: self.dock().root_ratio(),
             dock: Cow::Borrowed(self.dock()),
+            split_diff: self.split_diff_record(),
             approval: Cow::Borrowed(self.approval_mode.label()),
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
@@ -558,6 +559,7 @@ impl State {
         let companion = serde_json::json!({
             "workspace": self.cwd.to_string_lossy(),
             "workspaces": self.phone_workspaces(),
+            "projects": self.phone_projects(),
             "machine": self.pane_prefs().mobile_machine_name.trim(),
             "results": self.remote_results(),
             "status": if self.busy() { "working" } else { "idle" },

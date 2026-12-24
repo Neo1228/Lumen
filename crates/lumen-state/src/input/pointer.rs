@@ -216,14 +216,7 @@ impl State {
         {
             zone = Some(DockDropZone::Center(target));
         }
-        // Files, diffs and the browser stay in the centre strip: no split zones for them.
-        if self
-            .drag
-            .tab()
-            .is_some_and(|dragged| dragged.tab().is_centre_only())
-        {
-            zone = None;
-        }
+
         let over = self.hovered.as_deref().and_then(parse_dock_tab_key).filter(
             |(target_group, target)| {
                 *target_group == source
@@ -383,10 +376,10 @@ impl State {
                     self.file_row_pointer_down(&path, is_dir, cmd, shift, (x, y));
                 }
             }
-            Some(row) if row.starts_with("tab.editor.") => {
+            Some(row) if row.starts_with("tab.editor.") || row.contains(".tab.editor.") => {
                 if clicks.unwrap_or(1) >= 2
-                    && let Some(path) = row.strip_prefix("tab.editor.")
-                    && let Some(index) = self.editor_tab_for_path(path)
+                    && let Some((_, TabKind::Editor(path))) = parse_dock_tab_key(row)
+                    && let Some(index) = self.editor_tab_for_path(&path)
                 {
                     self.make_editor_tab_permanent(index);
                 }
@@ -489,6 +482,10 @@ impl State {
             .map(|(group, _)| *group);
         if let Some(group) = key_group.or(pointer_group) {
             self.set_focused_group(group);
+            // Inside a pane (not its tab strip above the card) keys follow what it shows.
+            if pointer_group == Some(group) {
+                self.focus_pane(group);
+            }
         } else if key.is_some() {
             self.set_focused_group(PRIMARY_GROUP);
         }
@@ -784,7 +781,7 @@ impl State {
         // A page covers the workbench: panes hidden under it must not take the wheel.
         if self.page().is_none() && self.dock().is_split() {
             let geometry = self.dock_geometry_abs();
-            if let Some((group, _)) = geometry
+            if let Some((group, rect)) = geometry
                 .groups
                 .iter()
                 .rev()
@@ -792,6 +789,14 @@ impl State {
             {
                 let active = self.dock().group(*group).map(|model| model.active.clone());
                 match active {
+                    Some(TabKind::Editor(path)) => {
+                        self.wheel_file_pane(&path, x, y, delta, rect.x);
+                        return;
+                    }
+                    Some(TabKind::Diff) => {
+                        self.diff_pane_wheel(delta);
+                        return;
+                    }
                     Some(TabKind::Terminal) => return,
                     Some(TabKind::Settings) => {
                         self.scroll_settings(delta);
@@ -837,24 +842,13 @@ impl State {
             return;
         }
         if self.center_tab() == CenterTab::Editor {
-            if self.viewer.is_some() {
-                if self.image_wheel_at(x, y, delta) {
-                    return;
-                }
-                if self.viewer_pdf_active()
-                    && !self.inspector().edit_mode
-                    && self.viewer_pdf().is_some_and(|pdf| pdf.thumbs)
-                    && x - left_total <= crate::viewer_ext::PDF_THUMB_STRIP_W + 2.0
-                    && self.pdf_scroll_thumbs(delta)
-                {
-                    return;
-                }
-                self.scroll_viewer_wheel(delta);
+            if let Some(path) = self.tabs().active.editor_path().map(str::to_owned) {
+                self.wheel_file_pane(&path, x, y, delta, left_total);
             }
             return;
         }
         if self.center_tab() == CenterTab::Diff {
-            self.scm_wheel(delta);
+            self.diff_pane_wheel(delta);
             return;
         }
         if self.center_tab() == CenterTab::Browser {

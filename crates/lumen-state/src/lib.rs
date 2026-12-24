@@ -68,8 +68,10 @@ mod drag;
 mod model_catalog;
 mod os_ui;
 pub use drag::WorkspaceDropZone;
+mod continue_in;
 mod editor;
 pub mod editor_files_parts;
+mod emulator_screen;
 mod error_text;
 mod errors;
 mod extents;
@@ -110,6 +112,7 @@ mod pages;
 mod palette;
 mod palette_sources;
 mod pane_prefs;
+mod panes;
 mod perf_notices;
 mod persist;
 mod pet;
@@ -336,6 +339,7 @@ pub use self::notify::{
     minutes_in_quiet_window, parse_minutes_of_day,
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
+pub use self::panes::PeekView;
 pub use connections::{Connection, ConnectionStatus};
 pub use editor::{Carry, Syntax, indent_guides, indent_unit};
 /// Lower-crate error or reason text in the UI language, for a field a view shows directly.
@@ -344,6 +348,7 @@ pub use editor::{Carry, Syntax, indent_guides, indent_unit};
 pub fn localized_error(raw: &str) -> String {
     error_text::localize(raw)
 }
+pub use self::emulator_screen::{EmulatorScreen, ScreenFrame};
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
@@ -372,9 +377,10 @@ pub use self::reads::{
     SettingsView, TabDragView,
 };
 pub use self::remote_hosts::{
-    AskpassPrompt, HostKey, RemoteChat, RemoteEntry, RemoteHostPorts, RemoteHostsUi, RemoteLink,
-    RemotePort, RemoteSession, RemoteSidebarRow, RemoteStatus, RemoteWorkspace, TurnEnd, TurnHooks,
-    askpass_helper,
+    AskpassPrompt, HostKey, RemoteChange, RemoteChat, RemoteEntry, RemoteFound, RemoteHostPorts,
+    RemoteHostsUi, RemoteLink, RemoteModel, RemotePanel, RemotePort, RemoteRepo, RemoteSession,
+    RemoteSetup, RemoteSidebarRow, RemoteStatus, RemoteTab, RemoteWorkspace, RemoteWorktree,
+    TurnEnd, TurnHooks, askpass_helper, install_script,
 };
 pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scenes, scenes};
 pub use self::selection::{SelectableLine, TextPos};
@@ -425,7 +431,9 @@ pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
 pub use self::updates::{UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
-pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
+pub use self::viewer_ext::{
+    MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom, notebook_image_bytes,
+};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
@@ -691,6 +699,8 @@ pub struct State {
     pub(crate) bots: bots_ui::BotsUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
+    /// The live device screen on the Mobile page.
+    pub(crate) emulator_screen: emulator_screen::ScreenUi,
     pub(crate) orchestration: orchestration::OrchestrationUi,
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
@@ -1082,6 +1092,7 @@ impl State {
             forge: forge_pages::ForgeUi::default(),
             bots,
             pages: pages::Pages::default(),
+            emulator_screen: emulator_screen::ScreenUi::default(),
             orchestration: orchestration::OrchestrationUi::default(),
             expanded_details: HashSet::new(),
             vim_mode: false,
@@ -1324,6 +1335,9 @@ impl State {
     }
 
     pub fn model_label(&self) -> String {
+        if let Some(label) = self.remote_model_label() {
+            return label;
+        }
         self.selected_model()
             .map(|m| m.label.clone())
             .unwrap_or_else(|| self.model.clone())

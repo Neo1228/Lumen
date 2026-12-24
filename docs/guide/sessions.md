@@ -116,7 +116,9 @@ Settings → **Usage & history** reads local session stores from Claude Code, Co
 | Enable a source | Settings → Usage & history → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
 | List sessions | Each row shows title, agent, model, tokens, message count and working directory |
 | Resume | **Resume** opens a terminal tab with the CLI's own resume arguments (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`, `gemini --resume <id>`, `copilot --resume=<id>`, `cursor-agent --resume <id>`) |
-| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows |
+| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows. A Claude Code or Codex chat resumes the listed session on its next message |
+| Continue a chat in a terminal | **Continue in Terminal** in the menu of a chat tab resumes the chat's Claude Code or Codex session id in a terminal tab |
+| Continue a terminal session in a chat | **Continue in Chat** in the menu of an agent terminal opens a chat with the transcript, bound to the same session id. The terminal keeps running |
 | Copy resume command | **Copy** puts the shell-quoted command on the clipboard |
 | Full-text search | Session titles and message text are indexed into `<data dir>/agent-index/index.json` (bounded postings map, mode 0600); `State::set_agent_history_query` refreshes ranked hits |
 | Token usage and cost | Enabled sources roll up tokens (input, output, cache read, cache write), active days, cache share and estimated cost per model from the built-in Claude and Codex price tables; models without a price are listed as unpriced |

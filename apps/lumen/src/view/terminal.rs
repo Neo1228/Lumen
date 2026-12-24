@@ -831,6 +831,31 @@ fn terminal_toolbar(
     toolbar
 }
 
+/// The words behind each glyph of the terminal header, by the key suffix its button carries (a
+/// docked pane prefixes the key). The same message names the button for assistive technology.
+const TOOLBAR_LABELS: [(&str, &str); 12] = [
+    ("terminal.new_tab", "terminal.new_tab"),
+    ("terminal.close_tab", "terminal.close_tab"),
+    ("terminal.history", "terminal.history.title"),
+    ("terminal.find", "terminal.find_in_terminal"),
+    ("terminal.copy", "terminal.copy_output"),
+    ("terminal.restart", "terminal.restart_aria"),
+    ("terminal.split_right", "terminal.split_right"),
+    ("terminal.split_down", "terminal.split_down"),
+    ("terminal.more", "terminal.more"),
+    ("terminal.floating", "terminal.floating_toggle_aria"),
+    ("terminal.broadcast", "terminal.broadcast_aria"),
+    ("terminal.quick", "shell.popovers.quick_commands"),
+];
+
+/// The tooltip of a terminal header glyph.
+pub(in crate::view) fn toolbar_tooltip(key: &str) -> Option<String> {
+    TOOLBAR_LABELS
+        .iter()
+        .find(|(suffix, _)| key.ends_with(suffix))
+        .map(|(_, message)| tr(message))
+}
+
 /// Toolbar toggle for the floating terminal panel; filled while the panel is open.
 fn floating_toggle_button(state: &State, key_prefix: &str) -> El {
     let key = format!("{key_prefix}terminal.floating");
@@ -1932,5 +1957,24 @@ mod tests {
         assert!(texts.iter().any(|text| text == "Cancel"));
         assert!(texts.iter().any(|text| text == "Paste"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod toolbar_tooltip_tests {
+    use super::*;
+
+    /// Every glyph of the terminal header says what it does, docked or not.
+    #[test]
+    fn every_header_glyph_has_a_tooltip() {
+        for (suffix, _) in TOOLBAR_LABELS {
+            for key in [suffix.to_owned(), format!("dock.1.{suffix}")] {
+                assert!(
+                    toolbar_tooltip(&key).is_some_and(|text| !text.is_empty()),
+                    "{key}"
+                );
+            }
+        }
+        assert_eq!(toolbar_tooltip("terminal.cwd"), None);
     }
 }

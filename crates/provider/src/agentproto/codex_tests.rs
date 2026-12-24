@@ -369,3 +369,125 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
     assert_eq!(change.after.as_deref(), Some(on_disk.as_bytes()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn tool_rows(events: &[ChatEvent]) -> Vec<crate::types::ToolActivity> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            ChatEvent::Tool(tool) => Some(tool.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A spawned thread's calls and words go under the spawn call, stay out of the reply and do not
+/// end the turn; at its token cap it is interrupted.
+#[test]
+fn subagent_threads_are_grouped_and_capped() {
+    let wire = connect(|mut agent| {
+        start(&mut agent);
+        let from = |thread: &str, mut params: Value| {
+            params["threadId"] = json!(thread);
+            params
+        };
+        notify(
+            &mut agent,
+            "item/started",
+            from(
+                "thr_1",
+                json!({"item": {"type": "collabAgentToolCall", "id": "call_1", "tool": "spawnAgent",
+                "status": "inProgress", "senderThreadId": "thr_1", "receiverThreadIds": [],
+                "prompt": "find the bug\nand report", "agentsStates": {}}}),
+            ),
+        );
+        notify(
+            &mut agent,
+            "turn/started",
+            from("thr_2", json!({"turn": {"id": "turn_2"}})),
+        );
+        notify(
+            &mut agent,
+            "item/started",
+            from(
+                "thr_2",
+                json!({"item": {"type": "commandExecution", "id": "cmd1", "command": "ls"}}),
+            ),
+        );
+        notify(
+            &mut agent,
+            "item/completed",
+            from(
+                "thr_2",
+                json!({"item": {"type": "agentMessage", "id": "msg_c", "text": "found it"}}),
+            ),
+        );
+        notify(
+            &mut agent,
+            "item/agentMessage/delta",
+            from("thr_2", json!({"itemId": "msg_c", "delta": "child words"})),
+        );
+        notify(
+            &mut agent,
+            "thread/tokenUsage/updated",
+            from(
+                "thr_2",
+                json!({"turnId": "turn_2", "tokenUsage": {
+                    "last": {"inputTokens": 900, "outputTokens": 200, "cachedInputTokens": 0},
+                    "total": {"inputTokens": 900, "outputTokens": 200}}}),
+            ),
+        );
+        let interrupt = agent.expect_method("turn/interrupt");
+        assert_eq!(interrupt["params"]["threadId"], "thr_2");
+        assert_eq!(interrupt["params"]["turnId"], "turn_2");
+        notify(
+            &mut agent,
+            "turn/completed",
+            from(
+                "thr_2",
+                json!({"turn": {"id": "turn_2", "status": "interrupted"}}),
+            ),
+        );
+        notify(
+            &mut agent,
+            "item/completed",
+            from(
+                "thr_1",
+                json!({"item": {"type": "agentMessage", "id": "msg_p", "text": "main reply"}}),
+            ),
+        );
+        completed(&mut agent, "completed");
+    });
+    let mut events = Vec::new();
+    let mut req = request(HarnessMode::Build, None);
+    req.budget.subagent = 1_000;
+    run(wire, &req, &mut collect(&mut events)).unwrap();
+
+    assert_eq!(deltas(&events), "main reply");
+    let rows = tool_rows(&events);
+    let spawn = rows.iter().rfind(|row| row.id == "call_1").unwrap();
+    assert_eq!(spawn.name, "Agent");
+    assert_eq!(spawn.detail, "find the bug");
+    assert_eq!(spawn.status, ToolStatus::Error);
+    assert_eq!(spawn.result, "found it");
+    let under: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.parent == "call_1")
+        .map(|row| row.name.as_str())
+        .collect();
+    assert_eq!(
+        under,
+        [
+            "run_command",
+            crate::SUBAGENT_MESSAGE,
+            crate::SUBAGENT_BUDGET
+        ]
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ChatEvent::Usage {
+            input_tokens: 900,
+            output_tokens: 200,
+            ..
+        }
+    )));
+}

@@ -187,7 +187,8 @@ pub fn format_with_command(
         })
         .collect();
     let cwd = workspace.is_dir().then_some(workspace);
-    run_formatter_command(program, &expanded, text, cwd, timeout).map(Some)
+    let limit = timeout.min(MAX_FORMAT_TIMEOUT);
+    run_formatter_command(program, &expanded, text, cwd, limit).map(Some)
 }
 
 /// Format `text` using the configured formatter for `path`.
@@ -202,7 +203,8 @@ pub fn format_text(path: &Path, text: &str, timeout: Duration) -> Result<Option<
     let cwd = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty() && parent.is_dir());
-    run_formatter_command(&command, &args, text, cwd, timeout).map(Some)
+    let limit = timeout.min(MAX_FORMAT_TIMEOUT);
+    run_formatter_command(&command, &args, text, cwd, limit).map(Some)
 }
 
 #[cfg(test)]
@@ -225,35 +227,46 @@ pub(super) fn run_formatter(cwd: &Path, path: &Path, timeout: Duration) -> Resul
     run_formatter_command(&command, &args, &text, run_cwd, timeout)
 }
 
-const JOIN_GRACE: Duration = Duration::from_millis(250);
+/// How long a pipe helper may take to finish once the process group is dead. A finished helper
+/// is joined at once, so the slack only costs time when something escaped the group; it is wide
+/// enough that a busy machine does not turn a good format into a "reader timed out" error.
+const JOIN_GRACE: Duration = Duration::from_secs(2);
 
 #[cfg(test)]
-static ACTIVE_HELPERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Helpers started by this thread's calls that have not finished, so that tests sharing a
+    /// process do not count each other's.
+    static ACTIVE_HELPERS: std::sync::Arc<std::sync::atomic::AtomicUsize> =
+        std::sync::Arc::default();
+}
 
 #[cfg(test)]
-struct HelperGuard;
+struct HelperGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 #[cfg(test)]
 impl Drop for HelperGuard {
     fn drop(&mut self) {
-        ACTIVE_HELPERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 #[cfg(test)]
 #[cfg(unix)]
 fn active_helpers() -> usize {
-    ACTIVE_HELPERS.load(std::sync::atomic::Ordering::SeqCst)
+    ACTIVE_HELPERS.with(|live| live.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 fn spawn_helper<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> thread::JoinHandle<T> {
     #[cfg(test)]
-    ACTIVE_HELPERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let guard = ACTIVE_HELPERS.with(|live| {
+        live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        HelperGuard(std::sync::Arc::clone(live))
+    });
     thread::spawn(move || {
         #[cfg(test)]
-        let _guard = HelperGuard;
+        let _guard = guard;
         work()
     })
 }
@@ -316,11 +329,10 @@ fn run_formatter_command(
     let stdout_thread = spawn_helper(move || read_bounded(stdout, MAX_FORMAT_OUTPUT_BYTES));
     let stderr_thread = spawn_helper(move || read_bounded(stderr, MAX_FORMAT_OUTPUT_BYTES));
 
-    let limit = timeout.min(MAX_FORMAT_TIMEOUT);
     let pid = child.id();
     let mut timed_out = false;
     let mut wait_error: Option<String> = None;
-    let status = match wait_bounded(&mut child, limit) {
+    let status = match wait_bounded(&mut child, timeout) {
         WaitOutcome::Exited(status) => Some(status),
         WaitOutcome::TimedOut => {
             timed_out = true;
@@ -351,7 +363,7 @@ fn run_formatter_command(
     if timed_out {
         return Err(format!(
             "formatter `{command}` timed out after {:.1}s",
-            limit.as_secs_f64()
+            timeout.as_secs_f64()
         ));
     }
     if let Some(err) = wait_error {
@@ -521,7 +533,8 @@ mod tests {
             &["-c".to_string(), script],
             "",
             None,
-            Duration::from_secs(5),
+            // The script exits at once; the limit only has to outlast shell start-up.
+            Duration::from_secs(60),
         );
         assert_eq!(out.as_deref(), Ok("done\n"));
         let pid = std::fs::read_to_string(&pidfile)
@@ -537,7 +550,8 @@ mod tests {
                 .status()
                 .is_ok_and(|status| status.success())
         };
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        // Returns as soon as the child is reaped; the bound only covers a loaded machine.
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while alive() && std::time::Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }

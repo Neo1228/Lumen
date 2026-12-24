@@ -1,12 +1,14 @@
-//! The centre pane of an editor tab: the file header, then the viewer or editor body the
-//! inspector used to host, sized to the pane, then the facts footer while reading.
+//! A pane showing an editor tab: the file header, then the viewer or editor body the inspector
+//! used to host, sized to the pane, then the facts footer while reading. A second file pane,
+//! whose buffer is not the live one, shows its text and takes over when pressed.
 
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::{
     CENTRE_FOOTER_H, CENTRE_HEADER_H, centre_viewer_footer, centre_viewer_header,
 };
 use crate::view::prelude::*;
-use crate::view::theme::canvas;
+use crate::view::text::{file_lang, mono_width};
+use crate::view::theme::{FS_CAPTION, FS_LABEL, canvas, fg_text, muted};
 
 /// The diff or conflict view of the Source Control tab, drawn in the centre pane.
 pub(in crate::view) fn diff_pane(state: &State, width: f32, height: f32) -> El {

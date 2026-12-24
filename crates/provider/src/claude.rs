@@ -179,6 +179,8 @@ fn input_detail(input: Option<&Value>) -> String {
 
 /// The tool name of a subagent's own messages, listed under the call that runs it.
 pub(crate) const SUBAGENT_TEXT: &str = "subagent_message";
+/// The tool name of the row saying a subagent reached its token budget.
+pub(crate) const SUBAGENT_BUDGET_ROW: &str = "subagent_budget";
 
 /// What the parser remembers of a call to label its later events.
 #[derive(Default)]
@@ -200,6 +202,12 @@ pub(crate) struct ClaudeParser {
     /// Claude's task id of each subagent call, needed to stop it.
     tasks: HashMap<String, String>,
     subagent_texts: usize,
+    /// Token cap of each subagent (input plus output); zero is no cap.
+    pub budget: u64,
+    /// Per subagent call: tokens spent and the last message counted.
+    spent: HashMap<String, (u64, String)>,
+    /// Subagent calls that just reached the cap, for the driver to stop.
+    over_budget: Vec<String>,
 }
 
 /// The `parent_tool_use_id` of a message a subagent sent (`""` for the main agent).
@@ -247,6 +255,9 @@ impl ClaudeParser {
             tool_names: HashMap::new(),
             tasks: HashMap::new(),
             subagent_texts: 0,
+            budget: 0,
+            spent: HashMap::new(),
+            over_budget: Vec::new(),
         }
     }
 
@@ -456,6 +467,7 @@ impl ClaudeParser {
         };
         let parent = parent_of(value);
         if !parent.is_empty() {
+            self.meter_subagent(message, parent, emit);
             self.parse_subagent(message, parent, emit);
             return;
         }
@@ -494,6 +506,48 @@ impl ClaudeParser {
         }
         if synthetic && !assistant_text.is_empty() && looks_like_limit(&assistant_text) {
             self.mark_error(truncate_chars(&assistant_text, ERROR_TEXT_CHARS), emit);
+        }
+    }
+
+    /// The subagent calls that reached the token cap since the last call.
+    pub(crate) fn take_over_budget(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.over_budget)
+    }
+
+    /// Count one message's tokens against the cap of the subagent that sent it. The CLI repeats a
+    /// message once per content block, so each message id counts once.
+    fn meter_subagent(&mut self, message: &Value, parent: &str, emit: &mut dyn FnMut(ChatEvent)) {
+        if self.budget == 0 {
+            return;
+        }
+        let id = message.get("id").and_then(Value::as_str).unwrap_or("");
+        let Some(usage) = message.get("usage") else {
+            return;
+        };
+        if self.spent.len() >= MAX_TRACKED_TOOLS && !self.spent.contains_key(parent) {
+            return;
+        }
+        let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let entry = self.spent.entry(parent.to_string()).or_default();
+        if !id.is_empty() && entry.1 == id {
+            return;
+        }
+        entry.1 = id.to_string();
+        let before = entry.0;
+        entry.0 = before
+            .saturating_add(count("input_tokens"))
+            .saturating_add(count("cache_creation_input_tokens"))
+            .saturating_add(count("output_tokens"));
+        if before < self.budget && entry.0 >= self.budget {
+            self.over_budget.push(parent.to_string());
+            emit(ChatEvent::Tool(ToolActivity {
+                id: format!("{parent}/budget"),
+                parent: parent.to_string(),
+                name: SUBAGENT_BUDGET_ROW.to_string(),
+                detail: self.budget.to_string(),
+                status: ToolStatus::Done,
+                result: String::new(),
+            }));
         }
     }
 
@@ -694,6 +748,7 @@ pub(crate) fn send_claude(
     };
     let mut parser = ClaudeParser::new();
     parser.model.clone_from(&request.model);
+    parser.budget = request.budget.subagent;
     let finished = child.wait(&request.cancel, |line| {
         parser.parse_line(line, emit);
     });

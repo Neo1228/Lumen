@@ -183,6 +183,8 @@ pub(in crate::view) fn activity_row_from_note(
     let phase = tool_phase(&tool.status);
     let verb_text = if tool.name == lumen_provider::SUBAGENT_MESSAGE {
         Some(tr("chat_agents.subagent.said"))
+    } else if tool.name == lumen_provider::SUBAGENT_BUDGET {
+        Some(tr("chat_agents.subagent.budget_row"))
     } else {
         tool_row_verb(category, phase)
     };

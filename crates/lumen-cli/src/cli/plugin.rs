@@ -222,7 +222,19 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             // Catalog ids and `owner/repo[@ref]` shorthands resolve before direct source parsing.
             let catalog_id = requested.split('@').next().unwrap_or(&requested);
             let mut installed_from_catalog = None;
-            let catalogs: Vec<_> = plugins::v2::catalog::load_sources(&data)
+            // With no catalog added, what ships with Lumen stands in; a folder or URL the user
+            // typed is never mistaken for one of its ids.
+            let added = plugins::v2::catalog::load_sources(&data);
+            let seed = (added.is_empty()
+                && parsed.value("--catalog").is_none()
+                && !Path::new(&requested).exists())
+            .then(|| {
+                (
+                    plugins::v2::catalog::bundled_source(),
+                    plugins::v2::catalog::bundled(),
+                )
+            });
+            let catalogs: Vec<_> = added
                 .into_iter()
                 .filter(|source| {
                     parsed
@@ -235,6 +247,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                             .ok()?;
                     Some((source, loaded))
                 })
+                .chain(seed)
                 .collect();
             let found = catalogs
                 .into_iter()
@@ -688,6 +701,10 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
             .collect()
     };
     let load_all = || -> Vec<(CatalogSource, Result<Catalog, String>)> {
+        // With no catalog added, what ships with Lumen stands in.
+        if cat::load_sources(data).is_empty() && parsed.value("--catalog").is_none() {
+            return vec![(cat::bundled_source(), Ok(cat::bundled()))];
+        }
         sources()
             .into_iter()
             .map(|source| {
@@ -781,6 +798,7 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
                                 "description": entry.description, "capabilities": entry.capabilities,
                                 "source": match &entry.source {
                                     EntrySource::Archive { url, .. } | EntrySource::Git { url, .. } => url,
+                                    EntrySource::Bundled { .. } => "bundled",
                                 },
                             }));
                         }

@@ -2786,7 +2786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.menu_bar.native", "Nativ"),
     ("settings.menu_bar_mode_description", "Wählen, wo die Menüs Datei, Bearbeiten, Ansicht, Gehe, Fenster und Hilfe erscheinen: in der Systemmenüleiste (macOS), im Fenster oder nirgends."),
     ("settings.microphone_permission", "Mikrofon"),
-    ("settings.microphone_permission_note", "Wird vom System beim ersten Start des Diktats abgefragt; Lumen nimmt über ffmpeg oder sox auf."),
+    ("settings.microphone_permission_note", "Das System fragt beim ersten Start des Diktats."),
     ("settings.midnight", "Mitternacht"),
     ("settings.missing", "Fehlt"),
     ("settings.mobile", "Mobilgeräte"),

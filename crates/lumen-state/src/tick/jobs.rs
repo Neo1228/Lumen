@@ -197,8 +197,8 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "viewer_ext",
-        &["ViewerExt.job", "ExtJob.job"],
-        &["poll_viewer_ext"],
+        &["ViewerExt.job", "ExtJob.job", "Kernel.events"],
+        &["poll_viewer_ext", "poll_notebook_kernel"],
         Some(viewer_ext_pending),
         poll_viewer_ext,
         true,
@@ -481,12 +481,17 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "settings_ui",
-        &["EmulatorUi.pending", "MobileUi.tailscale_rx"],
+        &[
+            "EmulatorUi.pending",
+            "MobileUi.tailscale_rx",
+            "EmulatorStream.messages",
+        ],
         &[
             "poll_settings_ui",
             "poll_settings_mobile",
             "poll_auto_fetch",
             "poll_emulator",
+            "poll_emulator_screen",
         ],
         Some(emulator_pending),
         poll_settings_ui,
@@ -506,6 +511,9 @@ const BASE_JOBS: &[JobSlot] = &[
             "DictationPipeline.rx",
             "DictationState.model_job",
             "ModelJob.job",
+            // Read by the capture worker, not by the tick.
+            "Mic.audio",
+            "Mic.errors",
         ],
         &["poll_dictation", "poll_voice_model_job"],
         Some(dictation_pending),
@@ -764,7 +772,7 @@ fn poll_settings_ui(state: &mut State) -> bool {
 }
 
 fn emulator_pending(state: &State) -> bool {
-    state.emulator_probe_pending() || state.mobile_probe_pending()
+    state.emulator_probe_pending() || state.mobile_probe_pending() || state.emulator_screen_active()
 }
 
 fn poll_dictation(state: &mut State) -> bool {

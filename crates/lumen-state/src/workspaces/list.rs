@@ -306,6 +306,14 @@ pub struct AgentMark {
     pub count: usize,
 }
 
+/// One project of the list, for clients that draw their own.
+pub(crate) struct ListedProject {
+    pub(crate) name: String,
+    pub(crate) root: String,
+    /// (name, path) of each workspace.
+    pub(crate) workspaces: Vec<(String, String)>,
+}
+
 /// One repository group of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceGroupView {
@@ -1061,6 +1069,34 @@ impl State {
     /// Opening a workspace reads what finished there.
     pub(crate) fn clear_workspace_unread(&mut self, path: &str) {
         self.nav.list.unread.remove(path);
+    }
+
+    /// Each project the list holds, hidden ones left out: name, root and the (name, path) of
+    /// its workspaces, whatever the list is filtered to.
+    pub(crate) fn listed_projects(&self) -> Vec<ListedProject> {
+        let hidden = &self.settings_ui().workflow().hidden_repositories;
+        self.nav
+            .list
+            .repos
+            .iter()
+            .filter(|repo| !repo_hidden(hidden, repo))
+            .map(|repo| ListedProject {
+                name: repo_name(repo),
+                root: repo.root.to_string_lossy().into_owned(),
+                workspaces: repo
+                    .items
+                    .iter()
+                    .map(|item| {
+                        let entry = &item.entry;
+                        let name = entry
+                            .branch
+                            .clone()
+                            .unwrap_or_else(|| dir_name(&entry.path));
+                        (name, entry.path.to_string_lossy().into_owned())
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
     /// The list as drawn: filtered by view and search, sorted, grouped.

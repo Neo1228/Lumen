@@ -64,7 +64,7 @@ impl State {
             }
             return;
         }
-        match lumen_editor::editor::load(&self.cwd, &viewer.path, EDITOR_MAX_BYTES) {
+        match lumen_editor::editor::load(&self.cwd, &viewer.path, editor_limit(&viewer.path)) {
             Ok(editor) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.editing_arg0_esc_to_leave_arg1_s_to_save",
@@ -148,6 +148,17 @@ impl State {
                     "state.msg.left_edit_mode_with_unsaved_changes_editor_kept",
                 ));
             } else {
+                // The viewer shows a notebook's file again, not the cell text.
+                if let Some(json) = self
+                    .editor
+                    .as_ref()
+                    .filter(|editor| editor.notebook.is_some())
+                    .map(lumen_editor::editor::EditorState::disk_text)
+                    && let Some(viewer) = self.viewer.as_mut()
+                {
+                    viewer.lines = std::sync::Arc::new(editor_plain_lines(&json));
+                    viewer.rev = viewer.rev.wrapping_add(1);
+                }
                 self.editor = None;
                 self.clear_editor_history();
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.viewer"));
@@ -260,7 +271,8 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
             return;
         };
-        match editor.reload_with_limit(&self.cwd, Some(EDITOR_MAX_BYTES)) {
+        let limit = editor_limit(&editor.path);
+        match editor.reload_with_limit(&self.cwd, Some(limit)) {
             Ok(()) => {
                 editor.anchor = None;
                 let lines = editor_plain_lines(&editor.text);

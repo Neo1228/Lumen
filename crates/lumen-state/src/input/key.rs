@@ -184,6 +184,9 @@ impl State {
         if self.scm_input_active() {
             return self.scm_chord(chord);
         }
+        if self.notebook_chord(chord) {
+            return true;
+        }
         if self.search_panel_chord(chord) {
             return true;
         }
@@ -194,7 +197,7 @@ impl State {
             && chord.mods.cmd
             && chord.mods.alt
             && !chord.mods.shift
-            && self.edit_mode
+            && self.editor_has_keys()
         {
             self.toggle_breakpoint_at_caret();
             return true;

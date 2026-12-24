@@ -12,6 +12,7 @@ use lumen_editor::media_info::PlayerCommand;
 
 use crate::State;
 
+mod kernel;
 mod keys;
 mod media;
 mod mermaid;
@@ -20,6 +21,7 @@ mod pdf;
 
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
+pub use notebook::notebook_image_bytes;
 pub(crate) use pdf::PDF_THUMB_STRIP_W;
 pub(crate) use pdf::THUMB_DPI;
 pub use pdf::{PdfSnapshot, PdfZoom};
@@ -80,6 +82,7 @@ pub(crate) struct ViewerExt {
     pub(crate) pdf: pdf::PdfUi,
     pub(crate) media: media::MediaUi,
     pub(crate) mermaid: mermaid::MermaidUi,
+    pub(crate) kernel: kernel::KernelUi,
     /// Requests views made while drawing, served one at a time.
     pub(crate) queue: RefCell<VecDeque<Request>>,
     pub(crate) job: Option<ExtJob>,
@@ -110,6 +113,7 @@ impl Default for ViewerExt {
             pdf: pdf::PdfUi::default(),
             media: media::MediaUi::default(),
             mermaid: mermaid::MermaidUi::default(),
+            kernel: kernel::KernelUi::default(),
             queue: RefCell::new(VecDeque::new()),
             job: None,
             search_dirs: None,
@@ -152,13 +156,16 @@ impl State {
 
     /// Whether viewer work is queued or running (keeps the tick loop awake).
     pub(crate) fn viewer_ext_pending(&self) -> bool {
-        self.tools.ext.job.is_some() || !self.tools.ext.queue.borrow().is_empty()
+        self.tools.ext.job.is_some()
+            || !self.tools.ext.queue.borrow().is_empty()
+            || self.tools.ext.kernel.pending()
     }
 
     /// Advance the viewer worker: collect a finished request, then start the next. `true` when
     /// something visible changed.
     pub(crate) fn poll_viewer_ext(&mut self) -> bool {
         let mut changed = self.sync_viewer_ext();
+        changed |= self.poll_notebook_kernel();
         if let Some(running) = self.tools.ext.job.take() {
             match running.job.poll() {
                 JobPoll::Pending => {

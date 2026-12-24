@@ -205,6 +205,15 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             "Path to a PNG, JPEG, GIF or WebP image",
             field_w,
         ),
+        action_button(
+            state,
+            kp,
+            "bots.photo.browse",
+            "a11y_i18n.settings.browse",
+            |s| {
+                s.pick_settings_file(SettingsField::BotAvatarPath);
+            },
+        ),
         bots_controls::gated_button(
             state,
             kp,

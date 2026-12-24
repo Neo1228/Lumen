@@ -351,3 +351,89 @@ fn the_agent_reports_its_models_commands_and_window() {
     let commands = crate::agent_commands("acp-reports");
     assert_eq!(commands[0].name, "compact");
 }
+
+/// Updates an adapter marks as a subagent's are listed under its call, not added to the reply.
+#[test]
+fn subagent_updates_are_grouped_under_their_call() {
+    let wire = connect(|mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        let child = json!({"claudeCode": {"parentToolUseId": "task_1"}});
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call", "toolCallId": "task_1", "title": "Task",
+            "kind": "think", "status": "pending",
+            "rawInput": {"description": "look around"},
+            "_meta": {"claudeCode": {"toolName": "Task"}}}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call", "toolCallId": "read_1", "title": "Read a.rs",
+            "kind": "read", "status": "completed", "_meta": child}),
+        );
+        for chunk in ["child ", "report"] {
+            update(
+                &mut agent,
+                &session,
+                json!({"sessionUpdate": "agent_message_chunk", "messageId": "c1",
+                "content": {"type": "text", "text": chunk}, "_meta": child}),
+            );
+        }
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "plan", "entries": [{"content": "child step"}],
+            "_meta": child}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "done"}}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call", "toolCallId": "call_2", "title": "spawnAgent",
+            "kind": "other", "status": "completed",
+            "rawInput": {"receiverThreadIds": ["t2"], "prompt": "write tests"}}),
+        );
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let mut events = Vec::new();
+    let req = request(HarnessMode::Build, None);
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(deltas(&events), "done");
+    let rows: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ChatEvent::Tool(tool) => Some(tool.clone()),
+            _ => None,
+        })
+        .collect();
+    let task = rows.iter().find(|row| row.id == "task_1").unwrap();
+    assert_eq!(
+        (task.name.as_str(), task.detail.as_str()),
+        ("Agent", "look around")
+    );
+    let said = rows
+        .iter()
+        .rfind(|row| row.name == crate::SUBAGENT_MESSAGE)
+        .unwrap();
+    assert_eq!(
+        (said.parent.as_str(), said.result.as_str()),
+        ("task_1", "child report")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.id == "read_1" && row.parent == "task_1")
+    );
+    assert!(!rows.iter().any(|row| row.name == "plan"));
+    let spawn = rows.iter().find(|row| row.id == "call_2").unwrap();
+    assert_eq!(
+        (spawn.name.as_str(), spawn.detail.as_str()),
+        ("Agent", "write tests")
+    );
+}

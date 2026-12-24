@@ -383,6 +383,18 @@ impl State {
             session.messages = imported.messages;
             session.updated = updated;
         }
+        // Claude and Codex chats resume the listed session itself on the next turn.
+        let bound = match meta.source {
+            Source::Claude => Some("claude-cli"),
+            Source::Codex => Some("codex-cli"),
+            _ => None,
+        };
+        let chat = self
+            .active_session()
+            .map(|session| (session.id.clone(), session.messages.len()));
+        if let (Some(provider), Some((chat, history_len))) = (bound, chat) {
+            self.bind_chat_to_agent(&chat, provider, &meta.id, history_len);
+        }
         self.save();
         self.agent_history.notice = crate::i18n::tr_with(
             "korean.msg.imported_into_a_new_chat",

@@ -6,6 +6,8 @@
 //! The client answers `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`,
 //! `terminal/*` and `elicitation/create`.
 
+mod subagents;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Command;
@@ -163,6 +165,8 @@ struct ToolNote {
     name: String,
     detail: String,
     kind: String,
+    /// The call whose subagent made this one; empty for the main agent.
+    parent: String,
     /// Terminal ids embedded in the call, whose output becomes the result.
     result: String,
 }
@@ -215,6 +219,8 @@ struct Turn<'a> {
     session_id: Option<String>,
     text: String,
     tools: HashMap<String, ToolNote>,
+    /// What each subagent is saying, by the call that runs it.
+    said: HashMap<String, subagents::Said>,
     asks: HashMap<u64, PendingAsk>,
     next_token: u64,
     terminals: Terminals,
@@ -266,6 +272,7 @@ pub(crate) fn run_with(
         session_id: None,
         text: String::new(),
         tools: HashMap::new(),
+        said: HashMap::new(),
         asks: HashMap::new(),
         next_token: 0,
         terminals: Terminals::default(),
@@ -900,7 +907,7 @@ impl Turn<'_> {
             );
             return;
         }
-        if self.replaying {
+        if self.replaying || self.subagent_update(kind, update) {
             return;
         }
         match kind {
@@ -1035,10 +1042,18 @@ impl Turn<'_> {
             {
                 detail = command.to_string();
             }
+            let mut name = tool_name(&kind, update.get("name").and_then(Value::as_str));
+            if subagents::spawns(update) {
+                name = "Agent".to_string();
+                if let Some(task) = subagents::task_of(update) {
+                    detail = task.to_string();
+                }
+            }
             self.tools.insert(
                 id.to_string(),
                 ToolNote {
-                    name: tool_name(&kind, update.get("name").and_then(Value::as_str)),
+                    name,
+                    parent: subagents::parent_of(update).to_string(),
                     detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
                     kind,
                     result: String::new(),
@@ -1075,7 +1090,7 @@ impl Turn<'_> {
         }
         let activity = ToolActivity {
             id: id.to_string(),
-            parent: String::new(),
+            parent: note.parent.clone(),
             name: note.name.clone(),
             detail: note.detail.clone(),
             status,

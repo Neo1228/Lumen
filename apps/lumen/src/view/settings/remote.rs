@@ -3,7 +3,7 @@
 //! ssh_config untouched): workspaces, a new chat or terminal there, the repository's changes and
 //! an optional `-L` port forward to the remote companion. The remote file tree is in the sidebar.
 
-use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, SettingsField};
+use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -75,6 +75,14 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Connect",
                     format!("{} {}", tr("Connect"), host.label),
                     move |s| s.settings_remote_connect(index),
+                ),
+                named_button(
+                    state,
+                    kp,
+                    &format!("remote.test.{index}"),
+                    "terminal_browser.remote.test",
+                    format!("{} {}", tr("terminal_browser.remote.test"), host.label),
+                    move |s| s.remote_panel_open(index, RemoteTab::Setup),
                 ),
                 named_button(
                     state,
@@ -197,10 +205,18 @@ fn session_rows(
             named_button(
                 state,
                 kp,
+                &format!("remote.search.{index}"),
+                "terminal_browser.remote.search",
+                format!("{} {}", tr("terminal_browser.remote.search"), host.label),
+                move |s| s.remote_panel_open(index, RemoteTab::Files),
+            ),
+            named_button(
+                state,
+                kp,
                 &format!("remote.changes.{index}"),
                 "Changes",
                 format!("{} {}", tr("Changes"), host.label),
-                move |s| s.remote_show_changes(index, None),
+                move |s| s.remote_panel_open(index, RemoteTab::Changes),
             ),
             named_button(
                 state,
@@ -448,7 +464,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         return None;
     }
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 480.0_f32.min(height - 32.0).max(220.0);
+    let panel_h = 516.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
@@ -471,7 +487,8 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
         let mut col_el = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(72.0))
+            // Label, field and hint at their own heights, so the next label keeps its gap.
+            .size(Size::Fixed(inner_w), Size::Fixed(77.0))
             .gap(4.0)
             .child(
                 El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
@@ -495,7 +512,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(20.0, 0.0))
-        .gap(4.0)
+        .gap(7.0)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,

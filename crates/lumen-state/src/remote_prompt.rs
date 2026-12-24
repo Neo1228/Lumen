@@ -13,6 +13,8 @@ use crate::status::StatusMessage;
 const RESULTS_KEPT: usize = 20;
 /// Workspaces a phone can start a task in.
 const WORKSPACES_OFFERED: usize = 12;
+/// Worktrees of the listed projects a phone can start a task in, on top of the recent folders.
+const PROJECT_WORKSPACES_OFFERED: usize = 40;
 /// Sessions whose folder is remembered before entries of deleted sessions are dropped.
 const HOMES_KEPT: usize = 1_000;
 /// A larger phone mirror is not read back.
@@ -51,6 +53,13 @@ fn load_homes(data_dir: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
+fn folder_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.to_string_lossy().into_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 impl State {
     fn session_homes(&self) -> &BTreeMap<String, String> {
         self.settings_ui
@@ -87,13 +96,43 @@ impl State {
                 seen.push(recent.clone());
             }
         }
-        seen.into_iter()
-            .take(WORKSPACES_OFFERED)
+        seen.truncate(WORKSPACES_OFFERED);
+        let mut offered: Vec<(String, String)> = seen
+            .into_iter()
             .map(|path| {
-                let name = Path::new(&path)
-                    .file_name()
-                    .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-                serde_json::json!({ "path": path, "name": name })
+                let name = folder_name(Path::new(&path));
+                (path, name)
+            })
+            .collect();
+        let limit = offered.len() + PROJECT_WORKSPACES_OFFERED;
+        for project in self.listed_projects() {
+            for (name, path) in project.workspaces {
+                if offered.len() < limit && !offered.iter().any(|(seen, _)| *seen == path) {
+                    offered.push((path, format!("{} \u{b7} {name}", project.name)));
+                }
+            }
+        }
+        offered
+            .into_iter()
+            .map(|(path, name)| serde_json::json!({ "path": path, "name": name }))
+            .collect()
+    }
+
+    /// The sidebar's projects for a phone or a headless client.
+    pub(crate) fn phone_projects(&self) -> Vec<serde_json::Value> {
+        self.listed_projects()
+            .into_iter()
+            .map(|project| {
+                let workspaces: Vec<serde_json::Value> = project
+                    .workspaces
+                    .into_iter()
+                    .map(|(name, path)| serde_json::json!({ "path": path, "name": name }))
+                    .collect();
+                serde_json::json!({
+                    "name": project.name,
+                    "root": project.root,
+                    "workspaces": workspaces,
+                })
             })
             .collect()
     }

@@ -15,12 +15,15 @@ use lumen_common::proc::{self, CaptureLimits, WaitOutcome};
 
 use crate::dictation::MAX_WAV_BYTES;
 use crate::dictation::detect::RecorderPlan;
+use crate::dictation::native::{self, Ended, Mic, MicOpener};
 use crate::dictation::vad::EnergyVad;
 use crate::dictation::wav::WavTail;
 use crate::i18n::{self, Arg, Language};
 
 /// How often the recording loop feeds new PCM to the energy VAD.
 const VAD_POLL_INTERVAL: Duration = Duration::from_millis(60);
+/// Names the built-in capture in failure messages.
+const BUILT_IN: &str = "microphone";
 /// Wait between local partial transcription snapshots.
 const PARTIAL_INTERVAL: Duration = Duration::from_millis(1_200);
 /// New audio needed before a partial snapshot is taken (about 0.7 s of 16 kHz mono 16-bit).
@@ -79,7 +82,10 @@ pub(crate) enum TranscriberPlan {
 
 /// Everything the worker needs for one dictation run.
 pub(crate) struct PipelineSpec {
-    pub recorder: RecorderPlan,
+    /// The recorder program; with `microphone` set, only its fallback.
+    pub recorder: Option<RecorderPlan>,
+    /// The built-in capture.
+    pub microphone: Option<MicOpener>,
     pub wav_path: PathBuf,
     pub log_path: PathBuf,
     pub max_seconds: u32,
@@ -94,8 +100,8 @@ pub(crate) struct PipelineSpec {
 impl std::fmt::Debug for PipelineSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PipelineSpec")
-            .field("program", &self.recorder.program)
-            .field("args", &self.recorder.args)
+            .field("recorder", &self.recorder)
+            .field("built_in", &self.microphone.is_some())
             .field("wav", &self.wav_path)
             .field("transcriber", &self.transcriber)
             .finish_non_exhaustive()
@@ -150,6 +156,98 @@ fn capture_loop(
     }
 }
 
+/// What the recording step left behind.
+enum Recorded {
+    /// A clip to check; `empty_reason` explains one that holds no audio.
+    Clip {
+        empty_reason: String,
+    },
+    Cancelled,
+}
+
+/// Record with the built-in capture, falling back to the recorder program when the device
+/// cannot be opened.
+fn record(spec: &PipelineSpec, cmd_rx: &Receiver<CaptureCmd>) -> Result<Recorded, String> {
+    if let Some(open) = &spec.microphone {
+        match open() {
+            Ok(mic) => return record_built_in(spec, mic, cmd_rx),
+            Err(detail) if spec.recorder.is_none() => {
+                return Err(classify_recorder_failure(&detail, BUILT_IN));
+            }
+            Err(_) => {}
+        }
+    }
+    let Some(plan) = &spec.recorder else {
+        return Err(i18n::tr("state.dictation.no_recorder"));
+    };
+    record_with_program(spec, plan, cmd_rx)
+}
+
+fn record_built_in(
+    spec: &PipelineSpec,
+    mic: Mic,
+    cmd_rx: &Receiver<CaptureCmd>,
+) -> Result<Recorded, String> {
+    let mut stop = || match cmd_rx.try_recv() {
+        Ok(CaptureCmd::Stop) => Some(false),
+        Ok(CaptureCmd::Cancel) | Err(TryRecvError::Disconnected) => Some(true),
+        Err(TryRecvError::Empty) => None,
+    };
+    let ended = native::record(
+        mic,
+        &spec.wav_path,
+        spec.max_seconds,
+        spec.silence_auto_stop,
+        &mut stop,
+    )
+    .map_err(|detail| classify_recorder_failure(&detail, BUILT_IN))?;
+    match ended {
+        Ended::Cancelled => Ok(Recorded::Cancelled),
+        // A denied microphone delivers nothing but zeros.
+        Ended::Stopped { muted: true } => {
+            Err(classify_recorder_failure("not authorized", BUILT_IN))
+        }
+        Ended::Stopped { muted: false } => Ok(Recorded::Clip {
+            empty_reason: classify_recorder_failure("no input device", BUILT_IN),
+        }),
+    }
+}
+
+fn record_with_program(
+    spec: &PipelineSpec,
+    plan: &RecorderPlan,
+    cmd_rx: &Receiver<CaptureCmd>,
+) -> Result<Recorded, String> {
+    let mut child = spawn_recorder(spec, plan)?;
+    match capture_loop(spec, &mut child, cmd_rx) {
+        Ok(CaptureEnd::Cancelled) => {
+            if matches!(child.try_wait(), Ok(None)) {
+                proc::kill_tree(&mut child);
+                let _ = child.wait();
+            }
+            Ok(Recorded::Cancelled)
+        }
+        Ok(CaptureEnd::Stopped) => {
+            stop_recorder(&mut child);
+            let program = plan
+                .program
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            Ok(Recorded::Clip {
+                empty_reason: classify_recorder_failure(&read_log(&spec.log_path), &program),
+            })
+        }
+        Err(detail) => {
+            proc::kill_tree(&mut child);
+            let _ = child.wait();
+            Err(i18n::tr_args(
+                "state.dictation.recorder_failed",
+                &[("detail", Arg::Str(&detail))],
+            ))
+        }
+    }
+}
+
 /// Worker entry: record, stop, transcribe and clean up, sending events as phases change.
 pub(crate) fn run(
     spec: PipelineSpec,
@@ -157,51 +255,29 @@ pub(crate) fn run(
     event_tx: Sender<DictationEvent>,
 ) {
     i18n::set_current(spec.language);
-    let mut child = match spawn_recorder(&spec) {
-        Ok(child) => child,
+    let (mut partials, stop_partials) = match spawn_partials(&spec, event_tx.clone()) {
+        Some((handle, flag)) => (Some(handle), Some(flag)),
+        None => (None, None),
+    };
+    let recorded = record(&spec, &cmd_rx);
+    stop_partial_thread(partials.take(), stop_partials);
+    let empty_reason = match recorded {
+        Ok(Recorded::Clip { empty_reason }) => empty_reason,
+        Ok(Recorded::Cancelled) => {
+            cleanup(&spec);
+            let _ = event_tx.send(DictationEvent::Cancelled);
+            return;
+        }
         Err(message) => {
             cleanup(&spec);
             let _ = event_tx.send(DictationEvent::Failed(message));
             return;
         }
     };
-    let (mut partials, stop_partials) = match spawn_partials(&spec, event_tx.clone()) {
-        Some((handle, flag)) => (Some(handle), Some(flag)),
-        None => (None, None),
-    };
-    let outcome = capture_loop(&spec, &mut child, &cmd_rx);
-    stop_partial_thread(partials.take(), stop_partials);
-    let cancelled = match outcome {
-        Ok(CaptureEnd::Cancelled) => true,
-        Ok(CaptureEnd::Stopped) => false,
-        Err(detail) => {
-            proc::kill_tree(&mut child);
-            let _ = child.wait();
-            cleanup(&spec);
-            let _ = event_tx.send(DictationEvent::Failed(i18n::tr_args(
-                "state.dictation.recorder_failed",
-                &[("detail", Arg::Str(&detail))],
-            )));
-            return;
-        }
-    };
-    if cancelled {
-        if matches!(child.try_wait(), Ok(None)) {
-            proc::kill_tree(&mut child);
-            let _ = child.wait();
-        }
-        cleanup(&spec);
-        let _ = event_tx.send(DictationEvent::Cancelled);
-        return;
-    }
-    stop_recorder(&mut child);
-    let stderr = read_log(&spec.log_path);
     let size = fs::metadata(&spec.wav_path).map_or(0, |meta| meta.len());
     if size <= 44 {
-        let program = spec.program_hint();
-        let message = classify_recorder_failure(&stderr, &program);
         cleanup(&spec);
-        let _ = event_tx.send(DictationEvent::Failed(message));
+        let _ = event_tx.send(DictationEvent::Failed(empty_reason));
         return;
     }
     if size > MAX_WAV_BYTES {
@@ -260,22 +336,13 @@ pub(crate) fn run(
     }
 }
 
-impl PipelineSpec {
-    fn program_hint(&self) -> String {
-        self.recorder
-            .program
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
-    }
-}
-
-fn spawn_recorder(spec: &PipelineSpec) -> Result<Child, String> {
+fn spawn_recorder(spec: &PipelineSpec, plan: &RecorderPlan) -> Result<Child, String> {
     let stderr = fs::File::create(&spec.log_path)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
-    let mut command = Command::new(&spec.recorder.program);
+    let mut command = Command::new(&plan.program);
     command
-        .args(&spec.recorder.args)
+        .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr);

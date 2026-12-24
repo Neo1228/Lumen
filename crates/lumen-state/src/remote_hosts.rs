@@ -11,8 +11,10 @@
 mod askpass;
 mod chat;
 mod files;
+mod panel;
 mod ports;
 mod scenes;
+mod setup;
 mod sidebar;
 mod store;
 mod upload;
@@ -35,10 +37,14 @@ use lumen_terminal::terminal_store::RemoteTerminal;
 
 pub use self::askpass::{AskpassPrompt, askpass_helper};
 pub use self::chat::{TurnEnd, TurnHooks};
+pub use self::panel::{
+    RemoteChange, RemoteFound, RemotePanel, RemoteRepo, RemoteTab, RemoteWorktree,
+};
 pub use self::ports::{RemoteHostPorts, RemotePort};
+pub use self::setup::{RemoteSetup, install_script};
 pub use self::sidebar::RemoteSidebarRow;
 pub(crate) use self::store::SavedForward;
-pub use self::store::{HostKey, RemoteChat};
+pub use self::store::{HostKey, RemoteChat, RemoteModel};
 
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
 pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
@@ -247,23 +253,20 @@ impl RemoteConnect {
 }
 
 /// `ssh` arguments for an interactive session in a pty (the remote terminal tab), optionally
-/// starting a shell inside `workspace`. Without one the server picks what runs.
+/// starting a shell inside `workspace`, kept on the host under `session`. Without either the
+/// server picks what runs.
 #[must_use]
 pub(crate) fn terminal_args(
     host: &RemoteHost,
     control_dir: &Path,
     workspace: Option<&str>,
+    session: Option<&str>,
 ) -> Vec<String> {
     let mut args = control_options(control_dir);
     args.push("-tt".to_owned());
     args.extend(host.ssh_options());
     args.extend(["--".to_owned(), host.host.clone()]);
-    if let Some(workspace) = workspace.filter(|path| !path.trim().is_empty()) {
-        args.push(format!(
-            "cd {} && exec \"${{SHELL:-sh}}\" -l",
-            shell_quote(workspace.trim())
-        ));
-    }
+    args.extend(setup::shell_command(workspace, session));
     args
 }
 
@@ -721,6 +724,8 @@ pub struct RemoteHostsUi {
     question: Option<AskpassPrompt>,
     /// Hosts connected last time have been reconnected.
     restored: bool,
+    /// The open search, source control, worktree, model or setup dialog.
+    panel: Option<RemotePanel>,
 }
 
 impl RemoteHostsUi {
@@ -1283,22 +1288,32 @@ impl State {
             return;
         };
         // The built-in server runs its own prompt and refuses shell commands.
+        let shell = self
+            .remote_session(index)
+            .is_none_or(|session| session.shell);
         let workspace = self
             .remote_session(index)
             .filter(|session| session.shell)
             .and_then(|session| session.workspace.clone());
-        self.open_remote_terminal(&host, workspace);
+        let session = shell.then(|| self.new_remote_shell(&host, workspace.as_deref()));
+        self.open_remote_terminal(&host, workspace, session);
     }
 
-    fn open_remote_terminal(&mut self, host: &RemoteHost, workspace: Option<String>) {
+    fn open_remote_terminal(
+        &mut self,
+        host: &RemoteHost,
+        workspace: Option<String>,
+        session: Option<String>,
+    ) {
         let program = self.settings_ui.remote.program();
         let control_dir = self.ssh_control_dir();
-        let args = terminal_args(host, &control_dir, workspace.as_deref());
+        let args = terminal_args(host, &control_dir, workspace.as_deref(), session.as_deref());
         let remote = RemoteTerminal {
             host: host.host.clone(),
             port: host.port,
             jump_host: host.jump_host.clone(),
             workspace,
+            session,
         };
         let title = self.remote_terminal_title(&remote);
         match self.open_terminal_program(&program, &args, &[], &title) {
@@ -1308,7 +1323,7 @@ impl State {
     }
 
     /// The saved host a remote terminal was opened on, while it is still saved.
-    fn saved_host(&self, remote: &RemoteTerminal) -> Option<&RemoteHost> {
+    pub(crate) fn saved_host(&self, remote: &RemoteTerminal) -> Option<&RemoteHost> {
         self.remote_hosts().iter().find(|host| {
             host.host == remote.host
                 && host.port == remote.port
@@ -1333,7 +1348,7 @@ impl State {
         if let Some(mut session) = self.term.session.take() {
             session.kill();
         }
-        self.open_remote_terminal(&host, remote.workspace.clone());
+        self.open_remote_terminal(&host, remote.workspace.clone(), remote.session.clone());
     }
 
     /// Notice sessions and port forwards whose `ssh` died, so no host stays "Connected" after its

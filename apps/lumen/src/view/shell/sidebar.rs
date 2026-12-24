@@ -2,7 +2,9 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{RemoteEntry, RemoteSidebarRow, RemoteStatus, SidebarPlan, SidebarSection};
+use crate::state::{
+    RemoteEntry, RemoteSidebarRow, RemoteStatus, RemoteTab, SidebarPlan, SidebarSection,
+};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -462,10 +464,16 @@ fn remote_host_row(
                 Box::new(move |s| s.remote_new_chat(index)),
             );
             action(
+                icons::svg(AppIcon::Search),
+                "terminal_browser.remote.search_action",
+                format!("sidebar.remote.search.{index}"),
+                Box::new(move |s| s.remote_panel_open(index, RemoteTab::Files)),
+            );
+            action(
                 icons::svg(AppIcon::FolderGit),
                 "sidebar_home.remote.changes",
                 format!("sidebar.remote.changes.{index}"),
-                Box::new(move |s| s.remote_show_changes(index, None)),
+                Box::new(move |s| s.remote_panel_open(index, RemoteTab::Changes)),
             );
             action(
                 icons::svg(AppIcon::Terminal),
@@ -484,12 +492,22 @@ fn remote_host_row(
                 Box::new(move |s| s.remote_toggle_files(index)),
             );
         }
-        RemoteStatus::Disconnected | RemoteStatus::Failed => action(
-            icons::svg(AppIcon::Plug),
-            "sidebar_home.remote.connect",
-            format!("sidebar.remote.connect.{index}"),
-            Box::new(move |s| s.settings_remote_reconnect(index)),
-        ),
+        RemoteStatus::Disconnected | RemoteStatus::Failed => {
+            if status == RemoteStatus::Failed {
+                action(
+                    icons::svg(AppIcon::Wrench),
+                    "terminal_browser.remote.setup_action",
+                    format!("sidebar.remote.setup.{index}"),
+                    Box::new(move |s| s.remote_panel_open(index, RemoteTab::Setup)),
+                );
+            }
+            action(
+                icons::svg(AppIcon::Plug),
+                "sidebar_home.remote.connect",
+                format!("sidebar.remote.connect.{index}"),
+                Box::new(move |s| s.settings_remote_reconnect(index)),
+            );
+        }
         RemoteStatus::Connecting | RemoteStatus::Reconnecting => {}
     }
     let actions_w = 24.0 * actions.len() as f32;

@@ -269,7 +269,7 @@ pub(super) fn write_file(
 }
 
 /// Run git in the workspace without the repository's own helpers (monitor, external diff).
-fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
+pub(super) fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
     Command::new("git")
         .arg("-C")
         .arg(state.cwd())
@@ -277,6 +277,8 @@ fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
+        // The messages are matched below, so they must not be translated.
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .output()
         .map_err(|err| format!("could not run git: {err}"))
@@ -286,7 +288,8 @@ pub(super) fn git_status(state: &State) -> Result<Value, String> {
     let output = git(state, &["status", "--porcelain=v1", "--branch", "-z"])?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
-        if error.contains("not a git repository") {
+        // Git words a `.git` link to a repository that is gone in either way.
+        if error.contains("not a git repository") || error.contains("gitfile does not point") {
             return Ok(json!({"repo": false, "branch": "", "files": []}));
         }
         return Err(error.trim().to_owned());
@@ -305,18 +308,21 @@ pub(super) fn git_status(state: &State) -> Result<Value, String> {
             continue;
         };
         // A rename or copy is followed by the source path.
-        if code.starts_with('R') || code.starts_with('C') {
-            fields.next();
-        }
+        let from = (code.starts_with('R') || code.starts_with('C'))
+            .then(|| fields.next())
+            .flatten();
         total += 1;
         if files.len() < MAX_STATUS_FILES {
-            files.push(json!({"code": code, "path": path}));
+            files.push(json!({"code": code, "path": path, "from": from}));
         }
     }
+    // Paths are relative to the repository root; the workspace may be a folder below it.
+    let prefix = git(state, &["rev-parse", "--show-prefix"])?;
     Ok(json!({
         "repo": true,
         "branch": branch,
         "files": files,
+        "prefix": String::from_utf8_lossy(&prefix.stdout).trim(),
         "truncated": total > MAX_STATUS_FILES,
     }))
 }

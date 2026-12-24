@@ -561,9 +561,7 @@ impl State {
         self.selection.current = None;
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
-
         let cancel = Arc::new(AtomicBool::new(false));
-        let providers = Arc::clone(&self.providers);
         let approval = self.approval_hook_for(MAIN_TURN_OWNER, &provider);
         // Resume the external agent's own session when the transcript still matches it.
         let agent_session = self.agent_slot(
@@ -583,6 +581,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
+            budget: self.turn_token_budget(),
             agent_session,
         };
         let prep = TurnPrep {
@@ -593,7 +592,7 @@ impl State {
             disabled_skills: self.disabled_skill_paths(),
             compaction,
         };
-        let rx = spawn_chat_turn(providers, request, prep);
+        let rx = spawn_chat_turn(Arc::clone(&self.providers), request, prep);
         // `admits` held a moment ago and nothing ran in between.
         let _ = self.turn.begin(Run::new(
             Some(rx),

@@ -9,7 +9,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::support::*;
+use crate::dictation::native;
+use crate::tabs::TERMINAL_TAB;
 use crate::*;
+use std::sync::Arc;
 
 fn write_script(path: &Path, body: &str) {
     fs::write(path, body).expect("write script");
@@ -285,4 +288,85 @@ fn silence_after_speech_auto_stops_when_enabled() {
         s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("auto stopped")
     });
     assert_eq!(state.composer().draft, "auto stopped");
+}
+
+/// The built-in capture: no recorder program, the clip still reaches the transcriber.
+#[test]
+fn built_in_capture_needs_no_recorder_program() {
+    let (mut state, dir) = fresh_state("dictation-built-in");
+    let args_log = dir.join("whisper.args");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let whisper = whisper_script(&bin, &args_log, "from the built in mic");
+    let model = dir.join("ggml-base.bin");
+    fs::write(&model, b"fake model").expect("model file");
+    let mut backends = fixed_backends(PathBuf::new(), Some(whisper), Some(&model));
+    backends.recorders = vec![Recorder {
+        kind: RecorderKind::Native,
+        program: PathBuf::new(),
+    }];
+    state.dictation.fixed_backends = Some(backends);
+    state.dictation.microphone = Some(spoken_microphone());
+    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    state.toggle_composer_dictation();
+    assert_eq!(state.dictation_phase(), DictationPhase::Recording);
+    wait_for(&mut state, |s| s.dictation_level() > 0.0);
+    state.stop_dictation();
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && !s.composer().draft.is_empty()
+    });
+    assert_eq!(state.composer().draft, "from the built in mic");
+}
+
+/// A microphone that has said something and stays open.
+fn spoken_microphone() -> native::MicOpener {
+    Arc::new(|| {
+        let (tx, audio) = mpsc::channel();
+        let (_, errors) = mpsc::channel();
+        let _ = tx.send(vec![0.4_f32; 16_000]);
+        Ok(native::Mic {
+            rate: 16_000,
+            audio,
+            errors,
+            // The sender lives as long as the device would.
+            stream: Some(Box::new(tx)),
+        })
+    })
+}
+
+/// A focused settings field takes the transcript instead of the composer.
+#[test]
+fn a_transcript_goes_to_the_field_that_has_the_keys() {
+    let (mut state, dir) = fresh_state("dictation-field");
+    let sidecar = dir.join("wav.path");
+    let args_log = dir.join("whisper.args");
+    configure_local(&mut state, &dir, &sidecar, &args_log, "spoken words");
+    state.set_picker(PickerKind::Models);
+    state.toggle_dictation();
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    state.stop_dictation();
+    wait_for(&mut state, |s| s.dictation_phase() == DictationPhase::Idle);
+    wait_for(&mut state, |s| s.picker_query == "spoken words");
+    assert!(state.composer().draft.is_empty());
+}
+
+/// With the terminal holding the keys, the words are typed at its prompt and not run.
+#[test]
+fn a_transcript_is_typed_into_the_focused_terminal() {
+    let (mut state, dir) = fresh_state("dictation-terminal");
+    let sidecar = dir.join("wav.path");
+    let args_log = dir.join("whisper.args");
+    configure_local(&mut state, &dir, &sidecar, &args_log, "dictated-marker");
+    state.open_terminal();
+    assert!(state.term.session.is_some(), "no pty: {}", state.status);
+    state.toggle_dictation();
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    state.stop_dictation();
+    wait_for(&mut state, |s| {
+        s.terminal_screen()
+            .is_some_and(|screen| screen.0.iter().any(|line| line.contains("dictated-marker")))
+    });
+    assert!(state.composer().draft.is_empty());
+    state.close_tab(TERMINAL_TAB);
 }

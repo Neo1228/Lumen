@@ -116,9 +116,7 @@ impl State {
 
     /// Pin or unpin a tab in its strip.
     pub fn toggle_pin_tab(&mut self, group: u32, kind: &TabKind) {
-        if let TabKind::Editor(path) = kind
-            && group == PRIMARY_GROUP
-        {
+        if let TabKind::Editor(path) = kind {
             // The buffer store owns an editor tab's pin; the strip follows.
             if let Some(index) = self.editor_tab_for_path(path) {
                 self.toggle_pin_editor_tab(index);

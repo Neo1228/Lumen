@@ -41,7 +41,13 @@ impl State {
                 self.new_note();
             }
             "tab.openMarkdown" => self.show_notes(),
-            "tab.newBrowserSplitRight" => self.browser_show_panel(),
+            "tab.newBrowserSplitRight" => {
+                self.browser_show_panel();
+                let browser = lumen_core::tabs::TabKind::Browser;
+                if self.bench.group_of(&browser) == Some(PRIMARY_GROUP) {
+                    self.open_tab_in_split(browser, lumen_core::dock::SplitAxis::Horizontal);
+                }
+            }
             "browser.focusAddressBar" => {
                 self.browser_ui.page_focused = false;
                 self.request_focus_key("browser.address");
@@ -105,6 +111,11 @@ impl State {
             self.close_forge_checks();
             return;
         }
+        self.show_checks_tab();
+    }
+
+    /// Show the checks panel for the last selector, else the branch here.
+    pub fn show_checks_tab(&mut self) {
         let mut selector = self.forge.checks.selector.clone();
         if selector.trim().is_empty() {
             let path = self.cwd.to_string_lossy().into_owned();
@@ -231,7 +242,7 @@ impl State {
         else {
             return;
         };
-        self.set_focused_group(group);
+        self.focus_pane(group);
         if self.group_has_terminal(group) {
             self.set_focus(FocusArea::Terminal);
         }

@@ -267,6 +267,12 @@ impl State {
         let (rows, cols) = self.term.grid;
         let now = now_secs();
         self.persist_terminal_snapshot(rows, cols, now);
+        let ended = self
+            .terminal_remote()
+            .into_iter()
+            .chain(self.term.tabs.iter().filter_map(|tab| tab.remote.clone()))
+            .collect();
+        self.end_remote_shells(ended);
         if let Some(mut session) = self.term.session.take() {
             session.kill();
         }
@@ -671,6 +677,7 @@ impl State {
             return;
         }
         self.term.close_armed = None;
+        self.end_remote_shells(self.terminal_remote().into_iter().collect());
         if let Some(mut session) = self.term.session.take() {
             session.kill();
         }
@@ -1291,7 +1298,7 @@ impl State {
     pub(super) fn terminal_input_active(&self) -> bool {
         self.term.session.is_some()
             && (self.floating.open && self.focus() == FocusArea::Terminal
-                || self.center_tab() == CenterTab::Terminal
+                || (self.center_tab() == CenterTab::Terminal && !self.viewer_pane_focused())
                 || (self.focus() == FocusArea::Terminal && self.terminal_visible_live()))
     }
 

@@ -195,6 +195,10 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                 tr("settings.plugins_no_match")
             },
         ));
+        // Nothing installed is when the gallery is wanted most.
+        rows.extend(crate::view::settings::plugin_detail::gallery_rows(
+            state, cols, kp, &search,
+        ));
         return rows;
     }
     for plugin in plugins {

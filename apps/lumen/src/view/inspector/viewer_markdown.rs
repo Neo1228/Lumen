@@ -5,12 +5,13 @@
 //! a frame follows the window, not the file.
 
 use crate::view::theme::FS_3XS;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::markdown::Block;
 use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
+use crate::view::chat::select;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -64,6 +65,23 @@ struct Cached {
 
 thread_local! {
     static CACHE: RefCell<Option<Cached>> = const { RefCell::new(None) };
+    /// Window x of the left edge and y of the bottom edge of the body being built, when the
+    /// preview's text may be selected.
+    static ANCHOR: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+}
+
+/// Where the preview built next sits in the window; `None` records nothing.
+pub(in crate::view) fn set_preview_anchor(anchor: Option<(f32, f32)>) {
+    ANCHOR.with(|cell| cell.set(anchor));
+}
+
+/// Build with the anchor moved `dx` to the right (the preview half of a split body).
+pub(super) fn shifted_preview(dx: f32, build: impl FnOnce() -> El) -> El {
+    let before = ANCHOR.with(Cell::get);
+    set_preview_anchor(before.map(|(x, bottom)| (x + dx, bottom)));
+    let out = build();
+    set_preview_anchor(before);
+    out
 }
 
 /// Parsed blocks and block layout of the open file at `content_w`, cached across frames.
@@ -260,33 +278,74 @@ pub(super) fn viewer_markdown_preview(
     }
     let first = (scroll_top - lead).max(0.0);
     let range = index.blocks_in(first, first + view_h);
-    let window = build_markdown_window_with(
-        state,
-        &blocks,
-        &index,
-        range,
-        content_w,
-        BODY_SIZE,
-        fg_body(),
-        true,
-    );
-    for (block_top, items) in window {
-        let mut y = lead + block_top;
-        for (h, el) in items {
-            let start = y;
-            y += h;
-            if y <= scroll_top + 0.5 || start >= scroll_top + view_h - 0.5 {
-                continue;
+    let origin = ANCHOR
+        .with(Cell::get)
+        .map(|(x, bottom)| (x + ((width - content_w) / 2.0).max(0.0), bottom - body_h));
+    let mut lines = Vec::new();
+    let recording = select::enabled();
+    select::set_enabled(origin.is_some());
+    // One block at a time, so a recorded line knows its block.
+    for block in range {
+        let mark = select::mark();
+        let window = build_markdown_window_with(
+            state,
+            &blocks,
+            &index,
+            block..block + 1,
+            content_w,
+            BODY_SIZE,
+            fg_body(),
+            true,
+        );
+        let metas = if origin.is_some() {
+            select::finish_message(mark, block)
+        } else {
+            Vec::new()
+        };
+        for (block_top, items) in window {
+            let mut y = lead + block_top;
+            let mut starts = Vec::with_capacity(items.len());
+            for (n, (h, el)) in items.into_iter().enumerate() {
+                let start = y;
+                starts.push(start);
+                y += h;
+                if y <= scroll_top + 0.5 || start >= scroll_top + view_h - 0.5 {
+                    continue;
+                }
+                let highlights = select::highlights_by(&metas, n, |meta| {
+                    state.preview_selection_columns(meta.msg, meta.start, meta.len)
+                });
+                let el = if highlights.is_empty() {
+                    el
+                } else {
+                    select::with_highlights(el, content_w, h, &highlights)
+                };
+                content = content.child(
+                    row()
+                        .size(Size::Fixed(content_w), Size::Fixed(h))
+                        .absolute(0.0, start - scroll_top)
+                        .child(el),
+                );
             }
-            content = content.child(
-                row()
-                    .size(Size::Fixed(content_w), Size::Fixed(h))
-                    .absolute(0.0, start - scroll_top)
-                    .child(el),
-            );
+            if let Some(origin) = origin {
+                lines.extend(select::place(
+                    &metas,
+                    &starts,
+                    origin,
+                    scroll_top,
+                    scroll_top + view_h,
+                ));
+            }
         }
     }
+    select::set_enabled(recording);
+    if origin.is_some()
+        && let Some(viewer) = state.inspector().viewer
+    {
+        state.report_preview_lines(&viewer.path, lines);
+    }
     row()
+        .key("viewer.page")
         .size(Size::Fixed(width), Size::Fixed(body_h))
         .justify(Justify::Center)
         .child(content)

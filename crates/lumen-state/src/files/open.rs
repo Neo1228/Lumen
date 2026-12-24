@@ -417,9 +417,10 @@ impl State {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
             return;
         };
-        let markdown = viewer.path.to_lowercase().ends_with(".md")
-            || viewer.path.to_lowercase().ends_with(".markdown");
-        if !markdown || viewer.is_binary {
+        let lower = viewer.path.to_lowercase();
+        let markdown = lower.ends_with(".md") || lower.ends_with(".markdown");
+        let previewable = !viewer.is_binary && (markdown || self.open_notebook().is_some());
+        if !previewable {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.preview_is_available_for_markdown_files",
             ));

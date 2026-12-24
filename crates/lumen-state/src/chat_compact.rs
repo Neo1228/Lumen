@@ -258,6 +258,7 @@ pub(crate) fn summary_request(
         cancel,
         approval: None,
         mcp_servers: Vec::new(),
+        budget: Default::default(),
         agent_session: None,
     }
 }

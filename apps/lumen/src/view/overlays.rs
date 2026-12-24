@@ -227,6 +227,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         )),
         key if key.ends_with("terminal.quick") => Some(tr("overlays.quick_commands")),
         "viewer.back" => Some(tr("overlays.back_to_files")),
+        "viewer.notebook.run_cell" => Some(tr("editor_files.notebook.run_cell")),
         "viewer.reload" => Some(tr("overlays.reload_file")),
         "viewer.find" => Some(tr_args(
             "overlays.find_in_file_key",

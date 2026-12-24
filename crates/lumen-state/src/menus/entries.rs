@@ -185,6 +185,21 @@ impl State {
         if key.starts_with("edit.") || key.starts_with("split.line.") {
             return Some(editor_body_menu_entries());
         }
+        if let Some(line) = key
+            .strip_prefix("viewline.")
+            .and_then(|text| text.parse::<usize>().ok())
+        {
+            return Some(vec![entry(
+                "Add to Chat",
+                MenuAction::AddSelectionToChat { line: Some(line) },
+            )]);
+        }
+        if key.starts_with("viewer.page") {
+            return Some(vec![disabled_unless(
+                entry("Add selection to chat", MenuAction::QuoteChatSelection),
+                self.has_chat_selection(),
+            )]);
+        }
         if let Some(path) = key.strip_prefix("file.") {
             return Some(super::file_menu::path_menu_entries(self, path, false));
         }
@@ -349,7 +364,7 @@ impl State {
         } else {
             "Mark Unread"
         };
-        Some(vec![
+        let mut rows = vec![
             entry("Open", MenuAction::OpenSession(index)),
             after_separator(entry("Copy Path", MenuAction::CopySessionPath(index))),
             entry("Copy Title", MenuAction::CopySessionTitle(index)),
@@ -747,8 +762,20 @@ impl State {
             && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
         {
             rows.push(entry("Fork", MenuAction::ForkSession(index)));
+            if self.chat_has_agent_session(id) {
+                rows.push(entry(
+                    "Continue in Terminal",
+                    MenuAction::ContinueInTerminal(index),
+                ));
+            }
         }
         if *kind == TabKind::Terminal && self.term.group == group && self.terminal_has_agent() {
+            if self.terminal_agent_can_fork() {
+                rows.push(entry(
+                    "Continue in Chat",
+                    MenuAction::Terminal(crate::terminal::TerminalAction::ContinueInChat),
+                ));
+            }
             rows.push(disabled_unless(
                 entry(
                     "Fork Agent Session",
@@ -923,6 +950,7 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             "Select All",
             MenuAction::Editor(EditorMenuAction::SelectAll),
         ),
+        entry("Add to Chat", MenuAction::AddSelectionToChat { line: None }),
         after_separator(entry(
             "Format Document",
             MenuAction::Editor(EditorMenuAction::Format),

@@ -70,6 +70,7 @@ mod inspector;
 mod mention_popup;
 mod menu_icons;
 mod mobile;
+mod mobile_screen;
 mod motion_parts;
 mod onboarding;
 mod orchestration;
@@ -119,6 +120,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let widths = state.layout_widths();
     // The transcript re-reports its text lines below when a chat is on screen.
     state.report_selectable_lines(Vec::new());
+    state.report_preview_lines("", Vec::new());
     state.clear_field_boxes();
     state.begin_dialog_frame();
     // A terminal on screen reports its grid again below.

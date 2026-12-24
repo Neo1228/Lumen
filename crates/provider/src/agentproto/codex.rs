@@ -14,6 +14,8 @@ use std::time::Instant;
 use lumen_common::ToolStatus;
 use serde_json::{Value, json};
 
+mod threads;
+
 use super::ask;
 use super::lumen_mcp;
 use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
@@ -166,6 +168,10 @@ struct Turn<'a> {
     last_error: Option<String>,
     /// File changes the user accepted in part: put right once Codex has applied them.
     reverts: HashMap<String, Vec<Revert>>,
+    /// Subagent threads of this turn.
+    threads: threads::Threads,
+    /// Set while a subagent's item is handled: the spawning call and the row's id.
+    under: Option<(String, String)>,
 }
 
 /// Run one turn over `wire`.
@@ -193,6 +199,8 @@ pub(crate) fn run(
         saw_usage: false,
         last_error: None,
         reverts: HashMap::new(),
+        threads: threads::Threads::default(),
+        under: None,
     };
     let outcome = turn.drive();
     turn.wire.kill();
@@ -204,7 +212,13 @@ pub(crate) fn run(
 }
 
 impl Turn<'_> {
-    fn emit(&mut self, event: ChatEvent) {
+    fn emit(&mut self, mut event: ChatEvent) {
+        if let Some((call, row)) = &self.under
+            && let ChatEvent::Tool(tool) = &mut event
+        {
+            tool.parent.clone_from(call);
+            tool.id.clone_from(row);
+        }
         (self.emit)(event);
     }
 
@@ -238,6 +252,7 @@ impl Turn<'_> {
             if self.finished.is_some() {
                 break;
             }
+            self.stop_requested_children()?;
             match self.pump()? {
                 None => {}
                 Some(message) => self.handle(message)?,
@@ -458,6 +473,7 @@ impl Turn<'_> {
     }
 
     fn finish(&mut self) -> Result<(), ProviderError> {
+        self.close_children();
         if self.saw_usage {
             let (input, output, cached) = self.usage;
             self.emit(ChatEvent::Usage {
@@ -483,6 +499,9 @@ impl Turn<'_> {
     fn handle(&mut self, message: Rpc) -> Result<(), ProviderError> {
         match message {
             Rpc::Notification { method, params } => {
+                if let Some(thread) = self.child_thread(&params) {
+                    return self.on_child_notification(&thread, &method, &params);
+                }
                 self.on_notification(&method, &params);
                 Ok(())
             }
@@ -569,6 +588,24 @@ impl Turn<'_> {
         true
     }
 
+    fn on_output_delta(&mut self, params: &Value) {
+        if let Some(id) = params.get("itemId").and_then(Value::as_str)
+            && let Some(note) = self.items.get_mut(id)
+            && note.output.len() < 64 * 1024
+        {
+            note.output.push_str(item_str(params, "delta"));
+        }
+    }
+
+    fn count_usage(&mut self, params: &Value) {
+        let last = params.pointer("/tokenUsage/last").unwrap_or(&Value::Null);
+        let get = |key: &str| last.get(key).and_then(Value::as_u64).unwrap_or(0);
+        self.usage.0 += get("inputTokens");
+        self.usage.1 += get("outputTokens");
+        self.usage.2 += get("cachedInputTokens");
+        self.saw_usage = true;
+    }
+
     fn on_notification(&mut self, method: &str, params: &Value) {
         match method {
             "item/agentMessage/delta" => {
@@ -591,14 +628,8 @@ impl Turn<'_> {
                     self.emit(ChatEvent::Thought(delta.to_string()));
                 }
             }
-            "item/commandExecution/outputDelta" => {
-                if let Some(id) = params.get("itemId").and_then(Value::as_str)
-                    && let Some(note) = self.items.get_mut(id)
-                    && note.output.len() < 64 * 1024
-                {
-                    note.output.push_str(item_str(params, "delta"));
-                }
-            }
+            "item/commandExecution/outputDelta" => self.on_output_delta(params),
+            "thread/started" => self.thread_started(params),
             "item/started" => {
                 if let Some(item) = params.get("item") {
                     self.item_started(item);
@@ -618,12 +649,7 @@ impl Turn<'_> {
             }
             "turn/plan/updated" => self.plan_updated(params),
             "thread/tokenUsage/updated" => {
-                let last = params.pointer("/tokenUsage/last").unwrap_or(&Value::Null);
-                let get = |key: &str| last.get(key).and_then(Value::as_u64).unwrap_or(0);
-                self.usage.0 += get("inputTokens");
-                self.usage.1 += get("outputTokens");
-                self.usage.2 += get("cachedInputTokens");
-                self.saw_usage = true;
+                self.count_usage(params);
                 if let Some(window) = params
                     .pointer("/tokenUsage/modelContextWindow")
                     .and_then(Value::as_u64)
@@ -740,6 +766,9 @@ impl Turn<'_> {
         if self.items.len() >= MAX_TRACKED_ITEMS {
             return;
         }
+        if self.collab_item(item, false) {
+            return;
+        }
         let kind = item_str(item, "type");
         let mut note = ItemNote::default();
         match kind {
@@ -801,10 +830,6 @@ impl Turn<'_> {
                 note.name = "web_search".to_string();
                 note.detail = truncate_chars(item_str(item, "query"), DETAIL_TEXT_CHARS);
             }
-            "collabAgentToolCall" | "subAgentActivity" => {
-                note.name = "subagent".to_string();
-                note.detail = truncate_chars(item_str(item, "prompt"), DETAIL_TEXT_CHARS);
-            }
             "plan" => {
                 note.name = "plan".to_string();
                 note.detail = "Proposed plan".to_string();
@@ -830,6 +855,9 @@ impl Turn<'_> {
         let Some(id) = item.get("id").and_then(Value::as_str) else {
             return;
         };
+        if self.collab_item(item, true) {
+            return;
+        }
         let kind = item_str(item, "type");
         if kind == "agentMessage" {
             let streamed = self.items.get(id).is_some_and(|n| n.streamed);

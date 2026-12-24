@@ -188,6 +188,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <string>13.4</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Lumen records the microphone only while you dictate.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>
@@ -221,6 +223,8 @@ if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   <key>com.apple.security.network.client</key>
   <true/>
   <key>com.apple.security.network.server</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
   <true/>
 </dict>
 </plist>

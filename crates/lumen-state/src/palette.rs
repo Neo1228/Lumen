@@ -823,6 +823,10 @@ impl State {
             self.open_jump_picker();
             return;
         }
+        // A remote chat chooses among its host's models.
+        if picker == PickerKind::Models && self.remote_open_model_picker() {
+            return;
+        }
         self.fields.picker.set_preedit("");
         if self.picker == picker {
             self.picker = PickerKind::None;

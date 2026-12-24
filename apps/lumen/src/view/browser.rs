@@ -153,7 +153,7 @@ fn favicon_tile(letter: &str, size: f32) -> El {
 /// The browser panel overlay, or `None` when the panel is closed.
 pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let ui = state.browser();
-    if !ui.open {
+    if !state.browser_on_screen() {
         return None;
     }
     let (x, y, panel_w, panel_h) = state.browser_panel_rect(width, height);
@@ -381,10 +381,19 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
     let back_color = if ui.page.can_back { muted() } else { dim() };
     let forward_color = if ui.page.can_forward { muted() } else { dim() };
     let input_fill = over(t().input, canvas());
+    // Everything on the row except the address text; the status dot adds itself and a gap.
+    let chrome = if matches!(
+        ui.status,
+        lumen_integrations::browser::BrowserStatus::Connected { .. }
+    ) {
+        284.0
+    } else {
+        304.0
+    };
     let address_shown = if state.browser_address_focused() {
         ui.address.clone()
     } else {
-        fit_text(&ui.address, FS_BODY, (panel_w - 254.0).max(60.0), false)
+        fit_text(&ui.address, FS_BODY, (panel_w - chrome).max(24.0), false)
     };
     let input = El::text_input("browser.address", address_shown, FS_BODY, fg_text())
         .placeholder(tr("terminal_browser.address.placeholder"))

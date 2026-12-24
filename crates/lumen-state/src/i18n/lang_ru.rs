@@ -2786,7 +2786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.menu_bar.native", "Встроенная"),
     ("settings.menu_bar_mode_description", "Выберите, где появляются меню «Файл», «Правка», «Вид», «Переход», «Окно» и «Справка»: в системной строке меню (macOS), внутри окна или нигде."),
     ("settings.microphone_permission", "Микрофон"),
-    ("settings.microphone_permission_note", "Система запрашивает при первом запуске диктовки; Lumen записывает через ffmpeg или sox."),
+    ("settings.microphone_permission_note", "Система спрашивает при первом запуске диктовки."),
     ("settings.midnight", "Полночь"),
     ("settings.missing", "Отсутствует"),
     ("settings.mobile", "Мобильные устройства"),

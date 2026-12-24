@@ -63,6 +63,9 @@ pub struct RemoteTerminal {
     pub jump_host: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// The session on the host that keeps the shell alive between connections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

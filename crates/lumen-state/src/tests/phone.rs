@@ -211,3 +211,32 @@ fn a_focused_but_unattended_window_still_tells_the_phone() {
     state.tick();
     assert_eq!(state.sent_phone_notices().len(), 1);
 }
+
+#[test]
+fn the_phone_mirror_lists_projects_and_their_worktrees() {
+    let (mut state, _dir, _folders) = desktop("phone-projects");
+    state.scene_workspaces();
+    let projects = state.phone_projects();
+    let (project, listed) = projects
+        .iter()
+        .filter_map(|project| Some((project, project["workspaces"].as_array()?)))
+        .find(|(_, workspaces)| workspaces.len() > 1)
+        .expect("a project with worktrees");
+    let name = project["name"].as_str().expect("project name");
+    let offered = state.phone_workspaces();
+    for worktree in listed {
+        let entry = offered
+            .iter()
+            .find(|entry| entry["path"] == worktree["path"])
+            .expect("every worktree can take a task");
+        let shown = entry["name"].as_str().unwrap_or_default();
+        // A folder already offered as recent keeps its own name.
+        assert!(
+            shown.starts_with(name) || !shown.contains('\u{b7}'),
+            "{shown}"
+        );
+    }
+    state.save();
+    let mirror = mirror(&mut state);
+    assert_eq!(mirror["projects"], serde_json::Value::Array(projects));
+}
