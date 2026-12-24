@@ -327,7 +327,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::time::Duration;
 
@@ -396,8 +396,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = std::thread::spawn(crate::i18n::inherit(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0u8; 1024];
-                let _ = stream.read(&mut buf);
+                let _ = lumen_core::testutil::read_http_request(&mut stream);
                 let body = r#"{"tag_name":"v9.0.0","html_url":"https://updates.invalid/9"}"#;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

@@ -122,3 +122,37 @@ pub fn short_temp_dir() -> TestDir {
     );
     TestDir(dir)
 }
+
+/// Read one whole HTTP request: the head, then the `Content-Length` body bytes.
+///
+/// A fake server must consume all of it before answering and closing. Closing
+/// with unread bytes resets the connection on Windows (error 10054), and a
+/// client still writing sees a broken pipe. Stops early at EOF or a read error
+/// and returns what arrived.
+#[must_use]
+pub fn read_http_request(stream: &mut impl std::io::Read) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while !is_whole_http_request(&request) {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => request.extend_from_slice(&chunk[..read]),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    request
+}
+
+fn is_whole_http_request(request: &[u8]) -> bool {
+    let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let length = String::from_utf8_lossy(&request[..end])
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    request.len() >= end + 4 + length
+}

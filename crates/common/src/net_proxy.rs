@@ -318,9 +318,13 @@ mod tests {
         use std::io::{BufRead, BufReader, Write};
         let (mut stream, _) = listener.accept().expect("accept");
         let mut line = String::new();
-        BufReader::new(stream.try_clone().expect("clone"))
-            .read_line(&mut line)
-            .expect("request line");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        reader.read_line(&mut line).expect("request line");
+        // Consume the whole head: closing with unread bytes resets the connection on Windows.
+        let mut header = String::new();
+        while reader.read_line(&mut header).is_ok_and(|read| read > 0) && header != "\r\n" {
+            header.clear();
+        }
         let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n");
         line
     }

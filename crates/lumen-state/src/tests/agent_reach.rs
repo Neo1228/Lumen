@@ -144,12 +144,12 @@ fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
         .unwrap()
         .to_owned();
     let mut browser = TcpStream::connect(&address).unwrap();
-    write!(
-        browser,
+    // One write: `write!` sends pieces, and the server may answer and close between them.
+    let request = format!(
         "GET /callback?code=c1&state={} HTTP/1.1\r\nHost: {address}\r\n\r\n",
         param("state")
-    )
-    .unwrap();
+    );
+    browser.write_all(request.as_bytes()).unwrap();
     let mut reply = Vec::new();
     let _ = browser.read_to_end(&mut reply);
     wait_for(&mut state, |state| {
