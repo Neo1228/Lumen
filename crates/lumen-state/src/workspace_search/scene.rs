@@ -60,6 +60,7 @@ impl State {
         });
         panel.checkpoint = Some(ReplaceCheckpoint {
             files: vec![ReplacedFile {
+                written: String::new(),
                 path: "crates/provider/src/backoff.rs".into(),
                 before: "    let delay = retry_delay(attempt);\n".into(),
             }],

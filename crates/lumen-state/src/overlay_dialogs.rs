@@ -31,8 +31,9 @@ const TRUST_PREVIEW_CHARS: usize = 700;
 /// Confirmation dialog variants: session/workspace rename and delete, and discarding edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConfirmKind {
+    /// By id: the list can change while the question is up.
     DeleteSession {
-        index: usize,
+        id: String,
     },
     /// Close a pinned tab after asking: key is a tab strip element key (`editor.tab.N`,
     /// `tab.<id>`, `dock.<n>.tab.<kind>`), label the tab title shown in the dialog.
@@ -41,7 +42,7 @@ pub enum ConfirmKind {
         label: String,
     },
     RenameSession {
-        index: usize,
+        id: String,
     },
     /// Name a tab of a strip (an empty name restores the tab's own).
     RenameTab {
@@ -875,7 +876,9 @@ impl State {
             &[("title", Arg::Str(&title))],
         );
         self.set_confirm(ConfirmState {
-            kind: ConfirmKind::DeleteSession { index },
+            kind: ConfirmKind::DeleteSession {
+                id: session.id.clone(),
+            },
             title: tr("overlay.confirm.delete_session.title"),
             body,
             confirm_label: tr("overlay.action.delete"),
@@ -898,7 +901,9 @@ impl State {
         };
         let (input, input_cursor) = fresh_field(&session.title);
         self.set_confirm(ConfirmState {
-            kind: ConfirmKind::RenameSession { index },
+            kind: ConfirmKind::RenameSession {
+                id: session.id.clone(),
+            },
             title: tr("overlay.confirm.rename_session.title"),
             body: tr("overlay.confirm.rename_session.body"),
             confirm_label: tr("overlay.action.save"),
@@ -1286,8 +1291,13 @@ impl State {
                 }
                 self.close_pinned_tab_key(&key);
             }
-            ConfirmKind::DeleteSession { index } => self.delete_session_now(index, false),
-            ConfirmKind::RenameSession { index } => {
+            ConfirmKind::DeleteSession { id } => {
+                if let Some(index) = self.session_position(&id) {
+                    self.delete_session_now(index, false);
+                }
+            }
+            ConfirmKind::RenameSession { ref id } => {
+                let index = self.session_position(id);
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 if title.is_empty() {
                     self.overlay_dialogs.confirm = Some(ConfirmState {
@@ -1296,7 +1306,7 @@ impl State {
                     });
                     return;
                 }
-                if let Some(session) = self.sessions.get_mut(index) {
+                if let Some(session) = index.and_then(|index| self.sessions.get_mut(index)) {
                     session.title = title.clone();
                     session.updated = lumen_core::timeutil::now_secs();
                 }

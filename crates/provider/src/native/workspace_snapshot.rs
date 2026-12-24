@@ -43,6 +43,7 @@ const SKIPPED_DIRS: &[&str] = &[
 
 #[derive(Clone, Debug)]
 struct Entry {
+    executable: bool,
     hash: String,
     bytes: Vec<u8>,
 }
@@ -108,7 +109,14 @@ pub(crate) fn capture(root: &Path) -> WorkspaceSnapshot {
             total = total.saturating_add(bytes.len());
             visited += 1;
             let hash = lumen_common::hash::sha256_hex(&bytes);
-            snapshot.files.insert(rel, Entry { hash, bytes });
+            snapshot.files.insert(
+                rel,
+                Entry {
+                    executable: crate::native::fs_tools::is_executable(&path),
+                    hash,
+                    bytes,
+                },
+            );
         }
     }
     snapshot
@@ -131,6 +139,7 @@ pub(crate) fn diff(before: &WorkspaceSnapshot, after: &WorkspaceSnapshot) -> Vec
                     after: Some(new.bytes.clone()),
                     added,
                     removed,
+                    executable: old.executable,
                 });
             }
             None => {
@@ -141,6 +150,7 @@ pub(crate) fn diff(before: &WorkspaceSnapshot, after: &WorkspaceSnapshot) -> Vec
                     after: None,
                     added,
                     removed,
+                    executable: old.executable,
                 });
             }
         }
@@ -157,6 +167,7 @@ pub(crate) fn diff(before: &WorkspaceSnapshot, after: &WorkspaceSnapshot) -> Vec
                 after: Some(new.bytes.clone()),
                 added,
                 removed,
+                executable: false,
             });
         }
     }

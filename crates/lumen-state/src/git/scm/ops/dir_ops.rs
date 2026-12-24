@@ -63,6 +63,7 @@ impl State {
             return;
         }
         self.scm.menu = None;
+        self.scm.confirm_seen.files = self.scm_file_marks(&paths);
         self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
     }
 }

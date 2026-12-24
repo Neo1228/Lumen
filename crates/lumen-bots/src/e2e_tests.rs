@@ -277,3 +277,48 @@ fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
             .all(|r| r.header("authorization") == Some("Bearer xapp-1-A"))
     );
 }
+
+#[test]
+fn telegram_attachments_of_a_stranger_are_never_downloaded() {
+    use crate::fakes::{FakeHttp, HttpResponse};
+    let fake = FakeHttp::start(|request| {
+        let ok =
+            |result: serde_json::Value| HttpResponse::json(&json!({"ok": true, "result": result}));
+        if request.path.ends_with("/getMe") {
+            ok(json!({"id": 1, "username": "fake_bot"}))
+        } else if request.path.ends_with("/getUpdates") {
+            if request.json()["offset"] == 0 {
+                ok(json!([{"update_id": 5, "message": {"message_id": 6,
+                    "from": {"id": 999, "is_bot": false},
+                    "chat": {"id": 999, "type": "private"},
+                    "document": {"file_id": "f1", "file_name": "big.bin"}}}]))
+            } else {
+                std::thread::sleep(Duration::from_millis(50));
+                ok(json!([]))
+            }
+        } else {
+            ok(json!({"message_id": 7, "file_path": "documents/big.bin"}))
+        }
+    });
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "123:ABC")],
+        &["42"],
+        &[],
+    );
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    assert!(eventually(WAIT, || fake
+        .requests()
+        .iter()
+        .any(|r| r.path.ends_with("/sendMessage"))));
+    assert!(
+        !fake.requests().iter().any(|r| r.path.ends_with("/getFile")),
+        "nothing is fetched for a sender who was turned away"
+    );
+}

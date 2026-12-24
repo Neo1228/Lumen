@@ -315,9 +315,14 @@ pub(crate) fn parse_update(
 #[derive(Debug)]
 struct TelegramPoster {
     api: Api,
+    media_dir: std::path::PathBuf,
 }
 
 impl Poster for TelegramPoster {
+    fn fetch_media(&self, message: &mut Inbound) {
+        attach_media(&self.media_dir, &self.api, message);
+    }
+
     fn post(
         &self,
         chat: &str,
@@ -334,20 +339,14 @@ impl Poster for TelegramPoster {
     }
 }
 
-fn attach_media(env: &ConnectorEnv, api: &Api, message: &mut Inbound) {
-    if message.media.is_empty() {
-        return;
-    }
-    let dir = env
-        .state_dir
-        .clone()
-        .unwrap_or_else(|| std::env::temp_dir().join("lumen-bots-media"))
-        .join("media")
-        .join(&env.bot_id);
-    if std::fs::create_dir_all(&dir).is_err() {
+/// Download the attachments of a message the bot is going to act on.
+fn attach_media(dir: &std::path::Path, api: &Api, message: &mut Inbound) {
+    if message.media.is_empty() || std::fs::create_dir_all(dir).is_err() {
         return;
     }
     let stamp = lumen_core::timeutil::now_secs();
+    // Chat and message keep two attachments of one second apart.
+    let origin = format!("{}-{}", message.chat, message.message_id);
     for (index, item) in message.media.iter_mut().enumerate() {
         let Ok((remote, bytes)) = api.download(&item.file_id) else {
             continue;
@@ -357,7 +356,7 @@ fn attach_media(env: &ConnectorEnv, api: &Api, message: &mut Inbound) {
             &item.kind,
             remote.rsplit('/').next().unwrap_or("file.bin"),
         );
-        let path = dir.join(format!("{stamp}-{index}-{name}"));
+        let path = dir.join(format!("{stamp}-{origin}-{index}-{name}"));
         if std::fs::write(&path, &bytes).is_ok() {
             item.local_path = path.to_string_lossy().into_owned();
         }
@@ -398,6 +397,12 @@ pub(super) fn spawn(
     let api = Api::new(&base, &token, Duration::from_secs(poll + 15));
     let poster: Arc<dyn Poster> = Arc::new(TelegramPoster {
         api: Api::new(&base, &token, Duration::from_secs(30)),
+        media_dir: env
+            .state_dir
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("lumen-bots-media"))
+            .join("media")
+            .join(&env.bot_id),
     });
     let handle = std::thread::spawn(move || run(&env, &api, &token, &base, &inbox, &status, &stop));
     (poster, handle)
@@ -468,11 +473,10 @@ fn run(
                 for update in &updates {
                     let (next, message) = parse_update(update, &username, bot_id);
                     offset = offset.max(next);
-                    if let Some(mut message) = message {
-                        attach_media(env, api, &mut message);
-                        if inbox.send(message).is_err() {
-                            return;
-                        }
+                    if let Some(message) = message
+                        && inbox.send(message).is_err()
+                    {
+                        return;
                     }
                 }
                 if !updates.is_empty() {

@@ -235,6 +235,7 @@ impl State {
                     after: Some(after.as_bytes().to_vec()),
                     added: 1,
                     removed: u32::from(before.is_some()),
+                    executable: false,
                 },
             );
         }
@@ -667,18 +668,21 @@ mod depth_scenes {
             self.scm.depth.stashes = vec![
                 StashEntry {
                     index: 0,
+                    id: String::new(),
                     branch: "feature/retry-backoff".to_owned(),
                     message: "Half-done jitter test".to_owned(),
                     time: NOW - 3 * HOUR,
                 },
                 StashEntry {
                     index: 1,
+                    id: String::new(),
                     branch: "main".to_owned(),
                     message: "Try the new status chip".to_owned(),
                     time: NOW - 3 * DAY,
                 },
                 StashEntry {
                     index: 2,
+                    id: String::new(),
                     branch: "main".to_owned(),
                     message: "WIP: provider timeouts and a long description that does not fit"
                         .to_owned(),
@@ -692,6 +696,7 @@ mod depth_scenes {
             self.scene_depth(ScmView::Branches);
             let local = |name: &str, current: bool, ahead, behind, subject: &str, age| BranchInfo {
                 name: name.to_owned(),
+                id: String::new(),
                 current,
                 remote: false,
                 upstream: Some(format!("origin/{name}")),
@@ -702,6 +707,7 @@ mod depth_scenes {
             };
             let remote = |name: &str, subject: &str, age| BranchInfo {
                 name: name.to_owned(),
+                id: String::new(),
                 current: false,
                 remote: true,
                 upstream: None,

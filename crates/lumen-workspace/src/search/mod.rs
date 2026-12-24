@@ -332,7 +332,60 @@ pub fn replace_all_in_text(
     replacement: &str,
 ) -> Result<(String, usize), String> {
     let finder = options.finder()?;
-    Ok(finder.replace_within(text, 0..text.len(), replacement))
+    let mut out = String::with_capacity(text.len());
+    let mut count = 0;
+    // Line by line, on the content without its ending, exactly as the results were found: a
+    // pattern must not reach across lines, and empty matches are never listed.
+    for segment in text.split_inclusive('\n') {
+        let content = line_content(segment);
+        let mut copied = 0;
+        for found in finder
+            .regex()
+            .find_all(content, usize::MAX)
+            .map_err(|error| error.to_string())?
+        {
+            if found.end <= found.start {
+                continue;
+            }
+            out.push_str(&content[copied..found.start]);
+            out.push_str(&finder.regex().expand(content, &found, replacement));
+            copied = found.end;
+            count += 1;
+        }
+        out.push_str(&segment[copied..]);
+    }
+    Ok((out, count))
+}
+
+fn line_content(segment: &str) -> &str {
+    let content = segment.strip_suffix('\n').unwrap_or(segment);
+    content.strip_suffix('\r').unwrap_or(content)
+}
+
+/// Whether the match listed as `shown` still sits on its line of `text`.
+#[must_use]
+pub fn match_still_reads(text: &str, shown: &SearchMatch) -> bool {
+    let Some(segment) = (shown.line as usize)
+        .checked_sub(1)
+        .and_then(|index| text.split_inclusive('\n').nth(index))
+    else {
+        return false;
+    };
+    let content = line_content(segment);
+    let at = |chars: usize| {
+        content
+            .char_indices()
+            .nth(chars)
+            .map_or(content.len(), |(index, _)| index)
+    };
+    let column = shown.column.saturating_sub(1) as usize;
+    build_match(RawMatch {
+        line: shown.line,
+        text: content,
+        start: at(column),
+        end: at(column + shown.match_length as usize),
+    })
+    .is_some_and(|built| built.line_content == shown.line_content)
 }
 
 /// Replace the one match at `line` (1-based), `column` (1-based char) with length `length` chars.
@@ -358,8 +411,7 @@ pub fn replace_match_in_text(
     let Some((line_start, segment)) = target_line else {
         return Ok((text.to_owned(), false));
     };
-    let content = segment.strip_suffix('\n').unwrap_or(segment);
-    let content = content.strip_suffix('\r').unwrap_or(content);
+    let content = line_content(segment);
     let wanted_char = column.saturating_sub(1) as usize;
     let wanted_len = length as usize;
     let found = finder
@@ -406,5 +458,49 @@ pub(crate) fn sorted(results: &mut [SearchFileResult]) {
     for file in results.iter_mut() {
         file.matches
             .sort_by_key(|m| (m.line, m.column, m.match_length));
+    }
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::*;
+
+    fn regex(query: &str) -> SearchOptions {
+        SearchOptions {
+            use_regex: true,
+            ..SearchOptions::new(query)
+        }
+    }
+
+    #[test]
+    fn replacing_stays_inside_each_line_like_the_listed_matches() {
+        let text = "def f():  \r\n    return 1\n\n\ndef g():\n    pass\n";
+        let (out, count) = replace_all_in_text(text, &regex(r"\s+$"), "").expect("replace");
+        assert_eq!(count, 1);
+        assert_eq!(out, "def f():\r\n    return 1\n\n\ndef g():\n    pass\n");
+        let (out, _) =
+            replace_all_in_text("id,name\n1,a\n", &regex(",[^,]+$"), "").expect("replace");
+        assert_eq!(out, "id\n1\n");
+    }
+
+    #[test]
+    fn a_line_end_anchor_matches_before_crlf_with_every_backend() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "crlf");
+        std::fs::write(dir.join("a.c"), "int x;\r\nint y;\r\n").expect("write");
+        for backend in [SearchBackend::Auto, SearchBackend::Walker] {
+            let mut found = 0;
+            run_search(
+                &dir,
+                &regex(";$"),
+                backend,
+                &AtomicBool::new(false),
+                &mut |event| {
+                    if let SearchEvent::Matches { matches, .. } = event {
+                        found += matches.len();
+                    }
+                },
+            );
+            assert_eq!(found, 2, "{backend:?}");
+        }
     }
 }

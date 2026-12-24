@@ -357,11 +357,18 @@ impl ConflictView {
         path: &Path,
         block: usize,
         choice: ConflictChoice,
+        seen: Option<&ConflictBlock>,
     ) -> Result<ParsedConflict, ConflictError> {
         let content = std::fs::read_to_string(path)
             .map_err(|e| ConflictError::Read(path.to_path_buf(), e.to_string()))?;
         let mut parsed = parse_conflict_markers(&content);
-        let Some(target) = parsed.blocks.get(block).cloned() else {
+        let same = |other: &ConflictBlock| {
+            seen.is_none_or(|seen| {
+                (&seen.ours, &seen.base, &seen.theirs) == (&other.ours, &other.base, &other.theirs)
+            })
+        };
+        // The file may have changed since it was shown: act on the block that was shown.
+        let Some(target) = parsed.blocks.get(block).filter(|b| same(b)).cloned() else {
             return Err(ConflictError::Gone);
         };
         parsed
@@ -456,16 +463,31 @@ mod tests {
             "a\n<<<<<<< HEAD\none\n=======\ntwo\n>>>>>>> side\nmid\n<<<<<<< HEAD\nthree\n=======\nfour\n>>>>>>> side\nend\n",
         )
         .unwrap_or_else(|e| panic!("write: {e}"));
-        let parsed = ConflictView::resolve(&file, 1, ConflictChoice::Both)
+        let parsed = ConflictView::resolve(&file, 1, ConflictChoice::Both, None)
             .unwrap_or_else(|e| panic!("resolve block 1: {e}"));
         assert_eq!(parsed.blocks.len(), 1);
         assert_eq!(parsed.blocks[0].ours, ["one"]);
         assert!(parsed.content().contains("three\nfour"));
-        let parsed = ConflictView::resolve(&file, 0, ConflictChoice::Theirs)
+        let parsed = ConflictView::resolve(&file, 0, ConflictChoice::Theirs, None)
             .unwrap_or_else(|e| panic!("resolve block 0: {e}"));
         assert!(parsed.blocks.is_empty());
         assert_eq!(parsed.content(), "a\ntwo\nmid\nthree\nfour\nend\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_block_that_changed_since_it_was_shown_is_not_resolved() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-conflict", "stale");
+        let file = dir.join("f.txt");
+        let shown = "<<<<<<< HEAD\none\n=======\ntwo\n>>>>>>> side\n";
+        let seen = parse_conflict_markers(shown).blocks.remove(0);
+        let now = "<<<<<<< HEAD\nreworked\n=======\ntwo\n>>>>>>> side\n";
+        std::fs::write(&file, now).unwrap();
+        assert_eq!(
+            ConflictView::resolve(&file, 0, ConflictChoice::Theirs, Some(&seen)),
+            Err(ConflictError::Gone)
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
     }
 
     #[test]
@@ -477,7 +499,7 @@ mod tests {
             "a\r\n<<<<<<< HEAD\r\none\r\n=======\r\ntwo\r\n>>>>>>> side\r\n",
         )
         .unwrap();
-        ConflictView::resolve(&file, 0, ConflictChoice::Theirs).unwrap();
+        ConflictView::resolve(&file, 0, ConflictChoice::Theirs, None).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"a\r\ntwo\r\n");
     }
 }

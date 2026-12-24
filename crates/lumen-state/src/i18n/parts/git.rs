@@ -77,6 +77,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         fr: "Fichier en conflit précédent", pt: "Arquivo em conflito anterior",
         ru: "Предыдущий конфликтный файл", tr: "Önceki çakışan dosya",
         de: "Vorherige Konfliktdatei"),
+    msg!("git.depth.changed_since_confirm",
+        en: "It changed since you asked. Nothing was thrown away; check it and try again.", ko: "요청한 뒤에 변경되었습니다. 아무것도 버리지 않았습니다. 확인하고 다시 시도하세요.", zh: "发起确认后内容已更改。未丢弃任何内容，请检查后重试。", zh_hant: "發出確認後內容已變更。未捨棄任何內容，請檢查後重試。", ja: "確認の後に変更されました。何も破棄していません。確認してもう一度お試しください。", es: "Cambió desde que lo pediste. No se descartó nada; revísalo e inténtalo de nuevo.", fr: "Modifié depuis votre demande. Rien n'a été supprimé ; vérifiez et réessayez.", pt: "Mudou desde o pedido. Nada foi descartado; confira e tente de novo.", ru: "Изменилось после запроса. Ничего не удалено; проверьте и повторите.", tr: "Sorduğunuzdan beri değişti. Hiçbir şey atılmadı; kontrol edip yeniden deneyin.", de: "Seit der Nachfrage geändert. Nichts wurde verworfen; prüfen Sie es und versuchen Sie es erneut."),
     msg!("git.depth.cherry_picked",
         en: "Cherry-picked the commit", ko: "커밋을 체리 픽했습니다.", zh: "已拣选该提交。",
         zh_hant: "已揀選該提交。", ja: "コミットをチェリーピックしました。",

@@ -1096,6 +1096,7 @@ impl Turn<'_> {
                 after,
                 added,
                 removed,
+                executable: false,
             }));
         }
     }

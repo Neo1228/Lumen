@@ -267,6 +267,7 @@ fn apply_write_selection(
             after: Some(updated.as_bytes().to_vec()),
             added,
             removed,
+            executable: false,
         }
     });
     Ok(super::fs_tools::FileToolRun {
@@ -319,6 +320,7 @@ fn apply_replace_selection(
             after: Some(updated.as_bytes().to_vec()),
             added,
             removed,
+            executable: false,
         }
     });
     Ok(super::fs_tools::FileToolRun {
