@@ -105,7 +105,12 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     }
     let step = state.onboarding().step();
     let panel_w = (width - 48.0).clamp(320.0, 580.0);
-    let panel_h = BODY_H;
+    let extra = if step == OnboardingStep::Provider {
+        connect_extra(state.connections().len())
+    } else {
+        0.0
+    };
+    let panel_h = BODY_H + extra;
     let inner_w = panel_w - 2.0 * PANEL_PAD;
     let title = tr("onboarding.welcome.title");
     let panel = dialog_surface("onboarding.dialog")
@@ -116,7 +121,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(progress_row(step, inner_w))
         .child(title_block(step, inner_w))
-        .child(step_body(state, step, inner_w))
+        .child(step_body(state, step, inner_w, extra))
         .child(spacer())
         .child(footer_block(state, step, inner_w));
     // Progress and title stay above the buttons; the step itself scrolls in a short window.
@@ -273,7 +278,15 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
 }
 
 /// Most CLIs and providers the step lists.
-const MAX_TILES: usize = 6;
+const MAX_TILES: usize = 8;
+/// Tile rows the card is sized for; each further row makes it taller.
+const BASE_TILE_ROWS: usize = 3;
+
+/// Height the provider step needs beyond the card's usual one.
+fn connect_extra(connections: usize) -> f32 {
+    let rows = connections.min(MAX_TILES).div_ceil(2);
+    rows.saturating_sub(BASE_TILE_ROWS) as f32 * (TILE_NAME_H + TILE_STATUS_H + 14.0 + 6.0)
+}
 /// Line heights of a tile: the name, then each line of its status.
 const TILE_NAME_H: f32 = 17.0;
 const TILE_STATUS_H: f32 = 16.0;
@@ -309,7 +322,8 @@ fn return_pill(state: &State, width: f32) -> El {
             None,
             |s: &mut State| s.onboarding_return(),
         ))
-        .absolute(((width - button_w) / 2.0).round().max(8.0), 44.0)
+        // Centred in the page header's band, clear of the text that scrolls under it.
+        .absolute(((width - button_w) / 2.0).round().max(8.0), 36.0)
 }
 
 /// `slot` is the room every tile reserves for a fix button, so both columns are equally wide.
@@ -429,9 +443,8 @@ fn connect_body(state: &State, width: f32) -> El {
         .unwrap_or(1)
         .max(1);
     let tile_h = TILE_NAME_H + TILE_STATUS_H * lines as f32 + 14.0;
-    let mut body = col()
-        .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H))
-        .gap(6.0);
+    let body_h = BODY_STEP_H + connect_extra(connections.len());
+    let mut body = col().size(Size::Grow(1.0), Size::Fixed(body_h)).gap(6.0);
     body = body.child(fixed_label(
         &fit_text(&summary, FS_CAPTION, width, false),
         FS_CAPTION,
@@ -477,9 +490,9 @@ fn connect_body(state: &State, width: f32) -> El {
     )
 }
 
-fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
+fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El {
     let mut body = col()
-        .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H))
+        .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H + extra))
         .gap(6.0);
     match step {
         OnboardingStep::Provider => body = body.child(connect_body(state, width)),
@@ -630,7 +643,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                         state,
                         "onboarding.browse",
                         &tr("nav_flows.addrepo.browse"),
-                        ButtonVariant::Primary,
+                        ButtonVariant::Outline,
                         true,
                         None,
                         None,

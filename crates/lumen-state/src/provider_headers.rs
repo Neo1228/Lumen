@@ -1,6 +1,8 @@
 //! Last provider HTTP response headers (rate limit, reset, retry-after, request id) captured from
 //! the adapters and shown in the Accounts pane and the composer footer tooltip.
 
+use std::collections::BTreeMap;
+
 use lumen_provider::ResponseHeaders;
 
 use crate::State;
@@ -10,17 +12,10 @@ use crate::State;
 pub(crate) struct ProviderHeadersState {
     headers: Option<ResponseHeaders>,
     received_at: u64,
+    /// The headers of each chat's latest turn: a limit banner must not quote another chat's.
+    pub(crate) by_chat: BTreeMap<String, (ResponseHeaders, u64)>,
     /// The usage-limit banner raised by the last 402/429 turn.
     pub(crate) notices: Vec<crate::usage_limit::UsageLimitNotice>,
-}
-
-impl ProviderHeadersState {
-    /// The last headers with the unix second they arrived.
-    pub(crate) fn headers_with_age(&self) -> Option<(&ResponseHeaders, u64)> {
-        self.headers
-            .as_ref()
-            .map(|headers| (headers, self.received_at))
-    }
 }
 
 /// Short relative duration for reset windows and ages.
@@ -154,6 +149,15 @@ impl State {
         let now = self.display_now_secs();
         self.provider_headers.headers = Some(headers);
         self.provider_headers.received_at = now;
+    }
+
+    /// Headers of chat `session`'s turn: the footer's newest and that chat's own.
+    pub(crate) fn record_chat_headers(&mut self, session: &str, headers: ResponseHeaders) {
+        let now = self.display_now_secs();
+        self.provider_headers
+            .by_chat
+            .insert(session.to_owned(), (headers.clone(), now));
+        self.record_provider_headers(headers);
     }
 
     /// Last captured response headers, if any.

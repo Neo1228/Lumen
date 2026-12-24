@@ -80,6 +80,9 @@ pub struct Msg {
     pub worked_secs: Option<u32>,
     #[serde(default)]
     pub tools: Vec<ToolNote>,
+    /// Bytes of `text` the model said before its first tool call; they read above the calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<Decision>,
     #[serde(default)]
@@ -114,6 +117,7 @@ impl Msg {
             thought_secs: None,
             worked_secs: None,
             tools: Vec::new(),
+            lead: None,
             decisions: Vec::new(),
             error: false,
             tokens: 0,

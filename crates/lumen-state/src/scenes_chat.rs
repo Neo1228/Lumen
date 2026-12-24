@@ -213,6 +213,7 @@ impl State {
                 notes: Vec::new(),
                 held: false,
                 terminal: None,
+                model: None,
             });
         }
         for name in ["error.png", "trace.png"] {

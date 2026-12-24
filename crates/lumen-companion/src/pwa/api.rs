@@ -377,8 +377,15 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
         kept_bytes += text.len();
         let tools = tool_rows(message, &mut kept_bytes);
         let number = |key: &str| message.get(key).and_then(serde_json::Value::as_u64);
+        // What the model said before its first call reads above the calls.
+        let (intro, text) = number("lead")
+            .and_then(|lead| usize::try_from(lead).ok())
+            .filter(|_| !tools.is_empty())
+            .and_then(|lead| text.split_at_checked(lead))
+            .unwrap_or(("", text));
         body.push(serde_json::json!({
             "role": message.get("role").cloned().unwrap_or(serde_json::Value::Null),
+            "intro": intro,
             "text": text,
             "error": message.get("error").and_then(serde_json::Value::as_bool).unwrap_or(false),
             "tools": tools,
@@ -406,7 +413,7 @@ const MAX_TOOL_RESULT_BYTES: usize = 2000;
 const HIDDEN_RESULT: &str = "[hidden]";
 
 /// Whether a tool call's one-line description names a file the viewer and the agent tools block.
-fn names_secret_file(detail: &str) -> bool {
+pub(crate) fn names_secret_file(detail: &str) -> bool {
     detail
         .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
         .any(|word| lumen_common::secret_paths::is_secret_path(std::path::Path::new(word)))

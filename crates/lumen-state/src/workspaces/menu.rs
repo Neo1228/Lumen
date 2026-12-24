@@ -347,6 +347,28 @@ impl State {
         self.remove_workspace_row_allowing(path, Vec::new());
     }
 
+    /// A worktree a chat or agent works in is not removed; the status line says which.
+    pub(crate) fn refuse_removal_of_chat_work(&mut self, rows: &[String]) -> bool {
+        let Some(busy) = rows
+            .iter()
+            .map(std::path::Path::new)
+            .find(|row| self.workspace_has_chat_work(row))
+        else {
+            return false;
+        };
+        let name = busy
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        self.status = StatusMessage::error(crate::i18n::tr_args(
+            "checkpoint.removal.busy",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
+        true
+    }
+
     /// [`Self::remove_workspace_row`] after the person agreed to lose the ignored files in
     /// `agreed`. Any other ignored file asks first.
     pub(crate) fn remove_workspace_row_allowing(&mut self, path: &str, agreed: Vec<String>) {
@@ -364,6 +386,9 @@ impl State {
             name,
             path: removed_path,
         } = target;
+        if self.refuse_removal_of_chat_work(std::slice::from_ref(&removed_path)) {
+            return;
+        }
         if self.confirm_busy_removal(std::slice::from_ref(&removed_path)) {
             return;
         }
@@ -470,7 +495,7 @@ impl State {
             .map(|target| (target.path, target.name))
             .collect();
         let rows: Vec<String> = paths.iter().map(|(path, _)| path.clone()).collect();
-        if self.confirm_busy_removal(&rows) {
+        if self.refuse_removal_of_chat_work(&rows) || self.confirm_busy_removal(&rows) {
             return;
         }
         let parked_roots: Vec<String> = rows

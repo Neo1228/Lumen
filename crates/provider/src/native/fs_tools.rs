@@ -409,9 +409,9 @@ fn file_change(
     target: &Path,
     before: Option<Vec<u8>>,
     after: Vec<u8>,
-    added: u32,
-    removed: u32,
 ) -> Option<crate::types::FileChange> {
+    let (added, removed) =
+        super::patch::line_counts(before.as_deref().unwrap_or_default(), Some(&after));
     Some(crate::types::FileChange {
         path: relative_for_change(root, target)?,
         before,
@@ -466,14 +466,7 @@ pub(super) fn run_write_file(root: &Path, args: &Value, allow_outside: bool) -> 
     match write_atomic(&target, content.as_bytes()) {
         Ok(()) => {
             let change = if trackable {
-                file_change(
-                    root,
-                    &target,
-                    before,
-                    content.as_bytes().to_vec(),
-                    content.lines().count() as u32,
-                    0,
-                )
+                file_change(root, &target, before, content.as_bytes().to_vec())
             } else {
                 None
             };
@@ -588,8 +581,6 @@ pub(super) fn run_replace_in_file(root: &Path, args: &Value, allow_outside: bool
                 &replacement.target,
                 before,
                 replacement.updated.as_bytes().to_vec(),
-                1,
-                1,
             );
             FileToolRun {
                 outcome: ToolOutcome::Done(format!(

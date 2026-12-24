@@ -347,14 +347,9 @@ impl State {
         provider_config_path(&self.data_dir)
     }
 
-    /// User-facing path of the provider config, with a stable label for the default data dir.
+    /// User-facing path of the provider config, with the home folder written `~`.
     pub fn accounts_path_note(&self) -> String {
-        let custom = env::var_os("LUMEN_PROVIDER_CONFIG").is_some_and(|value| !value.is_empty());
-        if custom {
-            self.accounts_path().display().to_string()
-        } else {
-            "<data dir>/provider.json".to_owned()
-        }
+        self.tilde_path(&self.accounts_path().display().to_string())
     }
 
     fn accounts_ensure_loaded(&mut self) {

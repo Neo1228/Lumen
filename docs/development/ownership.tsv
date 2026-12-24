@@ -197,6 +197,7 @@ ChatAgents	crates/lumen-state/src/chat_options.rs
 ChatAgents	crates/lumen-state/src/chat_queue.rs
 ChatAgents	crates/lumen-state/src/turn_state.rs
 ChatAgents	crates/lumen-state/src/checkpoints.rs
+ChatAgents	crates/lumen-state/src/restore_guard.rs
 ChatAgents	crates/lumen-state/src/clipboard_image.rs
 ChatAgents	crates/lumen-state/src/composer_field/*
 ChatAgents	crates/lumen-state/src/context_info.rs
@@ -232,6 +233,7 @@ ChatAgents	crates/lumen-state/src/tests/chat_mention.rs
 ChatAgents	crates/lumen-state/src/tests/chat_options.rs
 ChatAgents	crates/lumen-state/src/tests/chat_queue.rs
 ChatAgents	crates/lumen-state/src/tests/concurrent_turns.rs
+ChatAgents	crates/lumen-state/src/tests/restore_safety.rs
 ChatAgents	crates/lumen-state/src/tests/commands.rs
 ChatAgents	crates/lumen-state/src/tests/context_management.rs
 ChatAgents	crates/lumen-state/src/tests/dictation.rs

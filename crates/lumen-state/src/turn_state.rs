@@ -7,7 +7,7 @@ use lumen_provider::HarnessMode;
 use crate::State;
 use crate::i18n::Arg;
 use crate::status::StatusMessage;
-use crate::turn_machine::{Blocked, MAX_CONCURRENT_TURNS};
+use crate::turn_machine::{Blocked, MAX_CONCURRENT_TURNS, folders_overlap};
 use crate::util::shorten;
 
 impl State {
@@ -65,6 +65,14 @@ impl State {
         }
     }
 
+    /// Where chat `id`'s turns run: the folder it last ran in while that exists, else the open one.
+    pub(crate) fn turn_folder(&self, id: &str) -> PathBuf {
+        self.session_home(id)
+            .map(PathBuf::from)
+            .filter(|home| home.is_dir())
+            .unwrap_or_else(|| self.cwd.clone())
+    }
+
     /// The folder a turn of chat `id` writes into, as one writer owns it: the host and path for a
     /// chat that runs remotely, else the canonical local folder (`folder`, or the open one).
     pub(crate) fn writer_folder(&self, id: &str, folder: Option<&Path>) -> PathBuf {
@@ -73,7 +81,7 @@ impl State {
         }
         let local = match self.bots.chat_binding_for(id) {
             Some((cwd, _)) => cwd,
-            None => folder.map_or_else(|| self.cwd.clone(), Path::to_path_buf),
+            None => folder.map_or_else(|| self.turn_folder(id), Path::to_path_buf),
         };
         lumen_common::paths::canonicalize(&local).unwrap_or(local)
     }
@@ -112,7 +120,13 @@ impl State {
         }
         self.agents
             .iter()
-            .filter(|run| run.status.is_active() && run.writes_in.as_deref() == Some(folder))
+            .filter(|run| {
+                run.status.is_active()
+                    && run
+                        .writes_in
+                        .as_deref()
+                        .is_some_and(|writes| folders_overlap(writes, folder))
+            })
             .filter_map(|run| self.agent_sessions.get(&run.id))
             .find(|chat| chat.as_str() != except)
             .cloned()

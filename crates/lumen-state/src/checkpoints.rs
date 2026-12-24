@@ -15,6 +15,9 @@ use crate::status::StatusMessage;
 const DIR_NAME: &str = "checkpoints";
 const INDEX_FILE: &str = "index.json";
 const OBJECTS_DIR: &str = "objects";
+const BACKUPS_DIR: &str = "backups";
+/// Separates the chat id from the agent number in the key of a subagent's checkpoint.
+const AGENT_MARK: char = '\u{1}';
 /// Largest single blob kept; bigger changes are still previewed but cannot be rolled back.
 pub(crate) const MAX_OBJECT_BYTES: usize = 2 * 1024 * 1024;
 /// Turns kept before the oldest are pruned.
@@ -131,6 +134,11 @@ pub struct PendingFileRewind {
     pub workspace: PathBuf,
     pub target_label: String,
     pub paths: Vec<RewindPath>,
+    /// Files changed since the checkpoint; restoring them loses that work (a backup is kept).
+    pub changed: Vec<String>,
+    pub(crate) requested: std::time::Instant,
+    /// Turns after this id count as later than the restore point.
+    base_turn: u64,
 }
 
 pub(crate) struct CheckpointState {
@@ -331,6 +339,16 @@ impl CheckpointState {
 
     pub(crate) fn begin_turn(&mut self, session_id: &str, message_index: usize, workspace: &Path) {
         self.commit_turn(session_id);
+        self.open_pending(session_id, session_id, message_index, workspace);
+    }
+
+    fn open_pending(
+        &mut self,
+        key: &str,
+        session_id: &str,
+        message_index: usize,
+        workspace: &Path,
+    ) {
         let canonical = lumen_common::paths::canonicalize(workspace)
             .unwrap_or_else(|_| workspace.to_path_buf());
         let pending = PendingTurn {
@@ -341,7 +359,51 @@ impl CheckpointState {
             files: HashMap::new(),
             truncated: false,
         };
-        self.pending.insert(session_id.to_owned(), pending);
+        self.pending.insert(key.to_owned(), pending);
+    }
+
+    /// Record a subagent's change under its own chat and folder: with that chat's running turn
+    /// when it writes there, else in a checkpoint of the agent's own.
+    fn record_agent(
+        &mut self,
+        agent: u32,
+        session_id: &str,
+        message_index: usize,
+        workspace: &Path,
+        change: FileChange,
+    ) {
+        let canonical = lumen_common::paths::canonicalize(workspace)
+            .unwrap_or_else(|_| workspace.to_path_buf());
+        let with_turn = self
+            .pending
+            .get(session_id)
+            .is_some_and(|turn| turn.workspace == canonical);
+        let key = if with_turn {
+            session_id.to_owned()
+        } else {
+            format!("{session_id}{AGENT_MARK}{agent}")
+        };
+        if !self.pending.contains_key(&key) {
+            self.open_pending(&key, session_id, message_index, &canonical);
+        }
+        self.record_change(&key, change);
+    }
+
+    /// Commit the checkpoints of subagents for which `done` holds.
+    pub(crate) fn commit_agents(&mut self, done: impl Fn(u32) -> bool) {
+        let keys: Vec<String> = self
+            .pending
+            .keys()
+            .filter(|key| {
+                key.split_once(AGENT_MARK)
+                    .and_then(|(_, agent)| agent.parse().ok())
+                    .is_some_and(&done)
+            })
+            .cloned()
+            .collect();
+        for key in keys {
+            self.commit_turn(&key);
+        }
     }
 
     pub(crate) fn record_change(&mut self, session_id: &str, change: FileChange) {
@@ -373,8 +435,8 @@ impl CheckpointState {
         );
     }
 
-    pub(crate) fn commit_turn(&mut self, session_id: &str) -> Option<CheckpointTurn> {
-        let pending = self.pending.remove(session_id)?;
+    pub(crate) fn commit_turn(&mut self, key: &str) -> Option<CheckpointTurn> {
+        let pending = self.pending.remove(key)?;
         let mut files = Vec::new();
         for path in &pending.ordered {
             let Some(change) = pending.files.get(path) else {
@@ -402,6 +464,11 @@ impl CheckpointState {
                 }
                 None => (None, true),
             };
+            // Counted from the turn's first and last content, not summed over its edits.
+            let (added, removed) = lumen_provider::line_counts(
+                change.before.as_deref().unwrap_or_default(),
+                change.after.as_deref(),
+            );
             files.push(TurnChange {
                 path: path.clone(),
                 action,
@@ -409,18 +476,54 @@ impl CheckpointState {
                 before_stored,
                 after,
                 after_stored,
-                added: change.added,
-                removed: change.removed,
+                added,
+                removed,
             });
         }
         if files.is_empty() {
             return None;
         }
+        // Files were written after a restore was planned there: its plan is stale.
+        if self
+            .rewind
+            .as_ref()
+            .is_some_and(|rewind| rewind.workspace == pending.workspace)
+        {
+            self.rewind = None;
+        }
+        let workspace = pending.workspace.to_string_lossy().into_owned();
+        // A late subagent joins the checkpoint its chat's reply already has.
+        if let Some(turn) = self.turns.iter_mut().rev().find(|turn| {
+            turn.session_id == pending.session_id
+                && turn.message_index == pending.message_index
+                && turn.workspace == workspace
+        }) {
+            for file in files {
+                if let Some(known) = turn.files.iter_mut().find(|known| known.path == file.path) {
+                    known.after = file.after;
+                    known.after_stored = file.after_stored;
+                    known.action = match (&known.before, &known.after) {
+                        (None, Some(_)) => FileAction::Added,
+                        (Some(_), None) => FileAction::Deleted,
+                        _ => FileAction::Modified,
+                    };
+                    known.added = known.added.saturating_add(file.added);
+                    known.removed = known.removed.saturating_add(file.removed);
+                } else {
+                    turn.files.push(file);
+                }
+            }
+            turn.truncated |= pending.truncated;
+            let merged = turn.clone();
+            self.prune();
+            self.save_index();
+            return Some(merged);
+        }
         let turn = CheckpointTurn {
             id: self.next_id,
             session_id: pending.session_id,
             message_index: pending.message_index,
-            workspace: pending.workspace.to_string_lossy().into_owned(),
+            workspace,
             created: now_secs(),
             files,
             truncated: pending.truncated,
@@ -433,10 +536,74 @@ impl CheckpointState {
     }
 
     fn session_turns(&self, session_id: &str, workspace: &str) -> Vec<&CheckpointTurn> {
-        self.turns
+        let mut turns: Vec<&CheckpointTurn> = self
+            .turns
             .iter()
             .filter(|turn| turn.session_id == session_id && turn.workspace == workspace)
+            .collect();
+        turns.sort_by_key(|turn| (turn.message_index, turn.id));
+        turns
+    }
+
+    /// Paths of `paths` whose content now is neither what the restore writes nor what this chat
+    /// last left, or which another chat changed after the restore point.
+    fn drifted(
+        &self,
+        session_id: &str,
+        workspace: &str,
+        base_turn: u64,
+        paths: &[RewindPath],
+    ) -> Vec<String> {
+        let turns = self.session_turns(session_id, workspace);
+        paths
+            .iter()
+            .filter(|path| {
+                let Ok(target) = workspace_file(Path::new(workspace), &path.path) else {
+                    return false; // refused by the restore itself
+                };
+                let Ok(now) = crate::restore_guard::disk_hash(&target) else {
+                    return true;
+                };
+                if now == path.content {
+                    return false;
+                }
+                let left = turns
+                    .iter()
+                    .rev()
+                    .find_map(|turn| turn.files.iter().find(|file| file.path == path.path))
+                    .map(|file| file.after.clone());
+                left != Some(now)
+                    || self.turns.iter().any(|turn| {
+                        turn.id > base_turn
+                            && turn.session_id != session_id
+                            && turn.workspace == workspace
+                            && turn.files.iter().any(|file| file.path == path.path)
+                    })
+            })
+            .map(|path| path.path.clone())
             .collect()
+    }
+
+    fn arm(
+        &mut self,
+        session_id: &str,
+        workspace: &str,
+        base_turn: u64,
+        target_turn: Option<u64>,
+        target_label: String,
+        paths: Vec<RewindPath>,
+    ) {
+        let changed = self.drifted(session_id, workspace, base_turn, &paths);
+        self.rewind = Some(PendingFileRewind {
+            target_turn,
+            session_id: session_id.to_owned(),
+            workspace: PathBuf::from(workspace),
+            target_label,
+            paths,
+            changed,
+            requested: std::time::Instant::now(),
+            base_turn,
+        });
     }
 
     fn plan_restore(
@@ -527,14 +694,14 @@ impl CheckpointState {
             return Err(crate::i18n::tr("state.msg.no_file_changes_before_that_turn").to_string());
         }
         let count = paths.len();
-        let workspace = PathBuf::from(&turn.workspace);
-        self.rewind = Some(PendingFileRewind {
-            target_turn: Some(target_turn),
-            session_id: session_id.to_owned(),
-            workspace,
-            target_label: format!("turn #{target_turn}"),
+        self.arm(
+            session_id,
+            &turn.workspace,
+            target_turn,
+            Some(target_turn),
+            format!("turn #{target_turn}"),
             paths,
-        });
+        );
         Ok(count)
     }
 
@@ -546,8 +713,8 @@ impl CheckpointState {
         let Some(workspace) = self
             .turns
             .iter()
-            .rev()
-            .find(|turn| turn.session_id == session_id)
+            .filter(|turn| turn.session_id == session_id)
+            .max_by_key(|turn| (turn.message_index, turn.id))
             .map(|turn| turn.workspace.clone())
         else {
             return Err(crate::i18n::tr("state.msg.no_checkpoints_for_this_session").to_string());
@@ -570,17 +737,10 @@ impl CheckpointState {
         }
         let count = paths.len();
         let target_turn = turns.get(include).map(|turn| turn.id);
-        let workspace_path = PathBuf::from(&workspace);
-        self.rewind = Some(PendingFileRewind {
-            target_turn,
-            session_id: session_id.to_owned(),
-            workspace: workspace_path,
-            target_label: crate::i18n::tr_with(
-                "korean.msg.before_message",
-                &[("a1", &(message_index + 1))],
-            ),
-            paths,
-        });
+        let base_turn = target_turn.map_or(0, |id| id.saturating_sub(1));
+        let label =
+            crate::i18n::tr_with("korean.msg.before_message", &[("a1", &(message_index + 1))]);
+        self.arm(session_id, &workspace, base_turn, target_turn, label, paths);
         Ok(count)
     }
 
@@ -600,11 +760,42 @@ impl CheckpointState {
         self.rewind.as_ref()
     }
 
+    /// Forget a pending restore of `folder`: a turn is about to write there.
+    pub(crate) fn drop_rewind_in(&mut self, folder: &Path) {
+        if self
+            .rewind
+            .as_ref()
+            .is_some_and(|rewind| crate::turn_machine::folders_overlap(&rewind.workspace, folder))
+        {
+            self.rewind = None;
+        }
+    }
+
     pub(crate) fn cancel_rewind(&mut self) -> bool {
         self.rewind.take().is_some()
     }
 
-    pub(crate) fn confirm_rewind(&mut self) -> Result<usize, String> {
+    /// Work that appeared after the request was shown needs its own confirmation: the restore
+    /// is armed again with those files named.
+    fn recheck_drift(&mut self, rewind: PendingFileRewind) -> Result<PendingFileRewind, String> {
+        let now = self.drifted(
+            &rewind.session_id,
+            &rewind.workspace.to_string_lossy(),
+            rewind.base_turn,
+            &rewind.paths,
+        );
+        if now.iter().all(|path| rewind.changed.contains(path)) {
+            return Ok(rewind);
+        }
+        let mut armed = rewind;
+        armed.changed = now;
+        let warning = crate::restore_guard::changed_warning(&armed).unwrap_or_default();
+        self.rewind = Some(armed);
+        Err(warning)
+    }
+
+    /// Apply the pending restore: the number of files and where their old contents were saved.
+    pub(crate) fn confirm_rewind(&mut self) -> Result<(usize, Option<PathBuf>), String> {
         let Some(rewind) = self.rewind.take() else {
             return Err(
                 crate::i18n::tr("state.msg.no_file_restore_is_waiting_for_confirmation")
@@ -635,93 +826,112 @@ impl CheckpointState {
             };
             targets.push((target, bytes));
         }
-        let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
-        for (target, bytes) in &targets {
-            let previous = match fs::symlink_metadata(target) {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    return Err(crate::i18n::tr_args(
-                        "state.msg.refusing_to_restore_through_symlink_path",
-                        &[(
-                            "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
-                        )],
-                    ));
-                }
-                Ok(meta) if meta.is_dir() => {
-                    return Err(crate::i18n::tr_args(
-                        "state.msg.cannot_restore_a_file_over_directory_path",
-                        &[(
-                            "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
-                        )],
-                    ));
-                }
-                Ok(meta) if meta.len() <= MAX_OBJECT_BYTES as u64 => fs::read(target).ok(),
-                _ => None,
-            };
-            let result = match bytes {
-                Some(contents) => if let Some(parent) = target.parent()
-                    && !parent.exists()
-                {
-                    fs::create_dir_all(parent)
-                } else {
-                    Ok(())
-                }
-                .and_then(|()| lumen_core::fsutil::write_atomic(target, contents)),
-                None => match fs::remove_file(target) {
-                    Ok(()) => Ok(()),
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(err) => Err(err),
-                },
-            };
-            if let Err(err) = result {
-                let mut rollback_failed = 0usize;
-                for (done, old) in applied.iter().rev() {
-                    let restored = match old {
-                        Some(contents) => user_atomic(done, contents),
-                        None => match fs::remove_file(done) {
-                            Ok(()) => Ok(()),
-                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                            Err(err) => Err(err),
-                        },
-                    };
-                    if restored.is_err() {
-                        rollback_failed += 1;
-                    }
-                }
-                let suffix = if rollback_failed == 0 {
-                    crate::i18n::tr("state.msg.earlier_files_were_rolled_back")
-                } else {
+        self.recheck_drift(rewind)?;
+        let files: Vec<PathBuf> = targets.iter().map(|(target, _)| target.clone()).collect();
+        let backup =
+            crate::restore_guard::back_up(&self.dir().join(BACKUPS_DIR), &canonical, &files)
+                .map_err(|err| {
                     crate::i18n::tr_args(
-                        "a11y_i18n.plural.state.msg.rollback_could_not_restore_n_file_s",
+                        "checkpoint.restore.backup_failed",
                         &[(
-                            "n",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&rollback_failed)),
-                        )],
-                    )
-                };
-                return Err(crate::i18n::tr_args(
-                    "state.msg.restore_failed_for_path_err_suffix",
-                    &[
-                        (
-                            "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
-                        ),
-                        (
                             "err",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
-                        (
-                            "suffix",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&suffix)),
-                        ),
-                    ],
+                        )],
+                    )
+                })?;
+        apply_restore(&targets)?;
+        Ok((targets.len(), backup))
+    }
+}
+
+/// Write every target, putting the earlier ones back when one of them fails.
+fn apply_restore(targets: &[(PathBuf, Option<Vec<u8>>)]) -> Result<(), String> {
+    let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    for (target, bytes) in targets {
+        let previous = match fs::symlink_metadata(target) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(crate::i18n::tr_args(
+                    "state.msg.refusing_to_restore_through_symlink_path",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                    )],
                 ));
             }
-            applied.push((target.clone(), previous));
+            Ok(meta) if meta.is_dir() => {
+                return Err(crate::i18n::tr_args(
+                    "state.msg.cannot_restore_a_file_over_directory_path",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                    )],
+                ));
+            }
+            Ok(_) => fs::read(target).ok(),
+            Err(_) => None,
+        };
+        let result = match bytes {
+            Some(contents) => if let Some(parent) = target.parent()
+                && !parent.exists()
+            {
+                fs::create_dir_all(parent)
+            } else {
+                Ok(())
+            }
+            .and_then(|()| lumen_core::fsutil::write_atomic(target, contents)),
+            None => match fs::remove_file(target) {
+                Ok(()) => Ok(()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(err) => Err(err),
+            },
+        };
+        if let Err(err) = result {
+            let mut rollback_failed = 0usize;
+            for (done, old) in applied.iter().rev() {
+                let restored = match old {
+                    Some(contents) => user_atomic(done, contents),
+                    None => match fs::remove_file(done) {
+                        Ok(()) => Ok(()),
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(err) => Err(err),
+                    },
+                };
+                if restored.is_err() {
+                    rollback_failed += 1;
+                }
+            }
+            let suffix = if rollback_failed == 0 {
+                crate::i18n::tr("state.msg.earlier_files_were_rolled_back")
+            } else {
+                crate::i18n::tr_args(
+                    "a11y_i18n.plural.state.msg.rollback_could_not_restore_n_file_s",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&rollback_failed)),
+                    )],
+                )
+            };
+            return Err(crate::i18n::tr_args(
+                "state.msg.restore_failed_for_path_err_suffix",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                    ),
+                    (
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    ),
+                    (
+                        "suffix",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&suffix)),
+                    ),
+                ],
+            ));
         }
-        Ok(targets.len())
+        applied.push((target.clone(), previous));
     }
+    Ok(())
 }
 
 fn user_atomic(target: &Path, contents: &[u8]) -> std::io::Result<()> {
@@ -849,20 +1059,25 @@ impl State {
         self.checkpoints.record_change(session_id, change);
     }
 
-    /// Record a subagent's file change with the turn writing in its folder, else the chat on screen.
+    /// Record a subagent's file change for the chat that spawned it, in the agent's folder.
     pub(crate) fn record_agent_change(&mut self, agent: u32, change: FileChange) {
-        let cwd = self
+        let Some(session) = self.agent_sessions.get(&agent).cloned() else {
+            return;
+        };
+        let Some(index) = self.session_position(&session) else {
+            return;
+        };
+        let folder = self
             .agent_workspaces
             .get(&agent)
             .cloned()
             .unwrap_or_else(|| self.cwd.clone());
-        let folder = lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone());
-        let session = self
-            .turn
-            .writer_of(&folder, "")
-            .map_or_else(|| self.active_session_id(), str::to_owned);
-        self.checkpoint_ensure(&session, cwd);
-        self.checkpoints.record_change(&session, change);
+        let message = self.turn_slot(&session).map_or_else(
+            || self.sessions[index].messages.len().saturating_sub(1),
+            |(_, message)| message,
+        );
+        self.checkpoints
+            .record_agent(agent, &session, message, &folder, change);
     }
 
     fn checkpoint_ensure(&mut self, session_id: &str, cwd: PathBuf) {
@@ -971,22 +1186,28 @@ impl State {
         preview.files.into_iter().next().map(std::sync::Arc::new)
     }
 
-    /// Open the Source Control panel and the first changed file of checkpoint turn `turn_id`
-    /// (the rollup card's "Review").
+    /// Open the Source Control panel and the diff of the first changed file of checkpoint turn
+    /// `turn_id` (the rollup card's "Review").
     pub fn review_turn_changes(&mut self, turn_id: u64) -> bool {
-        let Some(path) = self
+        let Some(files) = self
             .checkpoints
             .turns
             .iter()
             .find(|turn| turn.id == turn_id)
-            .and_then(|turn| turn.files.first())
+            .map(|turn| &turn.files)
+        else {
+            return false;
+        };
+        let Some(path) = files
+            .iter()
+            .find(|file| self.turn_file_texts(turn_id, &file.path).is_some())
+            .or_else(|| files.first())
             .map(|file| file.path.clone())
         else {
             return false;
         };
         self.set_inspector_tab(crate::InspectorTab::SourceControl);
-        self.open_file(&path);
-        true
+        self.open_turn_diff(turn_id, &path)
     }
 
     /// All checkpoint turns of the active session, oldest first.
@@ -1009,10 +1230,11 @@ impl State {
         let session_id = session.id.clone();
         match self.checkpoints.request_turn_rewind(&session_id, turn_id) {
             Ok(count) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                let text = crate::i18n::tr_args(
                     "chat_agents.turn.restore_confirm",
                     &[("n", crate::i18n::Arg::Usize(count))],
-                ));
+                );
+                self.status = StatusMessage::info(self.with_restore_warning(text));
                 self.save();
                 true
             }
@@ -1026,26 +1248,6 @@ impl State {
     /// Pending file restore waiting for confirmation.
     pub fn pending_file_rewind(&self) -> Option<&PendingFileRewind> {
         self.checkpoints.pending_rewind()
-    }
-
-    pub fn confirm_file_rewind(&mut self) -> bool {
-        match self.checkpoints.confirm_rewind() {
-            Ok(count) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.restored_count_file_s_to_the_checkpoint",
-                    &[(
-                        "count",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
-                    )],
-                ));
-                self.save();
-                true
-            }
-            Err(message) => {
-                self.status = StatusMessage::error(message);
-                false
-            }
-        }
     }
 
     pub fn cancel_file_rewind(&mut self) -> bool {
@@ -1075,7 +1277,7 @@ impl State {
         let session_id = session.id.clone();
         match self.checkpoints.request_back(&session_id, back) {
             Ok(count) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                let text = crate::i18n::tr_args(
                     "a11y_i18n.plural.state.msg.restore_count_file_s_to_back_turn_s_back_run_rewind_conf_a4b2cb9",
                     &[
                         (
@@ -1087,7 +1289,8 @@ impl State {
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&back)),
                         ),
                     ],
-                ));
+                );
+                self.status = StatusMessage::info(self.with_restore_warning(text));
                 self.save();
             }
             Err(message) => self.status = StatusMessage::info(message),
@@ -1347,5 +1550,34 @@ mod tests {
             }
         }
         let _ = HarnessMode::Build;
+    }
+
+    #[test]
+    fn review_opens_the_turns_diff_with_counts_from_its_first_and_last_content() {
+        let (mut state, _data, ws) = setup("review");
+        state.new_session();
+        let session_id = state
+            .active_session()
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        state.checkpoint_begin_turn(&session_id, 2, &ws);
+        // Two edits of one file: the card counts the net change, as git does.
+        state.checkpoint_record_change(
+            &session_id,
+            change("a.txt", Some("one\ntwo\n"), Some("one\nTWO\n")),
+        );
+        state.checkpoint_record_change(
+            &session_id,
+            change("a.txt", Some("one\nTWO\n"), Some("one\n2\nthree\n")),
+        );
+        let turn = state
+            .checkpoint_commit_turn(&session_id)
+            .expect("turn checkpoint");
+        assert_eq!((turn.files[0].added, turn.files[0].removed), (2, 1));
+
+        assert!(state.review_turn_changes(turn.id));
+        let diff = state.scm.diff.as_ref().expect("a diff is open");
+        assert_eq!(diff.path, "a.txt");
+        assert!(matches!(diff.source, crate::DiffSource::Turn(_)));
     }
 }
