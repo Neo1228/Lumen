@@ -185,7 +185,7 @@ Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
 
 ## Continuous integration
 
-Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when the four `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy) and the ten `windows-shard` test slices pass (the first also runs the launch smoke; profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` to `-10`; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check.
+Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when the four `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and the ten `windows-shard` test slices pass (profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` to `-10`; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check.
 
 macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
