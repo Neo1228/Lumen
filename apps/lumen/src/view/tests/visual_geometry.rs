@@ -134,14 +134,57 @@ fn approval_diff_file_and_hunk_actions_share_right_edge() {
         .lines()
         .find(|line| line.contains("key=approval.hunk.") && line.contains(".allow "))
         .expect("hunk allow button");
-    let file = rect_of(file_allow);
-    let hunk = rect_of(hunk_allow);
-    let file_right = file.0 + file.2;
-    let hunk_right = hunk.0 + hunk.2;
+    let file_deny = line_with(text, ".deny ");
+    let hunk_skip = line_with(text, ".skip ");
+    for (above, below) in [(file_allow, hunk_allow), (file_deny, hunk_skip)] {
+        let (above, below) = (rect_of(above), rect_of(below));
+        assert!(
+            (above.0 - below.0).abs() <= 0.5 && (above.2 - below.2).abs() <= 0.5,
+            "action columns misaligned: {above:?} vs {below:?}"
+        );
+        assert!(below.1 - (above.1 + above.3) >= 2.0, "buttons touch");
+    }
+}
+
+/// Every button whose key contains `part` shares one left edge and one width.
+fn assert_column(text: &str, part: &str) {
+    let rects: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("key=") && line.contains(part))
+        .map(rect_of)
+        .collect();
     assert!(
-        (file_right - hunk_right).abs() <= 0.5,
-        "action columns misaligned: file {file_right} vs hunk {hunk_right}"
+        rects.len() >= 2,
+        "{part}: {} buttons, need two rows",
+        rects.len()
     );
+    for rect in &rects[1..] {
+        assert!(
+            (rect.0 - rects[0].0).abs() <= 0.5 && (rect.2 - rects[0].2).abs() <= 0.5,
+            "{part} is not one column: {rects:?}"
+        );
+    }
+}
+
+#[test]
+fn buttons_stacked_over_rows_share_a_column_when_their_labels_differ() {
+    for (name, parts) in [
+        (
+            "automations",
+            &["automations.toggle.", "automations.run."][..],
+        ),
+        (
+            "settings-mcp",
+            &["settings.mcp.edit.", "settings.mcp.toggle."][..],
+        ),
+        ("forge-pr-files", &[".resolve "][..]),
+    ] {
+        let runtime = scene(name);
+        let text = runtime.tree_text();
+        for part in parts {
+            assert_column(text, part);
+        }
+    }
 }
 
 #[test]

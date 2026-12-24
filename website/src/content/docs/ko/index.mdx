@@ -39,7 +39,15 @@ import Shot from '../../../components/Shot.astro';
 </Feature>
 
 <Feature title="대화 옆에 터미널" shot="terminal" alt="채팅 창과 터미널 창이 나란히 열린 화면">
-	분할, 검색, 빠른 명령을 갖춘 PTY 창입니다. 터미널 세션은 앱을 끄면 끝나며, 복원된 탭은 중지 상태로 표시됩니다. [터미널](docs/guide/terminal/) 참고.
+	분할, 검색, 빠른 명령을 갖춘 PTY 창입니다. macOS와 Linux에서는 앱을 꺼도 셸이 계속 실행되고 다음 실행 때 다시 연결됩니다. [터미널](docs/guide/terminal/) 참고.
+</Feature>
+
+<Feature title="대화 옆에 diff" shot="split-diff" alt="채팅 창 옆에 편집 가능한 diff 창이 열리고 오른쪽에 Source Control 목록이 있는 화면">
+	파일, diff, 브라우저 탭을 창 가장자리로 끌면 채팅이나 터미널 옆에 열립니다. 배치는 세션과 함께 저장됩니다. [파일](docs/guide/files/) 참고.
+</Feature>
+
+<Feature title="원격 호스트에서 채팅" shot="remote-chat" alt="원격 호스트에서 실행되는 채팅과 사이드바에 보이는 호스트의 폴더">
+	저장한 SSH 호스트에서 연 채팅은 그 컴퓨터의 공급자로 에이전트 턴을 실행합니다. [원격과 컴패니언](docs/guide/remote-companion/) 참고.
 </Feature>
 
 <Feature title="모든 worktree를 보드 하나로" shot="board" alt="브랜치별 pull request와 CI 상태를 보여 주는 작업 공간 보드">
@@ -104,7 +112,7 @@ cargo run -p lumen
 Lumen은 초기 개발 단계(0.x)입니다.
 
 - 대화형 사용을 검증한 플랫폼은 macOS입니다. CI는 macOS, Linux, Windows를 테스트합니다. Windows에서의 대화형 사용은 아직 검증하지 않았습니다.
-- 데스크톱 터미널 세션은 앱을 끄면 유지되지 않습니다.
+- Windows에서는 앱을 끄면 데스크톱 터미널 세션이 끝납니다.
 - LSP는 진단, 정의, 참조, 심볼, 포맷, 이름 바꾸기를 지원합니다. DAP는 중단점, 스택, 변수, 식 평가를 지원합니다. 고급 디버그 시각화와 대규모 multi-root 편집은 범위 밖입니다.
 - 클라우드 동기화, 호스팅 리뷰 웹훅, 네이티브 모바일 앱은 구현되어 있지 않습니다.
 

@@ -757,6 +757,15 @@ pub(in crate::view) enum TextButtonTone {
     Ghost,
 }
 
+/// One width for buttons that sit in the same column: the widest label's, so stacked rows share
+/// both edges whatever the language or state.
+pub(in crate::view) fn column_width(labels: &[&str], width_of: impl Fn(&str) -> f32) -> f32 {
+    labels
+        .iter()
+        .map(|label| width_of(label))
+        .fold(0.0, f32::max)
+}
+
 /// Shared text button metrics: measured medium text, 12px symmetric side padding, minimum width.
 pub(in crate::view) fn text_button_metrics(label: &str, font: f32, min_w: f32) -> (f32, f32) {
     let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0;
