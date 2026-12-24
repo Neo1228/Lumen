@@ -95,7 +95,7 @@ impl State {
     pub(super) fn browser_apply_stored_cookies(&mut self) {
         let cookies = load_store(&self.data_dir);
         if !cookies.is_empty() {
-            self.browser_send(LiveCommand::ImportCookies(cookies));
+            self.browser_send(LiveCommand::SeedCookies(cookies));
         }
     }
 }

@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How often a waiting request looks for Stop.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
 
 #[cfg(test)]
 thread_local! {
@@ -335,9 +337,23 @@ impl McpClient {
         timeout: Duration,
     ) -> Result<Value, McpError> {
         let deadline = Instant::now() + timeout;
+        let cancel = crate::native::cancel_current();
         loop {
+            if cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            {
+                // Stop was pressed: the server is told, and its late answer is ignored by id.
+                let _ = self.send(&notification_message(
+                    "notifications/cancelled",
+                    json!({"requestId": id, "reason": "stopped by the user"}),
+                ));
+                return Err(format!("MCP request '{method}' cancelled").into());
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            match self.rx.recv_timeout(remaining) {
+            let slice = remaining.min(CANCEL_POLL);
+            match self.rx.recv_timeout(slice) {
+                Err(RecvTimeoutError::Timeout) if slice < remaining => {}
                 Ok(Ok(Incoming::Message(message))) => {
                     if let Some(outcome) = match_response(&message, id) {
                         return outcome.map_err(|err| {

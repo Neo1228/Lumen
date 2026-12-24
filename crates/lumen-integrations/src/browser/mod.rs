@@ -68,7 +68,7 @@ pub use live::{
 };
 pub use prompts::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind, PromptReply};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
-pub use target::{PageTarget, close_tab, create_tab, list_pages};
+pub use target::{PageTarget, close_tab, create_tab, discard_tab, list_pages};
 pub use workspace::{profile_dir_for, set_shared_profile, shared_profile};
 pub use ws_client::{WsClient, WsServerConn, close_code};
 

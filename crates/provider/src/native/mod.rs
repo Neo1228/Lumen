@@ -32,6 +32,7 @@ pub(crate) use approval::{
     execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call, request_approval,
     requires_approval,
 };
+pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};
 pub(crate) use fs_tools::ToolOutcome;

@@ -219,6 +219,81 @@ fn initialize_sends_session_id_and_parses_json_and_sse_results() {
     assert_eq!(seen[3].body["params"]["name"], "echo");
 }
 
+/// Answers one `tools/call` on an event stream and then keeps the stream open; `answer` decides
+/// whether the result is sent at all.
+fn open_stream_server(answer: bool) -> (String, Receiver<Vec<Value>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let Some(request) = read_request(&mut stream) else {
+            return;
+        };
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        );
+        if answer {
+            let result = json!({
+                "jsonrpc": "2.0",
+                "id": request.body["id"],
+                "result": {"content": [{"type": "text", "text": "done"}]}
+            });
+            let _ = stream.write_all(format!("data: {result}\n\n").as_bytes());
+        }
+        let _ = stream.flush();
+        // Whatever follows (a cancellation) arrives on its own connection.
+        if !answer {
+            if let Ok((mut next, _)) = listener.accept()
+                && let Some(notice) = read_request(&mut next)
+            {
+                let _ = write_response(&mut next, "202 Accepted", &[], "");
+                let _ = tx.send(vec![notice.body]);
+            }
+        } else {
+            let _ = tx.send(Vec::new());
+        }
+        // Hold the stream open until the client goes away or the test process ends.
+        let mut sink = [0u8; 64];
+        while matches!(stream.read(&mut sink), Ok(read) if read > 0) {}
+    });
+    (url, rx)
+}
+
+#[test]
+fn an_answer_on_a_stream_that_stays_open_is_returned() {
+    let (url, _seen) = open_stream_server(true);
+    let mut client = McpHttpClient::connect(&config(url)).expect("client");
+    let started = std::time::Instant::now();
+    let answer = client.call_tool("echo", &json!({})).expect("answer");
+    assert_eq!(answer, "done");
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+}
+
+#[test]
+fn stop_abandons_a_silent_call_and_tells_the_server() {
+    let (url, seen) = open_stream_server(false);
+    let mut client = McpHttpClient::connect(&config(url)).expect("client");
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = std::sync::Arc::clone(&cancel);
+    let presser = thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_millis(200));
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let started = std::time::Instant::now();
+    let err = crate::native::cancel_scope(&cancel, || client.call_tool("echo", &json!({})))
+        .expect_err("stopped");
+    assert!(presser.join().is_ok());
+    assert!(err.to_string().contains("cancelled"), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    let notices = seen
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("cancellation");
+    assert_eq!(notices[0]["method"], "notifications/cancelled");
+}
+
 #[test]
 fn rejects_non_https_remote_url_and_bad_session_ids() {
     let mut cfg = config("http://mcp.invalid/mcp".into());

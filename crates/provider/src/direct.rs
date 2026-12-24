@@ -159,7 +159,7 @@ impl ToolRuntime {
             return "Request cancelled".to_string();
         }
         let (result, status) = if crate::mcp::is_mcp_tool_name(name) {
-            match self.mcp.call_tool(name, &args) {
+            match cancel_scope(&request.cancel, || self.mcp.call_tool(name, &args)) {
                 Ok(text) => (text, ToolStatus::Done),
                 Err(err) => (err.to_string(), ToolStatus::Error),
             }
