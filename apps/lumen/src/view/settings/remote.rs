@@ -460,6 +460,11 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
     }
+    if let Some(dialog) = crate::view::terminal_browser_parts::remote_panel::remote_panel_overlay(
+        state, width, height,
+    ) {
+        return Some(dialog);
+    }
     if !state.pane_prefs().remote_dialog_open {
         return None;
     }

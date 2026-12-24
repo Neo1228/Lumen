@@ -360,7 +360,14 @@ impl State {
         self.focused_seam = None;
         self.toast_pointer_down(key.as_deref(), x);
         self.editor_tab_drag_start(key.as_deref(), x);
-        if self.center_tab() == CenterTab::Chat {
+        let on_menu = key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("context."));
+        if !on_menu
+            && (self.center_tab() == CenterTab::Chat
+                || self.selectable_text_at(x, y)
+                || self.preview_selection_path().is_some())
+        {
             // Count only presses that land on transcript text, so the composer keeps its own count.
             let count = if shift || self.selectable_text_at(x, y) {
                 clicks.unwrap_or_else(|| self.fields.register_click(x, y))
@@ -855,6 +862,32 @@ impl State {
             return;
         }
         self.chat_scroll_add(delta);
+    }
+
+    /// A wheel over a pane showing `path`, whose left edge is at `left`: the live buffer
+    /// scrolls with everything it has (images, PDF thumbnails, the side view), another pane
+    /// scrolls its own text.
+    fn wheel_file_pane(&mut self, path: &str, x: f32, y: f32, delta: f32, left: f32) {
+        if self
+            .viewer
+            .as_ref()
+            .is_none_or(|viewer| viewer.path != path)
+        {
+            self.scroll_peek(path, delta);
+            return;
+        }
+        if self.image_wheel_at(x, y, delta) {
+            return;
+        }
+        if self.viewer_pdf_active()
+            && !self.inspector().edit_mode
+            && self.viewer_pdf().is_some_and(|pdf| pdf.thumbs)
+            && x - left <= crate::viewer_ext::PDF_THUMB_STRIP_W + 2.0
+            && self.pdf_scroll_thumbs(delta)
+        {
+            return;
+        }
+        self.scroll_viewer_wheel(delta);
     }
 
     pub fn handle_resize(&mut self, width: f32, height: f32) {

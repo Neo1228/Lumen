@@ -134,6 +134,38 @@ impl State {
             || on_text(&self.selection.preview.borrow().1, x, y)
     }
 
+    /// Plain text of every block of the open file's Markdown preview.
+    fn preview_blocks(&self) -> Option<Vec<String>> {
+        let viewer = self.viewer.as_ref()?;
+        let text = match self.viewer_notebook_lines() {
+            Some(lines) => lines.join("\n"),
+            None => viewer.lines.join("\n"),
+        };
+        let body =
+            lumen_core::markdown::split_front_matter(&text).map_or(text.as_str(), |(_, body)| body);
+        Some(
+            lumen_core::markdown::parse_blocks(body)
+                .iter()
+                .map(lumen_core::markdown::block_plain)
+                .collect(),
+        )
+    }
+
+    /// The text a selection position `index` counts in: a message, or a preview block.
+    fn selection_unit(&self, preview: bool, index: usize) -> Option<String> {
+        if preview {
+            self.preview_blocks()?.into_iter().nth(index)
+        } else {
+            self.message_plain_text(index)
+        }
+    }
+
+    /// The file whose Markdown preview holds the selection.
+    pub(crate) fn preview_selection_path(&self) -> Option<&str> {
+        self.selection_bounds()?;
+        self.selection.current.as_ref()?.doc.as_deref()
+    }
+
     /// Press on transcript text: start a drag selection. Returns false (and clears any selection)
     /// when the press is not on selectable text.
     pub fn selection_pointer_down(&mut self, x: f32, y: f32) -> bool {
@@ -145,6 +177,19 @@ impl State {
     /// the paragraph (text between blank lines).
     pub fn selection_pointer_down_ext(&mut self, x: f32, y: f32, shift: bool, clicks: u8) -> bool {
         let previous = self.selection.current.take();
+        let extending = shift && previous.is_some();
+        // The preview and the transcript sit side by side: the press picks which one.
+        let doc = {
+            let preview = self.selection.preview.borrow();
+            let hit = on_text(&preview.1, x, y)
+                || extending
+                    && previous.as_ref().is_some_and(|prev| prev.doc.is_some())
+                    && preview
+                        .1
+                        .iter()
+                        .any(|line| y >= line.top && y < line.bottom);
+            hit.then(|| preview.0.clone())
+        };
         // Shift-click may land right of a short line; plain presses must hit the glyphs.
         let on_row = self
             .selection
@@ -161,7 +206,9 @@ impl State {
         if !allowed {
             return false;
         }
-        let (Some(pos), Some(session)) = (self.position_at(x, y), self.active_session()) else {
+        let preview = doc.is_some();
+        let (Some(pos), Some(session)) = (self.position_at(x, y, preview), self.active_session())
+        else {
             return false;
         };
         let session_id = session.id.clone();

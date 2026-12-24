@@ -294,7 +294,14 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
         .gap(PILL_GAP_PX)
         .align(Align::Center)
         .child({
-            let (glyph, tint) = crate::view::pickers::provider_glyph(state.settings().provider);
+            let provider = match state.active_remote_chat() {
+                Some(chat) => chat
+                    .model
+                    .as_ref()
+                    .map_or("", |model| model.provider.as_str()),
+                None => state.settings().provider,
+            };
+            let (glyph, tint) = crate::view::pickers::provider_glyph(provider);
             El::icon(glyph, PILL_GLYPH_PX, tint)
         })
         .child(

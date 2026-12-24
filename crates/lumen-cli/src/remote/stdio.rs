@@ -315,6 +315,27 @@ impl Server<'_> {
             )),
             "git_status" => Handled::Reply(files::git_status(&self.state)),
             "git_diff" => Handled::Reply(files::git_diff(&self.state, text("path"))),
+            "search_files" => Handled::Reply(repo::search_files(&self.state, text("query"))),
+            "search_text" => Handled::Reply(repo::search_text(&self.state, &request)),
+            "git_stage" => Handled::Reply(repo::stage(&self.state, &request, false)),
+            "git_unstage" => Handled::Reply(repo::stage(&self.state, &request, true)),
+            "git_commit" => Handled::Reply(repo::commit(&self.state, text("message"))),
+            "git_branches" => Handled::Reply(repo::branches(&self.state)),
+            // Changing what is checked out under a running agent would corrupt its work.
+            "git_switch" => Handled::Reply(if self.turn.is_some() {
+                Err("a turn is running in this session".to_owned())
+            } else {
+                repo::switch(
+                    &self.state,
+                    text("branch"),
+                    request.get("create").and_then(Value::as_bool) == Some(true),
+                )
+            }),
+            "worktrees" => Handled::Reply(repo::worktrees(&self.state)),
+            "worktree_create" => {
+                Handled::Reply(repo::create_worktree(&self.state, &self.data_dir, &request))
+            }
+            "models" => Handled::Reply(Ok(self.models())),
             "ports" => Handled::Reply(Ok(files::ports(&self.state))),
             "prompt" => self.prompt(&id, &request),
             "approve" | "deny" => Handled::Reply(self.control(&request, false)),

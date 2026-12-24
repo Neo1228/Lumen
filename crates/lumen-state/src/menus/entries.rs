@@ -375,7 +375,17 @@ impl State {
                 destructive: true,
                 ..after_separator(entry("Delete Session", MenuAction::DeleteSession(index)))
             },
-        ])
+        ];
+        if self.chat_has_agent_session(&session.id) {
+            rows.insert(
+                5,
+                entry(
+                    "Continue in Terminal",
+                    MenuAction::ContinueInTerminal(index),
+                ),
+            );
+        }
+        Some(rows)
     }
 
     /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
