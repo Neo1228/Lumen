@@ -675,7 +675,133 @@ fn nearby(lines: &[String], at: usize) -> String {
         .join("\n")
 }
 
+fn split_eol(line: &str) -> (&str, &str) {
+    if let Some(body) = line.strip_suffix("\r\n") {
+        (body, "\r\n")
+    } else if let Some(body) = line.strip_suffix('\n') {
+        (body, "\n")
+    } else {
+        (line, "")
+    }
+}
+
+/// Run `edit` on `content` with LF line endings, then give every kept line its own ending back.
+/// Lines the edit wrote take the file's majority ending.
+fn keeping_eol(
+    content: &str,
+    edit: impl FnOnce(&str) -> Result<String, ToolError>,
+) -> Result<String, ToolError> {
+    if !content.contains("\r\n") {
+        return edit(content);
+    }
+    let edited = edit(&content.replace("\r\n", "\n"))?;
+    let before: Vec<(&str, &str)> = content.split_inclusive('\n').map(split_eol).collect();
+    let after: Vec<(&str, &str)> = edited.split_inclusive('\n').map(split_eol).collect();
+    let terminated = before.iter().filter(|(_, eol)| !eol.is_empty()).count();
+    let crlf = before.iter().filter(|(_, eol)| *eol == "\r\n").count();
+    let major = if crlf * 2 >= terminated { "\r\n" } else { "\n" };
+    let texts = |lines: &[(&str, &str)]| -> Vec<String> {
+        lines.iter().map(|(text, _)| (*text).to_owned()).collect()
+    };
+    let mut kept: Vec<Option<&str>> = vec![None; after.len()];
+    if crlf != terminated
+        && let Some(ops) = lcs_ops(&texts(&before), &texts(&after))
+    {
+        for (_, old, new) in ops {
+            if let (Some(old), Some(new)) = (old, new)
+                && let (Some((_, eol)), Some(slot)) = (before.get(old), kept.get_mut(new))
+                && !eol.is_empty()
+            {
+                *slot = Some(eol);
+            }
+        }
+    }
+    let mut out = String::with_capacity(edited.len() + after.len());
+    for ((text, eol), kept) in after.iter().zip(kept) {
+        out.push_str(text);
+        if !eol.is_empty() {
+            out.push_str(kept.unwrap_or(major));
+        }
+    }
+    Ok(out)
+}
+
+fn leading_ws(line: &str) -> &str {
+    line.get(..line.len() - line.trim_start().len())
+        .unwrap_or_default()
+}
+
+/// `new` moved from the indentation the search text used to the one the matched lines have.
+fn reindent(new: &[String], old: &[String], found: &[String]) -> Vec<String> {
+    let Some((want, have)) = old
+        .iter()
+        .zip(found)
+        .find(|(want, _)| !want.trim().is_empty())
+    else {
+        return new.to_vec();
+    };
+    let (from, to) = (leading_ws(want), leading_ws(have));
+    new.iter()
+        .map(|line| match line.strip_prefix(from) {
+            Some(rest) if !line.trim().is_empty() => format!("{to}{rest}"),
+            _ => line.clone(),
+        })
+        .collect()
+}
+
+/// Replace the exact occurrences `at` of `old`. A one-line search that starts after a line's
+/// indentation gives the further lines of `new` that indentation when they lack it.
+fn replace_exact(text: &str, old: &str, new: &str, at: &[usize]) -> String {
+    let one_line = !old.strip_suffix('\n').unwrap_or(old).contains('\n');
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for &start in at {
+        let Some(head) = text.get(cursor..start) else {
+            continue;
+        };
+        out.push_str(head);
+        let line_start = text
+            .get(..start)
+            .and_then(|head| head.rfind('\n'))
+            .map_or(0, |end| end + 1);
+        let indent = text.get(line_start..start).unwrap_or_default();
+        let shift = one_line
+            && !indent.is_empty()
+            && indent.trim().is_empty()
+            && (old.starts_with(char::is_whitespace)
+                || new
+                    .lines()
+                    .skip(1)
+                    .any(|line| !line.trim().is_empty() && !line.starts_with(indent)));
+        for (index, line) in new.split_inclusive('\n').enumerate() {
+            if shift && index > 0 && !line.trim().is_empty() {
+                out.push_str(indent);
+            }
+            out.push_str(line);
+        }
+        cursor = start + old.len();
+    }
+    out.push_str(text.get(cursor..).unwrap_or_default());
+    out
+}
+
 fn apply_unified_hunks(
+    content: &str,
+    hunks: &[UnifiedHunk],
+    path: &str,
+) -> Result<String, ToolError> {
+    keeping_eol(content, |text| apply_unified_hunks_lf(text, hunks, path))
+}
+
+fn apply_search_blocks(
+    content: &str,
+    blocks: &[SearchBlock],
+    path: &str,
+) -> Result<String, ToolError> {
+    keeping_eol(content, |text| apply_search_blocks_lf(text, blocks, path))
+}
+
+fn apply_unified_hunks_lf(
     content: &str,
     hunks: &[UnifiedHunk],
     path: &str,
@@ -750,7 +876,7 @@ fn apply_unified_hunks(
     Ok(out)
 }
 
-fn apply_search_blocks(
+fn apply_search_blocks_lf(
     content: &str,
     blocks: &[SearchBlock],
     path: &str,
@@ -774,6 +900,37 @@ fn apply_search_blocks(
         let new_lines = normalize_blocks(&new_text);
         let trailing = text.ends_with('\n');
         let mut lines: Vec<String> = text.lines().map(|l| strip_cr(l).to_owned()).collect();
+        // Text copied exactly, but not as whole lines, wins over whitespace-insensitive lines.
+        let old = block.old.replace("\r\n", "\n");
+        let whole_lines = find_block(&lines, &old_lines, 0).is_some_and(|(_, mode)| mode == 0);
+        if !whole_lines && !old.is_empty() {
+            let found: Vec<usize> = text.match_indices(&old).map(|(at, _)| at).collect();
+            // Only indentation before a match means the line rules below place it better.
+            let inside_line = found.iter().any(|&at| {
+                let head = text.get(..at).unwrap_or_default();
+                let head = head.rsplit('\n').next().unwrap_or_default();
+                let tail = text.get(at + old.len()..).unwrap_or_default();
+                !head.trim().is_empty()
+                    || !(old.ends_with('\n')
+                        || tail
+                            .split('\n')
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .is_empty())
+            });
+            if inside_line {
+                if !block.replace_all && found.len() > 1 {
+                    return Err(ambiguous(path, block_index, found.len()));
+                }
+                let mut new = block.new.replace("\r\n", "\n");
+                if old.ends_with('\n') && !new.is_empty() && !new.ends_with('\n') {
+                    new.push('\n');
+                }
+                text = replace_exact(&text, &old, &new, &found);
+                continue;
+            }
+        }
         let (at, mode) = match find_block(&lines, &old_lines, 0) {
             Some((at, mode)) => (at, mode),
             None => {
@@ -793,13 +950,7 @@ fn apply_search_blocks(
         if !block.replace_all {
             let matches = count_block_matches(&lines, &old_lines, mode);
             if matches > 1 {
-                return Err(unified_error(
-                    path,
-                    format!(
-                        "search block {} matches {matches} places; include more surrounding lines or set replace_all",
-                        block_index + 1
-                    ),
-                ));
+                return Err(ambiguous(path, block_index, matches));
             }
         }
         if block.replace_all {
@@ -807,7 +958,12 @@ fn apply_search_blocks(
             let mut cursor = 0usize;
             while cursor < lines.len() {
                 if block_matches_at(&lines, &old_lines, cursor, mode) {
-                    out.extend(new_lines.iter().cloned());
+                    let found = lines.get(cursor..).unwrap_or_default();
+                    if mode >= 2 {
+                        out.extend(reindent(&new_lines, &old_lines, found));
+                    } else {
+                        out.extend(new_lines.iter().cloned());
+                    }
                     cursor += old_lines.len();
                 } else {
                     if let Some(line) = lines.get(cursor) {
@@ -818,7 +974,12 @@ fn apply_search_blocks(
             }
             lines = out;
         } else {
-            lines.splice(at..at + old_lines.len(), new_lines.clone());
+            let replacement = if mode >= 2 {
+                reindent(&new_lines, &old_lines, lines.get(at..).unwrap_or_default())
+            } else {
+                new_lines.clone()
+            };
+            lines.splice(at..at + old_lines.len(), replacement);
         }
         text = lines.join("\n");
         if trailing {
@@ -826,6 +987,16 @@ fn apply_search_blocks(
         }
     }
     Ok(text)
+}
+
+fn ambiguous(path: &str, block_index: usize, matches: usize) -> ToolError {
+    unified_error(
+        path,
+        format!(
+            "search block {} matches {matches} places; include more surrounding lines or set replace_all",
+            block_index + 1
+        ),
+    )
 }
 
 fn reject_symlink_request(root: &Path, requested: &str) -> Result<(), ToolError> {
@@ -1209,7 +1380,9 @@ pub(super) fn apply_preview_selection(
                     }
                 }
             }
-            Ok(join_lines(&lines, full_after_hint.ends_with('\n')))
+            keeping_eol(full_after_hint, |hint| {
+                Ok(join_lines(&lines, hint.ends_with('\n')))
+            })
         }
         ChangeKind::Deleted => {
             if selected_hunks.len() != file.hunks.len() {
@@ -1268,10 +1441,6 @@ pub(super) fn patch_preview(
     allow_outside: bool,
 ) -> Result<ApprovalPreview, ToolError> {
     Ok(plan_patch(root, args, allow_outside)?.preview)
-}
-
-fn line_content_trailing(text: &str) -> bool {
-    text.ends_with('\n')
 }
 
 fn join_lines(lines: &[String], trailing_newline: bool) -> String {
@@ -1586,7 +1755,7 @@ fn apply_selected_preview(
     let path = &planned.state.requested;
     match preview.kind {
         ChangeKind::Added => {
-            let trailing = planned.after.as_deref().is_some_and(line_content_trailing);
+            let after = planned.after.as_deref().unwrap_or_default();
             let mut lines: Vec<String> = Vec::new();
             for hunk in &preview.hunks {
                 if !selected_ids.contains(&hunk.id.as_str()) {
@@ -1598,7 +1767,9 @@ fn apply_selected_preview(
                     }
                 }
             }
-            Ok(Some(Some(join_lines(&lines, trailing))))
+            let content =
+                keeping_eol(after, |after| Ok(join_lines(&lines, after.ends_with('\n'))))?;
+            Ok(Some(Some(content)))
         }
         ChangeKind::Deleted => {
             let all_selected = preview
@@ -2074,6 +2245,66 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.join("b.txt")).unwrap_or_default(),
             "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\n"
+        );
+    }
+
+    #[test]
+    fn edits_keep_crlf_and_per_line_endings() {
+        let root = find_root("crlf");
+        let _ = fs::write(root.join("a.txt"), "one\r\ntwo\r\nthree\r\n");
+        let args = serde_json::json!({"path": "a.txt", "old_text": "two", "new_text": "2\n2b"});
+        let (text, status, _) = outcome_text(apply_edit(&root, &args, false, None));
+        assert_eq!(status, "done", "{text}");
+        assert_eq!(
+            fs::read_to_string(root.join("a.txt")).unwrap_or_default(),
+            "one\r\n2\r\n2b\r\nthree\r\n"
+        );
+        let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n 2\n";
+        let args = serde_json::json!({"patch": patch});
+        let (text, status, _) = outcome_text(apply_patch(&root, &args, false, None));
+        assert_eq!(status, "done", "{text}");
+        assert_eq!(
+            fs::read_to_string(root.join("a.txt")).unwrap_or_default(),
+            "1\r\n2\r\n2b\r\nthree\r\n"
+        );
+        // A mixed file keeps the ending of every line the edit did not write.
+        let _ = fs::write(root.join("m.txt"), "a\r\nb\nc\r\nd\r\n");
+        let args = serde_json::json!({"path": "m.txt", "old_text": "d", "new_text": "D"});
+        let (text, status, _) = outcome_text(apply_edit(&root, &args, false, None));
+        assert_eq!(status, "done", "{text}");
+        assert_eq!(
+            fs::read_to_string(root.join("m.txt")).unwrap_or_default(),
+            "a\r\nb\nc\r\nD\r\n"
+        );
+    }
+
+    #[test]
+    fn edit_keeps_indentation_when_the_snippet_has_none() {
+        let root = find_root("indent");
+        let edit = |file: &str, old: &str, new: &str| {
+            let _ = fs::write(root.join("a.py"), file);
+            let args = serde_json::json!({"path": "a.py", "old_text": old, "new_text": new});
+            let (text, status, _) = outcome_text(apply_edit(&root, &args, false, None));
+            assert_eq!(status, "done", "{text}");
+            fs::read_to_string(root.join("a.py")).unwrap_or_default()
+        };
+        let file = "def f():\n    return None\n";
+        assert_eq!(
+            edit(file, "return None", "return 1"),
+            "def f():\n    return 1\n"
+        );
+        assert_eq!(edit(file, "None", "1"), "def f():\n    return 1\n");
+        assert_eq!(
+            edit(file, "return None", "if x:\n    return 1"),
+            "def f():\n    if x:\n        return 1\n"
+        );
+        assert_eq!(
+            edit(
+                "def f():\n    a = 1\n    return a\n",
+                "a = 1\nreturn a",
+                "a = 2\nreturn a"
+            ),
+            "def f():\n    a = 2\n    return a\n"
         );
     }
 

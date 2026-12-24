@@ -433,6 +433,10 @@ impl State {
         let Ok(Some(id)) = store.latest_run_id() else {
             return;
         };
+        // Tasks this app is driving have live agents; requeueing them would start a second one.
+        if self.orchestration_driving(&id) {
+            return;
+        }
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
         self.orchestration.recovered = orchestrator.recover(&id).unwrap_or_default();
         if !self.orchestration.recovered.is_empty() {

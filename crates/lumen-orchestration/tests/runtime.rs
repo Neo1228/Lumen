@@ -285,3 +285,27 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
     assert!(runs[0].contains("before-start"), "{prompts}");
     assert!(runs[1].contains("after-done-attempt"), "{prompts}");
 }
+
+#[test]
+fn a_failed_run_still_collects_its_other_agents() {
+    let dir = TempDir::new("collect");
+    let worker = script(
+        &dir.0,
+        "fake-worker",
+        "if [ \"$LUMEN_ORCHESTRATION_TASK_ID\" = bad ]; then exit 1; fi\nsleep 1",
+    );
+    let mut orch = Orchestrator::open(&dir.0);
+    orch.save_config(config(&worker)).expect("save config");
+    let run = orch
+        .start_with_specs(
+            "ship it",
+            None,
+            None,
+            vec![spec("bad", &[]), spec("slow", &[])],
+            dir.0.clone(),
+        )
+        .expect("run");
+    let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");
+    let slow = done.task("slow").expect("slow");
+    assert_eq!(slow.state, TaskState::Passed, "{slow:?}");
+}

@@ -256,7 +256,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
 
     fn serve_once(body: &'static [u8]) -> String {
@@ -264,8 +264,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0_u8; 2048];
-                let _ = stream.read(&mut buf);
+                let _ = lumen_core::testutil::read_http_request(&mut stream);
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
