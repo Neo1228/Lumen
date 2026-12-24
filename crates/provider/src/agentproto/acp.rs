@@ -1171,6 +1171,7 @@ impl Turn<'_> {
                 after: Some(new.as_bytes().to_vec()),
                 added,
                 removed,
+                executable: false,
             }));
         }
     }
@@ -1594,6 +1595,7 @@ impl Turn<'_> {
             after: Some(content.as_bytes().to_vec()),
             added,
             removed,
+            executable: false,
         }));
         self.reply(id, Ok(json!({})))
     }

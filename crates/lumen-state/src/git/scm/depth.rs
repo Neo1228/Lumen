@@ -100,6 +100,8 @@ pub struct CommitDetail {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StashEntry {
     pub index: usize,
+    /// The stash commit; the index moves when another stash is made.
+    pub id: String,
     /// Branch the stash was made on.
     pub branch: String,
     pub message: String,
@@ -117,6 +119,8 @@ impl StashEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchInfo {
     pub name: String,
+    /// The commit at the tip.
+    pub id: String,
     pub current: bool,
     pub remote: bool,
     pub upstream: Option<String>,
@@ -268,6 +272,10 @@ pub struct ScmDepth {
     /// The commit a branch being created starts at; `HEAD` when `None`.
     pub(crate) branch_start: Option<String>,
     pub(crate) confirm: Option<DepthConfirm>,
+    /// The commit the waiting confirmation is about (stash, branch tip or `HEAD`).
+    pub(crate) confirm_id: Option<String>,
+    /// File marks of the selection a discard was asked about.
+    pub(crate) confirm_files: Vec<crate::git::scm::FileMark>,
     pub(crate) pr: Option<PrDialog>,
     pub(crate) recovery: Option<Recovery>,
     pub(crate) jobs: Vec<DepthJob>,

@@ -1,0 +1,11 @@
+section: Fixed
+- Discarding a hunk or files, and dropping, applying or popping a stash, act on what was shown, even when the diff or stash list changed meanwhile.
+- Deleting a branch, undoing a commit, skipping a commit and resolving a conflict block stop when what you were asked about has changed.
+- Deleting and renaming a chat follow the chat rather than its place in the list, and undoing a new file keeps one you have written in.
+- Restoring files keeps hand edits made between turns and makes deleted programs runnable again.
+- Search and replace changes only the listed matches line by line, `$` matches before CRLF line endings, and Undo leaves files edited since.
+- More secret names are redacted, including quoted JSON keys and names such as `AWS_SECRET_ACCESS_KEY`.
+- Importing a skill warns before replacing one of yours and keeps the old version.
+- Saving a remote file twice in a row no longer reports a false conflict or later overwrites without checking.
+- A notebook cell with very large output finishes instead of running forever.
+- Telegram attachments are downloaded only for allowed senders.

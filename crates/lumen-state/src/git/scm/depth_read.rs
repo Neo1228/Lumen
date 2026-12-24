@@ -7,8 +7,8 @@ use std::time::Duration;
 use lumen_core::jobs::{Job, JobPoll};
 
 use super::depth::{
-    BranchInfo, CommitDetail, CommitRef, CommitRow, DepthJob, DepthRead, HistoryLoad, RefKind,
-    ScmView, StashEntry,
+    BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm, DepthJob, DepthRead, HistoryLoad,
+    RefKind, ScmView, StashEntry,
 };
 use super::graph::{self, GraphInput};
 use super::read::{git_text, parse_name_status, parse_numstat};
@@ -101,6 +101,7 @@ pub(crate) fn parse_stashes(out: &str) -> Vec<StashEntry> {
             let name = f.next()?;
             let subject = f.next()?;
             let time = f.next().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+            let id = f.next().unwrap_or_default().trim().to_owned();
             let index = name
                 .strip_prefix("stash@{")?
                 .strip_suffix('}')?
@@ -116,6 +117,7 @@ pub(crate) fn parse_stashes(out: &str) -> Vec<StashEntry> {
                 });
             Some(StashEntry {
                 index,
+                id,
                 branch,
                 message,
                 time,
@@ -150,7 +152,9 @@ pub(crate) fn parse_branches(out: &str) -> Vec<BranchInfo> {
                     behind = n.parse().unwrap_or(0);
                 }
             }
+            let id = f.next().unwrap_or_default().trim().to_owned();
             Some(BranchInfo {
+                id,
                 name: short.to_owned(),
                 current: head.trim() == "*",
                 remote,
@@ -268,7 +272,7 @@ pub(crate) fn read_detail(
 pub(crate) fn read_stashes(root: &Path, timeout: Duration) -> Result<Vec<StashEntry>, String> {
     git_text(
         root,
-        &["stash", "list", "--format=%gd%x1f%gs%x1f%at"],
+        &["stash", "list", "--format=%gd%x1f%gs%x1f%at%x1f%H"],
         timeout,
     )
     .map(|out| parse_stashes(&out))
@@ -280,7 +284,7 @@ pub(crate) fn read_branches(root: &Path, timeout: Duration) -> Result<Vec<Branch
         root,
         &[
             "for-each-ref",
-            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(contents:subject)%1f%(committerdate:unix)",
+            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(contents:subject)%1f%(committerdate:unix)%1f%(objectname)",
             "refs/heads",
             "refs/remotes",
         ],
@@ -436,6 +440,13 @@ impl State {
                 }
             }
             DepthRead::Stashes(Ok(list)) => {
+                // A waiting drop follows its stash to the row it has now.
+                if let Some(DepthConfirm::DropStash(_)) = depth.confirm {
+                    depth.confirm = list
+                        .iter()
+                        .find(|s| Some(&s.id) == depth.confirm_id.as_ref())
+                        .map(|s| DepthConfirm::DropStash(s.index));
+                }
                 depth.stashes = list;
                 depth.stashes_load = HistoryLoad::Ready;
             }

@@ -227,7 +227,8 @@ pub(super) fn read_file(state: &State, raw: &str) -> Result<Value, String> {
     }))
 }
 
-/// Replace a file. With `expected`, only when the file still has that SHA-256.
+/// Replace a file. With `expected`, only when the file still has that SHA-256, or for `absent`
+/// only when there is no file.
 pub(super) fn write_file(
     state: &State,
     raw: &str,
@@ -259,7 +260,7 @@ pub(super) fn write_file(
     }
     if let Some(expected) = expected {
         let current = std::fs::read(&path).ok().map(|bytes| sha256_hex(&bytes));
-        if current.as_deref() != Some(expected) {
+        if current.as_deref().unwrap_or("absent") != expected {
             return Ok(json!({"conflict": true, "sha256": current}));
         }
     }

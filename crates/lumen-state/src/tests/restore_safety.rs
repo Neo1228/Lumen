@@ -51,6 +51,7 @@ fn with_model(state: &mut State) -> Gates {
                         after: Some(text.as_bytes().to_vec()),
                         added: 1,
                         removed: 0,
+                        executable: false,
                     }));
                 }
             }
@@ -408,4 +409,25 @@ fn a_worktree_with_a_running_turn_is_not_removed() {
     settle(&mut state);
     assert!(worktree.exists());
     release(&gates, "long task");
+}
+
+#[test]
+fn restore_keeps_a_hand_edit_made_between_turns() {
+    let (mut state, dir) = fresh_state("restore-gap");
+    let gates = with_model(&mut state);
+    let ws = folder(&dir, "w");
+    fs::write(ws.join("notes.txt"), "orig\n").expect("seed");
+    state.set_workspace(&ws);
+    state.new_session();
+    let id = state.active_session_id();
+    for prompt in ["edit notes.txt turn1", "edit other.txt o"] {
+        say(&mut state, prompt);
+        finish(&mut state, &gates, prompt);
+    }
+    fs::write(ws.join("notes.txt"), "turn1+mine").expect("hand edit");
+    say(&mut state, "edit notes.txt turn3");
+    finish(&mut state, &gates, "edit notes.txt turn3");
+    assert!(state.checkpoints.request_message_rewind(&id, 4).is_ok());
+    assert!(state.confirm_file_rewind(), "{}", state.status);
+    assert_eq!(text(ws.join("notes.txt")), "turn1+mine");
 }

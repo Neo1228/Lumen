@@ -17,6 +17,8 @@ use crate::status::StatusMessage;
 const MIRROR_DIR: &str = "remote-files";
 /// Longest diff shown inside a chat message, in lines.
 const CHAT_DIFF_LINES: usize = 400;
+/// The expected version of a file that must not exist on the host.
+const ABSENT: &str = "absent";
 
 /// A short name usable as one path component.
 fn component(text: &str) -> String {
@@ -136,6 +138,17 @@ impl State {
         let folder = mirror_folder(&host.label, &key, &workspace);
         let entry_key = format!("{folder}/{path}");
         let local = self.remote_mirror_base().join(&folder).join(relative);
+        // Unsaved typing keeps the version it started from: reading the host's copy again would
+        // let the next save overwrite what changed there.
+        let typing = self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.dirty && Path::new(&editor.path) == local.as_path());
+        if typing {
+            self.show_remote_file(&local);
+            self.place_caret(position);
+            return;
+        }
         // Changes the host has not accepted are never replaced by its copy.
         if self
             .remote_store()
@@ -279,11 +292,22 @@ impl State {
         let Some(connect) = self.remote_connect_for(index) else {
             return;
         };
+        // One write per file at a time: a second one would still expect the older version and
+        // report the first as a change made on the host.
+        if let Some(again) = self.settings_ui.remote.saving.get_mut(&entry_key) {
+            *again = true;
+            return;
+        }
+        self.settings_ui
+            .remote
+            .saving
+            .insert(entry_key.clone(), false);
         self.status = StatusMessage::info(crate::i18n::tr_with(
             "terminal_browser.remote.saving",
             &[("host", &entry.label)],
         ));
         let local = PathBuf::from(path);
+        let saved = path.to_owned();
         let (workspace, remote_path, expected) = (
             entry.workspace.clone(),
             entry.path.clone(),
@@ -299,23 +323,36 @@ impl State {
                 }
                 call(&connect, &workspace, "write_file", params)
             },
-            move |state, result| state.remote_saved(&entry_key, &entry, result),
+            move |state, result| {
+                if state.remote_saved(&entry_key, &entry, result) {
+                    state.remote_after_save(&saved);
+                }
+            },
         );
     }
 
-    fn remote_saved(&mut self, entry_key: &str, entry: &MirrorFile, result: Result<Value, String>) {
+    /// Record how a write ended; true when the file was saved again meanwhile and is to be sent.
+    fn remote_saved(
+        &mut self,
+        entry_key: &str,
+        entry: &MirrorFile,
+        result: Result<Value, String>,
+    ) -> bool {
+        let again = self.settings_ui.remote.saving.remove(entry_key) == Some(true);
         let arguments: [(&str, &dyn std::fmt::Display); 2] =
             [("path", &entry.path), ("host", &entry.label)];
         match result {
             Ok(reply) => {
                 let conflict = reply.get("conflict").and_then(Value::as_bool) == Some(true);
-                let sha256 = (!conflict)
-                    .then(|| reply.get("sha256").and_then(Value::as_str))
-                    .flatten()
-                    .map(str::to_owned);
+                // After a conflict the next save replaces the version reported here, and no
+                // later one: the user was told about this one.
+                let sha256 = reply
+                    .get("sha256")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| conflict.then(|| ABSENT.to_owned()));
                 self.edit_remote_store(|store| {
                     if let Some(file) = store.files.get_mut(entry_key) {
-                        // After a conflict the next save overwrites: the user was told.
                         file.sha256 = sha256;
                         file.pending = conflict;
                     }
@@ -331,6 +368,7 @@ impl State {
                         &arguments,
                     ))
                 };
+                return again && !conflict;
             }
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_with(
@@ -339,6 +377,7 @@ impl State {
                 ));
             }
         }
+        false
     }
 
     /// Show the remote repository's status and diff: in the remote chat when one is open, and
