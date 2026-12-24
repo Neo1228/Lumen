@@ -1595,6 +1595,19 @@ impl TerminalState {
         self.tab_index.min(self.tab_count().saturating_sub(1))
     }
 
+    /// Take over the tabs of `other`, keeping the tab shown here in front.
+    pub(crate) fn absorb(&mut self, mut other: TerminalState) {
+        if self.tab_count() == 0 {
+            other.group = self.group;
+            *self = other;
+            return;
+        }
+        if other.session.is_some() || other.restored.is_some() {
+            self.tabs.push(other.stash_active());
+        }
+        self.tabs.append(&mut other.tabs);
+    }
+
     /// Move the active session into a stashed tab.
     pub(crate) fn stash_active(&mut self) -> TerminalTabState {
         TerminalTabState {

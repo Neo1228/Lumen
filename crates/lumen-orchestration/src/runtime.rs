@@ -323,6 +323,7 @@ impl Orchestrator {
     fn refresh_and_persist(&self, run_id: &str) -> Result<Run, String> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            let before = (run.state, run.cancelled);
             let changed = graph::refresh_ready(&mut run);
             for id in &changed {
                 if let Some(task) = run.task(id) {
@@ -330,15 +331,19 @@ impl Orchestrator {
                 }
             }
             graph::refresh_run_state(&mut run);
-            let at = now_secs();
-            store.append_event(
-                run_id,
-                &Event::RunUpdated {
-                    state: run.state,
-                    cancelled: run.cancelled,
-                    at,
-                },
-            )?;
+            // A driver ticks many times a second: an unchanged run must not grow its log.
+            if !changed.is_empty() || (run.state, run.cancelled) != before {
+                let at = now_secs();
+                run.updated_at = at;
+                store.append_event(
+                    run_id,
+                    &Event::RunUpdated {
+                        state: run.state,
+                        cancelled: run.cancelled,
+                        at,
+                    },
+                )?;
+            }
             Ok(run)
         })
     }
@@ -888,6 +893,13 @@ impl Orchestrator {
         if task.state == TaskState::Cancelled {
             return Ok(());
         }
+        // `done`, a gate answer or a recovery already closed this attempt: how its process
+        // ended afterwards says nothing about the task, which may be running again.
+        if task.dispatches.iter().any(|dispatch| {
+            dispatch.id == finished.dispatch_id && dispatch.status != DispatchStatus::Running
+        }) {
+            return Ok(());
+        }
         let kind = task
             .dispatches
             .iter()
@@ -1355,10 +1367,17 @@ impl Orchestrator {
             self.recover(run_id)?;
         }
         let started = Instant::now();
+        let mut running = true;
         loop {
-            let report = self.tick(run_id)?;
-            if report.run.state != RunState::Running {
-                return Ok(report.run);
+            // A failed run dispatches nothing more, but its other agents are still collected.
+            let run = if running {
+                self.tick(run_id)?.run
+            } else {
+                self.poll(run_id)?
+            };
+            running = run.state == RunState::Running;
+            if !running && !self.live.values().any(|id| id == run_id) {
+                return Ok(run);
             }
             if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
                 return Err(format!("run '{run_id}' did not finish in {timeout_secs}s"));
@@ -1523,4 +1542,78 @@ pub fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
         false,
         truncate(&format!("reviewer gave no decision: {text}"), 500),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
+    use super::*;
+
+    fn one_task(tag: &str) -> (PathBuf, Orchestrator, String) {
+        let dir = std::env::temp_dir().join(format!("lumen-orch-{tag}-{}", fresh_id("t")));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut orch = Orchestrator::open(&dir);
+        let spec = TaskSpec {
+            id: "a".to_owned(),
+            title: "a".to_owned(),
+            prompt: "a".to_owned(),
+            deps: Vec::new(),
+            agent: String::new(),
+            gates: Vec::new(),
+            max_retries: Some(1),
+            timeout_secs: None,
+        };
+        let run = orch
+            .start_with_specs("goal", None, None, vec![spec], dir.clone())
+            .expect("run");
+        (dir, orch, run.meta.id)
+    }
+
+    #[test]
+    fn an_exit_after_done_does_not_overrule_the_report() {
+        let (dir, mut orch, run_id) = one_task("late-exit");
+        let mut run = orch.run(&run_id).expect("run");
+        graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "", "", "w", "d-1", 1);
+        let task = run.task("a").expect("task").clone();
+        orch.store
+            .append_event(&run_id, &Event::TaskUpdated { task })
+            .expect("append");
+        orch.mark_done(&run_id, "a", false, Some("no"))
+            .expect("done");
+        orch.handle_finished(Finished {
+            run_id: run_id.clone(),
+            dispatch_id: "d-1".to_owned(),
+            task_id: "a".to_owned(),
+            output: AgentOutput {
+                code: Some(0),
+                stdout: String::new(),
+                stderr: String::new(),
+                timed_out: false,
+            },
+        })
+        .expect("finished");
+        let run = orch.run(&run_id).expect("run");
+        assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Ready));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_idle_run_does_not_grow_its_log_and_survives_a_torn_line() {
+        let (dir, mut orch, run_id) = one_task("log");
+        let path = orch.store.events_path(&run_id).expect("path");
+        let size = || std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        let before = size();
+        orch.poll(&run_id).expect("poll");
+        assert_eq!(size(), before);
+        let mut log = std::fs::read(&path).expect("log");
+        log.extend_from_slice(b"{\"half");
+        std::fs::write(&path, log).expect("tear");
+        orch.cancel(&run_id, None).expect("cancel");
+        assert_eq!(
+            orch.run(&run_id).expect("run").task("a").map(|t| t.state),
+            Some(TaskState::Cancelled)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

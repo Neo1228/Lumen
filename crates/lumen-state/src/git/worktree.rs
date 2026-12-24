@@ -265,17 +265,12 @@ impl State {
     }
 
     fn worktree_remove(&mut self, raw_path: &str) {
-        let tokens: Vec<&str> = raw_path.split_whitespace().collect();
-        let force = tokens.iter().any(|t| *t == "--force" || *t == "-f");
-        let delete_branch = tokens
+        let (path_text, flags) = split_remove_args(raw_path);
+        let force = flags.iter().any(|t| *t == "--force" || *t == "-f");
+        let delete_branch = flags
             .iter()
             .any(|t| *t == "--delete-branch" || *t == "--prune-branch");
-        let delete_ignored = tokens.contains(&"--delete-ignored");
-        let path_text = tokens
-            .iter()
-            .copied()
-            .find(|t| !t.starts_with('-'))
-            .unwrap_or("");
+        let delete_ignored = flags.contains(&"--delete-ignored");
         if path_text.trim_matches(['"', '\'']).is_empty() {
             self.push_system(crate::i18n::tr(
                 "korean.msg.usage_worktree_remove_path_force_delete",
@@ -601,5 +596,45 @@ impl State {
             ],
         ));
         self.save();
+    }
+}
+
+/// The folder and the flags of `/worktree remove`. The folder may hold spaces, so flags are
+/// taken only from the two ends of the argument.
+fn split_remove_args(raw: &str) -> (&str, Vec<&str>) {
+    let mut rest = raw.trim();
+    let mut flags = Vec::new();
+    loop {
+        let (first, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        if first.starts_with('-') {
+            flags.push(first);
+            rest = tail.trim_start();
+            continue;
+        }
+        let (head, last) = rest.rsplit_once(char::is_whitespace).unwrap_or(("", rest));
+        if last.starts_with('-') {
+            flags.push(last);
+            rest = head.trim_end();
+            continue;
+        }
+        let quoted = ['"', '\'']
+            .iter()
+            .find_map(|quote| rest.strip_prefix(*quote)?.strip_suffix(*quote));
+        return (quoted.unwrap_or(rest), flags);
+    }
+}
+
+#[cfg(test)]
+mod remove_args_tests {
+    use super::split_remove_args;
+
+    #[test]
+    fn a_folder_with_spaces_stays_whole() {
+        assert_eq!(
+            split_remove_args("--force /a b/c  d --delete-branch"),
+            ("/a b/c  d", vec!["--force", "--delete-branch"])
+        );
+        assert_eq!(split_remove_args("\"/a b\" -f"), ("/a b", vec!["-f"]));
+        assert_eq!(split_remove_args("--force"), ("", vec!["--force"]));
     }
 }

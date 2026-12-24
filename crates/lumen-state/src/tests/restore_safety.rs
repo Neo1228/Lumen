@@ -431,3 +431,23 @@ fn restore_keeps_a_hand_edit_made_between_turns() {
     assert!(state.confirm_file_rewind(), "{}", state.status);
     assert_eq!(text(ws.join("notes.txt")), "turn1+mine");
 }
+
+#[test]
+fn exports_of_two_chats_with_one_title_keep_both_files() {
+    let (mut state, dir) = fresh_state("export-same-title");
+    let exports = dir.join("data").join("exports");
+    for (number, name) in [(1, "same-transcript.md"), (2, "same-transcript-2.md")] {
+        state.new_session();
+        if let Some(session) = state.active_session_mut() {
+            session.title = "Same".into();
+        }
+        state.push_system(format!("chat {number}"));
+        state.export_current();
+        let file = exports.join(name);
+        wait_for(&mut state, |_| {
+            fs::read_to_string(&file).is_ok_and(|text| text.contains(&format!("chat {number}")))
+        });
+    }
+    let first = fs::read_to_string(exports.join("same-transcript.md")).unwrap_or_default();
+    assert!(first.contains("chat 1"), "{first}");
+}

@@ -1199,8 +1199,13 @@ impl State {
         prompt: &str,
     ) -> bool {
         self.sync_terminal_pane();
-        let group = self.term.group;
         let elsewhere = folder != self.cwd;
+        // Another folder has its own splits; only the primary pane exists in every one.
+        let group = if elsewhere {
+            lumen_core::dock::PRIMARY_GROUP
+        } else {
+            self.term.group
+        };
         let shown = elsewhere.then(|| {
             let mut pane = self
                 .parked_terminals

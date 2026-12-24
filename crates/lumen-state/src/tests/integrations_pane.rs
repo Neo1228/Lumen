@@ -285,12 +285,12 @@ fn linear_browser_sign_in_exchanges_the_code_and_keeps_the_refresh_token() {
         .unwrap()
         .to_owned();
     let mut browser = std::net::TcpStream::connect(&host).unwrap();
-    write!(
-        browser,
+    // One write: `write!` sends pieces, and the server may answer and close between them.
+    let request = format!(
         "GET /callback?code=auth-code&state={} HTTP/1.1\r\nHost: {host}\r\n\r\n",
         param("state")
-    )
-    .unwrap();
+    );
+    browser.write_all(request.as_bytes()).unwrap();
     let mut sink = String::new();
     let _ = browser.read_to_string(&mut sink);
     settle(&mut state);
