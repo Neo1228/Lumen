@@ -67,6 +67,7 @@ mod platform_cli_parts;
 mod plugin_contrib;
 mod plugin_host;
 mod pref_readers;
+mod restore_safety;
 mod round7;
 mod round9;
 mod save_cost;

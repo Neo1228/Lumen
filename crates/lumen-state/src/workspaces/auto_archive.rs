@@ -110,6 +110,7 @@ impl State {
             if path == current
                 || self.running_agents_in(&path) > 0
                 || self.worktree_running(&entry.worktree)
+                || self.workspace_has_chat_work(&path)
             {
                 continue;
             }

@@ -1050,7 +1050,7 @@ impl State {
             "models" => self.set_picker(PickerKind::Models),
             "efforts" => self.set_picker(PickerKind::Efforts),
             "cycle_mode" => self.cycle_mode(),
-            "clear_session" => self.clear_current(),
+            "clear_session" => self.clear_unless_running(),
             "stop" => self.stop(),
             "export" => self.export_current(),
             "focus_composer" => self.focus_composer(),

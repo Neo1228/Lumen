@@ -258,12 +258,16 @@ fn apply_write_selection(
         .strip_prefix(root)
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"));
-    let change = rel.map(|path| FileChange {
-        path,
-        before: before.as_ref().map(|text| text.as_bytes().to_vec()),
-        after: Some(updated.as_bytes().to_vec()),
-        added: 0,
-        removed: 0,
+    let change = rel.map(|path| {
+        let (added, removed) =
+            super::patch::tally_change(before.as_deref().unwrap_or(""), &updated);
+        FileChange {
+            path,
+            before: before.as_ref().map(|text| text.as_bytes().to_vec()),
+            after: Some(updated.as_bytes().to_vec()),
+            added,
+            removed,
+        }
     });
     Ok(super::fs_tools::FileToolRun {
         outcome: ToolOutcome::Done(format!(
@@ -307,12 +311,15 @@ fn apply_replace_selection(
         .strip_prefix(root)
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"));
-    let change = rel.map(|path| FileChange {
-        path,
-        before: Some(before.as_bytes().to_vec()),
-        after: Some(updated.as_bytes().to_vec()),
-        added: 0,
-        removed: 0,
+    let change = rel.map(|path| {
+        let (added, removed) = super::patch::tally_change(&before, &updated);
+        FileChange {
+            path,
+            before: Some(before.as_bytes().to_vec()),
+            after: Some(updated.as_bytes().to_vec()),
+            added,
+            removed,
+        }
     });
     Ok(super::fs_tools::FileToolRun {
         outcome: ToolOutcome::Done(format!(
@@ -345,4 +352,38 @@ pub(crate) fn execute_tool(
     args: &Value,
 ) -> ToolOutcome {
     execute_untraced(root, mode, name, args, None).0
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::execute_tool_traced;
+    use crate::types::HarnessMode;
+    use lumen_core::testutil::TestDir;
+    use serde_json::json;
+
+    #[test]
+    fn every_edit_path_counts_removed_lines() {
+        let dir = TestDir::with_prefix("lumen-edit-counts", "overwrite");
+        let root = dir.canonical();
+        let file = root.join("a.txt");
+        let counts = |name: &str, args: serde_json::Value, selection: Option<&[String]>| {
+            std::fs::write(&file, "one\ntwo\nthree\n").unwrap();
+            let (outcome, changes) =
+                execute_tool_traced(&root, HarnessMode::Build, name, &args, selection);
+            let said = match outcome {
+                super::ToolOutcome::Done(text)
+                | super::ToolOutcome::Error(text)
+                | super::ToolOutcome::Denied(text) => text,
+            };
+            assert_eq!(changes.len(), 1, "{name} {selection:?}: {said}");
+            (changes[0].added, changes[0].removed)
+        };
+        let write = json!({"path": "a.txt", "content": "one\n"});
+        assert_eq!(counts("write_file", write.clone(), None), (0, 2));
+        let all = ["f0.h0".to_owned()];
+        assert_eq!(counts("write_file", write, Some(&all)), (0, 2));
+        let replace = json!({"path": "a.txt", "old_text": "two\nthree\n", "new_text": "2\n"});
+        assert_eq!(counts("replace_in_file", replace.clone(), None), (1, 2));
+        assert_eq!(counts("replace_in_file", replace, Some(&all)), (1, 2));
+    }
 }

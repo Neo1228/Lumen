@@ -35,7 +35,7 @@ mod registry;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use registry::{Blocked, MAX_CONCURRENT_TURNS, TurnRegistry};
+pub(crate) use registry::{Blocked, MAX_CONCURRENT_TURNS, TurnRegistry, folders_overlap};
 
 /// How long a stopped turn may take to wind its provider down before the app stops waiting for it
 /// (the thread then ends on its own at its next event). While it winds down no new turn starts, so a

@@ -1652,6 +1652,15 @@ fn write_file_op(target: &Path, after: Option<&[u8]>, create_dirs: bool) -> std:
     }
 }
 
+/// Lines added and removed between two versions of a file (`after` is `None` for a deletion).
+#[must_use]
+pub fn line_counts(before: &[u8], after: Option<&[u8]>) -> (u32, u32) {
+    tally_change(
+        &String::from_utf8_lossy(before),
+        &after.map(String::from_utf8_lossy).unwrap_or_default(),
+    )
+}
+
 pub(super) fn tally_change(old: &str, new: &str) -> (u32, u32) {
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();

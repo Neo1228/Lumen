@@ -5,9 +5,26 @@
 
 use super::{BTreeMap, Path, PhaseKind, Refusal, Run, TurnMachine, VecDeque};
 use crate::chat::PendingPrompt;
+use crate::status::StatusMessage;
 
 /// Turns that may run at once.
 pub(crate) const MAX_CONCURRENT_TURNS: usize = 3;
+
+/// Whether writers in `a` and `b` share files: one folder holds the other and no separate checkout
+/// (a `.git` of its own, as a nested worktree has) lies between them.
+pub(crate) fn folders_overlap(a: &Path, b: &Path) -> bool {
+    let (inner, outer) = if a.starts_with(b) {
+        (a, b)
+    } else if b.starts_with(a) {
+        (b, a)
+    } else {
+        return false;
+    };
+    !inner
+        .ancestors()
+        .take_while(|dir| *dir != outer)
+        .any(|dir| dir.join(".git").exists())
+}
 
 /// Why a chat cannot start a turn now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +48,8 @@ pub(crate) struct TurnRegistry {
     /// oldest goes first.
     pub(crate) queue: VecDeque<PendingPrompt>,
     last_id: u64,
+    /// The status line a turn last put up, and its chat: it leaves the screen with the chat.
+    pub(crate) status_line: Option<(String, StatusMessage)>,
 }
 
 impl TurnRegistry {
@@ -84,7 +103,7 @@ impl TurnRegistry {
             .find(|(_, machine)| {
                 machine
                     .current()
-                    .is_some_and(|run| run.writes && run.folder == folder)
+                    .is_some_and(|run| run.writes && folders_overlap(&run.folder, folder))
             })
             .map(|(id, _)| id.as_str())
     }
