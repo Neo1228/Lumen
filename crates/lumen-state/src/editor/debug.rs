@@ -300,6 +300,51 @@ impl Session {
     }
 }
 
+/// Where `line` of `before` sits in `after`: unchanged lines around the edit keep their place
+/// relative to it; a line inside it follows its own text, else stays where the edit is.
+fn follow_line(before: &[&str], after: &[&str], line: usize) -> usize {
+    let shared = before.len().min(after.len());
+    let head = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let tail = before
+        .iter()
+        .rev()
+        .zip(after.iter().rev())
+        .take(shared - head)
+        .take_while(|(a, b)| a == b)
+        .count();
+    if line < head {
+        return line;
+    }
+    if line + tail >= before.len() {
+        return (line + after.len()).saturating_sub(before.len());
+    }
+    let end = after.len() - tail;
+    let text = before.get(line);
+    (head..end)
+        .filter(|at| after.get(*at) == text)
+        .min_by_key(|at| at.abs_diff(line))
+        .unwrap_or_else(|| line.min(end.saturating_sub(1).max(head)))
+        .min(after.len().saturating_sub(1))
+}
+
+#[cfg(test)]
+mod follow_line_tests {
+    use super::follow_line;
+
+    #[test]
+    fn lines_follow_the_edits_around_them() {
+        let before = ["a = 1", "b = 2", "charge(card)", "done()"];
+        let pushed = ["", "a = 1", "b = 2", "charge(card)", "done()"];
+        assert_eq!(follow_line(&before, &pushed, 2), 3);
+        assert_eq!(follow_line(&before, &before[1..], 2), 1);
+        let typed = ["a = 1", "b = 2", "charge(card, 1)", "done()"];
+        assert_eq!(follow_line(&before, &typed, 2), 2);
+        // Two separate edits at once, as multi-cursor typing makes them.
+        let both = ["", "a = 1", "b = 2", "charge(card)", "", "done()"];
+        assert_eq!(follow_line(&before, &both, 2), 3);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct DebugState {
     /// Absolute file path → zero-based line → what the breakpoint does.
@@ -313,6 +358,8 @@ pub(crate) struct DebugState {
     /// Breakpoints the adapter could not verify: file and zero-based line.
     unverified: BTreeSet<(PathBuf, usize)>,
     bp_ids: HashMap<i64, (PathBuf, usize)>,
+    /// Buffer text the breakpoint lines of each file were last placed against.
+    placed_in: BTreeMap<PathBuf, String>,
     /// The workspace whose breakpoints are loaded (they are saved per workspace).
     loaded_for: Option<PathBuf>,
     client: Option<Client>,
@@ -779,6 +826,7 @@ impl State {
         dbg.function_bps = saved.functions;
         dbg.exception_filters = saved.exceptions;
         dbg.watches.clear();
+        dbg.placed_in.clear();
         for expr in saved.watches {
             dbg.add_watch(&expr);
         }
@@ -795,6 +843,52 @@ impl State {
                 )],
             ));
         }
+    }
+
+    /// Move the open file's breakpoints with the lines edits pushed up or down.
+    fn follow_breakpoint_edits(&mut self) -> bool {
+        let Some(editor) = self.editor.as_ref() else {
+            return false;
+        };
+        let path = self.absolute_of(&editor.path);
+        let debug = &mut self.tools.debug;
+        if !debug.breakpoints.contains_key(&path) {
+            debug.placed_in.remove(&path);
+            return false;
+        }
+        let Some(old) = debug.placed_in.get(&path) else {
+            debug.placed_in.insert(path, editor.text.clone());
+            return false;
+        };
+        if old == &editor.text {
+            return false;
+        }
+        let before: Vec<&str> = old.split('\n').collect();
+        let after: Vec<&str> = editor.text.split('\n').collect();
+        let Some(lines) = debug.breakpoints.get_mut(&path) else {
+            return false;
+        };
+        let mut moved = false;
+        let mut placed = BTreeMap::new();
+        for (line, spec) in std::mem::take(lines) {
+            let to = follow_line(&before, &after, line);
+            moved |= to != line;
+            if to != line && debug.unverified.remove(&(path.clone(), line)) {
+                debug.unverified.insert((path.clone(), to));
+            }
+            for (at, placed_at) in debug.bp_ids.values_mut() {
+                if *at == path && *placed_at == line {
+                    *placed_at = to;
+                }
+            }
+            placed.entry(to).or_insert(spec);
+        }
+        *lines = placed;
+        debug.placed_in.insert(path, editor.text.clone());
+        if moved {
+            self.save_debug_state();
+        }
+        moved
     }
 
     /// Zero-based breakpoint lines of the open file.
@@ -961,6 +1055,8 @@ impl State {
             return;
         };
         let path = self.absolute_of(&editor.path);
+        // Lines shift under edits made since the last tick.
+        self.follow_breakpoint_edits();
         let lines = self
             .tools
             .debug
@@ -974,6 +1070,8 @@ impl State {
         if lines.is_empty() {
             self.tools.debug.breakpoints.remove(&path);
         }
+        // Remember the text the line number refers to.
+        self.follow_breakpoint_edits();
         self.status = if added {
             StatusMessage::success(crate::i18n::tr_args(
                 "state.msg.breakpoint_set_on_line_arg0",
@@ -1009,12 +1107,14 @@ impl State {
             BpMark::Conditional => "Conditional breakpoint",
             _ => "Breakpoint",
         };
+        self.follow_breakpoint_edits();
         self.tools
             .debug
             .breakpoints
             .entry(path.clone())
             .or_default()
             .insert(line, spec);
+        self.follow_breakpoint_edits();
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "state.msg.kind_set_on_line_arg0",
             &[
@@ -2513,7 +2613,8 @@ impl State {
     /// Drain every session's adapter. Returns whether the UI changed.
     pub(crate) fn poll_debug(&mut self) -> bool {
         self.ensure_debug_loaded();
-        let mut changed = self.poll_prelaunch();
+        let mut changed = self.follow_breakpoint_edits();
+        changed |= self.poll_prelaunch();
         let count = self.tools.debug.parked.len();
         self.tools.debug.polling = true;
         if count > 0 {

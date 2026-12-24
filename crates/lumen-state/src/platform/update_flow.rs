@@ -43,7 +43,15 @@ pub(crate) struct UpdateFlow {
     job: Option<PrepareJob>,
     pub(crate) auto_job: Option<Job<Result<lumen_platform::updater::CheckOutcome, String>>>,
     prepared: Option<(Prepared, Plan)>,
+    /// An install waiting for the answer to the quit dialog.
+    pub(crate) after_quit: Option<PendingInstall>,
     pub(crate) failures: u32,
+}
+
+/// A verified install (or rollback) that may start once quitting is approved.
+pub(crate) struct PendingInstall {
+    plan: Plan,
+    version: String,
     rollback: bool,
 }
 
@@ -57,8 +65,8 @@ impl Default for UpdateFlow {
             job: None,
             auto_job: None,
             prepared: None,
+            after_quit: None,
             failures: 0,
-            rollback: false,
         }
     }
 }
@@ -414,13 +422,39 @@ impl State {
         let Some((prepared, plan)) = self.platform.flow.prepared.clone() else {
             return;
         };
-        self.launch_install(&plan, &prepared.version.to_string());
+        self.request_install(PendingInstall {
+            plan,
+            version: prepared.version.to_string(),
+            rollback: false,
+        });
     }
 
-    fn launch_install(&mut self, plan: &Plan, version: &str) {
+    /// Ask about unsaved work first: the helper must not start while quitting can be refused.
+    fn request_install(&mut self, install: PendingInstall) {
+        if self.allow_close() {
+            self.run_install(install);
+        } else {
+            self.platform.flow.after_quit = Some(install);
+        }
+    }
+
+    /// Start the helper and close the window. True when the helper started.
+    pub(crate) fn run_install(&mut self, install: PendingInstall) -> bool {
+        let PendingInstall {
+            plan,
+            version,
+            rollback,
+        } = install;
+        let version = version.as_str();
         let target = Target::current();
-        let started = install::write_helper(plan, target)
-            .and_then(|()| install::launch(plan, target, std::process::id()));
+        let started = install::write_helper(&plan, target).and_then(|()| {
+            // Tests write the helper but never run it.
+            if cfg!(test) {
+                Ok(())
+            } else {
+                install::launch(&plan, target, std::process::id())
+            }
+        });
         match started {
             Ok(()) => {
                 lumen_platform::crash::crumb("update", &format!("installing {version}"));
@@ -429,19 +463,13 @@ impl State {
                     "update_install_launched",
                     &[
                         ("version", version),
-                        (
-                            "rollback",
-                            if self.platform.flow.rollback {
-                                "true"
-                            } else {
-                                "false"
-                            },
-                        ),
+                        ("rollback", if rollback { "true" } else { "false" }),
                     ],
                 );
-                self.platform.flow.rollback = false;
                 self.platform.flow.stage = UpdateStage::Installing;
                 self.save();
+                // Quitting is settled, so neither the close nor the watchdog may be refused.
+                self.approve_close();
                 self.request_window_command(lumen_input::WindowCommand::Close);
                 // Exit watchdog: if closing hangs, the helper cannot swap the bundle in. Force
                 // the exit after 20 s (the helper itself waits up to 60 s).
@@ -450,6 +478,7 @@ impl State {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     std::process::exit(0);
                 });
+                true
             }
             Err(err) => {
                 let text = err.to_string();
@@ -460,8 +489,19 @@ impl State {
                 );
                 self.platform_error("platform.update.failed", &[("reason", &text)]);
                 self.platform.flow.stage = UpdateStage::Failed(text);
+                false
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queue_test_install(&mut self, plan: Plan) {
+        let version = plan.to_version.clone();
+        self.request_install(PendingInstall {
+            plan,
+            version,
+            rollback: false,
+        });
     }
 
     /// Swap the retained previous version back in and relaunch.
@@ -480,10 +520,11 @@ impl State {
             Target::current(),
             &version,
         ) {
-            Ok(plan) => {
-                self.platform.flow.rollback = true;
-                self.launch_install(&plan, &version);
-            }
+            Ok(plan) => self.request_install(PendingInstall {
+                plan,
+                version,
+                rollback: true,
+            }),
             Err(block) => {
                 let text = block_text(&block);
                 self.platform.flow.stage = UpdateStage::Blocked(text);

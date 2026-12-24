@@ -1592,7 +1592,7 @@ impl Session {
     }
 
     fn answer_prompt(&mut self, reply: &PromptReply) -> Result<(), IntegrationsError> {
-        if let Some(queued) = self.prompts.pop() {
+        if let Some(queued) = self.prompts.pop_answered(reply) {
             self.send_prompt_reply(&queued, reply)?;
         }
         self.publish_prompt();

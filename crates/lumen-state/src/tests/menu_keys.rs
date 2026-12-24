@@ -60,6 +60,34 @@ fn state_with_chat(tag: &str) -> (State, TestDir, String) {
 }
 
 #[test]
+fn breakpoints_move_with_the_lines_typed_above_them() {
+    let (mut state, dir) = fresh_state("breakpoint-follow");
+    std::fs::write(dir.join("pay.py"), "a = 1\nb = 2\ncharge(card)\n").expect("write");
+    state.set_workspace(&dir);
+    state.editor = lumen_editor::editor::load(&state.cwd, "pay.py", 1 << 20).ok();
+    state.toggle_breakpoint(2);
+    let editor = state.editor.as_mut().expect("editor");
+    editor.text.insert(0, '\n');
+    state.tick();
+    assert_eq!(state.editor_breakpoints(), [3]);
+}
+
+#[test]
+fn an_open_session_menu_stays_on_its_chat_when_another_arrives_on_top() {
+    let (mut state, _dir, id) = state_with_chat("menu-identity");
+    let index = state.active_index();
+    open(&mut state, &format!("session.{index}"));
+    let added = state.new_background_session();
+    let added = state.sessions[added].id.clone();
+    // Delete is the last row.
+    state.handle_key(KeyInput::Up);
+    state.handle_key(KeyInput::Enter);
+    state.confirm_accept();
+    assert!(state.sessions.iter().all(|session| session.id != id));
+    assert!(state.sessions.iter().any(|session| session.id == added));
+}
+
+#[test]
 fn typeahead_picks_rows_by_prefix_and_resets_after_a_second() {
     let (mut state, _dir) = fresh_state("menu-typeahead");
     state.new_session();

@@ -255,6 +255,13 @@ pub(crate) fn run(
     event_tx: Sender<DictationEvent>,
 ) {
     i18n::set_current(spec.language);
+    // The clip lands in the shared temporary folder, and recorders keep the mode of a file
+    // that already exists.
+    make_private(&[
+        &spec.wav_path,
+        &spec.log_path,
+        &partial_path(&spec.wav_path),
+    ]);
     let (mut partials, stop_partials) = match spawn_partials(&spec, event_tx.clone()) {
         Some((handle, flag)) => (Some(handle), Some(flag)),
         None => (None, None),
@@ -333,6 +340,28 @@ pub(crate) fn run(
         Err(message) => {
             let _ = event_tx.send(DictationEvent::Failed(message));
         }
+    }
+}
+
+/// Create empty scratch files only their owner can read.
+fn make_private(paths: &[&Path]) {
+    for path in paths {
+        let _ = lumen_core::fsutil::write_private(path, b"");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod private_scratch_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_recorder_overwriting_the_clip_keeps_it_private() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-state", "dictation-mode");
+        let clip = dir.join("clip.wav");
+        super::make_private(&[&clip]);
+        std::fs::File::create(&clip).expect("recorder overwrite");
+        let mode = std::fs::metadata(&clip).expect("clip").permissions().mode();
+        assert_eq!(mode & 0o077, 0);
     }
 }
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use lumen_platform::ipc::{Cap, Client};
 use lumen_platform::testing::{Entry, FakeServer, Route, tar_gz, zip};
+use lumen_platform::updater::{ArtifactKind, install::Plan};
 use serde_json::json;
 
 use crate::{State, UpdateStage, UpdateStatus};
@@ -113,6 +114,45 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
         state.take_window_command().is_none(),
         "no install, no window close"
     );
+}
+
+#[test]
+fn installing_asks_about_unsaved_work_before_the_helper_starts() {
+    let dir = data("platform-install-guard");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    let helper = dir.join("updates").join("helper.sh");
+    let plan = Plan {
+        kind: ArtifactKind::TarGz,
+        current: dir.join("current"),
+        staged: dir.join("staged"),
+        backup: dir.join("backup"),
+        result: dir.join("result.txt"),
+        helper: helper.clone(),
+        relaunch: Vec::new(),
+        from_version: "1.0.0".to_owned(),
+        to_version: "1.0.1".to_owned(),
+    };
+    let file = dir.join("note.txt");
+    std::fs::write(&file, "old").expect("write");
+    state.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
+    state.editor.as_mut().expect("editor").dirty = true;
+
+    state.queue_test_install(plan.clone());
+    assert!(!helper.exists(), "helper started before the question");
+    assert!(state.take_window_command().is_none());
+    state.confirm_cancel();
+    assert!(!state.allow_close(), "cancel keeps the quit guard armed");
+    state.confirm_accept();
+    assert!(!helper.exists(), "a cancelled install must stay cancelled");
+
+    let mut state = State::new_with_data_dir(dir.join("data2"));
+    state.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
+    state.editor.as_mut().expect("editor").dirty = true;
+    state.queue_test_install(plan);
+    state.confirm_accept();
+    assert!(helper.exists(), "confirming starts the helper");
+    assert_eq!(state.update_stage(), &UpdateStage::Installing);
+    assert!(state.take_window_command().is_some());
 }
 
 #[test]

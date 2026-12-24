@@ -273,10 +273,8 @@ impl State {
             ));
         }
         let target = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
-        self.set_workspace(&target);
-        if lumen_common::paths::canonicalize(&self.cwd).ok()
-            != lumen_common::paths::canonicalize(&target).ok()
-        {
+        // Another window owns that folder; two writers in one tree would collide.
+        if target != self.cwd && self.windows.owner_of(&target).is_some() {
             return Err(crate::i18n::tr_args(
                 "state.msg.automation_workspace_could_not_be_activated_path",
                 &[(
@@ -285,19 +283,52 @@ impl State {
                 )],
             ));
         }
-        self.keeping_route(|state| {
-            let started = if automation.agent.trim().is_empty() {
-                state.new_session();
-                state.send_prompt_text(&automation.prompt)
-            } else {
-                state.launch_agent_cli_with(&automation.agent, None, Some(&automation.prompt))
-            };
-            if started {
-                Ok(())
-            } else {
-                Err(state.status.to_string())
-            }
-        })
+        if automation.agent.trim().is_empty() {
+            self.start_background_automation_chat(&target, &automation.prompt)?;
+        } else if !self.launch_agent_cli_in_background(
+            &target,
+            &automation.agent,
+            &automation.prompt,
+        ) {
+            return Err(self.status.to_string());
+        }
+        // The run is watched through the folder's workspace card.
+        self.remember_workspace(&target);
+        Ok(())
+    }
+
+    /// A new chat working in `folder`, started without switching to it. Every refusal is checked
+    /// first and returned: the turn start would report it in the chat on screen.
+    fn start_background_automation_chat(
+        &mut self,
+        folder: &std::path::Path,
+        prompt: &str,
+    ) -> Result<(), String> {
+        if !self.has_connection() {
+            return Err(crate::i18n::tr("sidebar_home.connect.send_blocked"));
+        }
+        let Some(spec) = self.providers.find(&self.provider, &self.model) else {
+            return Err(crate::i18n::tr(
+                "korean.msg.no_model_selected_pick_a_model_from_the",
+            ));
+        };
+        if !spec.available {
+            return Err(crate::i18n::tr_with(
+                "korean.msg.provider_unavailable",
+                &[
+                    ("a1", &spec.provider_label),
+                    ("a2", &crate::error_text::localize(&spec.note)),
+                ],
+            ));
+        }
+        if self.refuse_new_turn("", Some(folder)) {
+            return Err(self.status.to_string());
+        }
+        let index = self.new_background_session();
+        if !self.start_remote_chat(index, prompt.trim().to_owned(), folder.to_path_buf()) {
+            return Err(self.status.to_string());
+        }
+        Ok(())
     }
 
     /// Watch launched runs: once the agent that was seen working goes quiet, record the run as

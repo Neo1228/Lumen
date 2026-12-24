@@ -120,6 +120,20 @@ impl FakeSlack {
         self.envelope("events_api", &payload, Some(event_id));
     }
 
+    /// Queue a channel message in `thread` that does not mention the bot.
+    pub fn push_thread_reply(
+        &self,
+        channel: &str,
+        user: &str,
+        text: &str,
+        thread: &str,
+        event_id: &str,
+    ) {
+        let payload = json!({"type": "event_callback", "team_id": "T1", "event": {"type": "message", "channel_type": "channel", "user": user,
+            "text": text, "ts": "1700000002.000300", "thread_ts": thread, "channel": channel}});
+        self.envelope("events_api", &payload, Some(event_id));
+    }
+
     /// Queue a slash command.
     pub fn push_slash(&self, channel: &str, user: &str, command: &str, text: &str) {
         let payload = json!({"token": "x", "team_id": "T1", "channel_id": channel, "user_id": user, "user_name": "tester",

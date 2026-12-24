@@ -1613,6 +1613,29 @@ impl TerminalState {
     }
 
     /// Make `tab` the active session.
+    /// The terminal of agent run `id`, in whichever tab of this pane holds it.
+    pub(crate) fn agent_session_mut(&mut self, id: u64) -> Option<&mut TerminalSession> {
+        if self.agent.as_ref().is_some_and(|agent| agent.id == id) {
+            return self.session.as_mut();
+        }
+        self.tabs
+            .iter_mut()
+            .find(|tab| tab.agent.as_ref().is_some_and(|agent| agent.id == id))
+            .and_then(|tab| tab.session.as_mut())
+    }
+
+    /// Put the active tab at the end of the strip and show the stashed tab `index` again.
+    pub(crate) fn show_stashed_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let target = self.tabs.remove(index);
+        let added = self.stash_active();
+        self.tabs.push(added);
+        self.load_tab(target);
+        self.tab_index = index;
+    }
+
     pub(crate) fn load_tab(&mut self, tab: TerminalTabState) {
         self.session = tab.session;
         self.grid = tab.grid;

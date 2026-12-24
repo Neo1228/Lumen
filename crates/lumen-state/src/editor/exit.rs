@@ -30,6 +30,8 @@ impl State {
         if self.tools.exit.approved {
             return true;
         }
+        // A fresh question replaces any install still waiting on an earlier, dismissed one.
+        self.platform.flow.after_quit = None;
         let dirty = self.unsaved_titles();
         let lost = self.terminals_lost_on_quit();
         // The chat turn, its queued follow-ups and subagent runs all die with the process.
@@ -214,6 +216,13 @@ impl State {
 
     /// Quit dialog: drop the unsaved text and close.
     pub(crate) fn quit_discarding(&mut self) {
+        if let Some(install) = self.platform.flow.after_quit.take() {
+            // A helper that did not start leaves the app open with its unsaved text.
+            if self.run_install(install) {
+                self.tools.exit.discarded = true;
+            }
+            return;
+        }
         self.tools.exit.discarded = true;
         self.approve_close();
         self.request_window_command(lumen_input::WindowCommand::Close);
@@ -224,6 +233,10 @@ impl State {
         self.confirm_cancel();
         if let Some(err) = self.save_all_dirty() {
             self.report_save_failure(&err);
+            return;
+        }
+        if let Some(install) = self.platform.flow.after_quit.take() {
+            self.run_install(install);
             return;
         }
         self.approve_close();

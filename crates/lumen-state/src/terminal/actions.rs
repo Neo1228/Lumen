@@ -817,10 +817,13 @@ impl State {
         session.set_remote(is_remote_program(program));
         let (predict, style) = self.terminal_prediction();
         session.set_prediction(predict, style);
-        self.exit_edit_mode();
-        self.show_tab(TabKind::Terminal);
-        self.picker = PickerKind::None;
-        self.searching = false;
+        let background = self.agent_launch.background;
+        if !background {
+            self.exit_edit_mode();
+            self.show_tab(TabKind::Terminal);
+            self.picker = PickerKind::None;
+            self.searching = false;
+        }
         if new_tab {
             self.stash_into_new_tab();
         }
@@ -847,7 +850,9 @@ impl State {
             None => self.term.agent = None,
         }
         self.agent_status.note_pane_workspace(&pane_key, cwd);
-        self.set_focus(FocusArea::Terminal);
+        if !background {
+            self.set_focus(FocusArea::Terminal);
+        }
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_program",
             &[(

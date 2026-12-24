@@ -19,7 +19,7 @@ pub(super) const RECENT_WORKSPACES_MAX: usize = 12;
 const LOCAL_COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 
 impl State {
-    fn remember_workspace(&mut self, path: &Path) {
+    pub(crate) fn remember_workspace(&mut self, path: &Path) {
         let text = path.to_string_lossy().into_owned();
         self.recent_workspaces.retain(|entry| entry != &text);
         self.recent_workspaces.insert(0, text);
