@@ -62,6 +62,9 @@ pub struct TurnChange {
     pub after_stored: bool,
     pub added: u32,
     pub removed: u32,
+    /// The file the turn found was executable, so a restore that recreates it makes it so.
+    #[serde(default)]
+    pub executable: bool,
 }
 
 fn saved_workspace<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
@@ -107,6 +110,7 @@ struct PendingChange {
     after: Option<Vec<u8>>,
     added: u32,
     removed: u32,
+    executable: bool,
 }
 
 struct PendingTurn {
@@ -124,6 +128,8 @@ pub struct RewindPath {
     /// Desired content hash; `None` removes the file.
     pub content: Option<String>,
     pub action: FileAction,
+    /// Make the written file executable.
+    pub executable: bool,
 }
 
 /// A confirmed-pending file rollback produced by `/rewind files` or the chat restore button.
@@ -423,6 +429,9 @@ impl CheckpointState {
             pending.truncated = true;
             return;
         }
+        // A file that still exists tells its own mode; a deleted one is reported by the tool.
+        let executable = change.executable
+            || lumen_core::fsutil::is_executable(&pending.workspace.join(&change.path));
         pending.ordered.push(change.path.clone());
         pending.files.insert(
             change.path,
@@ -431,6 +440,7 @@ impl CheckpointState {
                 after: change.after,
                 added: change.added,
                 removed: change.removed,
+                executable,
             },
         );
     }
@@ -478,6 +488,7 @@ impl CheckpointState {
                 after_stored,
                 added,
                 removed,
+                executable: change.executable,
             });
         }
         if files.is_empty() {
@@ -564,6 +575,18 @@ impl CheckpointState {
                 let Ok(now) = crate::restore_guard::disk_hash(&target) else {
                     return true;
                 };
+                // Work done between two of the turns being undone is in neither end state.
+                let mut undone = turns
+                    .iter()
+                    .filter(|turn| turn.id > base_turn)
+                    .filter_map(|turn| turn.files.iter().find(|file| file.path == path.path));
+                let mut previous = undone.next();
+                for next in undone {
+                    if previous.is_some_and(|file| file.after != next.before) {
+                        return true;
+                    }
+                    previous = Some(next);
+                }
                 if now == path.content {
                     return false;
                 }
@@ -614,35 +637,25 @@ impl CheckpointState {
     ) -> Result<Vec<RewindPath>, String> {
         let turns = self.session_turns(session_id, workspace);
         let include = include_count.min(turns.len());
-        let mut desired: BTreeMap<String, (Option<String>, bool, FileAction)> = BTreeMap::new();
-        let mut seen: HashSet<String> = HashSet::new();
-        for turn in turns.iter().take(include) {
-            for file in &turn.files {
-                desired.insert(
-                    file.path.clone(),
-                    (file.after.clone(), file.after_stored, file.action),
-                );
-                seen.insert(file.path.clone());
-            }
-        }
+        // What the first undone turn found is the state to return to: it keeps work done by hand
+        // since the last kept turn. A file no undone turn touched takes what the kept turns left.
+        let mut desired: BTreeMap<String, (Option<String>, bool, bool)> = BTreeMap::new();
         for turn in turns.iter().skip(include) {
             for file in &turn.files {
-                if !seen.contains(&file.path) {
-                    let action = if file.before.is_some() {
-                        FileAction::Modified
-                    } else {
-                        FileAction::Deleted
-                    };
-                    desired.insert(
-                        file.path.clone(),
-                        (file.before.clone(), file.before_stored, action),
-                    );
-                    seen.insert(file.path.clone());
-                }
+                desired
+                    .entry(file.path.clone())
+                    .or_insert_with(|| (file.before.clone(), file.before_stored, file.executable));
+            }
+        }
+        for turn in turns.iter().take(include).rev() {
+            for file in &turn.files {
+                desired
+                    .entry(file.path.clone())
+                    .or_insert_with(|| (file.after.clone(), file.after_stored, file.executable));
             }
         }
         let mut paths = Vec::new();
-        for (path, (hash, stored, _)) in desired {
+        for (path, (hash, stored, executable)) in desired {
             if hash.is_some() && !stored {
                 return Err(crate::i18n::tr_args(
                     "state.msg.snapshot_for_path_was_too_large_to_keep_cannot_restore_it",
@@ -660,6 +673,7 @@ impl CheckpointState {
                 path,
                 content: hash,
                 action,
+                executable,
             });
         }
         Ok(paths)
@@ -826,6 +840,7 @@ impl CheckpointState {
             };
             targets.push((target, bytes));
         }
+        let executable: Vec<bool> = rewind.paths.iter().map(|path| path.executable).collect();
         self.recheck_drift(rewind)?;
         let files: Vec<PathBuf> = targets.iter().map(|(target, _)| target.clone()).collect();
         let backup =
@@ -840,6 +855,11 @@ impl CheckpointState {
                     )
                 })?;
         apply_restore(&targets)?;
+        for ((target, bytes), path) in targets.iter().zip(&executable) {
+            if *path && bytes.is_some() {
+                lumen_core::fsutil::set_executable(target).map_err(|err| err.to_string())?;
+            }
+        }
         Ok((targets.len(), backup))
     }
 }
@@ -1343,6 +1363,7 @@ mod tests {
             after: after.map(|text| text.as_bytes().to_vec()),
             added: 1,
             removed: 1,
+            executable: false,
         }
     }
 
@@ -1579,5 +1600,36 @@ mod tests {
         let diff = state.scm.diff.as_ref().expect("a diff is open");
         assert_eq!(diff.path, "a.txt");
         assert!(matches!(diff.source, crate::DiffSource::Turn(_)));
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn restoring_a_deleted_program_makes_it_runnable_again() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-restore", "mode");
+        let root = lumen_common::paths::canonicalize(&dir).expect("canonical");
+        let ws = root.join("w");
+        fs::create_dir_all(&ws).expect("workspace");
+        let mut state = CheckpointState::new(&root.join("data"));
+        state.begin_turn("s", 0, &ws);
+        state.record_change(
+            "s",
+            FileChange {
+                path: "run.sh".into(),
+                before: Some(b"#!/bin/sh\n".to_vec()),
+                after: None,
+                added: 0,
+                removed: 1,
+                executable: true,
+            },
+        );
+        state.commit_turn("s");
+        state.request_message_rewind("s", 0).expect("plan");
+        state.confirm_rewind().expect("restore");
+        assert!(lumen_core::fsutil::is_executable(&ws.join("run.sh")));
     }
 }

@@ -96,6 +96,9 @@ impl ConnectorStatus {
 
 /// Sends a reply into a chat.
 pub trait Poster: Send + Sync + std::fmt::Debug {
+    /// Download the attachments of `message`. Called only once the sender has been admitted.
+    fn fetch_media(&self, _message: &mut Inbound) {}
+
     /// Post `text` (already within the service's length limit).
     ///
     /// # Errors

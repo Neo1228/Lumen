@@ -35,8 +35,8 @@ pub use sigv4::{
 };
 pub use skills::{
     Freshness, GitBackend, HttpFetcher, ImportPreview, ImportSource, PublishPreview, SkillFolder,
-    SystemGit, TrustDecision, import_bundle, import_from, install_preview, prepare_skills_bundle,
-    read_skill_folder,
+    SystemGit, TrustDecision, backup_root, import_bundle, import_from, install_preview,
+    prepare_skills_bundle, read_skill_folder, replaced_by,
 };
 pub use store::{
     DestinationKind, GistConfig, ProvenanceStore, S3Config, ShareSettings, ShareStore, SharedLink,

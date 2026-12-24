@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::error::ToolError;
-use super::fs_tools::{ToolOutcome, content_hash, write_atomic};
+use super::fs_tools::{ToolOutcome, content_hash, is_executable, write_atomic};
 use super::paths::{protected_write_target, resolve_tool_path};
 use crate::types::{
     ApprovalPreview, ChangeKind, ChangeKindLine, FileChange, PreviewFile, PreviewHunk, PreviewLine,
@@ -1817,6 +1817,10 @@ pub(super) fn apply_patch(
     }
     // Apply all writes; on any failure restore what this call already changed.
     let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let executable: Vec<bool> = targets
+        .iter()
+        .map(|(path, ..)| is_executable(path))
+        .collect();
     for (path, _, before, after, _) in &targets {
         let result = write_file_op(path, after.as_deref(), true);
         if let Err(err) = result {
@@ -1846,7 +1850,7 @@ pub(super) fn apply_patch(
     }
     let mut changes = Vec::new();
     let mut summary = Vec::new();
-    for (_, next, before, after, planned) in &targets {
+    for ((_, next, before, after, planned), executable) in targets.iter().zip(executable) {
         let before_text = before
             .as_deref()
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
@@ -1860,6 +1864,7 @@ pub(super) fn apply_patch(
                 after: after.clone(),
                 added,
                 removed,
+                executable,
             });
             summary.push(format!("{rel} (+{added} -{removed})"));
         } else {

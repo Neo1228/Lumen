@@ -152,6 +152,7 @@ impl State {
                     after: after.map(|text| text.as_bytes().to_vec()),
                     added,
                     removed,
+                    executable: false,
                 },
             );
         }

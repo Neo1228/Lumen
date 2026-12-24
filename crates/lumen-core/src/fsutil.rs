@@ -43,6 +43,39 @@ pub fn write_atomic(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Resul
     write_durably(target, contents.as_ref(), false)
 }
 
+/// Whether the file at `path` can be run as a program; always false where files carry no mode.
+#[must_use]
+pub fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Let whoever may read the file at `path` also run it; does nothing where files carry no mode.
+pub fn set_executable(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(path)?.permissions();
+        let mode = permissions.mode();
+        permissions.set_mode(mode | ((mode & 0o444) >> 2));
+        std::fs::set_permissions(path, permissions)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
 /// [`write_atomic`] for application data (sessions, tokens, state): the file is owner-only
 /// (`0600` on Unix) from the moment it exists, never briefly world-readable.
 pub fn write_private(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {

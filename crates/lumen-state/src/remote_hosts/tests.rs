@@ -677,12 +677,35 @@ fn a_remote_file_opens_in_the_editor_and_saves_back_to_the_host() {
     assert!(writes.contains("\"expected\":\"aaaa\""), "{writes}");
     assert!(state.status().contains("Build box"), "{}", state.status());
 
+    // A second save while the first is on its way waits for it, and expects what it wrote.
+    std::fs::remove_file(fake.dir.join("writes.log")).expect("reset");
+    state.handle_key(lumen_input::KeyInput::Text("// one ".into()));
+    state.save_editor(false);
+    state.handle_key(lumen_input::KeyInput::Text("// two ".into()));
+    state.save_editor(false);
+    settle(&mut state);
+    settle(&mut state);
+    let writes = std::fs::read_to_string(fake.dir.join("writes.log")).expect("writes");
+    let last = writes.lines().last().unwrap_or_default();
+    assert!(
+        last.contains("// two") && last.contains("\"expected\":\"cccc\""),
+        "{writes}"
+    );
+
     // A file changed on the host is not overwritten silently.
     std::fs::write(fake.dir.join("changed_on_host"), "1").expect("marker");
     state.handle_key(lumen_input::KeyInput::Text("// again ".into()));
     state.save_editor(false);
     settle(&mut state);
     assert!(state.status().contains("changed on"), "{}", state.status());
+
+    // The save after that replaces the version the user was told about, and still checks.
+    state.handle_key(lumen_input::KeyInput::Text("// third ".into()));
+    state.save_editor(false);
+    settle(&mut state);
+    let writes = std::fs::read_to_string(fake.dir.join("writes.log")).expect("writes");
+    let last = writes.lines().last().unwrap_or_default();
+    assert!(last.contains("\"expected\":\"bbbb\""), "{writes}");
 }
 
 #[cfg(unix)]

@@ -757,6 +757,8 @@ pub struct RemoteHostsUi {
     restored: bool,
     /// The open search, source control, worktree, model or setup dialog.
     panel: Option<RemotePanel>,
+    /// Mirrored files being written to their host; true when saved again meanwhile.
+    saving: BTreeMap<String, bool>,
 }
 
 impl RemoteHostsUi {

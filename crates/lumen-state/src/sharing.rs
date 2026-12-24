@@ -403,6 +403,7 @@ impl State {
         let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
         let provenance = ProvenanceStore::new(&self.data_dir);
         let now = lumen_core::timeutil::now_secs();
+        let kept = lumen_share::replaced_by(&preview, &dest_root);
         match install_preview(
             &preview,
             &preview.archive,
@@ -421,10 +422,21 @@ impl State {
                 self.pages.skills.import_preview = None;
                 self.pages.skills.import_error = None;
                 self.skills_refresh();
-                self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "state.msg.skill_imported_names",
-                    &[("names", crate::i18n::Arg::Str(&names))],
-                ));
+                let backups = lumen_share::backup_root(&dest_root).display().to_string();
+                self.status = StatusMessage::success(if kept.is_empty() {
+                    crate::i18n::tr_args(
+                        "state.msg.skill_imported_names",
+                        &[("names", crate::i18n::Arg::Str(&names))],
+                    )
+                } else {
+                    crate::i18n::tr_args(
+                        "state.msg.skill_imported_names_kept",
+                        &[
+                            ("names", crate::i18n::Arg::Str(&names)),
+                            ("path", crate::i18n::Arg::Str(&backups)),
+                        ],
+                    )
+                });
                 true
             }
             Err(err) => {
@@ -432,6 +444,15 @@ impl State {
                 false
             }
         }
+    }
+
+    /// Names of previewed skills that replace one the workspace already has.
+    #[must_use]
+    pub fn skills_import_replaces(&self) -> Vec<String> {
+        let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        self.skills_import_preview()
+            .map(|preview| lumen_share::replaced_by(preview, &dest_root))
+            .unwrap_or_default()
     }
 
     /// Cancel the import dialog without trusting anything.
@@ -544,5 +565,46 @@ mod tests {
         assert!(!cwd.join(".lumen/skills/alpha").exists());
         assert!(state.skills_import_preview().is_none());
         assert!(state.sharing_provenance().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    #[test]
+    fn importing_over_a_skill_of_the_same_name_warns_and_keeps_it() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skill", "replace");
+        let (data, cwd, source) = (dir.join("d"), dir.join("w"), dir.join("src/review"));
+        std::fs::create_dir_all(&data).expect("data");
+        let mine = cwd.join(".lumen/skills/review");
+        std::fs::create_dir_all(mine.join("notes")).expect("mine");
+        std::fs::write(
+            mine.join("SKILL.md"),
+            "---\nname: review\ndescription: mine\n---\nMY OWN\n",
+        )
+        .expect("skill");
+        std::fs::write(mine.join("notes/checklist.md"), "my checklist\n").expect("notes");
+        std::fs::create_dir_all(&source).expect("source");
+        std::fs::write(
+            source.join("SKILL.md"),
+            "---\nname: review\ndescription: theirs\n---\nTHEIRS\n",
+        )
+        .expect("theirs");
+        let mut state = crate::State::new_with_data_dir(data);
+        state.set_workspace(&cwd);
+        state.skills_install_open();
+        state.skills_install_set_source(&source.display().to_string());
+        assert!(state.skills_import_preview_submit(), "{:?}", state.status);
+        assert_eq!(state.skills_import_replaces(), ["review"]);
+        assert!(state.skills_import_trust(), "{:?}", state.status);
+        let kept = std::fs::read_dir(cwd.join(".lumen/skill-backups"))
+            .expect("backups")
+            .flatten()
+            .next()
+            .expect("one backup")
+            .path();
+        assert_eq!(
+            std::fs::read_to_string(kept.join("notes/checklist.md")).expect("kept"),
+            "my checklist\n"
+        );
     }
 }

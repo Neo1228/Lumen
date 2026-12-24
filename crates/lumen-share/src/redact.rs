@@ -312,65 +312,86 @@ fn url_credentials(line: &str, i: usize) -> Option<(usize, String)> {
     ))
 }
 
-/// `api_key = "value"` style assignments, and query parameters like `?token=value`.
-fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
-    let rest = line.get(i..)?;
-    const KEYS: [&str; 16] = [
-        "access_token",
-        "refresh_token",
-        "api_key",
-        "api-key",
-        "apikey",
-        "auth_token",
-        "client_secret",
-        "password",
-        "passwd",
-        "private_key",
-        "secret_key",
-        "signature",
-        "secret",
-        "token",
-        "sig",
-        "x-amz-signature",
-    ];
-    let lower = rest.to_ascii_lowercase();
-    let mut matched = None;
-    for key in KEYS {
-        if lower.starts_with(key) {
-            let after_key = &rest[key.len()..];
-            let trimmed_start = after_key.trim_start();
-            // Skip whitespace but only when it is part of a `key = value` assignment.
-            let space = after_key.len() - trimmed_start.len();
-            if trimmed_start.starts_with('=')
-                || trimmed_start.starts_with(':')
-                || (key.contains('_') && trimmed_start.starts_with(['=', ':']))
-            {
-                matched = Some((key.len(), key.len() + space));
-                break;
-            }
+/// Words that make a name a secret one when they are one of its `_`, `-`, `.` or camel segments.
+const SECRET_WORDS: [&str; 8] = [
+    "apikey",
+    "passwd",
+    "password",
+    "pwd",
+    "secret",
+    "signature",
+    "sig",
+    "token",
+];
+
+/// Neighbouring segments that name a secret together (`api_key`, `accessKey`).
+const SECRET_PAIRS: [(&str, &str); 3] = [("api", "key"), ("access", "key"), ("private", "key")];
+
+fn is_name_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')
+}
+
+fn names_secret(name: &str) -> bool {
+    let mut words: Vec<String> = vec![String::new()];
+    let mut lower_before = false;
+    for c in name.chars() {
+        if matches!(c, '_' | '-' | '.') || (c.is_ascii_uppercase() && lower_before) {
+            words.push(String::new());
+        }
+        lower_before = c.is_ascii_lowercase() || c.is_ascii_digit();
+        if !matches!(c, '_' | '-' | '.')
+            && let Some(word) = words.last_mut()
+        {
+            word.push(c.to_ascii_lowercase());
         }
     }
-    let (key_len, _) = matched?;
-    let after = &rest[key_len..];
-    let mut pos = 0;
-    // separator
-    let bytes = after.as_bytes();
-    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
-        pos += 1;
-    }
-    let sep = *bytes.get(pos)?;
-    if sep != b'=' && sep != b':' {
+    words.retain(|word| !word.is_empty());
+    words.iter().any(|w| SECRET_WORDS.contains(&w.as_str()))
+        || words
+            .windows(2)
+            .any(|w| SECRET_PAIRS.contains(&(w[0].as_str(), w[1].as_str())))
+}
+
+/// `api_key = "value"` style assignments (also quoted names, as in JSON), and query parameters
+/// like `?token=value`.
+fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
+    let bytes = line.as_bytes();
+    if i > 0 && is_name_char(bytes[i - 1]) {
         return None;
     }
-    pos += 1;
-    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+    let rest = line.get(i..)?;
+    let name_len = rest.bytes().take_while(|b| is_name_char(*b)).count();
+    let name = rest.get(..name_len)?;
+    if !names_secret(name) {
+        return None;
+    }
+    let after = &rest[name_len..];
+    let bytes = after.as_bytes();
+    let mut pos = 0;
+    // The closing quote of a quoted name, possibly escaped.
+    if after.starts_with("\\\"") || after.starts_with("\\'") {
+        pos += 2;
+    } else if after.starts_with(['"', '\'']) {
         pos += 1;
     }
+    let skip_space = |mut pos: usize| {
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+            pos += 1;
+        }
+        pos
+    };
+    pos = skip_space(pos);
+    if !matches!(bytes.get(pos), Some(b'=' | b':')) {
+        return None;
+    }
+    pos = skip_space(pos + 1);
     if pos >= bytes.len() {
         return None;
     }
     // Do not touch a value that is already redacted or a short English word in prose.
-    let value_start = pos;
+    if after[pos..].starts_with("\\\"") {
+        pos += 1;
+    }
     let quote = if matches!(bytes[pos], b'"' | b'\'') {
         let q = bytes[pos];
         pos += 1;
@@ -384,6 +405,7 @@ fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
             .iter()
             .position(|b| *b == q)
             .map(|offset| pos + offset)
+            .map(|end| end - usize::from(bytes[end - 1] == b'\\' && end > pos))
             .unwrap_or(bytes.len())
     } else {
         bytes[pos..]
@@ -400,25 +422,25 @@ fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
         || value == "null"
         || value == "true"
         || value == "false"
+        // Counts and limits (`token_limit: 8000`) are not secrets; passwords may be digits.
+        || (value.bytes().all(|b| b.is_ascii_digit()) && !name.to_ascii_lowercase().contains('p'))
     {
         return None;
     }
-    let end = if let Some(q) = quote {
-        if end_content < bytes.len() && bytes[end_content] == q {
-            end_content + 1
-        } else {
-            end_content
+    let mut end = end_content;
+    let mut replacement = format!("{}{}[REDACTED]", name, &after[..start_content]);
+    if let Some(q) = quote {
+        // Keep the closing quote, with the backslash that escapes it.
+        if bytes.get(end) == Some(&b'\\') {
+            replacement.push('\\');
+            end += 1;
         }
-    } else {
-        end_content
-    };
-    let mut replacement = format!("{}{}", &rest[..key_len], &after[..start_content]);
-    replacement.push_str("[REDACTED]");
-    if quote.is_some() && end_content < bytes.len() && bytes[end_content] == quote.unwrap_or(b'"') {
-        replacement.push(char::from(quote.unwrap_or(b'"')));
+        if bytes.get(end) == Some(&q) {
+            replacement.push(char::from(q));
+            end += 1;
+        }
     }
-    let _ = value_start;
-    Some((i + key_len + end, replacement))
+    Some((i + name_len + end, replacement))
 }
 
 /// Redact bytes when they are valid UTF-8; binary data is returned as-is.
@@ -484,5 +506,32 @@ mod tests {
         let (out, report) = redact_bytes(&bytes, None);
         assert_eq!(out, bytes);
         assert!(report.is_empty());
+    }
+
+    #[test]
+    fn secret_names_are_matched_as_segments_and_json_keys() {
+        for line in [
+            r#"  "api_key": "Zq8vLmN2pRtY7wXc4kJh","#,
+            r#"{"password":"hunter2hunter2"}"#,
+            r#"{\"clientSecret\":\"GOCSPXabcdefgh12345\"}"#,
+            "AWS_SECRET_ACCESS_KEY=Zq8vLmN2pRtY7w/K7MDENG",
+            "SECRET_KEY_BASE=8f3a9c1e7b2d4a6f8e0c",
+            "PASSWORD_DB=Zq8vLmN2pRtY7w",
+            "DB_PASSWORD=12345678",
+            "  apiKey: Zq8vLmN2pRtY7w",
+        ] {
+            let (out, report) = redact_text(line, None);
+            assert_eq!(report.secrets, 1, "{line} -> {out}");
+            for leaked in ["Zq8v", "hunter2", "GOCSPX", "8f3a9c", "12345678"] {
+                assert!(!out.contains(leaked), "{line} -> {out}");
+            }
+        }
+        assert_eq!(
+            redact_text(r#"{"password":"hunter2hunter2"}"#, None).0,
+            r#"{"password":"[REDACTED]"}"#
+        );
+        for plain in ["max_tokens = 4096", "token_limit: 8000", "secretary: Robin"] {
+            assert_eq!(redact_text(plain, None).0, plain);
+        }
     }
 }

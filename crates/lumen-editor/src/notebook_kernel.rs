@@ -162,6 +162,13 @@ fn serve(
                     Ok(0) | Err(_) => return,
                     Ok(_) => {}
                 }
+                // A reply cut off at the limit would never parse, and its cell never end.
+                if line.len() as u64 >= REPLY_LIMIT && !line.ends_with('\n') {
+                    if line_tx.send(json!({"overlong": true})).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 if let Ok(value) = serde_json::from_str(&line)
                     && line_tx.send(value).is_err()
                 {
@@ -205,6 +212,21 @@ fn serve(
                 if let Some(problem) = reply.get("fatal").and_then(Value::as_str) {
                     break Err(problem.to_owned());
                 }
+                if reply.get("overlong").is_some()
+                    && let Some(request) = sent.take()
+                {
+                    let _ = events.send(KernelEvent::Done {
+                        index: request.index,
+                        source: request.source,
+                        outputs: json!([{
+                            "output_type": "error",
+                            "ename": "OutputTooLarge",
+                            "evalue": "the output is longer than one kernel reply may be",
+                            "traceback": [],
+                        }]),
+                        count: None,
+                    });
+                }
                 if reply.get("id").and_then(Value::as_u64) == Some(id)
                     && let Some(request) = sent.take()
                 {
@@ -231,4 +253,75 @@ fn serve(
     }
     let _ = proc::wait_bounded(&mut child, SHUTDOWN);
     Ok(())
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod size_tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn first_event(host: &KernelHost) -> Option<KernelEvent> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if let Some(event) = host.events().into_iter().next() {
+                return Some(event);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    fn run(program: KernelProgram, dir: &Path) -> Value {
+        let host = KernelHost::start(Some(program), "python3", dir).expect("host");
+        host.run(CellRequest {
+            index: 0,
+            source: "print('x' * 9_000_000)".to_owned(),
+        });
+        match first_event(&host) {
+            Some(KernelEvent::Done { outputs, .. }) => outputs,
+            _ => panic!("the cell never ended"),
+        }
+    }
+
+    #[test]
+    fn a_reply_line_over_the_limit_fails_the_cell() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-kernel", "long");
+        let script = "read line; head -c 9000000 /dev/zero | tr '\\0' a; echo; read line";
+        let outputs = run(("/bin/sh".into(), vec!["-c".into(), script.into()]), &dir);
+        assert_eq!(outputs[0]["ename"], "OutputTooLarge");
+    }
+
+    #[test]
+    fn the_driver_cuts_one_huge_chunk_of_output() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let Some(python) = proc::find_on_path("python3", &path) else {
+            return;
+        };
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-kernel", "huge");
+        let package = dir.join("jupyter_client");
+        std::fs::create_dir_all(&package).expect("package");
+        std::fs::write(package.join("__init__.py"), "").expect("init");
+        std::fs::write(
+            package.join("manager.py"),
+            "class Client:\n    def execute_interactive(self, code, output_hook, **kw):\n        output_hook({'msg_type': 'stream', 'content': {'name': 'stdout', 'text': 'x' * 9000000}})\n        return {'content': {'execution_count': 1}}\n    def stop_channels(self):\n        pass\nclass Manager:\n    def shutdown_kernel(self, now):\n        pass\ndef start_new_kernel(**kw):\n    return Manager(), Client()\n",
+        )
+        .expect("manager");
+        let outputs = run(
+            (
+                "/usr/bin/env".into(),
+                vec![
+                    format!("PYTHONPATH={}", dir.display()),
+                    python.display().to_string(),
+                ],
+            ),
+            &dir,
+        );
+        let text = outputs[0]["text"].as_str().unwrap_or_default();
+        assert!(
+            text.len() < 1_100_000 && text.contains("output cut"),
+            "{}",
+            text.len()
+        );
+    }
 }

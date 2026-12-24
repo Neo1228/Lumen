@@ -103,6 +103,7 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
             after: Some(b"new\n".to_vec()),
             added: 1,
             removed: 1,
+            executable: false,
         },
     );
     state.checkpoints.commit_turn(&session);

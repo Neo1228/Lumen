@@ -937,6 +937,23 @@ pub enum TrustDecision {
     Trusted,
 }
 
+/// Where a skill that an import replaces is moved: beside `dest_root`, so it is not listed.
+#[must_use]
+pub fn backup_root(dest_root: &Path) -> PathBuf {
+    dest_root.with_file_name("skill-backups")
+}
+
+/// Names of the previewed skills that already exist under `dest_root` and would be replaced.
+#[must_use]
+pub fn replaced_by(preview: &ImportPreview, dest_root: &Path) -> Vec<String> {
+    preview
+        .skills
+        .iter()
+        .filter(|skill| dest_root.join(safe_segment(&skill.name)).exists())
+        .map(|skill| skill.name.clone())
+        .collect()
+}
+
 /// Install the skills from a preview into `dest_root/<skill>/`.
 ///
 /// Extraction is staged in a private temporary directory and renamed into place; existing
@@ -989,8 +1006,10 @@ pub fn install_preview(
             let staged = staging.join(&segment);
             let dest = dest_root.join(&segment);
             if dest.exists() {
-                let backup =
-                    dest_root.join(format!(".old-{}-{}", segment, crate::util::random_hex(4)));
+                // The skill being replaced may be the user's own work: it is kept, not deleted.
+                let kept = backup_root(dest_root);
+                lumen_core::fsutil::ensure_private_dir(&kept)?;
+                let backup = kept.join(format!("{}-{}", segment, crate::util::random_hex(4)));
                 fs::rename(&dest, &backup)?;
                 if fs::rename(&staged, &dest).is_err() {
                     let _ = fs::rename(&backup, &dest);
@@ -998,7 +1017,6 @@ pub fn install_preview(
                         "could not move the staged skill into place".to_owned(),
                     ));
                 }
-                let _ = fs::remove_dir_all(&backup);
             } else {
                 fs::rename(&staged, &dest)?;
             }

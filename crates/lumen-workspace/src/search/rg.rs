@@ -25,6 +25,8 @@ pub(crate) fn spawn(
         .arg("--json")
         .arg("--no-require-git")
         .arg("--hidden")
+        // `$` ends a line before `\r\n` too, as the walker's lines do.
+        .arg("--crlf")
         .arg("--max-filesize")
         .arg(format!("{}M", MAX_FILE_BYTES / 1024 / 1024))
         .arg(if options.case_sensitive {
@@ -245,6 +247,9 @@ fn parse_match_line(
                 .get("end")
                 .and_then(serde_json::Value::as_u64)
                 .and_then(|n| usize::try_from(n).ok())?;
+            if end <= start {
+                continue;
+            }
             if let Some(built) = build_match(RawMatch {
                 line: line_number,
                 text,

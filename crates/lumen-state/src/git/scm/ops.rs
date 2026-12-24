@@ -98,6 +98,10 @@ pub(crate) enum StepKind {
     },
     /// `git apply <args> <patch file>` with the patch written for it.
     Apply { args: Vec<String>, patch: String },
+    /// Fail unless `rev` still names the commit `id` that a confirmation was asked about.
+    Expect { rev: String, id: String },
+    /// Drop the stash whose commit is `id`, wherever it sits in the list now.
+    DropStash { id: String },
     /// `git <args>` whose success output is the result of the operation.
     Read(Vec<String>),
     /// `git <args>`; when git says the first revision does not exist, `git <fallback>` instead.
@@ -261,6 +265,31 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
                     git_text(root, &refs, timeout)
                 }
                 other => other,
+            }
+        }
+        StepKind::Expect { rev, id } => {
+            let now = git_text(root, &["rev-parse", "--verify", "--quiet", rev], timeout)
+                .unwrap_or_default();
+            if now.trim().starts_with(id.as_str()) {
+                Ok(String::new())
+            } else {
+                Err(GitError::Local(crate::i18n::tr(
+                    "git.depth.changed_since_confirm",
+                )))
+            }
+        }
+        StepKind::DropStash { id } => {
+            let list = git_text(root, &["stash", "list", "--format=%gd %H"], timeout)?;
+            let name = list
+                .lines()
+                .filter_map(|line| line.split_once(' '))
+                .find(|(_, commit)| commit.trim() == id)
+                .map(|(name, _)| name.to_owned());
+            match name {
+                Some(name) => git_text(root, &["stash", "drop", &name], timeout),
+                None => Err(GitError::Local(crate::i18n::tr(
+                    "git.depth.changed_since_confirm",
+                ))),
             }
         }
         StepKind::ForkSync => depth_ops::fork_sync(root, timeout),
@@ -589,10 +618,9 @@ impl State {
     /// Ask before discarding one file.
     pub fn scm_request_discard(&mut self, area: ScmArea, path: &str) {
         self.scm.menu = None;
-        self.scm.confirm = Some(ScmConfirm::Discard {
-            area,
-            paths: vec![path.to_owned()],
-        });
+        let paths = vec![path.to_owned()];
+        self.scm.confirm_seen.files = self.scm_file_marks(&paths);
+        self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
     }
 
     /// Ask before discarding a whole section.
@@ -602,7 +630,20 @@ impl State {
             return;
         }
         self.scm.menu = None;
+        self.scm.confirm_seen.files = self.scm_file_marks(&paths);
         self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
+    }
+
+    /// Size and modification time of each of `paths` in the repository now.
+    pub(crate) fn scm_file_marks(&self, paths: &[String]) -> Vec<crate::git::scm::FileMark> {
+        let root = self.scm_root();
+        paths
+            .iter()
+            .map(|path| {
+                let meta = std::fs::symlink_metadata(root.join(path)).ok()?;
+                Some((meta.len(), meta.modified().ok()?))
+            })
+            .collect()
     }
 
     pub fn scm_cancel_confirm(&mut self) {
@@ -616,6 +657,17 @@ impl State {
         };
         match confirm {
             ScmConfirm::Discard { area, paths } => {
+                let marks = self.scm_file_marks(&paths);
+                if marks != self.scm.confirm_seen.files {
+                    // Written while the question was up: ask again about what is there now.
+                    self.scm.confirm_seen.files = marks;
+                    self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
+                    self.depth_notice(
+                        NoticeKind::Error,
+                        crate::i18n::tr("git.depth.changed_since_confirm"),
+                    );
+                    return;
+                }
                 let (steps, done) = if area == ScmArea::Untracked {
                     (
                         vec![paths_step("Delete", &["clean", "-f", "-q"], paths.clone())],

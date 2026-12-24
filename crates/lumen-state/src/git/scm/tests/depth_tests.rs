@@ -492,3 +492,140 @@ fn rebase_onto_the_base_replays_the_branch_and_a_stop_can_be_aborted() {
     assert_eq!(state.scm_operation(), None);
     assert_eq!(git(&repo.0, &["log", "-1", "--format=%s"]).trim(), "topic");
 }
+
+#[test]
+fn a_stash_made_while_drop_waits_is_not_the_one_dropped() {
+    let (repo, _data, mut state) = seeded();
+    write(&repo.0, "keep.txt", "old work\n");
+    git(
+        &repo.0,
+        &["stash", "push", "-u", "-q", "-m", "old-unwanted"],
+    );
+    open_panel(&mut state);
+    state.scm_set_view(ScmView::Stashes);
+    wait_until(&mut state, "stashes", |s| {
+        s.scm_depth().stashes().len() == 1
+    });
+    state.scm_stash_request_drop(0);
+    write(&repo.0, "precious.txt", "new precious work\n");
+    git(&repo.0, &["stash", "push", "-u", "-q", "-m", "precious"]);
+    state.scm_depth_confirm();
+    settle_all(&mut state);
+    let left = git(&repo.0, &["stash", "list"]);
+    assert!(
+        left.contains("precious") && !left.contains("old-unwanted"),
+        "{left}"
+    );
+}
+
+#[test]
+fn a_stash_made_after_the_list_was_read_is_not_the_one_popped() {
+    let (repo, _data, mut state) = seeded();
+    write(&repo.0, "wanted.txt", "wanted\n");
+    git(&repo.0, &["stash", "push", "-u", "-q", "-m", "wanted"]);
+    open_panel(&mut state);
+    state.scm_set_view(ScmView::Stashes);
+    wait_until(&mut state, "stashes", |s| {
+        s.scm_depth().stashes().len() == 1
+    });
+    write(&repo.0, "newer.txt", "newer\n");
+    git(&repo.0, &["stash", "push", "-u", "-q", "-m", "newer"]);
+    state.scm_stash_pop(0);
+    settle_all(&mut state);
+    let left = git(&repo.0, &["stash", "list"]);
+    assert!(
+        left.contains("newer") && !left.contains(": wanted"),
+        "{left}"
+    );
+    assert!(repo.0.join("wanted.txt").exists());
+}
+
+#[test]
+fn discarding_a_hunk_after_a_reload_takes_the_one_that_was_asked_about() {
+    let (repo, _data, mut state) = seeded();
+    let base: String = (1..=40).map(|i| format!("line {i}\n")).collect();
+    commit_file(&repo.0, "big.txt", &base, "big");
+    let asked = base.replace("line 38\n", "CHANGE TO REMOVE\n");
+    write(&repo.0, "big.txt", &asked);
+    open_panel(&mut state);
+    let entry = state
+        .scm_snapshot()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.path == "big.txt")
+        .cloned()
+        .unwrap();
+    state.scm_open_entry(&entry);
+    wait_until(&mut state, "diff", |s| {
+        s.diff().is_some_and(|d| d.hunks.len() == 1)
+    });
+    state.diff_request_discard_hunk(0);
+    write(
+        &repo.0,
+        "big.txt",
+        &asked.replace("line 2\n", "MY OWN NEW WORK\n"),
+    );
+    write(&repo.0, "another.txt", "x\n");
+    state.scm_refresh_now();
+    wait_until(&mut state, "reload", |s| {
+        s.diff().is_some_and(|d| d.hunks.len() == 2)
+    });
+    state.scm_confirm();
+    settle(&mut state);
+    let now = std::fs::read_to_string(repo.0.join("big.txt")).unwrap();
+    assert!(now.contains("MY OWN NEW WORK"), "{now}");
+    assert!(!now.contains("CHANGE TO REMOVE"), "{now}");
+}
+
+#[test]
+fn a_file_written_while_discard_waits_is_asked_about_again() {
+    let (repo, _data, mut state) = seeded();
+    commit_file(&repo.0, "f.txt", "base\n", "f");
+    write(&repo.0, "f.txt", "seen\n");
+    open_panel(&mut state);
+    state.scm_request_discard(ScmArea::Changes, "f.txt");
+    write(&repo.0, "f.txt", "seen and then more work\n");
+    state.scm_confirm();
+    settle(&mut state);
+    let read = || std::fs::read_to_string(repo.0.join("f.txt")).unwrap();
+    assert_eq!(read(), "seen and then more work\n");
+    assert!(state.scm.confirm.is_some(), "asked again");
+    state.scm_confirm();
+    settle(&mut state);
+    assert_eq!(read(), "base\n");
+}
+
+#[test]
+fn a_commit_made_while_undo_waits_stays() {
+    let (repo, _data, mut state) = seeded();
+    commit_file(&repo.0, "one.txt", "1\n", "one");
+    open_panel(&mut state);
+    state.scm_request_undo_commit();
+    commit_file(&repo.0, "two.txt", "2\n", "two");
+    state.scm_depth_confirm();
+    settle_all(&mut state);
+    assert_eq!(git(&repo.0, &["log", "-1", "--format=%s"]).trim(), "two");
+}
+
+#[test]
+fn a_branch_that_moved_while_delete_waits_stays() {
+    let (repo, _data, mut state) = seeded();
+    git(&repo.0, &["branch", "side"]);
+    open_panel(&mut state);
+    state.scm_set_view(ScmView::Branches);
+    wait_until(&mut state, "branches", |s| {
+        s.scm_depth().branches().len() == 2
+    });
+    state.scm_branch_request_delete("side");
+    git(&repo.0, &["checkout", "-q", "side"]);
+    commit_file(&repo.0, "s.txt", "s\n", "work on side");
+    git(&repo.0, &["checkout", "-q", "main"]);
+    git(
+        &repo.0,
+        &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
+    );
+    state.scm_depth_confirm();
+    settle_all(&mut state);
+    assert!(git(&repo.0, &["branch"]).contains("side"));
+}
