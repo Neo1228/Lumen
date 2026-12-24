@@ -26,18 +26,13 @@ impl State {
     pub fn session_state(&self, index: usize) -> Option<crate::workspaces::AgentMarkState> {
         use crate::workspaces::AgentMarkState;
         let session = self.sessions.get(index)?;
-        let in_turn = self.turn.slot().is_some_and(|(at, _)| at == index);
-        let pending = self.pending_approvals();
-        let asked = pending.iter().any(|item| {
-            self.agent_sessions
-                .get(&item.owner)
-                .cloned()
-                .or_else(|| self.notify.approval_session(item.id))
+        let asked = self.pending_approvals().iter().any(|item| {
+            self.approval_session(item)
                 .is_some_and(|id| id == session.id)
         });
-        if asked || in_turn && !pending.is_empty() {
+        if asked {
             Some(AgentMarkState::Waiting)
-        } else if in_turn {
+        } else if self.turn.busy_in(&session.id) {
             Some(AgentMarkState::Working)
         } else {
             session
@@ -51,16 +46,12 @@ impl State {
     fn waiting_places(&self) -> Vec<Waiting> {
         let mut places = Vec::new();
         let mut covered = Vec::new();
-        for item in self.pending_approvals() {
-            let session = self
-                .agent_sessions
-                .get(&item.owner)
-                .cloned()
-                .or_else(|| self.notify.approval_session(item.id));
-            if let Some(session) = session {
+        // In the order they asked, whichever chat is on screen.
+        for item in self.approval.gate.pending() {
+            if let Some(session) = self.approval_session(&item) {
                 places.push(Waiting::Target(session));
             }
-            let cwd = self.agent_workspaces.get(&item.owner).unwrap_or(&self.cwd);
+            let cwd = self.approval_cwd(&item);
             covered.push(cwd.to_string_lossy().into_owned());
         }
         for row in self.agent_status.store.rows() {

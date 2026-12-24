@@ -58,6 +58,13 @@ pub enum ConfirmKind {
     RenameWorkspace {
         path: String,
     },
+    /// Deleting would destroy git-ignored files that exist nowhere else.
+    DeleteWorkspaceIgnored {
+        path: String,
+        /// Delete the worktrees nested below `path` too.
+        tree: bool,
+        files: Vec<String>,
+    },
     DiscardChanges {
         path: String,
     },
@@ -1006,6 +1013,37 @@ impl State {
         });
     }
 
+    /// Ask before deleting ignored files with their worktree. "Don't ask again" never covers it.
+    pub(crate) fn open_confirm_delete_ignored(
+        &mut self,
+        path: &str,
+        tree: bool,
+        files: Vec<String>,
+    ) {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        self.set_confirm(ConfirmState {
+            title: tr_args("git.ignored.title", &[("name", Arg::Str(&name))]),
+            body: tr_args("git.ignored.body", &[("name", Arg::Str(&name))]),
+            kind: ConfirmKind::DeleteWorkspaceIgnored {
+                path: path.to_owned(),
+                tree,
+                files,
+            },
+            confirm_label: tr("git.ignored.confirm"),
+            destructive: true,
+            input: None,
+            input_cursor: 0,
+            focus: ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
     pub(crate) fn workspace_removal_skips_confirm(&self) -> bool {
         self.overlay_dialogs.persisted.skip_remove_workspace
     }
@@ -1280,6 +1318,13 @@ impl State {
                 self.remove_workspace_row(&path);
             }
             ConfirmKind::DeleteWorkspaceTree { path } => self.remove_workspace_tree(&path),
+            ConfirmKind::DeleteWorkspaceIgnored { path, tree, files } => {
+                if tree {
+                    self.remove_workspace_tree_allowing(&path, files);
+                } else {
+                    self.remove_workspace_row_allowing(&path, files);
+                }
+            }
             ConfirmKind::RenameWorkspace { path } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 let (notes, color, links) = confirm
@@ -1484,11 +1529,8 @@ impl State {
     pub fn notification_toggle(&mut self) {
         let next = !self.notifications;
         self.set_notifications(next);
-        self.overlay_dialogs.notifications.result = Some(if next {
-            tr("overlay.notify.enabled_now")
-        } else {
-            tr("overlay.notify.disabled_now")
-        });
+        // The card's heading already says whether notifications are on.
+        self.overlay_dialogs.notifications.result = None;
     }
 
     pub fn notification_send_test(&mut self) {
@@ -1774,7 +1816,6 @@ impl State {
     pub(crate) fn scene_notification_setup(&mut self) {
         self.notifications = true;
         self.open_notification_setup();
-        self.overlay_dialogs.notifications.result = Some(tr("overlay.notify.enabled_now"));
     }
 
     pub(crate) fn scene_large_paste(&mut self) {

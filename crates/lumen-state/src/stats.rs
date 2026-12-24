@@ -325,6 +325,7 @@ impl State {
     /// Append one turn's usage to the bounded ledger. Called when a provider reports usage.
     pub(crate) fn record_usage_event(
         &mut self,
+        session: &str,
         input_tokens: u64,
         output_tokens: u64,
         cached_tokens: u64,
@@ -341,17 +342,22 @@ impl State {
             return;
         }
         // The turn that spent this may belong to a chat and folder other than the ones on screen.
-        let workspace = self.turn.cwd().unwrap_or(&self.cwd).display().to_string();
-        let session_id = self
-            .turn_session_index()
-            .and_then(|index| self.sessions.get(index))
-            .map_or_else(String::new, |session| session.id.clone());
+        let run = self
+            .turn
+            .chat(session)
+            .and_then(|machine| machine.current());
+        let workspace = run.map_or(&self.cwd, |run| &run.cwd).display().to_string();
+        let (provider, model) = run.filter(|run| !run.model.is_empty()).map_or_else(
+            || (self.provider.clone(), self.model.clone()),
+            |run| (run.provider.clone(), run.model.clone()),
+        );
+        let session_id = session.to_owned();
         let entry = UsageEntry {
             ts: now_secs(),
             session_id,
             workspace,
-            provider: self.provider.clone(),
-            model: self.model.clone(),
+            provider,
+            model,
             input_tokens,
             output_tokens,
             cached_tokens,

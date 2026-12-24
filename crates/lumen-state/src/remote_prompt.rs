@@ -26,6 +26,8 @@ pub(crate) struct RemoteResult {
     request: String,
     /// `queued`, `sent` or `refused`.
     status: &'static str,
+    /// Why it was refused, so the phone can say it in its own language; empty otherwise.
+    code: &'static str,
     session: String,
     message: String,
 }
@@ -151,13 +153,14 @@ impl State {
         request: &str,
         status: &'static str,
         session: &str,
-        message: String,
+        (code, message): (&'static str, String),
     ) {
         let results = &mut self.settings_ui.mobile.remote_results;
         results.retain(|result| result.request != request);
         results.push_back(RemoteResult {
             request: request.to_owned(),
             status,
+            code,
             session: session.to_owned(),
             message,
         });
@@ -166,18 +169,23 @@ impl State {
         }
     }
 
-    fn refuse_remote(&mut self, request: &str, session: &str, reason: String) {
+    fn refuse_remote(
+        &mut self,
+        request: &str,
+        session: &str,
+        (code, reason): (&'static str, String),
+    ) {
         self.status = StatusMessage::error(crate::i18n::tr_args(
             "phone.refused",
             &[("reason", crate::i18n::Arg::Str(&reason))],
         ));
-        self.record_remote(request, "refused", session, reason);
+        self.record_remote(request, "refused", session, (code, reason));
     }
 
     /// A queued phone prompt fell off the end of a full queue.
     pub(crate) fn refuse_dropped_remote(&mut self, request: &str) {
         let reason = crate::i18n::tr("phone.queue_full");
-        self.refuse_remote(request, "", reason);
+        self.refuse_remote(request, "", ("queue_full", reason));
     }
 
     /// Put a phone's prompt in line behind the running turn.
@@ -190,9 +198,9 @@ impl State {
     ) {
         if self.turn.queue.len() >= MAX_PENDING_PROMPTS {
             let reason = crate::i18n::tr("phone.queue_full");
-            self.refuse_remote(&request, &session, reason);
+            self.refuse_remote(&request, &session, ("queue_full", reason));
         } else {
-            self.record_remote(&request, "queued", &session, String::new());
+            self.record_remote(&request, "queued", &session, ("", String::new()));
             self.status = StatusMessage::info(crate::i18n::tr("phone.queued"));
             self.turn.queue.push_back(PendingPrompt {
                 text,
@@ -201,6 +209,7 @@ impl State {
                 remote: Some(request),
                 notes: Vec::new(),
                 held: false,
+                terminal: None,
             });
         }
         self.save();
@@ -209,23 +218,32 @@ impl State {
     /// Start the turn of a queued phone prompt and publish the outcome.
     pub(crate) fn run_remote_prompt(&mut self, request: &str, prompt: &PendingPrompt) {
         match self.start_remote_turn(prompt) {
-            Ok(session) => self.record_remote(request, "sent", &session, String::new()),
-            Err(reason) => {
+            Ok(session) => self.record_remote(request, "sent", &session, ("", String::new())),
+            Err(refusal) => {
                 let session = prompt.session.clone().unwrap_or_default();
-                self.refuse_remote(request, &session, reason);
+                self.refuse_remote(request, &session, refusal);
             }
         }
         self.save();
     }
 
     /// The session id the turn started in, or why it did not.
-    fn start_remote_turn(&mut self, prompt: &PendingPrompt) -> Result<String, String> {
+    fn start_remote_turn(
+        &mut self,
+        prompt: &PendingPrompt,
+    ) -> Result<String, (&'static str, String)> {
+        let gone = || {
+            (
+                "session_gone",
+                crate::i18n::tr("state.msg.that_session_no_longer_exists"),
+            )
+        };
         let existing = match &prompt.session {
             Some(id) => Some(
                 self.sessions
                     .iter()
                     .position(|session| &session.id == id)
-                    .ok_or_else(|| crate::i18n::tr("state.msg.that_session_no_longer_exists"))?,
+                    .ok_or_else(gone)?,
             ),
             None => None,
         };
@@ -238,36 +256,40 @@ impl State {
             .ok()
             .filter(|path| path.is_dir())
             .ok_or_else(|| {
-                crate::i18n::tr_args(
+                let reason = crate::i18n::tr_args(
                     "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
                     &[(
                         "workspace",
                         crate::i18n::Arg::Str(&folder.display().to_string()),
                     )],
-                )
+                );
+                ("workspace", reason)
             })?;
         // Checked here: the turn start reports these in the session the desktop shows.
         if !self.has_connection() {
-            return Err(crate::i18n::tr("sidebar_home.connect.send_blocked"));
+            return Err((
+                "sign_in",
+                crate::i18n::tr("sidebar_home.connect.send_blocked"),
+            ));
         }
         if self
             .providers
             .find(&self.provider, &self.model)
             .is_none_or(|spec| !spec.available)
         {
-            return Err(crate::i18n::tr("phone.no_model"));
+            return Err(("no_model", crate::i18n::tr("phone.no_model")));
         }
         let index = existing.unwrap_or_else(|| self.new_background_session());
         let id = self
             .sessions
             .get(index)
             .map(|session| session.id.clone())
-            .ok_or_else(|| crate::i18n::tr("state.msg.that_session_no_longer_exists"))?;
+            .ok_or_else(gone)?;
         self.hydrate_session(&id);
         if self.start_remote_chat(index, prompt.text.trim().to_owned(), folder) {
             Ok(id)
         } else {
-            Err(crate::i18n::tr("phone.not_started"))
+            Err(("not_started", crate::i18n::tr("phone.not_started")))
         }
     }
 }

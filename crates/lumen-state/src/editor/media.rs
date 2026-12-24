@@ -11,6 +11,7 @@ use lumen_editor::image_decode::{self, Animation, LoopCount};
 use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
 
 use crate::State;
+use crate::i18n::Arg;
 use crate::status::StatusMessage;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -203,36 +204,49 @@ impl State {
     pub fn viewer_image_note(&self) -> Option<String> {
         self.viewer.as_ref()?;
         let frames = self.viewer_image_animation().map(|anim| anim.frame_count());
-        if self.viewer_image_is_png() {
-            let mut note = crate::i18n::tr("korean.msg.png_image");
-            if let Some(count) = frames.filter(|&n| n > 1) {
-                note.push_str(&format!(
-                    " · {}×{} · animated · {count} frames",
-                    self.viewer_image_dimensions().map_or(0, |d| d.0),
-                    self.viewer_image_dimensions().map_or(0, |d| d.1),
-                ));
-            }
-            return Some(note);
+        let lang = self.lang();
+        let mut parts = Vec::new();
+        let info = if self.viewer_image_is_png() {
+            None
+        } else {
+            Some(self.viewer_image_info()?)
+        };
+        let format = info.as_ref().map_or("PNG", |info| info.format);
+        parts.push(crate::i18n::text_args(
+            lang,
+            "viewer_note.image",
+            &[("format", Arg::Str(format))],
+        ));
+        if let Some((w, h)) = self.viewer_image_dimensions() {
+            parts.push(format!("{w}×{h}"));
         }
-        let info = self.viewer_image_info()?;
-        let mut note = format!("{} image", info.format);
-        if let Some(dims) = info.dimensions() {
-            note.push_str(&format!(" · {dims}"));
-        }
-        if let Some(detail) = info.detail {
-            note.push_str(&format!(" · {detail}"));
+        let detail = info.as_ref().and_then(|info| info.detail);
+        if let Some(detail) = detail.filter(|&detail| detail != "animated") {
+            let id = format!("viewer_note.detail.{}", detail.replace(' ', "_"));
+            parts.push(crate::i18n::text(lang, &id));
         }
         if let Some(count) = frames.filter(|&n| n > 1) {
-            note.push_str(&format!(" · {count} frames"));
-            if let Some(anim) = self.viewer_image_animation() {
-                match anim.loop_count {
-                    LoopCount::Infinite => note.push_str(" · loop"),
-                    LoopCount::Times(1) => {}
-                    LoopCount::Times(n) => note.push_str(&format!(" · {n} loops")),
+            parts.push(crate::i18n::text(lang, "viewer_note.animated"));
+            parts.push(crate::i18n::text_args(
+                lang,
+                "viewer_note.frames",
+                &[("count", Arg::Usize(count))],
+            ));
+        }
+        if let Some(anim) = self.viewer_image_animation() {
+            match anim.loop_count {
+                LoopCount::Infinite => {
+                    parts.push(crate::i18n::text(lang, "viewer_note.loop"));
                 }
+                LoopCount::Times(1) => {}
+                LoopCount::Times(n) => parts.push(crate::i18n::text_args(
+                    lang,
+                    "viewer_note.loops",
+                    &[("count", Arg::Usize(n as usize))],
+                )),
             }
         }
-        Some(note)
+        Some(parts.join(" · "))
     }
 
     /// Decode JPEG, GIF, WebP or PNG bytes for the viewer preview: `(width, height, RGBA8)`.
@@ -378,7 +392,11 @@ impl State {
     /// Current effective scale (1.0 = 100%).
     pub fn image_effective_scale(&self) -> f32 {
         match self.image_view.zoom {
-            ImageZoom::Fit => self.image_view.last_fit.get().clamp(MIN_IMAGE_ZOOM, 1.0),
+            ImageZoom::Fit => self
+                .image_view
+                .last_fit
+                .get()
+                .clamp(MIN_IMAGE_ZOOM, MAX_IMAGE_ZOOM),
             ImageZoom::Actual => 1.0,
             ImageZoom::Custom(scale) => scale.clamp(MIN_IMAGE_ZOOM, MAX_IMAGE_ZOOM),
         }

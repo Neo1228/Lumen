@@ -24,6 +24,7 @@ mod a11y_i18n_parts;
 mod a11y_tree;
 mod agents_catalog;
 mod app_menu;
+mod audit_visual;
 mod bots;
 mod chat;
 mod chat_agents_parts;

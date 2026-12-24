@@ -144,15 +144,18 @@ impl State {
         for (path, before, after) in changes {
             let removed = before.map_or(0, |text| text.lines().count() as u32);
             let added = after.map_or(0, |text| text.lines().count() as u32);
-            self.checkpoints.record_change(FileChange {
-                path: path.into(),
-                before: before.map(|text| text.as_bytes().to_vec()),
-                after: after.map(|text| text.as_bytes().to_vec()),
-                added,
-                removed,
-            });
+            self.checkpoints.record_change(
+                session_id,
+                FileChange {
+                    path: path.into(),
+                    before: before.map(|text| text.as_bytes().to_vec()),
+                    after: after.map(|text| text.as_bytes().to_vec()),
+                    added,
+                    removed,
+                },
+            );
         }
-        self.checkpoints.commit_turn();
+        self.checkpoints.commit_turn(session_id);
     }
 
     /// A finished turn folded under "Worked for", then a running one with its current step.
@@ -187,7 +190,10 @@ impl State {
         self.simulate_turn(Some(slot));
         // The elapsed time on the activity line must not move between renders.
         self.store.clock.freeze();
-        self.turn.backdate(std::time::Duration::from_secs(130));
+        let id = self.active_session_id();
+        if let Some(machine) = self.turn.chat_mut(&id) {
+            machine.backdate(std::time::Duration::from_secs(130));
+        }
     }
 
     /// A running turn with two queued prompts, two staged images and a todo list.
@@ -206,6 +212,7 @@ impl State {
                 remote: None,
                 notes: Vec::new(),
                 held: false,
+                terminal: None,
             });
         }
         for name in ["error.png", "trace.png"] {

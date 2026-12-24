@@ -100,18 +100,31 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 state,
                 cols,
                 "settings.mode",
-                "settings.plan_reads_build_edits_with_approval_full_runs_without_a_pause",
+                match settings.mode {
+                    HarnessMode::Plan => "picker.mode.plan_desc",
+                    HarnessMode::Build => match settings.approval_mode {
+                        ApprovalMode::Ask => "picker.mode.build_desc",
+                        ApprovalMode::Auto => "picker.mode.build_desc_auto",
+                        ApprovalMode::Deny => "picker.mode.build_desc_deny",
+                    },
+                    HarnessMode::AcceptEdits => "picker.mode.accept_edits_desc",
+                    HarnessMode::Full => "picker.mode.full_desc",
+                },
                 &choice_options(
                     settings.mode,
                     &[
-                        ("settings.plan", "settings.mode.plan", HarnessMode::Plan),
-                        ("settings.build", "settings.mode.build", HarnessMode::Build),
+                        ("picker.mode.plan", "settings.mode.plan", HarnessMode::Plan),
+                        (
+                            "picker.mode.build",
+                            "settings.mode.build",
+                            HarnessMode::Build,
+                        ),
                         (
                             "picker.mode.accept_edits",
                             "settings.mode.accept_edits",
                             HarnessMode::AcceptEdits,
                         ),
-                        ("settings.full", "settings.mode.full", HarnessMode::Full),
+                        ("picker.mode.full", "settings.mode.full", HarnessMode::Full),
                     ],
                 ),
                 kp,
@@ -126,18 +139,26 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 state,
                 cols,
                 "settings.approval_policy",
-                "settings.how_mutating_build_mode_tools_are_approved",
+                match settings.approval_mode {
+                    ApprovalMode::Ask => "picker.mode.build_desc",
+                    ApprovalMode::Auto => "picker.mode.build_desc_auto",
+                    ApprovalMode::Deny => "picker.mode.build_desc_deny",
+                },
                 &choice_options(
                     settings.approval_mode,
                     &[
                         (
-                            "settings.auto",
+                            "permission.approval.auto",
                             "settings.approval.auto",
                             ApprovalMode::Auto,
                         ),
-                        ("settings.ask", "settings.approval.ask", ApprovalMode::Ask),
                         (
-                            "settings.deny",
+                            "permission.approval.ask",
+                            "settings.approval.ask",
+                            ApprovalMode::Ask,
+                        ),
+                        (
+                            "permission.approval.deny",
                             "settings.approval.deny",
                             ApprovalMode::Deny,
                         ),

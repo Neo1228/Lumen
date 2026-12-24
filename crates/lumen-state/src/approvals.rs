@@ -54,8 +54,8 @@ pub struct PendingApproval {
     pub detail: String,
     /// Structured diff preview for file-editing tools.
     pub preview: Option<ApprovalPreview>,
-    /// Subagent id that raised the request; `MAIN_TURN_OWNER` for the chat turn.
-    pub(crate) owner: u32,
+    /// Who raised the request.
+    pub(crate) owner: Owner,
 }
 
 impl PendingApproval {
@@ -72,8 +72,18 @@ impl PendingApproval {
     }
 }
 
-/// Approval owner id used by the foreground chat turn (subagent ids start at 1).
-pub(super) const MAIN_TURN_OWNER: u32 = 0;
+/// Who an approval request belongs to: stopping one owner denies only its own requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    /// A chat turn, by turn id.
+    Turn(u64),
+    /// A subagent, by agent id.
+    Agent(u32),
+}
+
+/// A chat turn no run stands behind (painted scenes, scripted requests): it belongs to the chat
+/// on screen.
+pub(super) const MAIN_TURN_OWNER: Owner = Owner::Turn(0);
 
 /// First approval id of this process: a random 32-bit salt above a 20-bit counter, so ids stay
 /// JSON-safe integers (below 2^53) yet two Lumen processes sharing a data dir, or one process
@@ -135,7 +145,7 @@ impl ApprovalGate {
         }
     }
 
-    pub(super) fn request(&self, owner: u32, request: ApprovalRequest) -> ApprovalDecision {
+    pub(super) fn request(&self, owner: Owner, request: ApprovalRequest) -> ApprovalDecision {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let risky = request.kind == ApprovalKind::Tool
             && classify_request(
@@ -193,7 +203,7 @@ impl ApprovalGate {
     }
 
     /// True while a request raised by `owner` waits for a decision.
-    pub(crate) fn has_pending(&self, owner: u32) -> bool {
+    pub(crate) fn has_pending(&self, owner: Owner) -> bool {
         self.inner
             .lock()
             .is_ok_and(|inner| inner.pending.iter().any(|item| item.owner == owner))
@@ -236,12 +246,21 @@ impl ApprovalGate {
         true
     }
 
-    pub(super) fn deny_all(&self) {
-        self.deny_where(|_| true);
+    /// Deny the requests no run stands behind.
+    pub(super) fn deny_unowned_turns(&self) {
+        self.deny_where(|item| item.owner == MAIN_TURN_OWNER);
     }
 
-    /// Deny every pending request raised by one owner (a cancelled subagent).
-    pub(super) fn deny_owner(&self, owner: u32) {
+    /// Deny the requests of chat turns that no longer run: a provider thread can ask once more
+    /// after its turn was stopped, and nobody may answer that in another turn's place.
+    pub(super) fn deny_orphaned_turns(&self, running: impl Fn(u64) -> bool) {
+        self.deny_where(|item| {
+            item.owner != MAIN_TURN_OWNER && matches!(item.owner, Owner::Turn(id) if !running(id))
+        });
+    }
+
+    /// Deny every pending request raised by one owner (a stopped turn, a cancelled subagent).
+    pub(super) fn deny_owner(&self, owner: Owner) {
         self.deny_where(|item| item.owner == owner);
     }
 
@@ -251,6 +270,9 @@ impl ApprovalGate {
                 .into_iter()
                 .partition(|item| matches(item));
             inner.pending = kept;
+            if denied.is_empty() {
+                return;
+            }
             for item in denied {
                 inner.extras.remove(&item.id);
                 inner.raised.remove(&item.id);
@@ -270,8 +292,77 @@ impl State {
             && !self.pending_work_except("approval_gate")
     }
 
+    /// The waiting tool calls, the chat on screen's first: the card and its keys answer the first
+    /// one, which must not be another chat's while this one is asking.
     pub fn pending_approvals(&self) -> Vec<PendingApproval> {
-        self.approval.gate.pending()
+        let mut pending = self.approval.gate.pending();
+        if pending.len() > 1 {
+            pending.sort_by_key(|item| {
+                !self
+                    .approval_session(item)
+                    .is_some_and(|id| self.session_on_screen(&id))
+            });
+        }
+        pending
+    }
+
+    /// Whether the chat on screen is the one to answer `item`. A request with no chat left to
+    /// open (painted scenes, a deleted chat) is answered where it is shown.
+    fn approval_is_here(&self, item: &PendingApproval) -> bool {
+        self.approval_session(item)
+            .is_none_or(|id| self.session_on_screen(&id) || self.session_position(&id).is_none())
+    }
+
+    /// The requests the card and its keys may answer: those of the chat on screen.
+    #[must_use]
+    pub fn visible_approvals(&self) -> Vec<PendingApproval> {
+        let mut pending = self.approval.gate.pending();
+        pending.retain(|item| self.approval_is_here(item));
+        pending
+    }
+
+    /// Other chats waiting for an answer, as `(session id, title)`, the one asking longest first.
+    #[must_use]
+    pub fn foreign_approval_chats(&self) -> Vec<(String, String)> {
+        let mut chats: Vec<(String, String)> = Vec::new();
+        for item in self.approval.gate.pending() {
+            if self.approval_is_here(&item) {
+                continue;
+            }
+            if let Some(id) = self.approval_session(&item)
+                && !chats.iter().any(|(known, _)| *known == id)
+                && let Some(title) = self.chat_title(&id)
+            {
+                let title = title.to_owned();
+                chats.push((id, title));
+            }
+        }
+        chats
+    }
+
+    /// Show the chat that is waiting for an answer.
+    pub fn open_waiting_chat(&mut self, session: &str) {
+        if !self.open_notice_target(session) {
+            self.report_missing_target();
+        }
+    }
+
+    /// The chat that raised request `item`, when known.
+    pub(crate) fn approval_session(&self, item: &PendingApproval) -> Option<String> {
+        match item.owner {
+            Owner::Turn(id) => self.turn.turn(id).map(|(session, _)| session.to_owned()),
+            Owner::Agent(id) => self.agent_sessions.get(&id).cloned(),
+        }
+        .or_else(|| self.notify.approval_session(item.id))
+    }
+
+    /// The folder the caller of request `item` works in.
+    pub(crate) fn approval_cwd(&self, item: &PendingApproval) -> std::path::PathBuf {
+        match item.owner {
+            Owner::Turn(id) => self.turn.turn(id).map(|(_, run)| run.cwd.clone()),
+            Owner::Agent(id) => self.agent_workspaces.get(&id).cloned(),
+        }
+        .unwrap_or_else(|| self.cwd.clone())
     }
 
     /// The Allow and Deny keys answer only while the composer is empty; otherwise Enter sends.
@@ -303,8 +394,7 @@ impl State {
     pub fn approval_location(&self, id: u64) -> Option<String> {
         let pending = self.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
-        let turn = self.turn_folder();
-        let cwd = self.agent_workspaces.get(&item.owner).unwrap_or(&turn);
+        let cwd = &self.approval_cwd(item);
         let path = cwd.to_string_lossy();
         let row = self
             .workspace_list_view()
@@ -322,7 +412,7 @@ impl State {
 
     /// Answer the waiting tool call the card shows (the oldest one).
     pub fn decide_pending_approval(&mut self, approve: bool) {
-        let pending = self.pending_approvals();
+        let pending = self.visible_approvals();
         let Some(id) = pending.first().map(|item| item.id) else {
             return;
         };
@@ -386,7 +476,11 @@ impl State {
             ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => false,
             ApprovalDecision::Answers(_) => return,
         };
-        let slot = self.turn.slot().or_else(|| {
+        let turn_session = match asked.owner {
+            Owner::Turn(id) => self.turn.turn(id).map(|(session, _)| session.to_owned()),
+            Owner::Agent(_) => None,
+        };
+        let slot = turn_session.and_then(|id| self.turn_slot(&id)).or_else(|| {
             let session = self.active_index();
             let last = self.sessions.get(session)?.messages.len().checked_sub(1)?;
             Some((session, last))
@@ -491,14 +585,14 @@ impl State {
 
     /// The hook a provider turn gets. Every mode yields a hook (`Auto` installs an explicit
     /// approve-all hook), because a missing hook denies mutating tools. The default mode is `Ask`.
-    pub(super) fn approval_hook(&self, owner: u32) -> Option<ApprovalHook> {
+    pub(super) fn approval_hook(&self, owner: Owner) -> Option<ApprovalHook> {
         self.approval_hook_for(owner, "")
     }
 
     /// [`Self::approval_hook`] for a turn on `provider`. External agent backends need a hook in
     /// every mode: questions and plan reviews always go to the user, and `Auto` only approves
     /// the tool calls.
-    pub(super) fn approval_hook_for(&self, owner: u32, provider: &str) -> Option<ApprovalHook> {
+    pub(super) fn approval_hook_for(&self, owner: Owner, provider: &str) -> Option<ApprovalHook> {
         let gate = Arc::clone(&self.approval.gate);
         if crate::agent_backend::is_external_agent(provider) {
             if self.mode == lumen_provider::HarnessMode::AcceptEdits
@@ -572,7 +666,7 @@ pub(crate) struct ApprovalState {
 
 /// Allow ordinary file edits, the calls that carry a diff; ask for everything else, and for
 /// an edit that deletes a file or touches a secret or a path outside the workspace.
-fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: u32) -> ApprovalHook {
+fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> ApprovalHook {
     Arc::new(move |request| {
         let ordinary_edit = request.kind == ApprovalKind::Tool
             && request.preview.is_some()

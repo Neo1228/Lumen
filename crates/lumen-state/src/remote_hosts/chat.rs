@@ -22,7 +22,7 @@ use super::store::{HostKey, RemoteChat, RemoteModel};
 use super::upload;
 use super::{RemoteConnect, RemoteLink, RemoteStatus};
 use crate::State;
-use crate::approvals::MAIN_TURN_OWNER;
+use crate::approvals::Owner;
 use crate::status::StatusMessage;
 use crate::turn_machine::Run;
 
@@ -467,7 +467,7 @@ impl State {
         let session_id = self.sessions.get(session_index)?.id.clone();
         let chat = self.remote_chat(&session_id)?.clone();
         Some(
-            !self.refuse_new_turn()
+            !self.refuse_new_turn(&session_id, None)
                 && self.start_host_turn(session_index, session_id, chat, raw, images),
         )
     }
@@ -502,7 +502,7 @@ impl State {
         let placeholder = session.messages.len() - 1;
         self.run_remote_turn(
             session_id,
-            (session_index, placeholder),
+            placeholder,
             connect,
             chat,
             raw.to_owned(),
@@ -519,7 +519,7 @@ impl State {
     fn run_remote_turn(
         &mut self,
         session: String,
-        slot: (usize, usize),
+        message: usize,
         connect: RemoteConnect,
         chat: RemoteChat,
         text: String,
@@ -533,8 +533,9 @@ impl State {
             remote_session: chat.remote_session.clone(),
             done: false,
         }));
+        let turn_id = self.turn.next_id();
         let approve: ApprovalHook = self
-            .approval_hook_for(MAIN_TURN_OWNER, HOST_AGENT)
+            .approval_hook_for(Owner::Turn(turn_id), HOST_AGENT)
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
         let job = TurnJob {
             connect,
@@ -560,18 +561,13 @@ impl State {
             let _ = tx.send(last);
         }));
         self.settings_ui.remote.live.push(LiveTurn {
-            session,
+            session: session.clone(),
             host: chat.host,
             meta,
             detach,
         });
-        let _ = self
-            .turn
-            .begin(Run::new(Some(rx), cancel, self.cwd.clone(), slot));
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
-        self.save();
+        let run = Run::new(Some(rx), cancel, self.cwd.clone(), message);
+        self.begin_chat_turn(&session, run, turn_id);
     }
 
     /// Record what running turns learned, and follow turns left running on a connected host.
@@ -603,7 +599,7 @@ impl State {
 
     /// Follow one turn a connected host still runs, when no local turn is in the way.
     fn remote_reattach(&mut self) -> bool {
-        if self.turn.admits().is_err() || self.context.compacting {
+        if self.context.compacting {
             return false;
         }
         let found = self
@@ -617,6 +613,7 @@ impl State {
                     .remote_session(index)
                     .is_some_and(|host| host.status == RemoteStatus::Connected);
                 let ready = connected
+                    && self.turn_admission(session, None).is_ok()
                     && !self.settings_ui.remote.followed.contains(turn)
                     && !self
                         .settings_ui
@@ -652,10 +649,10 @@ impl State {
             }
             _ => session.messages.push(Msg::assistant("").at(now_secs())),
         }
-        let slot = (session_index, session.messages.len() - 1);
+        let message = session.messages.len() - 1;
         self.run_remote_turn(
             session_id,
-            slot,
+            message,
             connect,
             chat,
             String::new(),

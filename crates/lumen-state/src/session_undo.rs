@@ -83,11 +83,6 @@ impl State {
             if index <= self.active {
                 self.active += 1;
             }
-            if let Some(slot) = self.turn.slot_mut()
-                && slot.0 >= index
-            {
-                slot.0 += 1;
-            }
         }
         self.drop_toasts(ToastKind::Deleted);
         self.sync_open_tabs();
@@ -101,12 +96,9 @@ impl State {
         if index >= self.sessions.len() {
             return;
         }
-        if self
-            .turn
-            .slot()
-            .is_some_and(|(session, _)| session == index)
-        {
-            self.stop();
+        let id = self.sessions[index].id.clone();
+        if self.turn.busy_in(&id) {
+            self.stop_chat_turn(&id);
         }
         if index == self.active_index() {
             self.delete_current_now(batch);
@@ -116,11 +108,6 @@ impl State {
         self.bench.close(&TabKind::Session(removed.id.clone()));
         if index < self.active {
             self.active -= 1;
-        }
-        if let Some(slot) = self.turn.slot_mut()
-            && slot.0 > index
-        {
-            slot.0 -= 1;
         }
         self.keep_deleted(index, removed, batch);
         self.sync_open_tabs();

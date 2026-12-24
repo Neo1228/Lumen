@@ -274,25 +274,39 @@ pub(crate) fn file_chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool) -> Opt
     chooser_for(os, has, Chooser::File)
 }
 
+/// The native dialog that picks several files, printing one path per line.
+pub(crate) fn files_chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool) -> Option<Command> {
+    chooser_for(os, has, Chooser::Files)
+}
+
 #[derive(Clone, Copy)]
 enum Chooser {
     Folder,
     File,
+    Files,
 }
 
 fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Option<Command> {
     let folder = matches!(pick, Chooser::Folder);
+    let several = matches!(pick, Chooser::Files);
     match os {
         DesktopOs::Mac => {
             let mut command = Command::new("osascript");
-            command.args([
-                "-e",
-                if folder {
-                    "POSIX path of (choose folder)"
-                } else {
-                    "POSIX path of (choose file)"
-                },
-            ]);
+            let lines: &[&str] = match pick {
+                Chooser::Folder => &["POSIX path of (choose folder)"],
+                Chooser::File => &["POSIX path of (choose file)"],
+                Chooser::Files => &[
+                    "set picked to choose file with multiple selections allowed",
+                    "set out to \"\"",
+                    "repeat with item_ in picked",
+                    "set out to out & POSIX path of item_ & linefeed",
+                    "end repeat",
+                    "return out",
+                ],
+            };
+            for line in lines {
+                command.args(["-e", line]);
+            }
             Some(command)
         }
         DesktopOs::Windows => has("powershell").then(|| {
@@ -301,8 +315,16 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
             } else {
                 ("OpenFileDialog", "FileName")
             };
+            let (setup, print) = if several {
+                (
+                    "$d.Multiselect=$true;",
+                    "$d.FileNames|ForEach-Object{[Console]::Out.WriteLine($_)}".to_owned(),
+                )
+            } else {
+                ("", format!("[Console]::Out.WriteLine($d.{chosen})"))
+            };
             powershell(&format!(
-                "Add-Type -AssemblyName System.Windows.Forms;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$d=New-Object System.Windows.Forms.{dialog};if($d.ShowDialog() -eq 'OK'){{[Console]::Out.WriteLine($d.{chosen})}}"
+                "Add-Type -AssemblyName System.Windows.Forms;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$d=New-Object System.Windows.Forms.{dialog};{setup}if($d.ShowDialog() -eq 'OK'){{{print}}}"
             ))
         }),
         DesktopOs::Linux => {
@@ -312,6 +334,9 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
                 if folder {
                     command.arg("--directory");
                 }
+                if several {
+                    command.args(["--multiple", "--separator=\n"]);
+                }
                 Some(command)
             } else if has("kdialog") {
                 let mut command = Command::new("kdialog");
@@ -320,6 +345,9 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
                 } else {
                     "--getopenfilename"
                 });
+                if several {
+                    command.args(["--multiple", "--separate-output"]);
+                }
                 Some(command)
             } else {
                 None

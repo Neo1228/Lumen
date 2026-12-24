@@ -33,7 +33,7 @@ pub(super) fn composer_row_height(state: &State, chat_w: f32, body_h: f32) -> f3
 /// A pending approval or question takes the composer's place until the user starts typing,
 /// so the chat never shows two inputs.
 pub(in crate::view) fn composer_replaced(state: &State) -> bool {
-    !state.pending_approvals().is_empty()
+    !state.visible_approvals().is_empty()
         && state.composer().draft.is_empty()
         && state.pending_images().is_empty()
 }
@@ -923,7 +923,7 @@ fn send_button(state: &State) -> El {
     let surface = composer_fill();
     let empty = state.composer().draft.trim().is_empty() && state.pending_images().is_empty();
     // Stop belongs to the chat whose turn it is: elsewhere the button queues.
-    let stops = state.busy() && empty && state.turn_elsewhere().is_none();
+    let stops = state.turn_is_here() && empty;
     let send_disabled = empty && !stops;
     let (send_bg, send_color) = if stops {
         (
@@ -968,7 +968,7 @@ fn send_button(state: &State) -> El {
     if !send_disabled {
         button = button.on_press(|s: &mut State| {
             // `stops = isWorking && !hasDraft`: a typed draft sends while the agent works.
-            if s.busy() && s.turn_elsewhere().is_none() && s.composer().draft.trim().is_empty() {
+            if s.turn_is_here() && s.composer().draft.trim().is_empty() {
                 s.stop();
             } else {
                 s.submit_from_composer();

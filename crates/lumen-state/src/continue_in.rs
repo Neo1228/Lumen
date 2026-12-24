@@ -32,7 +32,7 @@ impl State {
         let Some(id) = self.sessions.get(index).map(|session| session.id.clone()) else {
             return;
         };
-        if self.busy() && self.active == index {
+        if self.turn.busy_in(&id) {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
             return;
         }
@@ -76,7 +76,7 @@ impl State {
             ));
             return;
         };
-        if self.busy() {
+        if self.turn_is_here() {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
             return;
         }

@@ -30,6 +30,8 @@ thread_local! {
 }
 
 const MAX_SIDE: u32 = 1024;
+/// Longest side of a whole document shown in the viewer, which is far larger than an icon.
+const MAX_DOCUMENT_SIDE: u32 = 2048;
 const DEFAULT_VIEWBOX: (f32, f32, f32, f32) = (0.0, 0.0, 24.0, 24.0);
 
 /// Rasterize a document for the SVG viewer, keeping its own fill and stroke colours.
@@ -37,7 +39,7 @@ const DEFAULT_VIEWBOX: (f32, f32, f32, f32) = (0.0, 0.0, 24.0, 24.0);
 /// `fallback` tints `currentColor` and shapes that name no paint; icons pass their theme colour.
 #[must_use]
 pub fn rasterize_colored(svg: &str, width: u32, height: u32, fallback: Color) -> Option<Vec<u8>> {
-    rasterize(svg, width, height, fallback)
+    rasterize_within(svg, width, height, fallback, MAX_DOCUMENT_SIDE)
 }
 
 /// Natural pixel size declared by the root `width`/`height` attributes, else the viewBox.
@@ -72,9 +74,19 @@ pub fn document_dimensions(svg: &str) -> Option<(u32, u32)> {
 ///
 /// Returns `None` for zero/excessive dimensions, malformed XML, or a non-`svg` root.
 pub(crate) fn rasterize(svg: &str, width: u32, height: u32, color: Color) -> Option<Vec<u8>> {
+    rasterize_within(svg, width, height, color, MAX_SIDE)
+}
+
+fn rasterize_within(
+    svg: &str,
+    width: u32,
+    height: u32,
+    color: Color,
+    max_side: u32,
+) -> Option<Vec<u8>> {
     #[cfg(test)]
     RASTERIZE_CALLS.with(|calls| calls.set(calls.get() + 1));
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+    if width == 0 || height == 0 || width > max_side || height > max_side {
         return None;
     }
     let doc = Document::parse(svg).ok()?;

@@ -270,6 +270,7 @@ impl State {
         let delete_branch = tokens
             .iter()
             .any(|t| *t == "--delete-branch" || *t == "--prune-branch");
+        let delete_ignored = tokens.contains(&"--delete-ignored");
         let path_text = tokens
             .iter()
             .copied()
@@ -320,6 +321,23 @@ impl State {
                         return Err(crate::i18n::tr(
                             "korean.msg.path_is_not_a_registered_worktree_of_thi",
                         ));
+                    }
+                    if !delete_ignored {
+                        let lost = worktree_scan::ignored_losses(&target)
+                            .map_err(|err| err.to_string())?;
+                        if !lost.is_empty() {
+                            let name = target.file_name().map_or_else(String::new, |name| {
+                                name.to_string_lossy().into_owned()
+                            });
+                            return Err(crate::i18n::tr_with(
+                                "git.ignored.slash",
+                                &[
+                                    ("name", &name),
+                                    ("files", &lost.join(", ")),
+                                    ("path", &target.display()),
+                                ],
+                            ));
+                        }
                     }
                 }
                 if !force {

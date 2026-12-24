@@ -612,7 +612,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.composer.placeholder", "何でも聞いてください。@ でファイルを参照、/ でコマンドを実行"),
     ("chat.composer.plan", "プラン"),
     ("chat.composer.queue", "メッセージをキューに追加"),
-    ("chat.composer.queue_hint", "Enter でキューに追加 · ⌘Enter で割り込み"),
+    ("chat.composer.queue_hint", "Enter で待機 · ⌘Enter で停止して送信"),
     ("chat.composer.remove_image", "画像 {name} を削除"),
     ("chat.composer.send", "送信"),
     ("chat.composer.stop_agent", "エージェントを停止"),

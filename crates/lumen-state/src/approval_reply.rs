@@ -49,16 +49,14 @@ impl State {
     pub(crate) fn approval_reply_focused_with_words(&self) -> bool {
         self.fields.kb_focus.as_deref() == Some(APPROVAL_REPLY_KEY)
             && self
-                .approval
-                .gate
-                .pending()
+                .visible_approvals()
                 .first()
                 .is_some_and(|item| !self.approval_reply(item.id).is_empty())
     }
 
     /// Esc on the reply line: drop the typed words and keep the card.
     pub(crate) fn clear_approval_reply_focused(&mut self) {
-        if let Some(item) = self.approval.gate.pending().first() {
+        if let Some(item) = self.visible_approvals().first() {
             self.approval.ui.replies.remove(&item.id);
         }
     }

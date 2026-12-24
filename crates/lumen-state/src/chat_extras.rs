@@ -232,7 +232,7 @@ impl State {
             return;
         }
         let is_command = raw.starts_with('!') || lumen_core::text::is_slash_command(raw);
-        if self.busy() && !is_command {
+        if self.enter_would_queue() && !is_command {
             self.queue_composer_draft();
             return;
         }
@@ -771,7 +771,7 @@ impl State {
     }
 
     fn retry_from_user_prompt(&mut self, prompt_at: usize) -> bool {
-        if self.busy() {
+        if self.turn_is_here() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return false;
         }
@@ -815,7 +815,7 @@ impl State {
 
     /// Whether assistant message `index` can be retried (has a user prompt before it).
     pub fn can_retry_message(&self, index: usize) -> bool {
-        if self.busy() {
+        if self.turn_is_here() {
             return false;
         }
         let Some(session) = self.active_session() else {
@@ -941,7 +941,14 @@ impl State {
 
     /// A typed draft that is waiting while a turn runs (Enter will queue it).
     pub fn chat_draft_pending(&self) -> bool {
-        self.busy() && !self.draft.trim().is_empty()
+        self.enter_would_queue() && !self.draft.trim().is_empty()
+    }
+
+    /// Whether the chat on screen cannot start a turn now, so a plain send waits in line.
+    #[must_use]
+    pub fn enter_would_queue(&self) -> bool {
+        self.turn_admission(&self.active_session_id(), None)
+            .is_err()
     }
 
     /// Queue the composer's draft behind the running turn. The composer clears and the status

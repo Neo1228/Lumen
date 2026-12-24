@@ -20,7 +20,7 @@ impl State {
     /// Whether the active chat's running turn can stop one subagent.
     #[must_use]
     pub fn can_stop_subagent(&self) -> bool {
-        self.busy()
+        self.turn_is_here()
             && self
                 .active_session()
                 .is_some_and(|session| self.approval.agent_sessions.stoppable(&session.id))

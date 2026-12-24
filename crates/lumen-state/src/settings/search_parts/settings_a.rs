@@ -165,7 +165,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Agent,
         "agents-permission",
-        "Agent permissions",
+        "Terminal agent permissions",
         "ask auto full yolo approve",
     ),
     entry(

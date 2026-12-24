@@ -15,9 +15,9 @@ const MAX_PAIR_FAILURES: u32 = 10;
 /// How long the pairing code printed at start-up works. A code is typed within a minute or two; one
 /// that lives for days (a log, a screenshot, a shell history) is a standing key to the machine.
 pub(crate) const PAIRING_TTL: Duration = Duration::from_secs(crate::pwa::PAIRING_TTL_MINUTES * 60);
-/// Wrong guesses in total (across windows) after which the code is burned. The window limit alone lets
+/// Wrong guesses in total (across windows) after which a code is burned. The window limit alone lets
 /// an attacker try 10 codes a minute for as long as the code lives.
-const MAX_TOTAL_FAILURES: u32 = 30;
+pub(crate) const MAX_TOTAL_FAILURES: u32 = 30;
 const PAIR_FAILURE_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_DEVICE_NAME: &str = "Mobile device";
 
@@ -128,10 +128,11 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
         name
     };
 
+    // Held across check, compare and count, so parallel guesses cannot slip past the limit.
+    let mut pairing = lock(&inner.pairing);
     if !lock(&inner.pair_failures).allows(Instant::now()) {
         return Err(HttpError::new(429, "too many pairing attempts"));
     }
-    let mut pairing = lock(&inner.pairing);
     // A code issued by `lumen pair new` works beside the start-up code.
     let invited = !scanned
         && invite::matches(
@@ -141,26 +142,33 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
             PAIRING_TTL.as_secs(),
         );
     if !invited {
-        let Some(expected) = pairing.as_deref() else {
-            return Err(HttpError::new(403, "pairing code already used"));
-        };
-        if Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL {
+        let expired = pairing.is_some()
+            && Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL;
+        if expired {
             *pairing = None;
-            return Err(HttpError::new(
-                403,
-                "pairing code expired; restart `lumen companion` for a new one",
-            ));
         }
-        let expected = if scanned {
-            inner.pairing_secret.as_str()
-        } else {
-            expected
-        };
-        if !constant_time_eq(code.as_bytes(), expected.as_bytes()) {
+        let matched = pairing.as_deref().is_some_and(|expected| {
+            let expected = if scanned {
+                inner.pairing_secret.as_str()
+            } else {
+                expected
+            };
+            constant_time_eq(code.as_bytes(), expected.as_bytes())
+        });
+        if !matched {
+            let message = if expired {
+                "pairing code expired; restart `lumen companion` for a new one"
+            } else if pairing.is_none() {
+                "pairing code already used"
+            } else {
+                "invalid pairing code"
+            };
+            // A wrong guess counts against every live code, whichever kind it was aimed at.
             if lock(&inner.pair_failures).record_failure() {
                 *pairing = None;
             }
-            return Err(HttpError::new(403, "invalid pairing code"));
+            invite::record_miss(&inner.config.data_dir, MAX_TOTAL_FAILURES);
+            return Err(HttpError::new(403, message));
         }
     }
 
@@ -265,6 +273,57 @@ mod tests {
         };
         req.body = serde_json::to_vec(&serde_json::json!({"secret": secret})).unwrap_or_default();
         handle_pair(inner, &req)
+    }
+
+    /// Guess wrong `count` times, opening a new rate-limit window whenever this one is full, as a
+    /// patient attacker would. Returns how many answers were 429.
+    fn guess(inner: &Inner, count: u32, avoid: &str) -> u32 {
+        let mut limited = 0;
+        let mut guessed = 0;
+        for value in 0.. {
+            let code = format!("{value:06}");
+            if code == avoid {
+                continue;
+            }
+            match pair(inner, &code).err().map(|e| e.status) {
+                Some(429) => {
+                    limited += 1;
+                    if let Some(past) = Instant::now().checked_sub(PAIR_FAILURE_WINDOW) {
+                        lock(&inner.pair_failures).since = past;
+                    }
+                }
+                status => assert_eq!(status, Some(403), "{code}"),
+            }
+            guessed += 1;
+            if guessed == count {
+                break;
+            }
+        }
+        limited
+    }
+
+    #[test]
+    fn guessing_an_invitation_after_the_start_up_code_is_used_is_limited_and_burns_it() {
+        let (inner, dir) = inner("brute-invite");
+        assert!(pair(&inner, "123456").is_ok());
+        invite::issue(&dir, "777777", lumen_core::timeutil::now_secs())
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert!(guess(&inner, 300, "777777") > 0, "never rate limited");
+        lock(&inner.pair_failures).count = 0;
+        assert_eq!(
+            pair(&inner, "777777").err().map(|e| e.status),
+            Some(403),
+            "the invitation survived 300 guesses"
+        );
+    }
+
+    #[test]
+    fn scanned_secret_guesses_count_and_the_right_code_waits_out_the_limit() {
+        let (inner, _dir) = inner("brute-secret");
+        for _ in 0..MAX_PAIR_FAILURES {
+            assert_eq!(scan(&inner, "0").err().map(|e| e.status), Some(403));
+        }
+        assert_eq!(pair(&inner, "123456").err().map(|e| e.status), Some(429));
     }
 
     #[test]

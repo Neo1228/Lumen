@@ -12,6 +12,9 @@ pub enum RunError {
     /// `--scene` named a modifier the app does not define.
     #[error("unknown scene: {0}")]
     UnknownScene(String),
+    /// The scene could not reach the state it shows, so no output was written.
+    #[error("scene failed: {0}")]
+    SceneFailed(String),
     /// A `--script` file could not be replayed.
     #[error(transparent)]
     Script(#[from] ScriptError),

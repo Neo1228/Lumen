@@ -19,6 +19,9 @@ const MAX_BYTES: u64 = 4 * 1024;
 struct Invite {
     code: String,
     issued_unix: u64,
+    /// Wrong pairing guesses made while this invitation was live.
+    #[serde(default)]
+    misses: u32,
 }
 
 /// Mark a server as running under `data_dir` until the returned file is dropped.
@@ -52,22 +55,44 @@ pub(crate) fn running_url(data_dir: &Path) -> Option<String> {
 
 /// Store `code` as the current invitation.
 pub(crate) fn issue(data_dir: &Path, code: &str, now: u64) -> Result<(), String> {
-    let payload = serde_json::to_vec(&Invite {
-        code: code.to_owned(),
-        issued_unix: now,
-    })
-    .map_err(|err| format!("serialize: {err}"))?;
+    write(
+        data_dir,
+        &Invite {
+            code: code.to_owned(),
+            issued_unix: now,
+            misses: 0,
+        },
+    )
+}
+
+fn write(data_dir: &Path, invite: &Invite) -> Result<(), String> {
+    let payload = serde_json::to_vec(invite).map_err(|err| format!("serialize: {err}"))?;
     write_private_atomic(&data_dir.join(INVITE_FILE), &payload)
+}
+
+fn load(data_dir: &Path) -> Option<Invite> {
+    let bytes = read_capped(&data_dir.join(INVITE_FILE), MAX_BYTES)?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Count a wrong guess against the invitation; the `limit`th one burns it. An invitation that
+/// cannot be rewritten is burned too, so a full disk does not lift the limit.
+pub(crate) fn record_miss(data_dir: &Path, limit: u32) {
+    let Some(mut invite) = load(data_dir) else {
+        return;
+    };
+    invite.misses = invite.misses.saturating_add(1);
+    if invite.misses >= limit || write(data_dir, &invite).is_err() {
+        consume(data_dir);
+    }
 }
 
 /// Whether `code` is the unexpired invitation.
 pub(crate) fn matches(data_dir: &Path, code: &str, now: u64, ttl_secs: u64) -> bool {
-    read_capped(&data_dir.join(INVITE_FILE), MAX_BYTES)
-        .and_then(|bytes| serde_json::from_slice::<Invite>(&bytes).ok())
-        .is_some_and(|invite| {
-            now.saturating_sub(invite.issued_unix) <= ttl_secs
-                && constant_time_eq(code.as_bytes(), invite.code.as_bytes())
-        })
+    load(data_dir).is_some_and(|invite| {
+        now.saturating_sub(invite.issued_unix) <= ttl_secs
+            && constant_time_eq(code.as_bytes(), invite.code.as_bytes())
+    })
 }
 
 /// Drop the invitation once it paired a device.

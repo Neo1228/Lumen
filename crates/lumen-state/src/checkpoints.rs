@@ -137,7 +137,8 @@ pub(crate) struct CheckpointState {
     data_dir: PathBuf,
     turns: Vec<CheckpointTurn>,
     next_id: u64,
-    pending: Option<PendingTurn>,
+    /// The changes of each running turn, by session id.
+    pending: BTreeMap<String, PendingTurn>,
     rewind: Option<PendingFileRewind>,
     /// Bytes in the object directory once measured; kept current by `store_blob` and `prune` so a
     /// turn commit does not rescan every object (that made N commits cost N^2 file stats).
@@ -150,7 +151,7 @@ impl CheckpointState {
             data_dir: data_dir.to_path_buf(),
             turns: Vec::new(),
             next_id: 1,
-            pending: None,
+            pending: BTreeMap::new(),
             rewind: None,
             object_bytes: std::cell::Cell::new(None),
         };
@@ -329,23 +330,22 @@ impl CheckpointState {
     }
 
     pub(crate) fn begin_turn(&mut self, session_id: &str, message_index: usize, workspace: &Path) {
-        if self.pending.is_some() {
-            self.commit_turn();
-        }
+        self.commit_turn(session_id);
         let canonical = lumen_common::paths::canonicalize(workspace)
             .unwrap_or_else(|_| workspace.to_path_buf());
-        self.pending = Some(PendingTurn {
+        let pending = PendingTurn {
             session_id: session_id.to_owned(),
             message_index,
             workspace: canonical,
             ordered: Vec::new(),
             files: HashMap::new(),
             truncated: false,
-        });
+        };
+        self.pending.insert(session_id.to_owned(), pending);
     }
 
-    pub(crate) fn record_change(&mut self, change: FileChange) {
-        let Some(pending) = self.pending.as_mut() else {
+    pub(crate) fn record_change(&mut self, session_id: &str, change: FileChange) {
+        let Some(pending) = self.pending.get_mut(session_id) else {
             return;
         };
         if !safe_relative(&change.path) {
@@ -373,8 +373,8 @@ impl CheckpointState {
         );
     }
 
-    pub(crate) fn commit_turn(&mut self) -> Option<CheckpointTurn> {
-        let pending = self.pending.take()?;
+    pub(crate) fn commit_turn(&mut self, session_id: &str) -> Option<CheckpointTurn> {
+        let pending = self.pending.remove(session_id)?;
         let mut files = Vec::new();
         for path in &pending.ordered {
             let Some(change) = pending.files.get(path) else {
@@ -842,32 +842,47 @@ impl State {
         self.checkpoints.begin_turn(session_id, msg_index, cwd);
     }
 
-    /// Record a file change emitted by the provider. Assumes the running turn started a checkpoint;
-    /// falls back to the active turn slot so scripted turns also keep snapshots.
-    pub(crate) fn checkpoint_record_change(&mut self, change: FileChange) {
-        if self.checkpoints.pending.is_none() {
-            let slot = self.turn.slot().or_else(|| {
-                self.active_session().map(|session| {
-                    let index = self.active_index();
-                    let msg = session.messages.len().saturating_sub(1);
-                    (index, msg)
-                })
-            });
-            let Some((session_index, msg_index)) = slot else {
-                return;
-            };
-            let Some(session) = self.sessions.get(session_index) else {
-                return;
-            };
-            let session_id = session.id.clone();
-            let cwd = self.cwd.clone();
-            self.checkpoints.begin_turn(&session_id, msg_index, &cwd);
-        }
-        self.checkpoints.record_change(change);
+    /// Record a file change the turn of chat `session_id` made. Falls back to the chat's last
+    /// message when no checkpoint was started, so scripted turns also keep snapshots.
+    pub(crate) fn checkpoint_record_change(&mut self, session_id: &str, change: FileChange) {
+        self.checkpoint_ensure(session_id, self.cwd.clone());
+        self.checkpoints.record_change(session_id, change);
     }
 
-    pub(crate) fn checkpoint_commit_turn(&mut self) -> Option<CheckpointTurn> {
-        self.checkpoints.commit_turn()
+    /// Record a subagent's file change with the turn writing in its folder, else the chat on screen.
+    pub(crate) fn record_agent_change(&mut self, agent: u32, change: FileChange) {
+        let cwd = self
+            .agent_workspaces
+            .get(&agent)
+            .cloned()
+            .unwrap_or_else(|| self.cwd.clone());
+        let folder = lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone());
+        let session = self
+            .turn
+            .writer_of(&folder, "")
+            .map_or_else(|| self.active_session_id(), str::to_owned);
+        self.checkpoint_ensure(&session, cwd);
+        self.checkpoints.record_change(&session, change);
+    }
+
+    fn checkpoint_ensure(&mut self, session_id: &str, cwd: PathBuf) {
+        if self.checkpoints.pending.contains_key(session_id) {
+            return;
+        }
+        let message = self
+            .turn_slot(session_id)
+            .map(|(_, message)| message)
+            .or_else(|| {
+                let index = self.session_position(session_id)?;
+                Some(self.sessions.get(index)?.messages.len().saturating_sub(1))
+            });
+        if let Some(message) = message {
+            self.checkpoints.begin_turn(session_id, message, &cwd);
+        }
+    }
+
+    pub(crate) fn checkpoint_commit_turn(&mut self, session_id: &str) -> Option<CheckpointTurn> {
+        self.checkpoints.commit_turn(session_id)
     }
 
     /// Checkpoint turn recorded for message `message_index` of `session_id`, if any.
@@ -1139,10 +1154,12 @@ mod tests {
             .map(|s| s.id.clone())
             .unwrap_or_default();
         state.checkpoint_begin_turn(&session_id, 2, &ws);
-        state.checkpoint_record_change(change("mod.txt", Some("v1\n"), Some("v2\n")));
-        state.checkpoint_record_change(change("new.txt", None, Some("fresh\n")));
-        state.checkpoint_record_change(change("del.txt", Some("old\n"), None));
-        let turn1 = state.checkpoint_commit_turn().expect("turn 1 checkpoint");
+        state.checkpoint_record_change(&session_id, change("mod.txt", Some("v1\n"), Some("v2\n")));
+        state.checkpoint_record_change(&session_id, change("new.txt", None, Some("fresh\n")));
+        state.checkpoint_record_change(&session_id, change("del.txt", Some("old\n"), None));
+        let turn1 = state
+            .checkpoint_commit_turn(&session_id)
+            .expect("turn 1 checkpoint");
         assert_eq!(turn1.files.len(), 3);
         assert_eq!(
             fs::read_to_string(ws.join("mod.txt")).unwrap_or_default(),
@@ -1155,9 +1172,11 @@ mod tests {
         let _ = fs::write(ws.join("later.txt"), "later\n");
         let _ = fs::remove_file(ws.join("del.txt"));
         state.checkpoint_begin_turn(&session_id, 4, &ws);
-        state.checkpoint_record_change(change("mod.txt", Some("v2\n"), Some("v3\n")));
-        state.checkpoint_record_change(change("later.txt", None, Some("later\n")));
-        let _ = state.checkpoint_commit_turn().expect("turn 2 checkpoint");
+        state.checkpoint_record_change(&session_id, change("mod.txt", Some("v2\n"), Some("v3\n")));
+        state.checkpoint_record_change(&session_id, change("later.txt", None, Some("later\n")));
+        let _ = state
+            .checkpoint_commit_turn(&session_id)
+            .expect("turn 2 checkpoint");
         let _ = fs::write(ws.join("mod.txt"), "v3\n");
 
         assert!(state.request_restore_turn_files(turn1.id));
@@ -1204,22 +1223,26 @@ mod tests {
             .map(|s| s.id.clone())
             .unwrap_or_default();
         state.checkpoint_begin_turn(&session_id, 1, &ws);
-        state.checkpoint_record_change(change(
-            "escape.txt",
-            Some("../secret.txt"),
-            Some("../secret.txt"),
-        ));
-        state.checkpoint_record_change(change(".git/config", Some("x"), Some("y")));
+        state.checkpoint_record_change(
+            &session_id,
+            change("escape.txt", Some("../secret.txt"), Some("../secret.txt")),
+        );
+        state.checkpoint_record_change(&session_id, change(".git/config", Some("x"), Some("y")));
         assert!(
-            state.checkpoint_commit_turn().is_none(),
+            state.checkpoint_commit_turn(&session_id).is_none(),
             "unsafe paths are never recorded"
         );
         #[cfg(unix)]
         {
             let _ = std::os::unix::fs::symlink(outside.join("secret.txt"), ws.join("link.txt"));
             state.checkpoint_begin_turn(&session_id, 2, &ws);
-            state.checkpoint_record_change(change("link.txt", Some("old"), Some("new")));
-            let turn2 = state.checkpoint_commit_turn().expect("link entry");
+            state.checkpoint_record_change(
+                &session_id,
+                change("link.txt", Some("old"), Some("new")),
+            );
+            let turn2 = state
+                .checkpoint_commit_turn(&session_id)
+                .expect("link entry");
             assert!(state.request_restore_turn_files(turn2.id));
             assert!(!state.confirm_file_rewind());
             assert_eq!(
@@ -1298,12 +1321,11 @@ mod tests {
             state.checkpoint_begin_turn(&session_id, index, &ws);
             let before = format!("before {index}\n");
             let after = format!("after {index}\n");
-            state.checkpoint_record_change(change(
-                &format!("f{index}.txt"),
-                Some(&before),
-                Some(&after),
-            ));
-            let _ = state.checkpoint_commit_turn();
+            state.checkpoint_record_change(
+                &session_id,
+                change(&format!("f{index}.txt"), Some(&before), Some(&after)),
+            );
+            let _ = state.checkpoint_commit_turn(&session_id);
         }
         assert!(state.checkpoint_turns().len() <= MAX_TURNS);
         let index = fs::read_to_string(data.join(DIR_NAME).join(INDEX_FILE)).unwrap_or_default();

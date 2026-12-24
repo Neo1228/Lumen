@@ -195,6 +195,7 @@ ChatAgents	crates/lumen-state/src/chat_extras.rs
 ChatAgents	crates/lumen-state/src/chat_mention.rs
 ChatAgents	crates/lumen-state/src/chat_options.rs
 ChatAgents	crates/lumen-state/src/chat_queue.rs
+ChatAgents	crates/lumen-state/src/turn_state.rs
 ChatAgents	crates/lumen-state/src/checkpoints.rs
 ChatAgents	crates/lumen-state/src/clipboard_image.rs
 ChatAgents	crates/lumen-state/src/composer_field/*
@@ -230,6 +231,7 @@ ChatAgents	crates/lumen-state/src/tests/chat_extras.rs
 ChatAgents	crates/lumen-state/src/tests/chat_mention.rs
 ChatAgents	crates/lumen-state/src/tests/chat_options.rs
 ChatAgents	crates/lumen-state/src/tests/chat_queue.rs
+ChatAgents	crates/lumen-state/src/tests/concurrent_turns.rs
 ChatAgents	crates/lumen-state/src/tests/commands.rs
 ChatAgents	crates/lumen-state/src/tests/context_management.rs
 ChatAgents	crates/lumen-state/src/tests/dictation.rs
@@ -395,6 +397,7 @@ EditorFiles	apps/lumen/src/view/tests/editor_chrome.rs
 EditorFiles	apps/lumen/src/view/tests/editor_lsp.rs
 EditorFiles	apps/lumen/src/view/tests/editor_tabs.rs
 EditorFiles	apps/lumen/src/view/tests/editor_webp.rs
+EditorFiles	apps/lumen/src/view/tests/audit_visual.rs
 EditorFiles	apps/lumen/src/view/tests/viewer_large.rs
 EditorFiles	apps/lumen/src/view/tests/search.rs
 EditorFiles	!apps/lumen/src/view/inspector/source_control*
@@ -488,6 +491,7 @@ Git	crates/lumen-workspace/src/worktree.rs
 Git	crates/lumen-workspace/src/worktree_env.rs
 Git	crates/lumen-workspace/src/worktree_overlap.rs
 Git	crates/lumen-workspace/src/worktree_scan.rs
+Git	crates/lumen-workspace/src/worktree_scan/*
 Git	crates/lumen-workspace/src/worktree_sources.rs
 Git	crates/lumen-workspace/src/repo_config.rs
 Git	docs/guide/forge.md
@@ -555,6 +559,7 @@ TerminalBrowser	crates/lumen-state/src/tick/jobs_parts/terminal_browser.rs
 # ---- PlatformCli
 PlatformCli	crates/lumen-state/src/platform/*
 PlatformCli	crates/lumen-state/src/notify.rs
+PlatformCli	crates/lumen-state/src/pr_notice.rs
 PlatformCli	crates/lumen-state/src/notify/*
 PlatformCli	crates/lumen-state/src/updates.rs
 PlatformCli	crates/lumen-state/src/crash.rs

@@ -14,7 +14,7 @@ use lumen_core::markdown::{Block, parse_blocks};
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
-use crate::approvals::MAIN_TURN_OWNER;
+use crate::approvals::Owner;
 use crate::chat_compact::{
     CompactionPlan, SummaryOutcome, local_summary, pinned_summary, summarize, summary_request,
 };
@@ -26,7 +26,7 @@ use crate::chat_context::{
 use crate::model::{Msg, NEW_SESSION_TITLE, RoleKind};
 use crate::plugins::plugin_mcp_servers;
 use crate::status::StatusMessage;
-use crate::turn_machine::{Refusal, Run};
+use crate::turn_machine::{Blocked, Run};
 use crate::util::{clamp_boundary, shorten};
 use lumen_core::text::is_slash_command;
 
@@ -91,6 +91,8 @@ pub(super) struct PendingPrompt {
     pub(super) notes: Vec<u64>,
     /// Stop holds what was queued; only "Send now" releases it.
     pub(super) held: bool,
+    /// The pane key of the terminal agent this is for, instead of a chat.
+    pub(super) terminal: Option<String>,
 }
 
 /// A reply the user cut off: it offers Retry like a failed one.
@@ -284,7 +286,7 @@ impl State {
     /// True when the last message of the active session is a failed assistant turn that
     /// [`State::retry_last_turn`] can resend (the view draws the retry action from this).
     pub fn can_retry_last_turn(&self) -> bool {
-        !self.busy()
+        !self.turn_is_here()
             && self.active_session().is_some_and(|session| {
                 session
                     .messages
@@ -364,7 +366,7 @@ impl State {
             return;
         }
         if let Some(command) = raw.strip_prefix('!') {
-            if self.turn.admits().is_err() {
+            if self.turn_is_here() {
                 self.status =
                     StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
                 return;
@@ -389,7 +391,11 @@ impl State {
             self.handle_command(&raw);
             return;
         }
-        if self.refuse_new_turn() {
+        let id = self.active_session_id();
+        if self.queue_behind_others(&id) {
+            return;
+        }
+        if self.refuse_new_turn(&id, None) {
             return;
         }
         let draft_before = std::mem::take(&mut self.draft);
@@ -412,6 +418,27 @@ impl State {
         }
     }
 
+    /// Another chat is in the way: the composer's prompt waits its turn and says for what.
+    fn queue_behind_others(&mut self, id: &str) -> bool {
+        let Err(blocked @ (Blocked::Folder(_) | Blocked::Full)) = self.turn_admission(id, None)
+        else {
+            return false;
+        };
+        // A queued prompt carries no images and compaction refuses for itself.
+        if !self.pending_images.is_empty() || self.context.compacting {
+            return false;
+        }
+        if self.sessions.is_empty() {
+            self.new_session();
+        }
+        if self.queue_composer_draft()
+            && let Some(reason) = self.blocked_reason(&blocked)
+        {
+            self.status = StatusMessage::info(reason);
+        }
+        true
+    }
+
     /// Send `text` as a chat prompt and nothing else: no `!command` or `/command` routing, and the
     /// composer draft is untouched. For callers that already decided it is a prompt (CLI `ask`,
     /// SSH remote). False when nothing was sent (the reason is shown).
@@ -420,7 +447,8 @@ impl State {
         if raw.is_empty() {
             return false;
         }
-        if self.refuse_new_turn() {
+        let id = self.active_session_id();
+        if self.refuse_new_turn(&id, None) {
             return false;
         }
         if self.sessions.is_empty() {
@@ -453,29 +481,9 @@ impl State {
             remote: None,
             notes,
             held: false,
+            terminal: None,
         });
         true
-    }
-
-    /// Show why a new turn cannot start now; true when it cannot.
-    pub(super) fn refuse_new_turn(&mut self) -> bool {
-        if self.context.compacting {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.compacting_context"));
-            return true;
-        }
-        match self.turn.admits() {
-            Ok(()) => false,
-            Err(Refusal::Busy) => {
-                self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.busy_press_esc_or_stop_first"));
-                true
-            }
-            Err(Refusal::Stopping) => {
-                self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.stopping_the_previous_turn"));
-                true
-            }
-        }
     }
 
     /// Start a turn; returns false when nothing was sent (error already shown).
@@ -523,7 +531,12 @@ impl State {
         folder: Option<PathBuf>,
         phone: bool,
     ) -> bool {
-        if self.refuse_new_turn() || self.spend_hold(session_index) {
+        let id = self
+            .sessions
+            .get(session_index)
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        if self.refuse_new_turn(&id, folder.as_deref()) || self.spend_hold(session_index) {
             return false;
         }
         if !self.has_connection() {
@@ -602,7 +615,8 @@ impl State {
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
         let cancel = Arc::new(AtomicBool::new(false));
-        let approval = self.approval_hook_for(MAIN_TURN_OWNER, &provider);
+        let turn_id = self.turn.next_id();
+        let approval = self.approval_hook_for(Owner::Turn(turn_id), &provider);
         // Resume the external agent's own session when the transcript still matches it.
         let agent_session = self.agent_slot(
             &session_id,
@@ -633,19 +647,31 @@ impl State {
             compaction,
         };
         let rx = spawn_chat_turn(Arc::clone(&self.providers), request, prep);
-        // `admits` held a moment ago and nothing ran in between.
-        let _ = self.turn.begin(Run::new(
-            Some(rx),
-            cancel,
-            cwd,
-            (session_index, placeholder_index),
-        ));
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.begin_chat_turn(
+            &session_id,
+            Run::new(Some(rx), cancel, cwd, placeholder_index),
+            turn_id,
+        );
+        true
+    }
+
+    /// Register a started turn with its chat and, when that is on screen, show it working.
+    pub(crate) fn begin_chat_turn(&mut self, session_id: &str, mut run: Run, turn_id: u64) {
+        run.id = turn_id;
+        run.folder = self.writer_folder(session_id, Some(&run.cwd));
+        run.writes = self.turn_writes();
+        run.provider = self.provider.clone();
+        run.model = self.model.clone();
+        self.drop_usage_notice(session_id);
+        // Admitted a moment ago and nothing ran in between.
+        let _ = self.turn.begin(session_id, run);
+        if self.session_on_screen(session_id) {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
+            self.scroll_up = 0.0;
+            self.chat_scroll_extra.set(0.0);
+        }
         self.note_feature("agents");
         self.save();
-        true
     }
 
     fn prepare_chat_turn(
@@ -726,73 +752,103 @@ impl State {
         })
     }
 
-    /// The provider error that ended the last turn, until the next turn starts or [`State::stop`]
-    /// dismisses it (for callers that report a failure, such as `lumen ask`).
+    /// The provider error that ended the on-screen chat's last turn, until its next turn starts
+    /// or [`State::stop`] dismisses it (for callers that report a failure, such as `lumen ask`).
     pub fn turn_failure(&self) -> Option<&str> {
-        self.turn.failure()
+        self.turn.chat(&self.active_session_id())?.failure()
     }
 
+    /// Stop the turn of the chat on screen and its subagents. Other chats keep running.
     pub fn stop(&mut self) {
-        self.turn.acknowledge();
-        self.approval.gate.deny_all();
-        self.approval.last_pending = 0;
-        let worked = self.elapsed_secs();
-        for pending in &mut self.turn.queue {
-            pending.held = true;
-        }
-        if let Some(stopped) = self.turn.request_stop(self.store.clock.now()) {
-            if let Some((session_index, msg_index)) = stopped.slot
-                && let Some(msg) = self
-                    .sessions
-                    .get_mut(session_index)
-                    .and_then(|s| s.messages.get_mut(msg_index))
-            {
-                msg.worked_secs = Some(worked);
-                if msg.text.trim().is_empty() {
-                    msg.text = "_Stopped_".into();
-                } else {
-                    msg.text.push_str("\n\n_Stopped_");
-                }
-            }
-            // A provider that already ended settles at once; a slow one is waited for in `tick`.
-            self.turn.poll_stopping(self.store.clock.now());
-        }
-        self.cancel_all_agents();
-        self.checkpoint_commit_turn();
-        self.scm_reread_turn_scope();
-        self.flush_agent_sessions();
-        self.status = StatusMessage::success(crate::i18n::tr(if self.turn.queue.is_empty() {
-            "chat.worker.state.stopped"
-        } else {
+        let id = self.active_session_id();
+        self.approval.gate.deny_unowned_turns();
+        self.stop_chat_turn(&id);
+        // A provider that already ended settles at once; a slow one is waited for in `tick`.
+        self.cancel_chat_agents(&id);
+        let held = self.turn.queue.iter().any(|pending| pending.held);
+        self.status = StatusMessage::success(crate::i18n::tr(if held {
             "state.msg.stopped_queue_held"
+        } else {
+            "chat.worker.state.stopped"
         }));
         self.save();
     }
 
-    /// App exit with a turn in flight: keep what already streamed, mark the answer interrupted
-    /// (an error row, so the retry action shows) and cancel the provider thread.
-    pub(super) fn interrupt_turn_for_exit(&mut self) {
-        let Some(run) = self.turn.abort() else {
-            return;
-        };
-        let mut partial = String::new();
-        if let Some(rx) = &run.rx {
-            while let Ok(event) = rx.try_recv() {
-                if let ChatEvent::Delta(delta) = event {
-                    partial.push_str(&delta);
-                }
+    /// Cancel the turn of chat `id`: its approvals are denied and its queued prompts held.
+    pub(crate) fn stop_chat_turn(&mut self, id: &str) {
+        let worked = self.elapsed_secs(id);
+        // A prompt for no chat in particular belongs to the one on screen.
+        let on_screen = self.session_on_screen(id);
+        for pending in &mut self.turn.queue {
+            if pending.terminal.is_none()
+                && pending
+                    .session
+                    .as_deref()
+                    .map_or(on_screen, |session| session == id)
+            {
+                pending.held = true;
             }
         }
-        if let Some((session_index, msg_index)) = run.slot
-            && let Some(msg) = self
-                .sessions
-                .get_mut(session_index)
-                .and_then(|s| s.messages.get_mut(msg_index))
-        {
-            msg.text.push_str(&partial);
-            mark_interrupted(msg);
+        let position = self.session_position(id);
+        let now = self.store.clock.now();
+        let mut stopped_message = None;
+        if let Some(machine) = self.turn.chat_mut(id) {
+            machine.acknowledge();
+            if let Some(run) = machine.current() {
+                self.approval.gate.deny_owner(Owner::Turn(run.id));
+            }
+            stopped_message = machine.request_stop(now).map(|stopped| stopped.message);
+            machine.poll_stopping(now);
         }
-        self.save();
+        self.turn.prune();
+        self.approval.last_pending = self.approval.gate.pending_count();
+        if let Some(message) = stopped_message
+            && let Some(msg) = position
+                .and_then(|index| self.sessions.get_mut(index))
+                .and_then(|session| session.messages.get_mut(message))
+        {
+            msg.worked_secs = Some(worked);
+            if msg.text.trim().is_empty() {
+                msg.text = "_Stopped_".into();
+            } else {
+                msg.text.push_str("\n\n_Stopped_");
+            }
+        }
+        self.checkpoint_commit_turn(id);
+        self.scm_reread_turn_scope();
+        self.flush_agent_sessions();
+    }
+
+    /// App exit with turns in flight: keep what already streamed, mark the answers interrupted
+    /// (an error row, so the retry action shows) and cancel the provider threads.
+    pub(super) fn interrupt_turn_for_exit(&mut self) {
+        let mut marked = false;
+        for id in self.turn.sessions() {
+            let Some(run) = self.turn.abort(&id) else {
+                continue;
+            };
+            let mut partial = String::new();
+            if let Some(rx) = &run.rx {
+                while let Ok(event) = rx.try_recv() {
+                    if let ChatEvent::Delta(delta) = event {
+                        partial.push_str(&delta);
+                    }
+                }
+            }
+            if let Some(msg) = self
+                .session_position(&id)
+                .and_then(|index| self.sessions.get_mut(index))
+                .and_then(|session| session.messages.get_mut(run.message))
+            {
+                msg.text.push_str(&partial);
+                mark_interrupted(msg);
+                marked = true;
+            }
+            self.checkpoint_commit_turn(&id);
+        }
+        if marked {
+            self.save();
+        }
     }
 
     /// After a load: an assistant answer that is still empty belongs to a turn that was cut off
@@ -813,31 +869,62 @@ impl State {
         changed
     }
 
+    /// Start the oldest queued prompt whose chat may run now. A chat's prompts stay in order.
     pub(super) fn drain_pending_prompt(&mut self) -> bool {
-        if self.context.compacting || self.turn.admits().is_err() {
+        if self.context.compacting {
             return false;
         }
-        let Some(next) = self.turn.queue.iter().position(|pending| !pending.held) else {
-            return false;
-        };
-        // Queued follow-ups stay queued while their chat's spending pause holds them.
-        let target = self.turn.queue[next]
-            .session
-            .as_deref()
-            .and_then(|id| self.sessions.iter().position(|session| session.id == id))
-            .unwrap_or_else(|| self.active_index());
-        if self.turn.queue[next].remote.is_none() && self.spend_hold(target) {
-            return false;
-        }
-        let Some(pending) = self.turn.queue.remove(next) else {
-            return false;
-        };
-        if let Some(request) = &pending.remote {
-            self.run_remote_prompt(request, &pending);
+        let mut blocked: Vec<String> = Vec::new();
+        for next in 0..self.turn.queue.len() {
+            let Some(pending) = self.turn.queue.get(next) else {
+                break;
+            };
+            // Queued follow-ups stay queued while their chat's spending pause holds them.
+            if pending.held {
+                continue;
+            }
+            if let Some(pane) = &pending.terminal {
+                if self.pane_agent_ready(pane) && self.deliver_queued_to_terminal(next) {
+                    return true;
+                }
+                continue;
+            }
+            let position = pending
+                .session
+                .as_deref()
+                .and_then(|id| self.session_position(id));
+            // A prompt whose chat is gone goes through at once, to report that.
+            let gone = pending.session.is_some() && position.is_none();
+            let target = position.unwrap_or_else(|| self.active_index());
+            let id = self
+                .sessions
+                .get(target)
+                .map(|session| session.id.clone())
+                .unwrap_or_default();
+            let remote = pending.remote.is_some();
+            if !gone {
+                if blocked.contains(&id) {
+                    continue;
+                }
+                let folder = pending.workspace.as_deref().map(PathBuf::from);
+                if self.turn_admission(&id, folder.as_deref()).is_err()
+                    || (!remote && self.spend_hold(target))
+                {
+                    blocked.push(id);
+                    continue;
+                }
+            }
+            let Some(pending) = self.turn.queue.remove(next) else {
+                return false;
+            };
+            if let Some(request) = &pending.remote {
+                self.run_remote_prompt(request, &pending);
+                return true;
+            }
+            self.run_queued_prompt(pending);
             return true;
         }
-        self.run_queued_prompt(pending);
-        true
+        false
     }
 
     /// Start a queued prompt in its own chat and folder. The view does not move.
@@ -916,8 +1003,8 @@ impl State {
         }
     }
 
-    pub(super) fn with_stream_msg(&mut self, update: impl FnOnce(&mut Msg)) {
-        if let Some((session_index, msg_index)) = self.turn.slot()
+    pub(super) fn with_stream_msg(&mut self, id: &str, update: impl FnOnce(&mut Msg)) {
+        if let Some((session_index, msg_index)) = self.turn_slot(id)
             && let Some(msg) = self
                 .sessions
                 .get_mut(session_index)
@@ -927,10 +1014,11 @@ impl State {
         }
     }
 
-    pub(super) fn elapsed_secs(&self) -> u32 {
+    pub(super) fn elapsed_secs(&self, id: &str) -> u32 {
         self.turn
-            .started()
-            .map(|started| Instant::now().duration_since(started).as_secs() as u32)
+            .chat(id)
+            .and_then(|machine| machine.current())
+            .map(|run| Instant::now().duration_since(run.started).as_secs() as u32)
             .unwrap_or(0)
     }
 }

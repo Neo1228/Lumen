@@ -159,9 +159,9 @@ impl State {
         self.turn.busy()
     }
 
-    /// Whether a prompt sent now would start a turn: none is running or still winding down.
+    /// Whether a prompt sent now to the chat on screen would start a turn.
     pub fn ready_for_turn(&self) -> bool {
-        self.turn.admits().is_ok()
+        !self.enter_would_queue()
     }
 
     pub fn status(&self) -> &str {
@@ -189,7 +189,8 @@ impl State {
     }
 
     pub fn streaming(&self) -> Option<(usize, usize)> {
-        self.turn.slot()
+        self.turn_slot(&self.active_session_id())
+            .or_else(|| self.turn.running().find_map(|(id, _)| self.turn_slot(id)))
     }
 
     pub fn inbox(&self) -> &[InboxEntry] {

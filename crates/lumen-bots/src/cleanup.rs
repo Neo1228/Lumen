@@ -98,6 +98,12 @@ pub fn sweep(bots: &[Bot], _store: &BotStore, now: u64, idle_days: u32) -> Sweep
             report.kept_dirty += 1;
             continue;
         }
+        // Ignored files (`.env`, local databases) would vanish with the folder.
+        if !lumen_workspace::worktree_scan::ignored_losses(&dest).is_ok_and(|lost| lost.is_empty())
+        {
+            report.kept_dirty += 1;
+            continue;
+        }
         let base_ref = if base.trim().is_empty() {
             "HEAD".to_owned()
         } else {

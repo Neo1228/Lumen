@@ -14,6 +14,7 @@ use super::pr::WorkspacePr;
 use super::prefs::{self, Prefs, SidebarSection};
 use crate::State;
 use crate::agents::RunState;
+use crate::approvals::PendingApproval;
 use crate::status::StatusMessage;
 
 /// How often the list rescans while the app is open.
@@ -752,10 +753,31 @@ impl State {
     /// Whether the chat turn's status and approvals belong to the card at `path`: its own
     /// folder, or the open card when no listed worktree matches (a seeded scene).
     pub(crate) fn turn_shown_on(&self, path: &Path, active: bool) -> bool {
-        self.turn
-            .cwd()
+        let mut listed = self
+            .turn
+            .running()
+            .map(|(_, run)| run.cwd.as_path())
             .filter(|at| self.lists_worktree(at))
-            .map_or(active, |at| at == path)
+            .peekable();
+        if listed.peek().is_none() {
+            active
+        } else {
+            listed.any(|at| at == path)
+        }
+    }
+
+    /// Only the row of an asking turn's folder waits, not every row with a turn. A turn in a
+    /// folder no row lists shows on the active row.
+    fn turn_asks_on(&self, approvals: &[PendingApproval], path: &Path, active: bool) -> bool {
+        approvals.iter().any(|item| {
+            let cwd = self.approval_cwd(item);
+            matches!(item.owner, crate::approvals::Owner::Turn(_))
+                && if self.lists_worktree(&cwd) {
+                    cwd == path
+                } else {
+                    active
+                }
+        })
     }
 
     pub(super) fn running_agents_in(&self, path: &Path) -> usize {
@@ -825,13 +847,13 @@ impl State {
             .unwrap_or_default();
         let approvals = self.pending_approvals();
         let turn_here = self.turn_shown_on(path, is_active);
-        let main_waiting = turn_here && approvals.iter().any(|a| a.owner == 0);
+        let main_waiting = self.turn_asks_on(&approvals, path, is_active);
         let external_needs_you =
             self.agent_status_workspace_dot(&key) == Some(crate::DotState::NeedsYou);
         let needs_you = main_waiting
             || external_needs_you
             || approvals.iter().any(|a| {
-                a.owner != 0 && self.agent_workspaces.get(&a.owner) == Some(&item.entry.path)
+                matches!(a.owner, crate::approvals::Owner::Agent(id) if self.agent_workspaces.get(&id) == Some(&item.entry.path))
             })
             || self.agents.iter().any(|run| {
                 run.status == RunState::Running
@@ -978,7 +1000,7 @@ impl State {
             || self
                 .pending_approvals()
                 .iter()
-                .any(|approval| approval.owner == id)
+                .any(|approval| approval.owner == crate::approvals::Owner::Agent(id))
     }
 
     /// The agents the card shows on its second line, in a stable order: waiting first, then
@@ -1007,7 +1029,7 @@ impl State {
         if is_active {
             if main_waiting {
                 found.push((self.provider.clone(), AgentMarkState::Waiting));
-            } else if self.busy() {
+            } else if self.turn.running().any(|(_, run)| run.cwd == self.cwd) {
                 found.push((self.provider.clone(), AgentMarkState::Working));
             }
             if let (Some(cli), Some(session)) =

@@ -92,7 +92,7 @@ impl State {
                 self.focus() == FocusArea::Chat
                     && self.center_tab() == CenterTab::Chat
                     && self.draft.is_empty()
-                    && !self.pending_approvals().is_empty()
+                    && !self.visible_approvals().is_empty()
             }
         }
     }
