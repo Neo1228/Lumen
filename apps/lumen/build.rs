@@ -65,7 +65,11 @@ fn main() {
                 .find(|candidate| candidate.is_file())
         });
     let Some(rc_tool) = rc_tool else {
-        println!("cargo:warning=rc.exe not found; building without the Windows resource");
+        // A cross-check from another system has no `rc.exe` by design; only a Windows host
+        // that lacks it is missing something.
+        if cfg!(windows) {
+            println!("cargo:warning=rc.exe not found; building without the Windows resource");
+        }
         return;
     };
     let status = std::process::Command::new(rc_tool)
