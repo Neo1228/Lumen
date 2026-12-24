@@ -508,6 +508,7 @@ const BASE_JOBS: &[JobSlot] = &[
         "dictation",
         &[
             "DictationPipeline.rx",
+            "DictationPipeline.released",
             "DictationState.model_job",
             "ModelJob.job",
             // Read by the capture worker, not by the tick.

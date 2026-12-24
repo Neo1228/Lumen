@@ -229,7 +229,7 @@ impl Default for DictationState {
 impl Drop for DictationState {
     fn drop(&mut self) {
         if let Some(pipeline) = self.pipeline.take() {
-            let _ = pipeline.tx.send(CaptureCmd::Cancel);
+            pipeline.cancel_and_wait();
         }
     }
 }
@@ -534,7 +534,11 @@ impl State {
         };
         let (tx, cmd_rx) = std::sync::mpsc::channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let abort = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let spec = worker::PipelineSpec {
+            abort: std::sync::Arc::clone(&abort),
+            release,
             recorder,
             microphone,
             wav_path: wav_path.clone(),
@@ -565,7 +569,12 @@ impl State {
         self.dictation.partial = None;
         self.dictation.temp_path = Some(wav_path);
         self.dictation.session_id = self.active_session().map(|session| session.id.clone());
-        self.dictation.pipeline = Some(DictationPipeline { tx, rx: event_rx });
+        self.dictation.pipeline = Some(DictationPipeline {
+            tx,
+            rx: event_rx,
+            abort,
+            released,
+        });
         // The transcript goes where typing goes now; only with nothing else holding the keys is
         // that the composer.
         if !self.terminal_input_active() && !self.editor_has_keys() {
@@ -611,7 +620,7 @@ impl State {
             return;
         }
         if let Some(pipeline) = self.dictation.pipeline.take() {
-            let _ = pipeline.tx.send(CaptureCmd::Cancel);
+            pipeline.cancel();
         }
         self.dictation.phase = DictationPhase::Idle;
         self.dictation.started = None;

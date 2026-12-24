@@ -178,6 +178,47 @@ pub fn close_tab(port: u16, id: &str) -> Result<bool, IntegrationsError> {
         .unwrap_or(true))
 }
 
+/// True when the page holds something the user typed or changed that a reload would lose: the
+/// flag the live view's observer sets on any input, or a form field that no longer has its
+/// default value (same-origin frames included).
+const TYPED_INPUT_JS: &str = r#"(() => {
+  const typed = (w) => {
+    if (w.__lumenTyped) return true;
+    for (const el of w.document.querySelectorAll('input,textarea,select')) {
+      const kind = el.type;
+      if (el.tagName === 'SELECT') {
+        const options = [...el.options];
+        if (options.some((o) => o.defaultSelected)
+            && options.some((o) => o.selected !== o.defaultSelected)) return true;
+      } else if (kind === 'checkbox' || kind === 'radio') {
+        if (el.checked !== el.defaultChecked) return true;
+      } else if (kind === 'file') {
+        if (el.value) return true;
+      } else if (kind !== 'range' && kind !== 'color' && el.value !== el.defaultValue) {
+        return true;
+      }
+    }
+    for (const frame of w.document.querySelectorAll('iframe')) {
+      try { if (frame.contentWindow && typed(frame.contentWindow)) return true; } catch (e) {}
+    }
+    return false;
+  };
+  return typed(window);
+})()"#;
+
+/// Close the tab `id` to free its memory, unless that would lose typed input. False when the tab
+/// was kept: it holds input, or the page could not say that it holds none.
+pub fn discard_tab(port: u16, id: &str) -> Result<bool, IntegrationsError> {
+    let answer = super::cdp::CdpClient::connect_url(&page_ws_url(port, id)?, port)?.call(
+        "Runtime.evaluate",
+        serde_json::json!({"expression": TYPED_INPUT_JS, "returnByValue": true}),
+    )?;
+    if answer.pointer("/result/value").and_then(Value::as_bool) != Some(false) {
+        return Ok(false);
+    }
+    close_tab(port, id)
+}
+
 fn fetch_list(port: u16) -> Result<Vec<Value>, IntegrationsError> {
     let url = format!("http://127.0.0.1:{port}/json/list");
     let agent = http::agent(LIST_TIMEOUT, LIST_CONNECT_TIMEOUT);
@@ -251,6 +292,86 @@ fn chosen_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A DevTools port with one page whose typed-input check answers `typed`. Returns the port
+    /// and the methods the browser was asked to run.
+    fn fake_devtools(typed: Value) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use crate::browser::ws;
+        use crate::browser::ws::test_support::{read_client_frame, server_text_frame};
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let methods = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = std::sync::Arc::clone(&methods);
+        std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = listener.accept() {
+                let Ok(head) = ws::read_http_head(&mut stream, 16 * 1024) else {
+                    continue;
+                };
+                let key = head.split("\r\n").find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("sec-websocket-key")
+                        .then(|| value.trim().to_owned())
+                });
+                let Some(key) = key else {
+                    let body = if head.starts_with("GET /json/list") {
+                        format!(
+                            r#"[{{"type":"page","id":"T1","url":"https://app.invalid/","webSocketDebuggerUrl":"ws://127.0.0.1:{port}/page"}}]"#
+                        )
+                    } else {
+                        format!(r#"{{"webSocketDebuggerUrl":"ws://127.0.0.1:{port}/browser"}}"#)
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                    ws::accept_key(&key)
+                );
+                while let Ok((0x1, payload)) = read_client_frame(&mut stream) {
+                    let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
+                        break;
+                    };
+                    let method = message["method"].as_str().unwrap_or_default().to_owned();
+                    let result = if method == "Runtime.evaluate" {
+                        serde_json::json!({"result": {"value": typed}})
+                    } else {
+                        serde_json::json!({"success": true})
+                    };
+                    recorded.lock().expect("lock").push(method);
+                    let reply = serde_json::json!({"id": message["id"], "result": result});
+                    let _ = stream.write_all(&server_text_frame(reply.to_string().as_bytes()));
+                }
+            }
+        });
+        (port, methods)
+    }
+
+    #[test]
+    fn discarding_keeps_a_tab_with_typed_input() {
+        for (typed, closes) in [
+            (Value::Bool(false), true),
+            (Value::Bool(true), false),
+            (Value::Null, false),
+        ] {
+            let (port, methods) = fake_devtools(typed.clone());
+            assert_eq!(discard_tab(port, "T1").expect("discard"), closes, "{typed}");
+            assert_eq!(
+                methods
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|method| method == "Target.closeTarget"),
+                closes,
+                "{typed}"
+            );
+        }
+    }
 
     /// `select_page` on a JSON document; a non-array document is an error.
     fn select(body: &str, port: u16, hint: Option<&str>) -> Result<String, String> {

@@ -23,13 +23,31 @@ use crate::sse::SseReader;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufReader, Read};
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::time::{Duration, Instant};
 
 pub(super) const MAX_SESSION_ID_BYTES: usize = 256;
 pub(super) const SESSION_HEADER: &str = "Mcp-Session-Id";
 
-/// Per-read idle timeout for a Streamable HTTP response.
-const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a waiting request looks for Stop.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
+/// How long an answered event stream is still read for notifications that follow the answer.
+const TRAILING_GRACE: Duration = Duration::from_millis(100);
+
+/// What the exchange thread reports about one POST.
+enum Part {
+    /// A 2xx status line and headers.
+    Accepted {
+        session: Option<String>,
+    },
+    /// Any other status, with its body.
+    Refused {
+        status: u16,
+        body: String,
+    },
+    Message(Incoming),
+}
 
 fn timeout_for(method: &str) -> Duration {
     match method {
@@ -108,7 +126,6 @@ impl McpHttpClient {
             agent: crate::http::new_agent(|config| {
                 config
                     .timeout_connect(Some(crate::http::CONNECT_TIMEOUT))
-                    .timeout_per_read(Some(HTTP_READ_TIMEOUT))
                     .timeout_global(Some(super::client::CALL_TIMEOUT))
             }),
             url,
@@ -181,7 +198,14 @@ impl McpHttpClient {
             .post(&self.url)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", PROTOCOL_VERSION);
+            .header(
+                "MCP-Protocol-Version",
+                if self.protocol_version.is_empty() {
+                    PROTOCOL_VERSION
+                } else {
+                    &self.protocol_version
+                },
+            );
         for (name, value) in &self.headers {
             builder = builder.header(name, value);
         }
@@ -191,70 +215,106 @@ impl McpHttpClient {
         builder
     }
 
-    fn send_value(&mut self, value: &Value, method: &str) -> Result<Vec<Incoming>, McpError> {
+    /// POST one message on a helper thread, so the caller can stop waiting at any time and can
+    /// act on each event of a stream as it arrives. The thread ends with the response, with the
+    /// request's timeout, or on its next report once the receiver is gone.
+    fn post(
+        &self,
+        value: &Value,
+        method: &str,
+    ) -> Result<Receiver<Result<Part, String>>, McpError> {
         let payload = serde_json::to_vec(value)
             .map_err(|err| format!("failed to encode MCP message: {err}"))?;
         if payload.len() > MAX_MESSAGE_BYTES {
             return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
         }
-        let mut response = self
+        let timeout = timeout_for(method);
+        let request = self
             .request_builder()
             .config()
-            .timeout_global(Some(timeout_for(method)))
-            .build()
-            .send(&payload)
-            .map_err(|err| self.redacted(&format!("MCP HTTP request failed: {err}")))?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            self.expired |= status == 401 || (status == 404 && self.session_id.is_some());
-            let body = crate::http::read_capped(response.body_mut().as_reader());
-            return Err(McpError::Message(self.redacted(&format!(
-                "MCP HTTP {status}: {}",
-                crate::wire::extract_api_error(&body)
-            ))));
-        }
-        if let Some(session) = response
-            .headers()
-            .get("mcp-session-id")
-            .and_then(|value| value.to_str().ok())
-        {
-            self.set_session(session)?;
-        }
-        if status == 202 {
-            return Ok(Vec::new());
-        }
-        let content_type = response
-            .headers()
-            .get("content-type")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let mut body = Vec::new();
-        response
-            .body_mut()
-            .as_reader()
-            .take(MAX_MESSAGE_BYTES as u64 + 1)
-            .read_to_end(&mut body)
-            .map_err(|err| self.redacted(&format!("MCP HTTP body read failed: {err}")))?;
-        if body.len() > MAX_MESSAGE_BYTES {
-            return Err(format!("MCP response exceeds {MAX_MESSAGE_BYTES} bytes").into());
-        }
-        if content_type.contains("text/event-stream") {
-            let mut events = SseReader::new(BufReader::new(&body[..]));
-            let mut incoming = Vec::new();
-            while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
-                if payload.trim() == "[DONE]" {
-                    break;
+            .timeout_global(Some(timeout))
+            // A tool may work for its whole budget before it says anything.
+            .timeout_per_read(Some(timeout))
+            .build();
+        let (tx, rx) = mpsc::sync_channel(16);
+        std::thread::Builder::new()
+            .name("lumen-mcp-http".to_string())
+            .spawn(move || {
+                if let Err(err) = exchange(request.send(&payload), &tx) {
+                    let _ = tx.send(Err(err));
                 }
-                incoming.push(parse_message(&payload));
+            })
+            .map_err(|err| format!("failed to start MCP request thread: {err}"))?;
+        Ok(rx)
+    }
+
+    /// Send `value`. With `id` set, returns the matching answer, if the server gave one; without
+    /// it, returns once the server accepted the message.
+    fn exchange_value(
+        &mut self,
+        value: &Value,
+        method: &str,
+        id: Option<u64>,
+    ) -> Result<Option<Value>, McpError> {
+        let cancel = crate::native::cancel_current();
+        let rx = self.post(value, method)?;
+        let mut answer = None;
+        let mut answered_at = None;
+        loop {
+            if cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            {
+                if let Some(id) = id {
+                    // Tell the server to stop; nobody waits for this to arrive.
+                    let _ = self.post(
+                        &notification_message(
+                            "notifications/cancelled",
+                            json!({"requestId": id, "reason": "stopped by the user"}),
+                        ),
+                        "notifications/cancelled",
+                    );
+                }
+                return Err(format!("MCP request '{method}' cancelled").into());
             }
-            Ok(incoming)
-        } else if body.is_empty() {
-            Ok(Vec::new())
-        } else {
-            Ok(vec![parse_message(std::str::from_utf8(&body).map_err(
-                |err| format!("MCP response not UTF-8: {err}"),
-            )?)])
+            if answered_at.is_some_and(|at: Instant| at.elapsed() >= TRAILING_GRACE) {
+                return Ok(answer);
+            }
+            match rx.recv_timeout(CANCEL_POLL) {
+                Ok(Ok(Part::Accepted { session })) => {
+                    if let Some(session) = session {
+                        self.set_session(&session)?;
+                    }
+                    if id.is_none() {
+                        return Ok(None);
+                    }
+                }
+                Ok(Ok(Part::Refused { status, body })) => {
+                    self.expired |= status == 401 || (status == 404 && self.session_id.is_some());
+                    return Err(McpError::Message(self.redacted(&format!(
+                        "MCP HTTP {status}: {}",
+                        crate::wire::extract_api_error(&body)
+                    ))));
+                }
+                Ok(Ok(Part::Message(Incoming::Message(message)))) => {
+                    if let Some(outcome) = id.and_then(|id| match_response(&message, id)) {
+                        answer =
+                            Some(outcome.map_err(|err| {
+                                McpError::Message(self.redacted(&err.to_string()))
+                            })?);
+                        answered_at = Some(Instant::now());
+                    } else {
+                        self.handle_unsolicited(&message)?;
+                    }
+                }
+                Ok(Ok(Part::Message(Incoming::Rejected(why)))) => {
+                    return Err(format!("{method}: {why}").into());
+                }
+                Ok(Err(_)) if answer.is_some() => return Ok(answer),
+                Ok(Err(why)) => return Err(McpError::Message(self.redacted(&why))),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(answer),
+            }
         }
     }
 
@@ -280,7 +340,7 @@ impl McpHttpClient {
 
     fn notify(&mut self, method: &str, params: Value) -> Result<(), McpError> {
         let message = notification_message(method, params);
-        let _ = self.send_value(&message, method)?;
+        self.exchange_value(&message, method, None)?;
         Ok(())
     }
 
@@ -288,29 +348,13 @@ impl McpHttpClient {
         let id = self.next_id.get();
         self.next_id = RequestId::new(id.wrapping_add(1).max(1));
         let message = request_message(id, method, params);
-        let incoming = self.send_value(&message, method)?;
-        let mut answer = None;
-        for item in incoming {
-            match item {
-                Incoming::Message(message) => {
-                    if let Some(outcome) = match_response(&message, id) {
-                        answer =
-                            Some(outcome.map_err(|err| {
-                                McpError::Message(self.redacted(&err.to_string()))
-                            })?);
-                    } else {
-                        self.handle_unsolicited(&message)?;
-                    }
-                }
-                Incoming::Rejected(why) => return Err(format!("{method}: {why}").into()),
-            }
-        }
+        let answer = self.exchange_value(&message, method, Some(id))?;
         Ok(answer.ok_or_else(|| format!("MCP {method} response contained no matching result"))?)
     }
 
     fn handle_unsolicited(&mut self, message: &Value) -> Result<(), McpError> {
         if let Some(reply) = reply_to_server_request(message) {
-            let _ = self.send_value(&reply, "response")?;
+            self.exchange_value(&reply, "response", None)?;
             return Ok(());
         }
         match message.get("method").and_then(Value::as_str) {
@@ -461,6 +505,60 @@ impl McpHttpClient {
         extract_prompt_messages(&result)
             .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
     }
+}
+
+/// Report one POST's outcome: the status first, then each message of the body as it arrives.
+fn exchange(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    tx: &SyncSender<Result<Part, String>>,
+) -> Result<(), String> {
+    let mut response = sent.map_err(|err| format!("MCP HTTP request failed: {err}"))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let body = crate::http::read_capped(response.body_mut().as_reader());
+        let _ = tx.send(Ok(Part::Refused { status, body }));
+        return Ok(());
+    }
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+    };
+    let session = header("mcp-session-id").map(str::to_string);
+    let stream = header("content-type")
+        .is_some_and(|kind| kind.to_ascii_lowercase().contains("text/event-stream"));
+    if tx.send(Ok(Part::Accepted { session })).is_err() || status == 202 {
+        return Ok(());
+    }
+    let mut reader = response
+        .body_mut()
+        .as_reader()
+        .take(MAX_MESSAGE_BYTES as u64 + 1);
+    if stream {
+        let mut events = SseReader::new(BufReader::new(reader));
+        while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
+            if payload.trim() == "[DONE]"
+                || tx.send(Ok(Part::Message(parse_message(&payload)))).is_err()
+            {
+                break;
+            }
+        }
+        return Ok(());
+    }
+    let mut body = Vec::new();
+    reader
+        .read_to_end(&mut body)
+        .map_err(|err| format!("MCP HTTP body read failed: {err}"))?;
+    if body.len() > MAX_MESSAGE_BYTES {
+        return Err(format!("MCP response exceeds {MAX_MESSAGE_BYTES} bytes"));
+    }
+    if !body.is_empty() {
+        let text =
+            std::str::from_utf8(&body).map_err(|err| format!("MCP response not UTF-8: {err}"))?;
+        let _ = tx.send(Ok(Part::Message(parse_message(text))));
+    }
+    Ok(())
 }
 
 fn parse_message(payload: &str) -> Incoming {
