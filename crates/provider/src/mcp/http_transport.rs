@@ -44,6 +44,7 @@ pub(super) struct McpHttpClient {
     url: String,
     headers: Vec<(String, String)>,
     session_id: Option<String>,
+    expired: bool,
     next_id: RequestId,
     secrets: Vec<String>,
     pub(super) protocol_version: String,
@@ -113,6 +114,7 @@ impl McpHttpClient {
             url,
             headers,
             session_id: None,
+            expired: false,
             next_id: RequestId::new(1),
             secrets,
             protocol_version: String::new(),
@@ -125,8 +127,10 @@ impl McpHttpClient {
         })
     }
 
+    /// False once the server forgot the session or refused the token: only a new connection,
+    /// with a new handshake and a freshly read token, can recover.
     pub(super) fn is_alive(&mut self) -> bool {
-        true
+        !self.expired
     }
 
     pub(super) fn take_tools_dirty(&mut self) -> bool {
@@ -202,6 +206,7 @@ impl McpHttpClient {
             .map_err(|err| self.redacted(&format!("MCP HTTP request failed: {err}")))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
+            self.expired |= status == 401 || (status == 404 && self.session_id.is_some());
             let body = crate::http::read_capped(response.body_mut().as_reader());
             return Err(McpError::Message(self.redacted(&format!(
                 "MCP HTTP {status}: {}",
@@ -462,5 +467,40 @@ fn parse_message(payload: &str) -> Incoming {
     match serde_json::from_str::<Value>(payload) {
         Ok(value) => Incoming::Message(value),
         Err(err) => Incoming::Rejected(format!("invalid MCP JSON: {err}")),
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::McpHttpClient;
+    use crate::mcp::config::McpServerConfig;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn a_forgotten_session_marks_the_client_for_reconnect() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let config = McpServerConfig {
+            name: "remote".to_string(),
+            command: String::new(),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            url: Some(format!("http://{address}/mcp")),
+            headers: std::collections::BTreeMap::new(),
+        };
+        let mut client = McpHttpClient::connect(&config).expect("client");
+        client.session_id = Some("old-session".to_string());
+        assert!(client.call_tool("echo", &serde_json::json!({})).is_err());
+        assert!(!client.is_alive());
+        let _ = server.join();
     }
 }

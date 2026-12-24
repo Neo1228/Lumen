@@ -349,6 +349,20 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
             ClaimCheck::NotAGuess => {}
         }
     }
+    // The question says "Reply yes or no", so the person asked needs no mention to answer it.
+    if !(inbound.direct || inbound.mentioned) {
+        if shared
+            .approvals
+            .answer(&inbound.conversation(), &inbound.user, &inbound.text)
+            == Reply::Resolved
+        {
+            return;
+        }
+        // Slack delivers unmentioned channel messages for answers only.
+        if inbound.kind == ConnectorKind::Slack {
+            return;
+        }
+    }
     let decision = match shared.gate.lock() {
         Ok(mut gate) => gate.decide(&config, &inbound, Instant::now()),
         Err(_) => return,
@@ -570,8 +584,8 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
         for item in &inbound.media {
             if item.local_path.is_empty() {
                 prompt.push_str(&format!(
-                    "\n- {} ({}), not downloaded",
-                    item.kind, item.mime
+                    "\n- {} {} ({}), not downloaded",
+                    item.kind, item.file_name, item.mime
                 ));
             } else {
                 prompt.push_str(&format!(
@@ -644,10 +658,13 @@ fn owner_approval(
 ) -> BotApproval {
     let poster = shared.posters.get(&inbound.kind).cloned();
     let (chat, thread) = (inbound.chat.clone(), inbound.thread.clone());
-    let ask: Box<dyn Fn(&str) + Send + Sync> = Box::new(move |text| {
-        if let Some(poster) = &poster {
-            let _ = poster.post(&chat, thread.as_deref(), None, text);
-        }
+    let limit = inbound.kind.message_limit();
+    let ask: Box<dyn Fn(&str) -> bool + Send + Sync> = Box::new(move |text| {
+        poster.as_ref().is_some_and(|poster| {
+            split_message(text, limit)
+                .iter()
+                .all(|part| poster.post(&chat, thread.as_deref(), None, part).is_ok())
+        })
     });
     BotApproval(shared.approvals.hook(
         key.to_owned(),

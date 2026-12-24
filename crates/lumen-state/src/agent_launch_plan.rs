@@ -55,6 +55,8 @@ pub(crate) struct PostStartRun {
     started: Instant,
     /// The terminal process the paste is for; a different one cancels it.
     process_id: Option<u32>,
+    /// Set for a launch off screen: the paste follows this agent run's tab instead.
+    hidden_run: Option<u64>,
     phase: Phase,
 }
 
@@ -70,11 +72,12 @@ enum Phase {
 }
 
 impl PostStartRun {
-    pub(crate) fn new(post: PostStart, process_id: Option<u32>) -> Self {
+    pub(crate) fn new(post: PostStart, process_id: Option<u32>, hidden_run: Option<u64>) -> Self {
         Self {
             post,
             started: Instant::now(),
             process_id,
+            hidden_run,
             phase: Phase::Waiting,
         }
     }
@@ -190,11 +193,26 @@ impl State {
         let Some(run) = self.agent_launch.post_start.as_mut() else {
             return false;
         };
-        let Some(session) = self.term.session.as_mut() else {
+        let session = match run.hidden_run {
+            None => self
+                .term
+                .session
+                .as_mut()
+                .filter(|session| session.process_id() == run.process_id),
+            Some(id) => std::iter::once(&mut self.term)
+                .chain(
+                    self.parked_terminals
+                        .workspaces
+                        .values_mut()
+                        .flat_map(std::collections::BTreeMap::values_mut),
+                )
+                .find_map(|pane| pane.agent_session_mut(id)),
+        };
+        let Some(session) = session else {
             self.agent_launch.post_start = None;
             return true;
         };
-        if session.exit_info().is_some() || session.process_id() != run.process_id {
+        if session.exit_info().is_some() {
             self.agent_launch.post_start = None;
             return true;
         }

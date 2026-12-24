@@ -15,7 +15,7 @@ use super::net::{
     with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Poster, StatusCell, backoff, set_status,
+    ConnectorEnv, ConnectorStatus, Inbound, Media, Poster, StatusCell, backoff, set_status,
     sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
@@ -135,6 +135,39 @@ fn clean_text(text: &str, bot_user: &str) -> String {
         .join(" ")
 }
 
+/// The files of a message. They are named to the agent but not downloaded.
+fn attached_files(event: &Value) -> Vec<Media> {
+    let text = |file: &Value, key: &str| {
+        file.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    event
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|file| Media {
+            kind: "document".to_owned(),
+            file_id: text(file, "id"),
+            file_name: text(file, "name"),
+            mime: text(file, "mimetype"),
+            local_path: String::new(),
+        })
+        .collect()
+}
+
+/// A yes or no that does not mention the bot.
+fn is_plain_answer(event: &Value, bot_user: &str) -> bool {
+    event
+        .get("text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| {
+            !text.contains(&format!("<@{bot_user}>")) && crate::owner_approval::is_answer(text)
+        })
+}
+
 /// Turn one envelope payload into an inbound message, if it is addressed to the bot.
 pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Option<Inbound> {
     match kind {
@@ -142,7 +175,12 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
             let event = payload.get("event")?;
             let event_type = event.get("type").and_then(Value::as_str)?;
             let user = event.get("user").and_then(Value::as_str)?;
-            if user == bot_user || event.get("bot_id").is_some() || event.get("subtype").is_some() {
+            // Other subtypes are edits, joins and the like; these two are still a person talking.
+            let talks = matches!(
+                event.get("subtype").and_then(Value::as_str),
+                None | Some("file_share" | "thread_broadcast")
+            );
+            if user == bot_user || event.get("bot_id").is_some() || !talks {
                 return None;
             }
             let channel_type = event
@@ -154,6 +192,8 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
                 // Channel messages that mention the bot also arrive as `app_mention`; only
                 // one-to-one messages are taken from the `message` event.
                 "message" if channel_type == "im" => (true, false),
+                // Except a bare yes or no, which may answer an open approval question.
+                "message" if is_plain_answer(event, bot_user) => (false, false),
                 _ => return None,
             };
             let ts = event
@@ -182,7 +222,7 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
                 thread,
                 direct,
                 mentioned,
-                media: Vec::new(),
+                media: attached_files(event),
             })
         }
         "slash_commands" => {
@@ -492,6 +532,16 @@ mod tests {
             json!({"type": "message", "subtype": "message_changed", "channel_type": "im", "user": "U2", "ts": "1", "channel": "D"}),
         );
         assert!(parse_envelope("events_api", &edited, "UBOT").is_none());
+    }
+
+    #[test]
+    fn a_direct_message_with_a_file_is_delivered_with_the_file_named() {
+        let shared = event(
+            json!({"type": "message", "subtype": "file_share", "channel_type": "im", "user": "U1", "text": "", "ts": "1.5", "channel": "D1",
+                "files": [{"id": "F1", "name": "notes.pdf", "mimetype": "application/pdf"}]}),
+        );
+        let inbound = parse_envelope("events_api", &shared, "UBOT").expect("inbound");
+        assert_eq!(inbound.media[0].file_name, "notes.pdf");
     }
 
     #[test]

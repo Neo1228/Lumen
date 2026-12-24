@@ -131,6 +131,31 @@ fn launch_passes_saved_args_env_model_and_prompt_to_the_cli() {
 
 #[cfg(unix)]
 #[test]
+fn a_background_launch_runs_in_its_folder_and_leaves_the_shown_one() {
+    let (mut state, dir) = fresh_state("agent-background");
+    let bin = dir.join("bin");
+    let other = dir.join("other");
+    fs::create_dir_all(&bin).expect("bin");
+    fs::create_dir_all(&other).expect("other");
+    let script = fake_cli(&bin, "fake-claude", "#!/bin/sh\npwd > \"$OUT_FILE\"\n");
+    let out = dir.join("pwd.log");
+    state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
+    assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
+    let cwd = state.cwd.clone();
+    let focus = state.focus();
+    let tabs = state.terminal_tab_count();
+    let other = lumen_common::paths::canonicalize(&other).expect("canonical");
+    assert!(state.launch_agent_cli_in_background(&other, "claude", "audit"));
+    assert_eq!(state.cwd, cwd);
+    assert_eq!(state.focus(), focus);
+    assert_eq!(state.terminal_tab_count(), tabs);
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.trim_end().ends_with("other"))
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn launch_adds_the_permission_flag_and_honours_turned_off_agents() {
     let (mut state, dir) = fresh_state("agent-permission");
     let bin = dir.join("bin");
