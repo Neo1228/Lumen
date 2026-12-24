@@ -549,11 +549,7 @@ impl State {
                     "id": item.id,
                     "tool": item.tool,
                     "detail": item.detail,
-                    "session": self
-                        .turn
-                        .slot()
-                        .and_then(|(index, _)| self.sessions.get(index))
-                        .map(|session| session.id.as_str()),
+                    "session": self.approval_session(&item),
                 })
             })
             .collect::<Vec<_>>();
@@ -566,8 +562,7 @@ impl State {
             "status": if self.busy() { "working" } else { "idle" },
             "detail": self.status.text(),
             "running_session": self
-                .turn
-                .slot()
+                .streaming()
                 .and_then(|(index, _)| self.sessions.get(index))
                 .map(|session| session.id.as_str()),
             "sessions": self.sessions.iter().enumerate().map(|(index, session)| serde_json::json!({

@@ -344,6 +344,12 @@ impl State {
     /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
     /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
     pub(crate) fn remove_workspace_row(&mut self, path: &str) {
+        self.remove_workspace_row_allowing(path, Vec::new());
+    }
+
+    /// [`Self::remove_workspace_row`] after the person agreed to lose the ignored files in
+    /// `agreed`. Any other ignored file asks first.
+    pub(crate) fn remove_workspace_row_allowing(&mut self, path: &str, agreed: Vec<String>) {
         let target = match self.removal_target(path) {
             Ok(target) => target,
             Err(refusal) => {
@@ -368,6 +374,10 @@ impl State {
         self.spawn_task(
             label,
             move || {
+                let lost = unagreed_losses(&[(canonical.clone(), String::new())], &agreed)?;
+                if !lost.is_empty() {
+                    return Ok(Some(lost));
+                }
                 lumen_workspace::repo_config::run_archive(&data_dir, &root, &canonical)?;
                 worktree_scan::remove_with_branch(
                     &root,
@@ -376,10 +386,12 @@ impl State {
                     false,
                     delete_branch,
                 )
+                .map(|()| None)
                 .map_err(|err| err.to_string())
             },
             move |s, result| match result {
-                Ok(()) => {
+                Ok(Some(lost)) => s.open_confirm_delete_ignored(&removed_path, false, lost),
+                Ok(None) => {
                     s.drop_workspace_terminals(&parked_root);
                     s.forget_removed_workspace(&removed_path);
                     s.save_nav_prefs();
@@ -415,6 +427,11 @@ impl State {
     /// first, on one worker. The first worktree git refuses (dirty, locked) stops the run, so a
     /// parent never goes before a child that could not.
     pub(crate) fn remove_workspace_tree(&mut self, path: &str) {
+        self.remove_workspace_tree_allowing(path, Vec::new());
+    }
+
+    /// [`Self::remove_workspace_tree`] after the person agreed to lose the files in `agreed`.
+    pub(crate) fn remove_workspace_tree_allowing(&mut self, path: &str, agreed: Vec<String>) {
         let mut targets: Vec<RemovalTarget> = Vec::new();
         let mut family = self.workspace_descendants(path);
         family.push(path.to_owned());
@@ -443,6 +460,11 @@ impl State {
                 )
             })
             .collect();
+        let checked: Vec<(PathBuf, String)> = targets
+            .iter()
+            .map(|target| (target.canonical.clone(), format!("{}/", target.name)))
+            .collect();
+        let tree_path = path.to_owned();
         let paths: Vec<(String, String)> = targets
             .into_iter()
             .map(|target| (target.path, target.name))
@@ -459,12 +481,18 @@ impl State {
         self.spawn_task(
             format!("Removing {name}"),
             move || {
+                // Every member is checked before the first one goes.
+                match unagreed_losses(&checked, &agreed) {
+                    Ok(lost) if lost.is_empty() => {}
+                    Ok(lost) => return (0, None, lost),
+                    Err(err) => return (0, Some(err), Vec::new()),
+                }
                 let mut done = 0usize;
                 for (root, canonical, branch) in &work {
                     if let Err(err) =
                         lumen_workspace::repo_config::run_archive(&data_dir, root, canonical)
                     {
-                        return (done, Some(err));
+                        return (done, Some(err), Vec::new());
                     }
                     if let Err(err) = worktree_scan::remove_with_branch(
                         root,
@@ -473,13 +501,17 @@ impl State {
                         false,
                         delete_branch,
                     ) {
-                        return (done, Some(err.to_string()));
+                        return (done, Some(err.to_string()), Vec::new());
                     }
                     done += 1;
                 }
-                (done, None)
+                (done, None, Vec::new())
             },
-            move |s, (done, failure)| {
+            move |s, (done, failure, lost)| {
+                if !lost.is_empty() {
+                    s.open_confirm_delete_ignored(&tree_path, true, lost);
+                    return;
+                }
                 for root in parked_roots.iter().take(done) {
                     s.drop_workspace_terminals(root);
                 }
@@ -523,6 +555,26 @@ impl State {
             },
         );
     }
+}
+
+/// Ignored files of `worktrees` (folder and label prefix). Empty when every one is in `agreed`,
+/// else the whole list, so the question names everything that goes.
+fn unagreed_losses(
+    worktrees: &[(PathBuf, String)],
+    agreed: &[String],
+) -> Result<Vec<String>, String> {
+    let mut all = Vec::new();
+    for (folder, prefix) in worktrees {
+        if !folder.is_dir() {
+            continue;
+        }
+        let lost = worktree_scan::ignored_losses(folder).map_err(|err| err.to_string())?;
+        all.extend(lost.into_iter().map(|file| format!("{prefix}{file}")));
+    }
+    if all.iter().all(|file| agreed.contains(file)) {
+        all.clear();
+    }
+    Ok(all)
 }
 
 /// One worktree a removal reaches: its repository, git checkout path, branch and row name.

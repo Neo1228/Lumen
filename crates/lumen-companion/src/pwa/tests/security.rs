@@ -264,6 +264,13 @@ fn a_paired_device_cannot_unpair_another_one() -> Result<(), String> {
         200,
         "B is still paired"
     );
+    // The list says which row is the caller, so the page offers "unpair" only there.
+    let listed = send(server.addr(), "GET", "/api/devices", &bearer_a, None)?;
+    let listed: serde_json::Value =
+        serde_json::from_str(&listed.body).map_err(|e| e.to_string())?;
+    for device in listed["devices"].as_array().ok_or("no devices")? {
+        assert_eq!(device["current"], device["id"] == "device-a", "{device}");
+    }
     // A can unpair itself.
     assert_eq!(
         send(
@@ -293,7 +300,9 @@ fn pairing_code_is_never_put_in_a_url_or_a_get_form() {
     assert!(!pair.contains("URLSearchParams"));
     let app = crate::pwa::assets::APP.text();
     assert!(app.contains("/api/devices"));
-    assert!(app.contains("data-revoke="));
+    // Unpairing is offered for this phone only, through logout, never for another id.
+    assert!(app.contains("data-unpair") && app.contains("/api/logout"));
+    assert!(!app.contains("data-revoke="));
     assert!(!app.contains("navigator.sendBeacon('/api/pair'"));
 }
 

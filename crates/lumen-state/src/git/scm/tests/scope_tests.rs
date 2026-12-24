@@ -95,14 +95,17 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
     let session = state.active_session().expect("session").id.clone();
     let cwd = state.cwd.clone();
     state.checkpoints.begin_turn(&session, 0, &cwd);
-    state.checkpoints.record_change(lumen_provider::FileChange {
-        path: "turn.txt".into(),
-        before: Some(b"old\n".to_vec()),
-        after: Some(b"new\n".to_vec()),
-        added: 1,
-        removed: 1,
-    });
-    state.checkpoints.commit_turn();
+    state.checkpoints.record_change(
+        &session,
+        lumen_provider::FileChange {
+            path: "turn.txt".into(),
+            before: Some(b"old\n".to_vec()),
+            after: Some(b"new\n".to_vec()),
+            added: 1,
+            removed: 1,
+        },
+    );
+    state.checkpoints.commit_turn(&session);
     write(&repo.0, "turn.txt", "new\n");
     settle(&mut state);
     state.scm_set_scope(ChangeScope::LastTurn);

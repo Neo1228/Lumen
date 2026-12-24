@@ -457,10 +457,7 @@ impl State {
             return;
         }
         if let TabKind::Session(session_id) = &kind {
-            let running = self.busy()
-                && self
-                    .active_session()
-                    .is_some_and(|session| &session.id == session_id);
+            let running = self.turn.busy_in(session_id);
             if self.close_needs_second_ask(&kind, running) {
                 self.status = crate::status::StatusMessage::info(crate::i18n::tr(
                     "state.msg.chat_is_running_close_the_tab_again_to_stop_it",
@@ -499,7 +496,7 @@ impl State {
             .sessions
             .iter()
             .position(|session| session.messages.is_empty() && session.title == NEW_SESSION_TITLE)
-            .or_else(|| self.busy().then(|| self.active_index()));
+            .or_else(|| self.turn_is_here().then(|| self.active_index()));
         match reuse {
             Some(index) if index < self.sessions.len() => self.select_session(index),
             _ => self.new_session(),
@@ -571,15 +568,14 @@ impl State {
                 }
             }
         }
-        if let Some((session, message)) = self.turn.slot()
-            && self
-                .sessions
-                .get(session)
-                .is_none_or(|s| message >= s.messages.len())
-        {
-            return Err(format!(
-                "streaming slot ({session}, {message}) points at nothing"
-            ));
+        for (id, run) in self.turn.running() {
+            let message = run.message;
+            let session = self.sessions.iter().find(|session| session.id == id);
+            if session.is_some_and(|session| message >= session.messages.len()) {
+                return Err(format!(
+                    "streaming slot ({id}, {message}) points at nothing"
+                ));
+            }
         }
         Ok(())
     }

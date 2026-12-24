@@ -94,7 +94,7 @@ impl State {
             return false;
         }
         let is_command = raw.starts_with('!') || lumen_core::text::is_slash_command(raw);
-        if !self.busy() || is_command {
+        if !self.turn_is_here() || is_command {
             self.submit();
             return true;
         }
@@ -112,7 +112,7 @@ impl State {
     /// What Enter does with the current draft while a turn runs: queue it behind the run.
     #[must_use]
     pub fn enter_queues(&self) -> bool {
-        self.busy() && !self.draft.trim().is_empty()
+        self.enter_would_queue() && !self.draft.trim().is_empty()
     }
 
     pub(crate) fn steer_chord(&mut self, chord: lumen_input::Chord) -> bool {

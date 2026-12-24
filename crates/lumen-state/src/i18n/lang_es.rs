@@ -612,7 +612,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.composer.placeholder", "Pregunta lo que quieras, @ para referenciar archivos, / para comandos"),
     ("chat.composer.plan", "Plan"),
     ("chat.composer.queue", "Poner mensaje en cola"),
-    ("chat.composer.queue_hint", "Intro encola · ⌘Intro dirige"),
+    ("chat.composer.queue_hint", "Enter pone en cola · ⌘Enter detiene y envía"),
     ("chat.composer.remove_image", "Quitar imagen {name}"),
     ("chat.composer.send", "Enviar"),
     ("chat.composer.stop_agent", "Detener el agente"),

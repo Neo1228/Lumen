@@ -530,16 +530,16 @@ pub(super) fn blank(height: f32) -> El {
 /// with 1px gaps, each running the 2 s `worker-dock-dot-wave` opacity .3 <-> .9, offset by
 /// 250 ms * (row + col). Reduced motion holds the dots at .9.
 pub(super) fn worker_dock_dot_grid(color: Color) -> El {
-    let mut grid = col().size(Size::Fixed(8.0), Size::Fixed(8.0)).gap(1.0);
+    let mut grid = col().size(Size::Fixed(11.0), Size::Fixed(11.0)).gap(1.0);
     for row_i in 0..3u32 {
-        let mut dot_row = row().size(Size::Grow(1.0), Size::Fixed(2.0)).gap(1.0);
+        let mut dot_row = row().size(Size::Grow(1.0), Size::Fixed(3.0)).gap(1.0);
         for col_i in 0..3u32 {
             let delay = 250.0 * f32::from((row_i + col_i) as u16);
             dot_row = dot_row.child(
                 row()
-                    .size(Size::Fixed(2.0), Size::Fixed(2.0))
+                    .size(Size::Fixed(3.0), Size::Fixed(3.0))
                     .fill(color)
-                    .radius(1.0)
+                    .radius(1.5)
                     .pulse_wave(delay / 2000.0),
             );
         }

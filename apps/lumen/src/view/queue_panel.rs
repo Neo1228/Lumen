@@ -187,31 +187,36 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
         .gap(0.0)
         .child(header);
-    let busy = state.busy();
-    let send_label = if busy {
-        tr("chat_agents.queue.interrupt")
-    } else {
-        tr("chat_agents.queue.send")
-    };
-    let send_hint = if busy {
-        tr("chat_agents.queue.interrupt_hint")
-    } else {
-        tr("chat_agents.queue.send_hint")
-    };
-    let steer_label = send_label.clone();
     // A narrow tray keeps only the icon; the button's name still says what it does.
     let icon_only = tray_w < 420.0;
-    let steer_w = if icon_only {
-        24.0
-    } else {
-        (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil()
-    };
     for (index, item) in cards.iter().enumerate().take(shown_rows) {
         let hovered = row_hovered(state, index);
+        // Sending now stops only the row's own chat.
+        let busy = item.interrupts;
+        let steer_label = if busy {
+            tr("chat_agents.queue.interrupt")
+        } else {
+            tr("chat_agents.queue.send")
+        };
+        let send_hint = if busy {
+            tr("chat_agents.queue.interrupt_hint")
+        } else {
+            tr("chat_agents.queue.send_hint")
+        };
+        let steer_w = if icon_only {
+            24.0
+        } else {
+            (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil()
+        };
         let tools_w = if total > 1 { 98.0 } else { 50.0 };
         let tool_alpha: u8 = if hovered { 255 } else { 0 };
         let text_w = (tray_w - 18.0 - 16.0 - 32.0 - steer_w - tools_w).max(40.0);
-        let mut label = item.preview.clone();
+        // Which chat (or terminal agent) gets it, when that is not obvious.
+        let mut label = item.chat.clone().unwrap_or_default();
+        if !label.is_empty() {
+            label.push_str(" · ");
+        }
+        label.push_str(&item.preview);
         if item.extra_lines > 0 {
             label.push_str("  ");
             label.push_str(&tr_args(
@@ -220,6 +225,24 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
             ));
         }
         let shown = fit_text(&label, FS_BODY, text_w, false);
+        // The reason keeps its own room: a long prompt must not push it out of sight.
+        let waiting = item
+            .waiting
+            .as_deref()
+            .map(|reason| fit_text(reason, FS_SMALL, (text_w * 0.4).max(40.0), false));
+        let waiting_w = waiting.as_ref().map_or(0.0, |reason| {
+            text_width_px(reason, FS_SMALL, false).ceil() + 1.0
+        });
+        let preview_w = if waiting.is_some() {
+            (text_w - waiting_w - 8.0).max(24.0)
+        } else {
+            text_w
+        };
+        let shown = if waiting.is_some() {
+            fit_text(&shown, FS_BODY, preview_w, false)
+        } else {
+            shown
+        };
         let mut line = row()
             .key(format!("queue.row.{index}"))
             .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
@@ -238,8 +261,14 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
             .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
             .child(
                 El::text(shown, FS_BODY, t().chat_foreground_strong)
-                    .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                    .size(Size::Fixed(preview_w), Size::Fixed(20.0)),
             )
+            .then_if(waiting.is_some(), |line| {
+                line.child(
+                    El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())
+                        .size(Size::Fixed(waiting_w), Size::Fixed(16.0)),
+                )
+            })
             .child(spacer());
         let dimmed = |c: Color| {
             crate::view::theme::wash(

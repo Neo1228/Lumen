@@ -233,6 +233,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
             .unwrap_or_default();
         ui.prompt_pass.clear();
         state.pending_focus_key = incoming_focus;
+        ui.file_chooser = State::has_file_chooser();
         ui.prompt = snapshot_prompt;
     }
     ui.load_failure = snapshot.load_failure;

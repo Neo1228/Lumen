@@ -6,7 +6,10 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
+use lumen_integrations::browser::PagePromptKind;
+
 use crate::State;
+use crate::os_ui::{DesktopOs, file_chooser_for, files_chooser_for};
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 
@@ -14,6 +17,8 @@ use crate::types::FocusArea;
 #[derive(Default)]
 pub(crate) struct AttachPicker {
     rx: Option<Receiver<Result<Vec<PathBuf>, String>>>,
+    /// The page prompt the open dialog answers; `None` for the composer.
+    page_prompt: Option<u64>,
 }
 
 /// Paths a chooser printed, one per line; blank lines and relative leftovers are dropped.
@@ -27,36 +32,14 @@ pub(crate) fn parse_picked_paths(stdout: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The chooser command for this platform, or `None` when there is no native dialog to run.
-fn chooser_command() -> Option<Command> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut command = Command::new("osascript");
-        command.args([
-            "-e",
-            "set picked to choose file with multiple selections allowed",
-            "-e",
-            "set out to \"\"",
-            "-e",
-            "repeat with item_ in picked",
-            "-e",
-            "set out to out & POSIX path of item_ & linefeed",
-            "-e",
-            "end repeat",
-            "-e",
-            "return out",
-        ]);
-        Some(command)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let mut command = Command::new("zenity");
-        command.args(["--file-selection", "--multiple", "--separator=\n"]);
-        Some(command)
-    }
-    #[cfg(not(unix))]
-    {
-        None
+/// The chooser for this machine, or `None` when there is no native dialog to run.
+fn chooser_command(multiple: bool) -> Option<Command> {
+    let os = DesktopOs::current();
+    let has = |program: &str| crate::os::find_program(program).is_some();
+    if multiple {
+        files_chooser_for(os, has)
+    } else {
+        file_chooser_for(os, has)
     }
 }
 
@@ -80,10 +63,31 @@ impl State {
     /// Open the native file chooser; the polled answer stages the picked files.
     pub fn pick_attachments(&mut self) {
         self.set_focus(FocusArea::Chat);
+        self.start_file_dialog(true, None);
+    }
+
+    /// Whether this machine has a native file dialog; without one a page's upload asks for paths.
+    pub(crate) fn has_file_chooser() -> bool {
+        chooser_command(true).is_some()
+    }
+
+    /// Answer the page's upload prompt with files picked in the native dialog.
+    pub fn browser_prompt_choose_files(&mut self) {
+        let Some(prompt) = &self.browser_ui.prompt else {
+            return;
+        };
+        let PagePromptKind::FileChooser { multiple } = prompt.kind else {
+            return;
+        };
+        let id = prompt.id;
+        self.start_file_dialog(multiple, Some(id));
+    }
+
+    fn start_file_dialog(&mut self, multiple: bool, page_prompt: Option<u64>) {
         if self.attach_picker.rx.is_some() {
             return;
         }
-        let Some(command) = chooser_command() else {
+        let Some(command) = chooser_command(multiple) else {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
             return;
@@ -100,6 +104,7 @@ impl State {
             return;
         }
         self.attach_picker.rx = Some(rx);
+        self.attach_picker.page_prompt = page_prompt;
     }
 
     /// Land a finished chooser; true when it changed visible state.
@@ -114,13 +119,30 @@ impl State {
         };
         self.attach_picker.rx = None;
         match outcome {
-            Ok(paths) => self.attach_picked_paths(&paths),
+            Ok(paths) => match self.attach_picker.page_prompt.take() {
+                Some(id) => self.upload_picked_paths(id, &paths),
+                None => self.attach_picked_paths(&paths),
+            },
             Err(_) => {
                 self.status =
                     StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
             }
         }
         true
+    }
+
+    /// Send the picked files to the prompt that asked for them, if it is still on screen.
+    pub(crate) fn upload_picked_paths(&mut self, prompt: u64, paths: &[PathBuf]) {
+        let waiting = self.browser_ui.prompt.as_ref().map(|p| p.id) == Some(prompt);
+        if !waiting || paths.is_empty() {
+            return;
+        }
+        // NUL-terminated, so a `;` inside a file name is not read as a separator.
+        self.browser_ui.prompt_input = paths
+            .iter()
+            .map(|path| format!("{}\0", path.display()))
+            .collect();
+        self.browser_prompt_reply(true);
     }
 
     /// Stage chosen files: images as attachments, anything else as an @mention.
@@ -135,6 +157,30 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picked_files_answer_only_the_prompt_that_asked() {
+        use lumen_integrations::browser::{PagePrompt, PagePromptKind};
+        let dir = lumen_core::testutil::short_temp_dir();
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.browser_ui.prompt = Some(PagePrompt {
+            id: 7,
+            kind: PagePromptKind::FileChooser { multiple: true },
+            origin: String::new(),
+            message: String::new(),
+            default_text: String::new(),
+        });
+        let picked = [dir.join("a;b.txt")];
+        state.upload_picked_paths(6, &picked);
+        assert!(state.browser_ui.prompt.is_some(), "a stale dialog answered");
+        state.upload_picked_paths(7, &[]);
+        assert!(
+            state.browser_ui.prompt.is_some(),
+            "cancel closed the prompt"
+        );
+        state.upload_picked_paths(7, &picked);
+        assert!(state.browser_ui.prompt.is_none());
+    }
 
     #[test]
     fn chooser_output_lists_absolute_paths_only() {

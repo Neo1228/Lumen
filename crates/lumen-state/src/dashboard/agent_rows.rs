@@ -333,6 +333,9 @@ impl State {
 
     /// Jump to what a notification target names. False when it no longer exists.
     pub(crate) fn open_notice_target(&mut self, target: &str) -> bool {
+        if crate::pr_notice::is_pr_target(target) {
+            return self.open_pr_notice(target);
+        }
         if let Some((workspace, pane_key)) = parse_pane_target(target) {
             return self.focus_agent_pane(workspace, pane_key);
         }

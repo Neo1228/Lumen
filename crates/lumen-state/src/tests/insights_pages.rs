@@ -29,9 +29,9 @@ fn usage_ledger_feeds_stats_totals_models_ranges_and_csv() {
     let (mut state, dir) = fresh_state("stats-ledger");
     state.provider = "opengateway".into();
     state.model = "deepseek/deepseek-v4.1-flash-eco".into();
-    state.record_usage_event(1_000, 200, 300, 0.25);
+    state.record_usage_event("s", 1_000, 200, 300, 0.25);
     state.model = "amazon/ergo-1.0-ultrafast".into();
-    state.record_usage_event(400, 100, 0, 0.05);
+    state.record_usage_event("s", 400, 100, 0, 0.05);
     let ledger = usage_path(&state.data_dir);
     let text = fs::read_to_string(&ledger).expect("ledger written");
     assert_eq!(text.lines().count(), 2);

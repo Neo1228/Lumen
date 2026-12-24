@@ -297,6 +297,7 @@ fn app_spec() -> AppSpec<State> {
         .scenes(state::scenes())
         .before_scene(State::begin_scene)
         .after_scene(State::clear_transient_status)
+        .scene_failure(State::scene_failure)
         .on_key(|state, key| {
             view::access::note_keyboard();
             state.handle_key(key);

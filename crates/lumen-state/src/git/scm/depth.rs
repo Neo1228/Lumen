@@ -183,7 +183,7 @@ pub struct PrDialog {
     pub generated: bool,
     /// An agent is writing the title and description: `None` while the diff is read, then the
     /// session and message of the turn.
-    pub drafting: Option<Option<(usize, usize)>>,
+    pub drafting: Option<Option<(String, usize)>>,
 }
 
 /// Why a push or pull failed, as far as the text git printed tells.

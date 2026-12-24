@@ -118,7 +118,7 @@ pub(crate) fn commit_message_from_reply(reply: &str) -> String {
 impl State {
     /// Ask the active agent for a commit message from the staged diff.
     pub fn scm_ai_commit(&mut self) {
-        if self.busy() {
+        if self.turn_is_here() {
             notice(
                 self,
                 NoticeKind::Error,
@@ -193,7 +193,7 @@ impl State {
                     );
                     return;
                 }
-                if s.busy() {
+                if s.turn_is_here() {
                     notice(
                         s,
                         NoticeKind::Error,
@@ -231,7 +231,7 @@ impl State {
                     .get(index)
                     .map_or(0, |session| session.messages.len().saturating_sub(1));
                 s.scm.ai_commit = Some(AiCommitPending {
-                    session: index,
+                    session: s.active_session_id(),
                     message,
                 });
                 notice(s, NoticeKind::Info, crate::i18n::tr("scm.drafting"));
@@ -242,7 +242,12 @@ impl State {
     /// When the drafting turn ended well, fill the commit box with its reply. `true` when the
     /// pending request was handled this tick.
     pub(crate) fn scm_poll_ai_commit(&mut self) -> bool {
-        if self.scm.ai_commit.is_none() || self.busy() {
+        if self
+            .scm
+            .ai_commit
+            .as_ref()
+            .is_none_or(|pending| self.turn.busy_in(&pending.session))
+        {
             return false;
         }
         let Some(pending) = self.scm.ai_commit.take() else {
@@ -250,7 +255,8 @@ impl State {
         };
         let reply = self
             .sessions
-            .get(pending.session)
+            .iter()
+            .find(|session| session.id == pending.session)
             .and_then(|session| session.messages.get(pending.message));
         let Some(msg) = reply else {
             notice(

@@ -336,7 +336,7 @@ pub(crate) struct RefsJob {
 
 /// The turn that is drafting a commit message and the assistant message it lands in.
 pub(crate) struct AiCommitPending {
-    pub(crate) session: usize,
+    pub(crate) session: String,
     pub(crate) message: usize,
 }
 

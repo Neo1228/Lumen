@@ -2460,7 +2460,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.composer.queue_hint",
-        source: "Enter queues · ⌘Enter steers",
+        source: "Enter queues · ⌘Enter stops and sends",
     },
     Message {
         id: "chat.composer.remove_image",

@@ -175,9 +175,9 @@ pub enum ReactSpot {
 }
 
 /// An agent turn that drafts the title and description.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct AiPrPending {
-    session: usize,
+    session: String,
     message: usize,
 }
 
@@ -457,7 +457,7 @@ impl State {
         {
             return;
         }
-        if self.busy() {
+        if self.turn_is_here() {
             self.forge.pr.fail(tr("git.forge.pr.ai.busy"));
             return;
         }
@@ -506,7 +506,7 @@ impl State {
             self.forge.pr.fail(tr("git.forge.pr.ai.no_changes"));
             return;
         }
-        if self.busy() {
+        if self.turn_is_here() {
             self.forge.pr.fail(tr("git.forge.pr.ai.busy"));
             return;
         }
@@ -533,7 +533,7 @@ impl State {
             .get(index)
             .map_or(0, |session| session.messages.len().saturating_sub(1));
         self.forge.pr.ai = Some(AiPrPending {
-            session: index,
+            session: self.active_session_id(),
             message,
         });
         self.forge.pr.action = Some(tr("git.forge.pr.ai.drafting"));
@@ -547,7 +547,13 @@ impl State {
     /// When the drafting turn ended, fill the editor with its reply. `true` when the pending
     /// request was handled this tick.
     pub(crate) fn forge_poll_ai_pr(&mut self) -> bool {
-        if self.forge.pr.ai.is_none() || self.busy() {
+        if self
+            .forge
+            .pr
+            .ai
+            .as_ref()
+            .is_none_or(|pending| self.turn.busy_in(&pending.session))
+        {
             return false;
         }
         let Some(pending) = self.forge.pr.ai.take() else {
@@ -556,7 +562,8 @@ impl State {
         self.forge.pr.action = None;
         let reply = self
             .sessions
-            .get(pending.session)
+            .iter()
+            .find(|session| session.id == pending.session)
             .and_then(|session| session.messages.get(pending.message))
             .map(|msg| (msg.error, msg.text.clone()));
         let Some((error, text)) = reply else {

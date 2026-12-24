@@ -318,7 +318,7 @@ pub(in crate::view) fn message_ctx(
     session_index: usize,
 ) -> MessageCtx {
     MessageCtx {
-        interactive: session_index == state.active_index() && !state.busy(),
+        interactive: session_index == state.active_index() && !state.turn_is_here(),
         latest_assistant: session
             .messages
             .iter()

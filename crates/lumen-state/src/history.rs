@@ -427,9 +427,6 @@ impl State {
         };
         self.sessions.insert(0, fork);
         self.active = self.active.saturating_add(1);
-        if let Some(slot) = self.turn.slot_mut() {
-            slot.0 = slot.0.saturating_add(1);
-        }
         if let Some(meta) = self.pages.history.meta.get(session_id).cloned() {
             self.pages.history.meta.insert(fork_id, meta);
         }

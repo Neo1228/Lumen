@@ -83,7 +83,7 @@ impl State {
             self.push_system("Usage: /side <question>");
             return;
         }
-        if self.busy() {
+        if self.turn_is_here() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
@@ -94,7 +94,7 @@ impl State {
     }
 
     pub(super) fn slash_compact(&mut self, rest: &str) {
-        if self.busy() {
+        if self.turn_is_here() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }

@@ -164,11 +164,13 @@ pub use status::{StatusKind, StatusMessage};
 mod tabs;
 pub use tabs::{BROWSER_TAB, DIFF_TAB, EDITOR_TAB_PREFIX};
 mod platform;
+mod pr_notice;
 mod tasks;
 mod terminal;
 mod tick;
 mod todos;
 mod turn_machine;
+mod turn_state;
 mod types;
 mod updates;
 mod util;
@@ -509,7 +511,7 @@ use crate::persist::{PersistState, default_inspector_width, default_sidebar_widt
 use crate::sample::seed_sample_data;
 use crate::terminal::TerminalState;
 use crate::tick::ExternalPollState;
-use crate::turn_machine::TurnMachine;
+use crate::turn_machine::TurnRegistry;
 use crate::types::{ContextMenuState, FocusArea, FocusedSeam, ViewerState};
 use crate::util::{home_dir, tilde_display};
 
@@ -655,6 +657,8 @@ pub struct State {
     /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
     /// the same at any frame time.
     pub(crate) scene_snap_scrolls: bool,
+    /// Why the running scene could not be built; a headless run fails with it.
+    pub(crate) scene_failure: Option<String>,
     /// Set once a named scene was applied: what the host would answer (toolchain probes, the
     /// shell's window title) is replaced by fixed values, so a scene renders the same anywhere.
     pub(crate) scene_fixed: bool,
@@ -841,7 +845,7 @@ pub struct State {
     store: PersistState,
     pub(crate) windows: window_registry::WindowsState,
     diag: DiagState,
-    turn: TurnMachine,
+    turn: TurnRegistry,
     term: TerminalState,
     /// Terminal state for split panes other than the pane currently synced into `term`.
     pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
@@ -1072,6 +1076,7 @@ impl State {
             composer_glow: None,
             settings_glide: None,
             scene_snap_scrolls: false,
+            scene_failure: None,
             scene_fixed: false,
             viewer_glide: None,
             workspace_reveal: None,
@@ -1203,7 +1208,7 @@ impl State {
             store: PersistState::new(persist_path, log_path),
             windows: window_registry::WindowsState::new(&data_dir),
             diag: DiagState::default(),
-            turn: TurnMachine::default(),
+            turn: TurnRegistry::default(),
             term: TerminalState::default(),
             term_panes: std::collections::BTreeMap::new(),
             parked_terminals: Default::default(),

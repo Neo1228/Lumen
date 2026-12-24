@@ -1285,7 +1285,7 @@ impl State {
         let first = prompts.remove(0);
         if blank {
             self.prefill_composer(&first);
-        } else if self.turn.busy() {
+        } else if self.enter_would_queue() {
             let session = self.active_session().map(|session| session.id.clone());
             if self.queue_prompt(first, session, Vec::new()) {
                 self.push_system(crate::i18n::tr(

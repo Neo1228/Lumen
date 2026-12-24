@@ -138,7 +138,11 @@ pub(super) fn file_chooser_from_event(params: &Value) -> Option<QueuedPrompt> {
 /// Paths typed in the chooser: separated by `;` or new lines, `~/` expanded, empties dropped.
 pub(super) fn chosen_files(text: &str, multiple: bool, home: Option<&str>) -> Vec<String> {
     let mut files: Vec<String> = text
-        .split(['\n', ';'])
+        .split(if text.contains('\0') {
+            &['\0'][..]
+        } else {
+            &['\n', ';'][..]
+        })
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(|line| match (line.strip_prefix("~/"), home) {
@@ -464,5 +468,14 @@ mod tests {
         assert_eq!(seen[0].1["accept"], true);
         assert_eq!(seen[1].0, "Fetch.continueWithAuth");
         assert_eq!(seen[1].1["authChallengeResponse"]["username"], "u");
+    }
+
+    #[test]
+    fn chooser_lines_keep_semicolons() {
+        // NUL cannot occur in a path, so the native dialog's answer is separated by it.
+        assert_eq!(
+            chosen_files("/a;b.png\0/c.png\0", true, None),
+            ["/a;b.png", "/c.png"]
+        );
     }
 }

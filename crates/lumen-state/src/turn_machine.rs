@@ -18,8 +18,11 @@
 //! [`transition`] is the whole table; [`TurnMachine`] applies it. Every way of starting a turn
 //! (composer, CLI `ask`, the SSH remote, the CLI queue, the PWA) ends in [`TurnMachine::begin`], so
 //! they cannot disagree about whether a turn may start.
+//!
+//! Each chat has its own machine; [`TurnRegistry`] holds them, the queue and the rules for what
+//! may run side by side.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +31,11 @@ use std::time::{Duration, Instant};
 
 use lumen_provider::ChatEvent;
 
-use crate::chat::PendingPrompt;
+mod registry;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use registry::{Blocked, MAX_CONCURRENT_TURNS, TurnRegistry};
 
 /// How long a stopped turn may take to wind its provider down before the app stops waiting for it
 /// (the thread then ends on its own at its next event). While it winds down no new turn starts, so a
@@ -89,6 +96,8 @@ pub(crate) fn transition(from: PhaseKind, event: Event) -> Option<PhaseKind> {
 
 /// A started turn: the provider's event stream, the flag that cancels it and the message it fills.
 pub(crate) struct Run {
+    /// Process-unique turn id; approvals this turn raises are owned by it.
+    pub(crate) id: u64,
     /// `None` for a turn with no provider behind it (a scene painted for a screenshot).
     pub(crate) rx: Option<Receiver<ChatEvent>>,
     pub(crate) cancel: Arc<AtomicBool>,
@@ -97,8 +106,15 @@ pub(crate) struct Run {
     pub(crate) shown_secs: u64,
     /// The workspace the turn runs in (its completion notice names it even if the user moved on).
     pub(crate) cwd: PathBuf,
-    /// `(session index, message index)` of the reply being streamed.
-    pub(crate) slot: Option<(usize, usize)>,
+    /// The folder as one writer owns it: canonical, or the host and path of a remote turn.
+    pub(crate) folder: PathBuf,
+    /// Whether the turn may change files (plan turns only read).
+    pub(crate) writes: bool,
+    /// The provider and model answering (the selection may change while it runs).
+    pub(crate) provider: String,
+    pub(crate) model: String,
+    /// Index of the reply being streamed, in the messages of the machine's own session.
+    pub(crate) message: usize,
 }
 
 impl Run {
@@ -106,15 +122,20 @@ impl Run {
         rx: Option<Receiver<ChatEvent>>,
         cancel: Arc<AtomicBool>,
         cwd: PathBuf,
-        slot: (usize, usize),
+        message: usize,
     ) -> Self {
         Self {
+            id: 0,
             rx,
             cancel,
             started: Instant::now(),
             shown_secs: 0,
+            folder: cwd.clone(),
             cwd,
-            slot: Some(slot),
+            writes: true,
+            provider: String::new(),
+            model: String::new(),
+            message,
         }
     }
 }
@@ -132,7 +153,7 @@ enum Phase {
 #[derive(Debug)]
 pub(crate) struct Stopped {
     /// The reply that was streaming, which the caller marks as stopped.
-    pub(crate) slot: Option<(usize, usize)>,
+    pub(crate) message: usize,
 }
 
 /// Why a turn could not start.
@@ -144,19 +165,14 @@ pub(crate) enum Refusal {
     Stopping,
 }
 
-/// The turn's phase plus the prompts waiting behind it.
+/// One chat's turn phase.
 pub(crate) struct TurnMachine {
     phase: Phase,
-    /// Prompts that arrived while a turn ran (CLI queue, PWA); the oldest goes first.
-    pub(crate) queue: VecDeque<PendingPrompt>,
 }
 
 impl Default for TurnMachine {
     fn default() -> Self {
-        Self {
-            phase: Phase::Idle,
-            queue: VecDeque::new(),
-        }
+        Self { phase: Phase::Idle }
     }
 }
 
@@ -164,7 +180,6 @@ impl std::fmt::Debug for TurnMachine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TurnMachine")
             .field("phase", &self.kind())
-            .field("queued", &self.queue.len())
             .finish()
     }
 }
@@ -214,18 +229,10 @@ impl TurnMachine {
         }
     }
 
-    /// The reply being streamed. Only a running turn has one.
-    pub(crate) fn slot(&self) -> Option<(usize, usize)> {
+    /// The index of the reply being streamed. Only a running turn has one.
+    pub(crate) fn slot(&self) -> Option<usize> {
         if self.busy() {
-            self.run().and_then(|run| run.slot)
-        } else {
-            None
-        }
-    }
-
-    pub(crate) fn slot_mut(&mut self) -> Option<&mut (usize, usize)> {
-        if self.busy() {
-            self.run_mut().and_then(|run| run.slot.as_mut())
+            self.run().map(|run| run.message)
         } else {
             None
         }
@@ -233,6 +240,11 @@ impl TurnMachine {
 
     pub(crate) fn started(&self) -> Option<Instant> {
         self.run().map(|run| run.started)
+    }
+
+    /// The turn's run, while running or winding down.
+    pub(crate) fn current(&self) -> Option<&Run> {
+        self.run()
     }
 
     /// Scenes show a turn that has already run for a while.
@@ -254,11 +266,6 @@ impl TurnMachine {
         let changed = secs != run.shown_secs;
         run.shown_secs = secs;
         changed
-    }
-
-    /// The folder the running turn works in, whatever workspace is on screen.
-    pub(crate) fn cwd(&self) -> Option<&Path> {
-        self.run().map(|run| run.cwd.as_path())
     }
 
     /// The provider error that ended the last turn, until the next turn starts.
@@ -327,15 +334,15 @@ impl TurnMachine {
         if !self.step(Event::Stop) {
             return None;
         }
-        let (Phase::Queued(mut run) | Phase::Streaming(mut run) | Phase::AwaitingApproval(mut run)) =
+        let (Phase::Queued(run) | Phase::Streaming(run) | Phase::AwaitingApproval(run)) =
             std::mem::replace(&mut self.phase, Phase::Idle)
         else {
             return None;
         };
         run.cancel.store(true, Ordering::SeqCst);
-        let slot = run.slot.take();
+        let message = run.message;
         self.phase = Phase::Stopping { run, since: now };
-        Some(Stopped { slot })
+        Some(Stopped { message })
     }
 
     /// Drain a stopping turn's channel and leave `Stopping` once the provider has ended (or the
@@ -417,9 +424,6 @@ impl TurnMachine {
 }
 
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
 impl TurnMachine {
     /// The running turn's cancel flag.
     pub(crate) fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
@@ -429,20 +433,43 @@ impl TurnMachine {
 
 #[cfg(test)]
 impl crate::State {
+    /// The on-screen chat's machine phase (idle when it has none).
+    pub(crate) fn turn_kind(&self) -> PhaseKind {
+        self.turn
+            .chat(&self.active_session_id())
+            .map_or(PhaseKind::Idle, TurnMachine::kind)
+    }
+
+    /// The owner of the approvals the on-screen chat's turn raises.
+    pub(crate) fn turn_owner(&self) -> crate::approvals::Owner {
+        let id = self
+            .turn
+            .chat(&self.active_session_id())
+            .and_then(TurnMachine::current)
+            .map_or(0, |run| run.id);
+        crate::approvals::Owner::Turn(id)
+    }
+
     pub(crate) fn turn_cancel_flag(&self) -> Arc<AtomicBool> {
-        self.turn.cancel_flag().unwrap_or_default()
+        let id = self.active_session_id();
+        self.turn
+            .chat(&id)
+            .and_then(TurnMachine::cancel_flag)
+            .unwrap_or_default()
     }
 
     /// Put the machine into a running turn that streams into `slot` and reads `rx` (tests that
     /// script a provider with their own channel).
     pub(crate) fn script_turn(&mut self, slot: (usize, usize), rx: Receiver<ChatEvent>) {
-        self.turn.abort();
-        let run = Run::new(
+        let id = self.sessions[slot.0].id.clone();
+        self.turn.abort(&id);
+        let mut run = Run::new(
             Some(rx),
             Arc::new(AtomicBool::new(false)),
             self.cwd.clone(),
-            slot,
+            slot.1,
         );
-        let _ = self.turn.begin(run);
+        run.id = self.turn.next_id();
+        let _ = self.turn.begin(&id, run);
     }
 }

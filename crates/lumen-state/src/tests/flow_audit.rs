@@ -80,7 +80,7 @@ fn a_new_session_does_not_stop_the_running_turn() {
     assert!(!state.turn_is_here());
     state.handle_key(lumen_input::KeyInput::Escape);
     assert!(state.busy(), "Escape in another chat does not stop it");
-    let slot = state.turn.slot().expect("slot");
+    let slot = state.streaming().expect("slot");
     assert_eq!(state.sessions[slot.0].id, running);
     state.delete_current_now(false);
     assert!(state.busy(), "deleting another chat leaves the turn alone");
@@ -96,13 +96,9 @@ fn a_running_turn_is_reported_in_its_own_folder_and_session() {
     fs::create_dir_all(&other).expect("folder");
     state.set_workspace(&other);
     state.new_session();
-    assert_eq!(state.turn_folder(), first);
-    assert_eq!(
-        state
-            .turn_session_index()
-            .map(|i| state.sessions[i].id.clone()),
-        Some(session)
-    );
+    let (running, run) = state.turn.running().next().expect("running");
+    assert_eq!(run.cwd, first);
+    assert_eq!(running, session);
 }
 
 #[test]

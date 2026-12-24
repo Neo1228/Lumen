@@ -542,9 +542,9 @@ impl State {
     /// A session that is still answering asks first; every delete can be undone.
     pub fn delete_session_at(&mut self, index: usize) {
         if self
-            .turn
-            .slot()
-            .is_some_and(|(session, _)| session == index)
+            .sessions
+            .get(index)
+            .is_some_and(|session| self.turn.busy_in(&session.id))
         {
             self.open_confirm_delete_session(index);
             return;

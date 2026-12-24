@@ -398,7 +398,7 @@ impl State {
         }
         meta.status = if facts.sleeping {
             JumpStatus::Sleeping
-        } else if current && self.turn.busy() {
+        } else if current && self.turn_is_here() {
             JumpStatus::Working
         } else if facts.unread {
             JumpStatus::Unread

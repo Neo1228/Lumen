@@ -11,7 +11,7 @@ pub(crate) struct ProviderHeadersState {
     headers: Option<ResponseHeaders>,
     received_at: u64,
     /// The usage-limit banner raised by the last 402/429 turn.
-    pub(crate) notice: Option<crate::usage_limit::UsageLimitNotice>,
+    pub(crate) notices: Vec<crate::usage_limit::UsageLimitNotice>,
 }
 
 impl ProviderHeadersState {

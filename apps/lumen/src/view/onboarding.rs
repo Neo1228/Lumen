@@ -243,12 +243,21 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
     let (title_id, subtitle_id) = match step {
         OnboardingStep::Provider => ("onboarding.provider.title", "onboarding.provider.subtitle"),
         OnboardingStep::Folder => ("onboarding.folder.title", "onboarding.folder.subtitle"),
-        OnboardingStep::Approval => ("onboarding.approval.title", "onboarding.approval.subtitle"),
+        OnboardingStep::Approval => (
+            "permission.onboarding.title",
+            "permission.onboarding.subtitle",
+        ),
     };
     let title = tr(title_id);
     let subtitle = tr(subtitle_id);
+    // Up to two lines, so no language loses the end of the sentence.
+    let lines = if text_width_px(&subtitle, FS_BODY, false) > width {
+        2.0
+    } else {
+        1.0
+    };
     col()
-        .size(Size::Grow(1.0), Size::Fixed(50.0))
+        .size(Size::Grow(1.0), Size::Fixed(32.0 + 18.0 * lines))
         .gap(4.0)
         .child(
             El::text(fit_text(&title, 18.0, width, true), FS_XL, fg_text())
@@ -256,8 +265,10 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
                 .size(Size::Fixed(width), Size::Fixed(26.0)),
         )
         .child(
-            El::text(fit_text(&subtitle, FS_BODY, width, false), FS_BODY, muted())
-                .size(Size::Fixed(width), Size::Fixed(18.0)),
+            El::text(subtitle, FS_BODY, muted())
+                .wrap()
+                .max_lines(2)
+                .size(Size::Fixed(width), Size::Fixed(18.0 * lines)),
         )
 }
 
@@ -478,20 +489,20 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                 (
                     ApprovalMode::Ask,
                     "onboarding.approval.ask",
-                    tr("onboarding.approval.ask.title"),
-                    tr("onboarding.approval.ask.desc"),
+                    tr("permission.approval.ask"),
+                    tr("picker.mode.build_desc"),
                 ),
                 (
                     ApprovalMode::Auto,
                     "onboarding.approval.auto",
-                    tr("onboarding.approval.auto.title"),
-                    tr("onboarding.approval.auto.desc"),
+                    tr("permission.approval.auto"),
+                    tr("picker.mode.build_desc_auto"),
                 ),
                 (
                     ApprovalMode::Deny,
                     "onboarding.approval.deny",
-                    tr("onboarding.approval.deny.title"),
-                    tr("onboarding.approval.deny.desc"),
+                    tr("permission.approval.deny"),
+                    tr("picker.mode.build_desc_deny"),
                 ),
             ];
             for (mode, key, label, desc) in modes {

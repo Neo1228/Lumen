@@ -162,11 +162,7 @@ impl State {
             changed |= self.poll_cli_queue();
             changed |= self.windows_tick();
         }
-        if !self.busy()
-            && !self.context.compacting
-            && !self.turn.queue.is_empty()
-            && self.drain_pending_prompt()
-        {
+        if !self.context.compacting && !self.turn.queue.is_empty() && self.drain_pending_prompt() {
             changed = true;
         }
         if queues_due && self.poll_companion_approvals() {

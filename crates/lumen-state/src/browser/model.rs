@@ -137,6 +137,8 @@ pub struct BrowserUi {
     pub prompt_answered: Option<u64>,
     /// Text typed in the prompt (`prompt()` answer or file paths).
     pub prompt_input: String,
+    /// The upload prompt on screen can open a native file dialog (set when it arrives).
+    pub file_chooser: bool,
     pub prompt_user: String,
     /// Real password behind the masked field.
     pub prompt_pass: String,
@@ -252,6 +254,7 @@ impl Default for BrowserUi {
             prompt: None,
             prompt_answered: None,
             prompt_input: String::new(),
+            file_chooser: false,
             prompt_user: String::new(),
             prompt_pass: String::new(),
             load_failure: None,

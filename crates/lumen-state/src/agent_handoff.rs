@@ -3,7 +3,10 @@
 //!
 //! The owner is the agent CLI running in a terminal tab when it is newer than the chat
 //! conversation (or the chat has none), otherwise the chat. A busy chat queues the message
-//! behind its turn; a terminal agent gets it pasted and submitted.
+//! behind its turn. A terminal agent gets it pasted and submitted only while it reports itself
+//! idle: Enter at a permission menu would approve a call nobody saw. While it works or waits, the
+//! message is a queued card sent when it finishes; while its state is unknown, it is pasted and
+//! left for the person to submit.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -26,7 +29,27 @@ const QUOTE_BYTES: usize = 6_000;
 /// Enter still to press in a terminal agent after a paste.
 #[derive(Debug, Default)]
 pub(crate) struct HandoffState {
-    enter: Option<(Instant, u32)>,
+    enter: Option<(Instant, u32, String)>,
+    /// A toast asked to fix the failed checks of this request once they are read.
+    pub(crate) fix_failed_checks: Option<String>,
+}
+
+/// What a terminal agent can take right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaneState {
+    /// Finished its turn and waiting for a prompt.
+    Idle,
+    /// Working, or stopped at a question or permission menu.
+    Busy,
+    /// Nothing reports its state.
+    Unknown,
+}
+
+/// The terminal agent a message goes to.
+struct TerminalOwner {
+    process: u32,
+    agent: &'static str,
+    pane: String,
 }
 
 /// Where a handed message went.
@@ -34,10 +57,12 @@ pub(crate) struct HandoffState {
 pub(crate) enum Handoff {
     /// A new chat turn started.
     Chat,
-    /// Queued behind the running chat turn.
+    /// Queued behind the running chat turn, or until the terminal agent is idle.
     Queued,
     /// Pasted into the agent CLI of this name.
     Terminal(&'static str),
+    /// Pasted but not submitted: the agent's state is unknown.
+    Pasted(&'static str),
     /// Nothing was sent; the status line says why.
     NotSent,
 }
@@ -142,8 +167,8 @@ pub(crate) fn issue_prompt(
 }
 
 impl State {
-    /// The agent CLI that owns this workspace, as `(pane session process, agent)`.
-    fn owning_terminal_agent(&self) -> Option<(u32, &'static str)> {
+    /// The agent CLI that owns this workspace.
+    fn owning_terminal_agent(&self) -> Option<TerminalOwner> {
         let chat_updated = self
             .active_session()
             .filter(|session| !session.messages.is_empty())
@@ -166,7 +191,119 @@ impl State {
             .filter(|(agent, _)| agent.sleeping.is_none())
             .filter(|(agent, _)| chat_updated.is_none_or(|updated| agent.launched >= updated))
             .max_by_key(|(agent, _)| agent.launched)
-            .map(|(agent, process)| (process, agent.agent))
+            .map(|(agent, process)| TerminalOwner {
+                process,
+                agent: agent.agent,
+                pane: agent.pane_key.clone(),
+            })
+    }
+
+    /// The live agent running in pane `key`.
+    fn terminal_agent_in(&self, key: &str) -> Option<TerminalOwner> {
+        std::iter::once(&self.term)
+            .chain(self.term_panes.values())
+            .flat_map(|pane| {
+                std::iter::once((pane.agent.as_ref(), pane.session.as_ref())).chain(
+                    pane.tabs
+                        .iter()
+                        .map(|tab| (tab.agent.as_ref(), tab.session.as_ref())),
+                )
+            })
+            .find_map(|(agent, session)| {
+                let agent = agent.filter(|agent| agent.pane_key == key)?;
+                if agent.sleeping.is_some() {
+                    return None;
+                }
+                let process = session.filter(|session| !session.exited)?.process_id()?;
+                Some(TerminalOwner {
+                    process,
+                    agent: agent.agent,
+                    pane: agent.pane_key.clone(),
+                })
+            })
+    }
+
+    fn pane_state(&self, key: &str) -> PaneState {
+        use crate::agent_status::AgentStatusState;
+        let row = self
+            .agent_status
+            .store
+            .rows()
+            .find(|row| row.pane_key == key && !row.stale);
+        match row.and_then(crate::agent_status::AgentStatusRow::state) {
+            Some(AgentStatusState::Done) => PaneState::Idle,
+            Some(_) => PaneState::Busy,
+            None => PaneState::Unknown,
+        }
+    }
+
+    /// Whether a queued message may go to pane `key` now. A pane whose agent is gone also
+    /// answers true, so its message is dealt with.
+    pub(crate) fn pane_agent_ready(&self, key: &str) -> bool {
+        self.handoff.enter.is_none()
+            && (self.terminal_agent_in(key).is_none() || self.pane_state(key) == PaneState::Idle)
+    }
+
+    /// The name of the agent a queued message waits for.
+    pub(crate) fn pane_agent_name(&self, key: &str) -> Option<&'static str> {
+        self.terminal_agent_in(key).map(|owner| owner.agent)
+    }
+
+    /// Send queued message `index` to its idle terminal agent. False when nothing was sent: an
+    /// agent that exited leaves its message held, to edit or remove.
+    pub(crate) fn deliver_queued_to_terminal(&mut self, index: usize) -> bool {
+        let Some(key) = self
+            .turn
+            .queue
+            .get(index)
+            .and_then(|pending| pending.terminal.clone())
+        else {
+            return false;
+        };
+        let Some(owner) = self.terminal_agent_in(&key) else {
+            if let Some(pending) = self.turn.queue.get_mut(index) {
+                pending.held = true;
+            }
+            self.status = StatusMessage::info(crate::i18n::tr("review_loop.queued.agent_gone"));
+            return false;
+        };
+        let Some(pending) = self.turn.queue.remove(index) else {
+            return false;
+        };
+        if self.paste_to_terminal(&owner, &pending.text, true) {
+            self.mark_notes_sent(&pending.notes);
+            self.status = StatusMessage::success(crate::i18n::tr_args(
+                "review_loop.sent.terminal",
+                &[("agent", Arg::Str(owner.agent))],
+            ));
+            return true;
+        }
+        false
+    }
+
+    fn paste_to_terminal(&mut self, owner: &TerminalOwner, prompt: &str, submit: bool) -> bool {
+        let post = PostStart {
+            text: sanitize_prompt(prompt),
+            lead_line: None,
+            signal: ReadySignal::RenderQuietAfterBracketedPaste,
+            timeout_ms: 0,
+            submit,
+            submit_retry_delay_ms: 0,
+            submit_retry_budget_ms: 0,
+            line_settle_ms_per_line: 2,
+            windows_paste_alt_enter: cfg!(windows),
+        };
+        let delay = Duration::from_millis(u64::from(
+            post.submit_delay_ms(lumen_agents::Platform::current()),
+        ));
+        let Some(session) = self.terminal_by_process(owner.process) else {
+            return false;
+        };
+        session.write(&post.paste_bytes());
+        if submit {
+            self.handoff.enter = Some((Instant::now() + delay, owner.process, owner.pane.clone()));
+        }
+        true
     }
 
     fn terminal_by_process(&mut self, process: u32) -> Option<&mut TerminalSession> {
@@ -202,37 +339,43 @@ impl State {
                     &[("agent", Arg::Str(agent))],
                 ));
             }
+            Handoff::Pasted(agent) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "review_loop.sent.pasted",
+                    &[("agent", Arg::Str(agent))],
+                ));
+            }
             Handoff::NotSent => {}
         }
         outcome
     }
 
     fn deliver(&mut self, prompt: String, notes: Vec<u64>) -> Handoff {
-        if let Some((process, agent)) = self.owning_terminal_agent() {
-            let post = PostStart {
-                text: sanitize_prompt(&prompt),
-                lead_line: None,
-                signal: ReadySignal::RenderQuietAfterBracketedPaste,
-                timeout_ms: 0,
-                submit: true,
-                submit_retry_delay_ms: 0,
-                submit_retry_budget_ms: 0,
-                line_settle_ms_per_line: 2,
-                windows_paste_alt_enter: cfg!(windows),
-            };
-            let delay = Duration::from_millis(u64::from(
-                post.submit_delay_ms(lumen_agents::Platform::current()),
-            ));
-            if let Some(session) = self.terminal_by_process(process) {
-                session.write(&post.paste_bytes());
-                self.handoff.enter = Some((Instant::now() + delay, process));
-                return Handoff::Terminal(agent);
+        if let Some(owner) = self.owning_terminal_agent() {
+            let state = self.pane_state(&owner.pane);
+            // One paste at a time: a second would land before the first one's Enter.
+            let waiting = self.handoff.enter.is_some()
+                || self
+                    .turn
+                    .queue
+                    .iter()
+                    .any(|pending| pending.terminal.as_deref() == Some(owner.pane.as_str()));
+            if state == PaneState::Busy || waiting {
+                return self.queue_for_terminal(owner.pane, prompt, notes);
+            }
+            let submit = state == PaneState::Idle;
+            if self.paste_to_terminal(&owner, &prompt, submit) {
+                return if submit {
+                    Handoff::Terminal(owner.agent)
+                } else {
+                    Handoff::Pasted(owner.agent)
+                };
             }
         }
         if self.sessions.is_empty() {
             self.new_session();
         }
-        if self.context.compacting || self.turn.admits().is_err() {
+        if self.context.compacting || self.enter_would_queue() {
             let session = self.active_session().map(|s| s.id.clone());
             return if self.queue_prompt(prompt, session, notes) {
                 Handoff::Queued
@@ -248,6 +391,17 @@ impl State {
         }
     }
 
+    fn queue_for_terminal(&mut self, pane: String, prompt: String, notes: Vec<u64>) -> Handoff {
+        if self.queue_prompt(prompt, None, notes)
+            && let Some(pending) = self.turn.queue.back_mut()
+        {
+            pending.terminal = Some(pane);
+            Handoff::Queued
+        } else {
+            Handoff::NotSent
+        }
+    }
+
     /// True while a pasted message still waits for its Enter.
     pub(crate) fn handoff_pending(&self) -> bool {
         self.handoff.enter.is_some()
@@ -255,14 +409,17 @@ impl State {
 
     /// Press Enter after a paste into a terminal agent once it is due. Called from `tick`.
     pub(crate) fn poll_agent_handoff(&mut self) -> bool {
-        let Some((due, process)) = self.handoff.enter else {
+        let Some((due, process, pane)) = self.handoff.enter.clone() else {
             return false;
         };
         if Instant::now() < due {
             return false;
         }
         self.handoff.enter = None;
-        if let Some(session) = self.terminal_by_process(process) {
+        // It may have started working or asked for permission since the paste.
+        if self.pane_state(&pane) == PaneState::Idle
+            && let Some(session) = self.terminal_by_process(process)
+        {
             session.write(b"\r");
         }
         true
@@ -457,23 +614,8 @@ mod tests {
     #[test]
     fn a_terminal_agent_that_owns_the_workspace_gets_the_message() {
         let dir = scratch("terminal");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        let session = TerminalSession::spawn_with_args(&dir, "/bin/cat", &[], 24, 80);
-        state.term.session = session.ok();
-        let launch = crate::agent_hibernate::AgentLaunchRecord {
-            agent: "claude",
-            user_args: Vec::new(),
-            user_env: Vec::new(),
-            model: None,
-            permission: lumen_agents::launch::Permission::Manual,
-            session: None,
-        };
-        state.term.agent = Some(crate::agent_hibernate::TabAgent::new(
-            1,
-            "pane:0".into(),
-            launch,
-            dir.to_path_buf(),
-        ));
+        let mut state = with_agent(&dir);
+        hook(&mut state, "Stop");
         assert_eq!(
             state.hand_to_agent("review the parser".into()),
             Handoff::Terminal("claude")
@@ -497,6 +639,73 @@ mod tests {
             assert!(Instant::now() < end, "the paste was never submitted");
             std::thread::yield_now();
         }
+    }
+
+    #[cfg(unix)]
+    fn hook(state: &mut State, event: &str) {
+        let body = serde_json::json!({"hook_event_name": event, "cwd": "/work/app"});
+        let now = crate::agent_status::real_now_ms();
+        let update = crate::agent_status::normalize_hook("claude", &body, "pane:0", now);
+        state
+            .agent_status
+            .store
+            .apply_hook(update.expect("hook event"), now);
+    }
+
+    #[cfg(unix)]
+    fn with_agent(dir: &Path) -> State {
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.term.session = TerminalSession::spawn_with_args(dir, "/bin/cat", &[], 24, 80).ok();
+        let launch = crate::agent_hibernate::AgentLaunchRecord {
+            agent: "claude",
+            user_args: Vec::new(),
+            user_env: Vec::new(),
+            model: None,
+            permission: lumen_agents::launch::Permission::Manual,
+            session: None,
+        };
+        state.term.agent = Some(crate::agent_hibernate::TabAgent::new(
+            1,
+            "pane:0".into(),
+            launch,
+            dir.to_path_buf(),
+        ));
+        state
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_working_or_asking_agent_is_not_typed_at_until_it_is_idle() {
+        for busy in ["UserPromptSubmit", "PermissionRequest"] {
+            let dir = scratch(busy);
+            let mut state = with_agent(&dir);
+            hook(&mut state, busy);
+            assert_eq!(state.hand_to_agent("later".into()), Handoff::Queued);
+            assert!(!state.handoff_pending(), "{busy}: nothing was pasted");
+            assert!(state.send_queued_now(0));
+            assert!(
+                !state.handoff_pending(),
+                "{busy}: send now does not force it"
+            );
+            assert!(!state.drain_pending_prompt());
+            assert_eq!(state.chat_queued_count(), 1);
+            hook(&mut state, "Stop");
+            assert!(state.drain_pending_prompt());
+            assert_eq!(state.chat_queued_count(), 0);
+            assert!(state.handoff_pending(), "{busy}: sent once idle");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_of_unknown_state_gets_a_paste_without_enter() {
+        let dir = scratch("unknown");
+        let mut state = with_agent(&dir);
+        assert_eq!(
+            state.hand_to_agent("look".into()),
+            Handoff::Pasted("claude")
+        );
+        assert!(!state.handoff_pending());
     }
 
     #[test]

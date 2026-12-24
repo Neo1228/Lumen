@@ -978,3 +978,91 @@ fn create_more_keeps_the_prompt_in_a_chat_of_the_new_worktree() {
     assert_eq!(state.cwd, root, "the view stayed");
     assert_eq!(state.nav_overlay(), NavOverlay::NewWorkspace);
 }
+
+/// A repository that ignores `.env` and databases, with a merged, clean worktree holding both.
+fn ignoring_worktree(scratch: &Scratch) -> (PathBuf, PathBuf) {
+    let root = repo(scratch);
+    assert!(std::fs::write(root.join(".gitignore"), ".env\n*.db\n").is_ok());
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "ignore local files"]);
+    let dest = worktree(&root, "local");
+    commit_and_merge(&root, &dest, "local");
+    assert!(std::fs::write(dest.join(".env"), "KEY=1\n").is_ok());
+    assert!(std::fs::write(dest.join("dev.db"), "rows").is_ok());
+    (root, dest)
+}
+
+#[test]
+fn cleanup_lists_ignored_files_and_does_not_call_the_worktree_safe() {
+    let scratch = Scratch::new("cleanup-ignored");
+    let (root, dest) = ignoring_worktree(&scratch);
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 2);
+    state.open_cleanup();
+    let view = state
+        .cleanup_view()
+        .unwrap_or_else(|| panic!("cleanup view"));
+    assert_eq!(view.safe, 0, "{view:?}");
+    assert!(
+        view.rows[0]
+            .tags
+            .iter()
+            .any(|tag| tag.text == "Ignored files: 2"),
+        "{view:?}"
+    );
+    text(&mut state, "a");
+    assert_eq!(state.cleanup_view().map(|v| v.selected), Some(0));
+    text(&mut state, " ");
+    state.handle_key(KeyInput::Enter);
+    let listed = state.cleanup_view().map(|v| v.ignored).unwrap_or_default();
+    assert_eq!(listed, ["repo-local/.env", "repo-local/dev.db"]);
+    // A file that appears after the review keeps the worktree.
+    assert!(std::fs::write(dest.join("late.db"), "new").is_ok());
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.phase == CleanupPhase::Done)
+    });
+    assert!(dest.join("late.db").exists(), "kept");
+}
+
+#[test]
+fn deleting_a_worktree_asks_before_it_destroys_ignored_files() {
+    let scratch = Scratch::new("delete-ignored");
+    let (root, dest) = ignoring_worktree(&scratch);
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 2);
+    let path = dest.to_string_lossy().into_owned();
+    state.remove_workspace_row(&path);
+    wait_for(&mut state, |s| s.confirm_state().is_some());
+    assert!(dest.join(".env").exists(), "nothing went yet");
+    let kind = state.confirm_state().map(|c| c.kind.clone());
+    assert_eq!(
+        kind,
+        Some(crate::ConfirmKind::DeleteWorkspaceIgnored {
+            path,
+            tree: false,
+            files: vec![".env".to_owned(), "dev.db".to_owned()],
+        })
+    );
+    state.confirm_accept();
+    wait_for(&mut state, |_| !dest.exists());
+}
+
+#[test]
+fn the_worktree_command_names_ignored_files_instead_of_removing() {
+    let scratch = Scratch::new("command-ignored");
+    let (root, dest) = ignoring_worktree(&scratch);
+    let mut state = live_state(&scratch, &root);
+    let said = |s: &State, needle: &str| {
+        s.sessions
+            .iter()
+            .flat_map(|session| &session.messages)
+            .any(|message| message.text.contains(needle))
+    };
+    state.handle_worktree_command(&format!("remove {}", dest.display()));
+    wait_for(&mut state, |s| said(s, "--delete-ignored"));
+    assert!(dest.join(".env").exists());
+    state.handle_worktree_command(&format!("remove {} --delete-ignored", dest.display()));
+    wait_for(&mut state, |_| !dest.exists());
+}

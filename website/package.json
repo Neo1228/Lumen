@@ -8,7 +8,8 @@
   "scripts": {
     "sync": "node scripts/sync-docs.mjs",
     "dev": "npm run sync && astro dev",
-    "build": "npm run sync && astro build && node scripts/check-links.mjs",
+    "check:ko": "node scripts/check-ko.mjs",
+    "build": "npm run sync && npm run check:ko && astro build && node scripts/check-links.mjs",
     "preview": "astro preview"
   },
   "dependencies": {
