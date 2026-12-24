@@ -373,9 +373,10 @@ fn a_transcript_is_typed_into_the_focused_terminal() {
     state.toggle_dictation();
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
     state.stop_dictation();
+    // Rows are joined: a long prompt, as on hosted macOS, wraps the words.
     wait_for(&mut state, |s| {
         s.terminal_screen()
-            .is_some_and(|screen| screen.0.iter().any(|line| line.contains("dictated-marker")))
+            .is_some_and(|screen| screen.0.concat().contains("dictated-marker"))
     });
     assert!(state.composer().draft.is_empty());
     state.close_tab(TERMINAL_TAB);
