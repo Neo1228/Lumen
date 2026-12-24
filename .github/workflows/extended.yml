@@ -1,16 +1,23 @@
 name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
-#   push to main   -> macOS nextest (3 shards), macOS release budgets
-#   manual dispatch -> any of the above plus real-tools (with inputs)
+#   push to main    -> macOS nextest (5 slices, the macOS concurrency limit)
+#   nightly on main -> macOS release budgets (the release build alone takes 11 minutes)
+#   manual dispatch -> macOS nextest, plus budgets, flaky hunt and real tools by input
 # Pixel/structure gates and runtime e2e run locally: scripts/regression_gate.sh,
 # scripts/e2e/. They are too flaky and minutes-heavy on hosted runners.
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md", "LICENSE*", ".github/ISSUE_TEMPLATE/**"]
+    paths-ignore: ["docs/**", "website/**", "**/*.md", "LICENSE*", ".github/ISSUE_TEMPLATE/**"]
+  schedule:
+    - cron: "41 18 * * *"
   workflow_dispatch:
     inputs:
+      perf:
+        description: Run the macOS release budgets (startup, memory, idle CPU)
+        type: boolean
+        default: false
       flaky_hunt:
         description: Run the flaky-test hunt (15 iterations)
         type: boolean
@@ -30,20 +37,21 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: extended-${{ github.ref }}
+  # The event is part of the group, so the nightly run never cancels a push run.
+  group: extended-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Three shards: the suite is test-time bound on the 3-core hosted runners.
-  nextest-macos:
-    name: nextest-macos (${{ matrix.shard }}/3)
+  # Five slices: the suite is test-time bound on the 3-core hosted runners.
+  nextest-macos-shard:
+    name: nextest-macos-shard (${{ matrix.shard }}/5)
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
@@ -55,7 +63,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/3
+      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/5
         env:
           LUMEN_FONTS: bundled
       - name: Upload test report
@@ -67,8 +75,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # One stable check for all macOS slices.
+  nextest-macos:
+    needs: nextest-macos-shard
+    if: ${{ always() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.nextest-macos-shard.result }}
+        run: test "$RESULT" = success
+
   perf-macos:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.perf)
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

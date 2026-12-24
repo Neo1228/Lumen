@@ -33,7 +33,9 @@ code=false
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   case "$path" in
-    docs/*|*.md|LICENSE*|.github/ISSUE_TEMPLATE/*) ;;
+    # Rust tests read these documents, so a change to them runs the tests.
+    docs/reference/telemetry.md|docs/schemas/*) code=true; break ;;
+    docs/*|website/*|*.md|LICENSE*|.github/ISSUE_TEMPLATE/*) ;;
     *) code=true; break ;;
   esac
 done <<<"$changed"
