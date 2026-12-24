@@ -48,9 +48,13 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 | --- | --- |
 | ![Usage and cost](docs/screenshots/stats.png) | ![Workspace board](docs/screenshots/board.png) |
 
-| Live browser | |
+| Live browser | Chat beside a diff |
 | --- | --- |
-| ![Live browser](docs/screenshots/browser-live.png) | |
+| ![Live browser](docs/screenshots/browser-live.png) | ![Chat beside a diff](docs/screenshots/split-diff.png) |
+
+| Chat on a remote host | |
+| --- | --- |
+| ![Chat on a remote host](docs/screenshots/remote-chat.png) | |
 
 The screenshots are rendered at 2x from deterministic scenes with `scripts/screenshots.sh`.
 

@@ -19,7 +19,11 @@ use crate::view::theme::{
 /// Height of one preview row.
 pub(in crate::view) const PREVIEW_LINE_H: f32 = 20.0;
 /// Height of a hunk header row inside a preview card.
-pub(in crate::view) const PREVIEW_HUNK_H: f32 = 24.0;
+pub(in crate::view) const PREVIEW_HUNK_H: f32 = 28.0;
+/// A full hit target that sits inside its row, so the ones in stacked rows do not touch.
+pub(in crate::view) const PREVIEW_BUTTON_H: f32 = 24.0;
+/// The line-count column, shared by the file row and the hunk rows.
+pub(in crate::view) const PREVIEW_COUNTS_W: f32 = 56.0;
 
 fn added_color() -> Color {
     git_color(ScmKind::Added)
@@ -258,9 +262,9 @@ pub(in crate::view) fn hunk_header(
     // Skip/Allow pair lines up with the file's Deny file/Allow file pair.
     const PAD_LEFT: f32 = 6.0;
     const PAD_RIGHT: f32 = 4.0;
-    const GAP: f32 = 8.0;
+    const GAP: f32 = 6.0;
     let counts = format!("+{added} −{removed}");
-    let counts_w = super::fit_path::text_width(&counts, FS_MICRO, false) + 1.0;
+    let counts_w = PREVIEW_COUNTS_W;
     let budget = (width - counts_w - action_w - GAP * 2.0 - PAD_LEFT - PAD_RIGHT - 2.0).max(40.0);
     let shown = crate::view::text::fit_mono_head(header, 11.0, budget);
     row()
@@ -304,7 +308,7 @@ pub(in crate::view) fn mini_button(
     };
     crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
-        .size(Size::Fixed(w), Size::Fixed(PREVIEW_HUNK_H))
+        .size(Size::Fixed(w), Size::Fixed(PREVIEW_BUTTON_H))
         .fill(fill)
         .border(over(t().input, inspector_bg()), 1.0)
         .radius(RADIUS_SM)
