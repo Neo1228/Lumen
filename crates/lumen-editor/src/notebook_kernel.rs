@@ -116,6 +116,16 @@ fn find_python(cwd: &Path) -> Option<KernelProgram> {
         .map(|program| (program, Vec::new()))
 }
 
+/// The `fatal` reason among the lines a dead driver left behind, or nothing.
+fn last_words(lines: &Receiver<Value>) -> String {
+    while let Ok(reply) = lines.recv_timeout(SHUTDOWN) {
+        if let Some(problem) = reply.get("fatal").and_then(Value::as_str) {
+            return problem.to_owned();
+        }
+    }
+    String::new()
+}
+
 /// Run the driver and relay cells until the host is dropped or the kernel fails.
 fn serve(
     program: &KernelProgram,
@@ -185,7 +195,8 @@ fn serve(
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
-                break Err(String::new());
+                // A driver that gave up has usually said why before it closed the pipe.
+                break Err(last_words(&lines));
             }
             sent = Some(next);
         }
