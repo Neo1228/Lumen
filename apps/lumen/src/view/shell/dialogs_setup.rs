@@ -19,8 +19,8 @@ use crate::view::theme::{
 use crate::view::theme::{FS_XL, ICON_MD, ICON_SM, ICON_XL, RADIUS_LG};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
-    hairline, is_hovered, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
+    spacer,
 };
 
 const SETUP_W: f32 = 1080.0;
@@ -173,13 +173,10 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
             row()
                 .size(Size::Fixed(24.0), Size::Fixed(24.0 + 13.0))
                 .padding(edges(0.0, 13.0, 0.0, 0.0))
-                .child(ghost_svg_button(
+                .child(crate::view::widgets::controls::dialog_close(
                     state,
-                    icons::svg(AppIcon::Close),
                     "setup.close",
-                    tr("common.close_dialog"),
-                    16.0,
-                    false,
+                    &tr("common.close_dialog"),
                     |s: &mut State| s.close_nav_overlay(),
                 )),
         )

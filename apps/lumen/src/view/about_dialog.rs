@@ -143,7 +143,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     state,
                     "about.check",
                     &tr("about.check_updates"),
-                    crate::view::widgets::controls::ButtonVariant::Ghost,
+                    crate::view::widgets::controls::ButtonVariant::Outline,
                     false,
                     |s| s.check_for_updates(),
                 ))
@@ -151,7 +151,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     state,
                     "about.settings",
                     &tr("about.about_settings"),
-                    crate::view::widgets::controls::ButtonVariant::Ghost,
+                    crate::view::widgets::controls::ButtonVariant::Outline,
                     false,
                     |s| {
                         s.close_about_dialog();

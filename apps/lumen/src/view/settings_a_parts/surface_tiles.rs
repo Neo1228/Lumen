@@ -45,7 +45,7 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
         .absolute(1.0, 1.0)
         .radius(RADIUS_LG)
-        .clip();
+        .clip_rounded();
     for part in parts {
         layer = layer.child(part);
     }
@@ -54,7 +54,7 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
         .radius(RADIUS_LG)
         .fill(fill)
         .border(t().border, 1.0)
-        .clip()
+        .clip_rounded()
         .child(layer)
 }
 
@@ -417,7 +417,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     win = win.child(
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .absolute(10.0, 122.0 + 7.5 * lines.len() as f32 - 1.0)
+            .absolute(10.0, 128.0)
             .radius(RADIUS_CHIP)
             .fill(fg),
     );

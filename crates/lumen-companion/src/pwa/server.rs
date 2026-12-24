@@ -111,6 +111,16 @@ impl CompanionServer {
         }
     }
 
+    /// `url` for a QR code: while the start-up code is usable, the one-time secret rides in the
+    /// fragment, which a browser never sends to a server or in a `Referer`. Never log the result.
+    pub fn with_pairing_secret(&self, url: &str) -> String {
+        if self.pairing_available() {
+            format!("{url}#k={}", self.inner.pairing_secret)
+        } else {
+            url.to_owned()
+        }
+    }
+
     /// How this listener is reached: plain HTTP, built-in HTTPS or behind a TLS proxy.
     pub fn tls_mode(&self) -> TlsMode {
         self.inner.tls.mode

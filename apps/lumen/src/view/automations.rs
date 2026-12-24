@@ -10,16 +10,16 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER, FS_XL, ICON_SM};
 use crate::view::theme::{ALPHA_HOVER_STRONG, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, divider, edges,
-    fg_text, green, muted, red, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted,
+    red, yellow,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
-    dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    icon_button, is_hovered, modal_overlay, overlay_root, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
+    is_hovered, modal_overlay, scrim, spacer,
 };
 
 const HEADER_H: f32 = 48.0;
@@ -1114,19 +1114,14 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(20.0, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
+        .child(fixed_label_semibold(&title, FS_XL, fg_text(), 24.0))
         .child(spacer())
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                "automations.editor.close",
-                &tr("automations.editor.close"),
-                14.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.automation_editor_close()),
-        );
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "automations.editor.close",
+            &tr("automations.editor.close"),
+            |s: &mut State| s.automation_editor_close(),
+        ));
 
     let mut main_blocks: Vec<(El, f32)> = Vec::new();
     let mut main_y = 0.0_f32;
@@ -1354,28 +1349,6 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .child(hairline(divider(), 1.0))
         .child(footer);
     report_editor_fields(state, left, top - offset, header_h, pad, main_w);
-    let mut root = overlay_root(width, height);
-    for layer in drop_shadow(
-        left,
-        top,
-        dialog_w,
-        dialog_h,
-        RADIUS_LG,
-        12.0,
-        32.0,
-        (0.45, 0.22),
-    ) {
-        root = root.child(layer);
-    }
-    let scrim_el = scrim(
-        "automations.editor.scrim",
-        &tr("automations.editor.cancel"),
-        width,
-        height,
-        140,
-        |s: &mut State| s.automation_editor_close(),
-    );
-    let _ = scrim_el;
     modal_overlay(
         width,
         height,
@@ -1384,7 +1357,7 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             &tr("automations.editor.cancel"),
             width,
             height,
-            120,
+            crate::view::theme::SCRIM_ALPHA,
             |s: &mut State| s.automation_editor_close(),
         ),
         panel,
@@ -2004,7 +1977,7 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
     let target = state.automation_delete_target().unwrap_or_default();
     let name = state.automation_name(target);
     let dialog_w = 420.0_f32.min(width - 48.0);
-    let dialog_h = 184.0;
+    let dialog_h = 190.0;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let inner = dialog_w - 40.0;
@@ -2017,9 +1990,9 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         .gap(8.0)
         .child(fixed_label_semibold(
             &tr("automations.delete.title"),
-            FS_LABEL,
+            FS_XL,
             fg_text(),
-            18.0,
+            24.0,
         ))
         .child(fixed_label(
             &fit_text(

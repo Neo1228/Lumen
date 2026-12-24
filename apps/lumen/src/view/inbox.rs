@@ -10,7 +10,7 @@ use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL};
+use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL, LINE_H_SMALL};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
     muted, red, yellow,
@@ -104,7 +104,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .size(Size::Grow(1.0), Size::Fixed(240.0))
                 .center()
                 // ActivityInboxEmpty.tsx:16 `flex-col items-center gap-1.5 px-6 py-10 text-center`:
-                // 20px muted glyph, 13px medium title, 12px/19.5px muted detail.
+                // 20px muted glyph, 13px medium title, 12px muted detail at the app's small line height.
                 .gap(6.0)
                 .child(El::icon(icons::svg(AppIcon::CheckCheck), ICON_XL, muted()))
                 .child(
@@ -126,7 +126,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .map(|line| {
                             El::text(line, FS_SMALL, muted())
                                 .fit_content()
-                                .height(Size::Fixed(19.5))
+                                .height(Size::Fixed(LINE_H_SMALL))
                         }),
                     ),
                 ),

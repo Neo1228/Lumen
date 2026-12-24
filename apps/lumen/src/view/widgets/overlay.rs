@@ -73,7 +73,8 @@ pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
         .fill(t().dialog_surface)
         .border(over(floating_border(), t().dialog_surface), 1.0)
         .radius(RADIUS_LG)
-        .clip()
+        .shadow(Shadow::dialog(t().dark))
+        .clip_rounded()
 }
 
 /// Soft drop shadow behind a panel at `(left, top)` of size `w x h`: offset `dy`, blur `blur`

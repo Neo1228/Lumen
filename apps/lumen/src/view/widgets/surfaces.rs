@@ -21,7 +21,7 @@ pub(in crate::view) fn group_card(
         .border(over(t().border, t().card), 1.0)
         .radius(crate::view::settings::metrics::CARD_RADIUS_PX)
         .gap(0.0)
-        .clip()
+        .clip_rounded()
 }
 
 /// Add `shadow-xs` behind an already-built card element.
@@ -29,7 +29,7 @@ pub(in crate::view) fn shadow_card(card: El, width: f32, height: f32, radius: f3
     super::shadow::with_shadow(card, width, height, radius)
 }
 
-/// Modal dialog scaffold: scrim + panel role/label/modal + optional dialog shadow/highlight.
+/// Modal dialog scaffold: scrim + panel role/label/modal.
 pub(in crate::view) struct DialogScaffold<'a> {
     scrim_key: &'a str,
     label: &'a str,
@@ -38,8 +38,6 @@ pub(in crate::view) struct DialogScaffold<'a> {
     panel_h: f32,
     width: f32,
     height: f32,
-    shadow: bool,
-    highlight: bool,
     right_sheet: bool,
     on_scrim: Option<Box<dyn Fn(&mut State) + 'static>>,
 }
@@ -62,21 +60,9 @@ impl<'a> DialogScaffold<'a> {
             panel_h,
             width,
             height,
-            shadow: false,
-            highlight: false,
             right_sheet: false,
             on_scrim: None,
         }
-    }
-
-    pub(in crate::view) fn shadow(mut self, shadow: bool) -> Self {
-        self.shadow = shadow;
-        self
-    }
-
-    pub(in crate::view) fn highlight(mut self, highlight: bool) -> Self {
-        self.highlight = highlight;
-        self
     }
 
     /// Dock the panel to the right edge at full window height.
@@ -117,27 +103,13 @@ impl<'a> DialogScaffold<'a> {
             crate::view::theme::SCRIM_ALPHA,
             move |s: &mut State| close(s),
         );
-        let mut panel = self
+        let panel = self
             .panel
             .role("dialog")
             .label(self.label.to_owned())
             .access(lumen_framework::AccessInfo::default().with_modal(true))
             .size(Size::Fixed(self.panel_w), Size::Fixed(panel_h))
             .absolute(left, top);
-        if self.shadow {
-            panel = panel.shadow(lumen_framework::Shadow::dialog(t().dark));
-        }
-        if self.highlight {
-            let highlight = Color::rgba(255, 255, 255, if t().dark { 15 } else { 20 });
-            // Absolute offsets start at the content box; the highlight belongs under the border.
-            let padding = panel.style.padding;
-            panel = panel.child(
-                row()
-                    .size(Size::Fixed(self.panel_w - 2.0), Size::Fixed(1.0))
-                    .absolute(1.0 - padding.left, 1.0 - padding.top)
-                    .fill(highlight),
-            );
-        }
         super::overlay::modal_overlay(self.width, self.height, scrim_el, panel)
     }
 }

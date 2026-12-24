@@ -374,6 +374,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_settings_integrations();
     }),
     ("settings-tasks", |state| {
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
         state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("settings-quick-commands", |state| {
@@ -495,6 +497,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-tasks", |state| {
         state.set_theme(false);
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
         state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("light-settings-skills", |state| {
@@ -519,6 +523,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-tasks", |state| {
         state.set_language(crate::Lang::Ko);
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
         state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("ko-settings-skills", |state| {

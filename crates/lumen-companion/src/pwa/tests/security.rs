@@ -312,3 +312,17 @@ fn a_rebound_host_name_is_refused_on_loopback() -> Result<(), String> {
     server.stop();
     Ok(())
 }
+
+#[test]
+fn the_pair_page_drops_the_secret_before_it_loads_anything() {
+    let pair = crate::pwa::assets::PAIR.text();
+    let cleared = pair.find("history.replaceState").unwrap_or(usize::MAX);
+    for request in ["src=", "href=", "fetch("] {
+        assert!(cleared < pair.find(request).unwrap_or(0), "{request}");
+    }
+    assert!(
+        !crate::pwa::assets::SERVICE_WORKER
+            .text()
+            .contains("cache.put")
+    );
+}

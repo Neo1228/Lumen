@@ -2,10 +2,9 @@
 //! launch settings, resumable Claude/Codex sessions) and the quick-failure card.
 
 use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_LG, FS_MD};
+use crate::view::theme::{FS_MD, FS_XL};
 use std::fmt::Write as _;
 
-use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
 use crate::theme_tokens::fg_u8;
@@ -20,8 +19,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    icon_button, is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button,
-    spacer, thumb_len,
+    is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer, thumb_len,
 };
 use lumen_core::timeutil::now_secs;
 
@@ -135,9 +133,9 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             col()
                 .size(Size::Grow(1.0), Size::Fixed(42.0))
                 .gap(2.0)
-                .child(El::text(title.clone(), FS_LG, fg_text()).semibold().size(
-                    Size::Fixed(text_width_px(&title, 16.0, true) + 1.0),
-                    Size::Fixed(20.0),
+                .child(El::text(title.clone(), FS_XL, fg_text()).semibold().size(
+                    Size::Fixed(text_width_px(&title, FS_XL, true) + 1.0),
+                    Size::Fixed(24.0),
                 ))
                 .child(
                     El::text(
@@ -152,17 +150,12 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             small_button(state, &refresh_label, "agents.refresh", 88.0)
                 .on_press(|s: &mut State| s.refresh_agent_clis()),
         )
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                "agents.close",
-                &tr("agents.close_catalog"),
-                14.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.close_agent_catalog()),
-        )
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "agents.close",
+            &tr("agents.close_catalog"),
+            |s: &mut State| s.close_agent_catalog(),
+        ))
 }
 
 fn catalog_column(

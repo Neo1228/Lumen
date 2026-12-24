@@ -16,8 +16,8 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan, dim,
-    edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan,
+    dim, edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
 };
 use crate::view::theme::{ALPHA_TINT, RADIUS_XL, RADIUS_XXS};
 use crate::view::theme::{ICON_MD, ICON_SM};
@@ -98,8 +98,6 @@ pub(in crate::view) fn dialog_frame(
     crate::view::widgets::DialogScaffold::new(
         scrim_key, label, body, panel_w, panel_h, width, height,
     )
-    .shadow(true)
-    .highlight(true)
     .on_scrim(|s: &mut State| s.close_nav_overlay())
     .build()
 }
@@ -320,7 +318,7 @@ pub(super) fn new_workspace_creating(
             state,
             "newws.cancel",
             &cancel_label,
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             !view.cancelling,
             |s: &mut State| s.cancel_new_workspace_setup(),
         ),
@@ -557,11 +555,11 @@ fn cleanup_review_panel(
                 .hover_wash(state),
         )
         .child(
-            El::text(tr("cleanup.title"), FS_BODY + 1.0, fg_text())
+            El::text(tr("cleanup.title"), FS_XL, fg_text())
                 .semibold()
                 .size(
-                    Size::Fixed(text_width_px(&tr("cleanup.title"), FS_BODY + 1.0, true) + 2.0),
-                    Size::Fixed(20.0),
+                    Size::Fixed(text_width_px(&tr("cleanup.title"), FS_XL, true) + 2.0),
+                    Size::Fixed(24.0),
                 ),
         )
         .child(fixed_label(
@@ -573,13 +571,10 @@ fn cleanup_review_panel(
         .child(spacer())
         .child(fixed_label(&shown, FS_SMALL, muted(), 16.0))
         .child(cleanup_refresh_button(state, view.scanning))
-        .child(ghost_svg_button(
+        .child(crate::view::widgets::controls::dialog_close(
             state,
-            icons::svg(AppIcon::Close),
             "cleanup.close.x",
-            tr("cleanup.close"),
-            16.0,
-            false,
+            &tr("cleanup.close"),
             |s: &mut State| s.close_nav_overlay(),
         ));
     let mut pills = row()
@@ -731,7 +726,7 @@ fn cleanup_review_panel(
             state,
             "cleanup.close",
             &tr("cleanup.close"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.close_nav_overlay(),
         ))
@@ -881,7 +876,7 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
             state,
             "cleanup.back",
             &tr("cleanup.back"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.cleanup_back(),
         ),
@@ -1152,7 +1147,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
             state,
             "quick.close",
             &tr("cleanup.close"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.close_nav_overlay(),
         ),

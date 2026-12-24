@@ -133,17 +133,10 @@ fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool,
 }
 
 fn close_button(state: &State, focused: bool) -> El {
-    let hovered = is_hovered(state, "details.close");
-    crate::view::widgets::controls::icon_button(
+    crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "details.close",
-            &tr("common.close_dialog"),
-            icons::svg(AppIcon::Close),
-        )
-        .icon_size(ICON_LG)
-        .ink(if hovered { fg_text() } else { muted() })
-        .radius(RADIUS_NONE),
+        "details.close",
+        &tr("common.close_dialog"),
         |s: &mut State| s.confirm_cancel(),
     )
     .border(focus_ring(focused), 1.0)
@@ -911,7 +904,7 @@ pub(super) fn workspace_details_overlay(
                 state,
                 "confirm.cancel",
                 &tr("overlay.action.cancel"),
-                ButtonTone::Text,
+                ButtonTone::Outline,
                 confirm.focus == ConfirmFocus::Cancel,
                 14.0,
                 |s: &mut State| s.confirm_cancel(),
@@ -946,7 +939,7 @@ pub(super) fn workspace_details_overlay(
         .child(fitted.panel);
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
     panel = panel.child(
-        close_button(state, confirm.focus == ConfirmFocus::Close).absolute(panel_w - 62.0, -14.0),
+        close_button(state, confirm.focus == ConfirmFocus::Close).absolute(panel_w - 64.0, -16.0),
     );
     if details.emoji_open {
         let left = inner_w - 252.0 + 4.0;

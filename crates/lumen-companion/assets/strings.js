@@ -121,7 +121,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Offline since {time}",
   "approvals.allow_tool": "Allow {tool}?",
   "home.needs_you": "Needs you",
-  "connect.retry": "Try again"
+  "connect.retry": "Try again",
+  "pair.install": "Paired. Add Lumen to your Home Screen.",
+  "pair.step1": "Tap the menu button by the address bar (or Share), then Share.",
+  "pair.step2": "Tap View More if shown, then Add to Home Screen.",
+  "pair.step3": "Tap Add, then open Lumen from the Home Screen. If it asks for a code, press New code on the computer.",
+  "pair.continue": "Continue in the browser",
+  "pair.bad_link": "This QR code no longer works. Scan a new one or enter the code."
  },
  "de": {
   "status.idle": "Bereit",
@@ -242,7 +248,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Offline seit {time}",
   "approvals.allow_tool": "{tool} erlauben?",
   "home.needs_you": "Wartet auf dich",
-  "connect.retry": "Erneut versuchen"
+  "connect.retry": "Erneut versuchen",
+  "pair.install": "Gekoppelt. Lumen zum Home-Bildschirm hinzufügen.",
+  "pair.step1": "Die Menütaste an der Adressleiste (oder Teilen) antippen, dann Teilen.",
+  "pair.step2": "Falls angezeigt „Mehr anzeigen“, dann „Zum Home-Bildschirm“.",
+  "pair.step3": "„Hinzufügen“ antippen und Lumen vom Home-Bildschirm öffnen. Fragt die App nach einem Code, am Computer „Neuer Code“ drücken.",
+  "pair.continue": "Im Browser weiter",
+  "pair.bad_link": "Dieser QR-Code gilt nicht mehr. Scanne einen neuen oder gib den Code ein."
  },
  "es": {
   "status.idle": "En espera",
@@ -363,7 +375,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Sin conexión desde las {time}",
   "approvals.allow_tool": "¿Permitir {tool}?",
   "home.needs_you": "Te necesita",
-  "connect.retry": "Reintentar"
+  "connect.retry": "Reintentar",
+  "pair.install": "Vinculado. Añade Lumen a la pantalla de inicio.",
+  "pair.step1": "Toca el botón de menú junto a la barra de direcciones (o Compartir) y luego Compartir.",
+  "pair.step2": "Toca Ver más si aparece y después Añadir a pantalla de inicio.",
+  "pair.step3": "Toca Añadir y abre Lumen desde la pantalla de inicio. Si pide un código, pulsa Código nuevo en el equipo.",
+  "pair.continue": "Seguir en el navegador",
+  "pair.bad_link": "Este código QR ya no sirve. Escanea uno nuevo o introduce el código."
  },
  "fr": {
   "status.idle": "En attente",
@@ -484,7 +502,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Hors ligne depuis {time}",
   "approvals.allow_tool": "Autoriser {tool} ?",
   "home.needs_you": "À vous de jouer",
-  "connect.retry": "Réessayer"
+  "connect.retry": "Réessayer",
+  "pair.install": "Appairé. Ajoutez Lumen à l’écran d’accueil.",
+  "pair.step1": "Touchez le bouton de menu près de la barre d’adresse (ou Partager), puis Partager.",
+  "pair.step2": "Touchez Afficher plus si proposé, puis Sur l’écran d’accueil.",
+  "pair.step3": "Touchez Ajouter, puis ouvrez Lumen depuis l’écran d’accueil. Si un code est demandé, appuyez sur Nouveau code sur l’ordinateur.",
+  "pair.continue": "Continuer dans le navigateur",
+  "pair.bad_link": "Ce QR code n’est plus valable. Scannez-en un nouveau ou saisissez le code."
  },
  "ja": {
   "status.idle": "待機中",
@@ -605,7 +629,13 @@ const LUMEN_STRINGS = {
   "home.filter_all": "すべて",
   "home.no_match": "該当するセッションはありません",
   "nav.more": "その他",
-  "session.worked": "作業時間 {time}"
+  "session.worked": "作業時間 {time}",
+  "pair.install": "ペアリングしました。Lumen をホーム画面に追加してください。",
+  "pair.step1": "アドレスバー横のメニューボタン（または共有）をタップし、「共有」を選びます。",
+  "pair.step2": "「さらに表示」があればタップし、「ホーム画面に追加」を選びます。",
+  "pair.step3": "「追加」をタップし、ホーム画面から Lumen を開きます。コードを求められたら、コンピューターで新しいコードを押してください。",
+  "pair.continue": "ブラウザで続ける",
+  "pair.bad_link": "この QR コードは使えません。新しいコードを読み取るか、コードを入力してください。"
  },
  "ko": {
   "status.idle": "대기 중",
@@ -726,7 +756,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "{time}부터 오프라인",
   "approvals.allow_tool": "{tool} 실행을 허용할까요?",
   "home.needs_you": "확인 필요",
-  "connect.retry": "다시 시도"
+  "connect.retry": "다시 시도",
+  "pair.install": "페어링됐습니다. Lumen을 홈 화면에 추가하세요.",
+  "pair.step1": "주소창 옆 메뉴 버튼(또는 공유)을 누른 뒤 ‘공유’를 누르세요.",
+  "pair.step2": "‘더 보기’가 보이면 누른 뒤 ‘홈 화면에 추가’를 누르세요.",
+  "pair.step3": "‘추가’를 누르고 홈 화면에서 Lumen을 여세요. 코드를 물으면 컴퓨터에서 새 코드를 누르세요.",
+  "pair.continue": "브라우저에서 계속",
+  "pair.bad_link": "이 QR 코드는 더 이상 사용할 수 없습니다. 새 QR을 스캔하거나 코드를 입력하세요."
  },
  "pt": {
   "status.idle": "Ocioso",
@@ -847,7 +883,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Offline desde {time}",
   "approvals.allow_tool": "Permitir {tool}?",
   "home.needs_you": "Precisa de si",
-  "connect.retry": "Tentar novamente"
+  "connect.retry": "Tentar novamente",
+  "pair.install": "Emparelhado. Adicione o Lumen ao ecrã principal.",
+  "pair.step1": "Toque no botão de menu junto à barra de endereço (ou em Partilhar) e depois em Partilhar.",
+  "pair.step2": "Toque em Ver mais, se aparecer, e depois em Adicionar ao ecrã principal.",
+  "pair.step3": "Toque em Adicionar e abra o Lumen no ecrã principal. Se pedir um código, prima Novo código no computador.",
+  "pair.continue": "Continuar no navegador",
+  "pair.bad_link": "Este código QR já não funciona. Leia um novo ou introduza o código."
  },
  "ru": {
   "status.idle": "Свободен",
@@ -968,7 +1010,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "Не в сети с {time}",
   "approvals.allow_tool": "Разрешить {tool}?",
   "home.needs_you": "Ждёт вас",
-  "connect.retry": "Повторить"
+  "connect.retry": "Повторить",
+  "pair.install": "Подключено. Добавьте Lumen на экран «Домой».",
+  "pair.step1": "Нажмите кнопку меню у адресной строки (или «Поделиться»), затем «Поделиться».",
+  "pair.step2": "Если есть «Показать ещё», нажмите, затем «На экран Домой».",
+  "pair.step3": "Нажмите «Добавить» и откройте Lumen с экрана «Домой». Если спросит код, нажмите «Новый код» на компьютере.",
+  "pair.continue": "Продолжить в браузере",
+  "pair.bad_link": "Этот QR-код больше не действует. Отсканируйте новый или введите код."
  },
  "tr": {
   "status.idle": "Boşta",
@@ -1089,7 +1137,13 @@ const LUMEN_STRINGS = {
   "home.filter_all": "Tümü",
   "home.no_match": "Eşleşen oturum yok",
   "nav.more": "Diğer",
-  "session.worked": "{time} çalıştı"
+  "session.worked": "{time} çalıştı",
+  "pair.install": "Eşleştirildi. Lumen'i Ana Ekrana ekleyin.",
+  "pair.step1": "Adres çubuğunun yanındaki menü düğmesine (veya Paylaş'a), sonra Paylaş'a dokunun.",
+  "pair.step2": "Görünüyorsa Daha Fazla Göster'e, sonra Ana Ekrana Ekle'ye dokunun.",
+  "pair.step3": "Ekle'ye dokunun ve Lumen'i Ana Ekrandan açın. Kod isterse bilgisayarda Yeni kod'a basın.",
+  "pair.continue": "Tarayıcıda devam et",
+  "pair.bad_link": "Bu QR kodu artık geçerli değil. Yenisini okutun veya kodu girin."
  },
  "zh": {
   "status.idle": "空闲",
@@ -1210,7 +1264,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "自 {time} 起离线",
   "approvals.allow_tool": "允许 {tool} 吗？",
   "home.needs_you": "需要你处理",
-  "connect.retry": "重试"
+  "connect.retry": "重试",
+  "pair.install": "已配对。请将 Lumen 添加到主屏幕。",
+  "pair.step1": "点地址栏旁的菜单按钮（或“分享”），再点“分享”。",
+  "pair.step2": "如有“查看更多”请点开，再点“添加到主屏幕”。",
+  "pair.step3": "点“添加”，然后从主屏幕打开 Lumen。如果要求输入代码，请在电脑上点“新代码”。",
+  "pair.continue": "在浏览器中继续",
+  "pair.bad_link": "此二维码已失效。请扫描新二维码或输入代码。"
  },
  "zh-Hant": {
   "status.idle": "閒置",
@@ -1331,7 +1391,13 @@ const LUMEN_STRINGS = {
   "connect.offline_since": "自 {time} 起離線",
   "approvals.allow_tool": "允許 {tool} 嗎？",
   "home.needs_you": "需要你處理",
-  "connect.retry": "重試"
+  "connect.retry": "重試",
+  "pair.install": "已配對。請將 Lumen 加入主畫面。",
+  "pair.step1": "點網址列旁的選單按鈕（或「分享」），再點「分享」。",
+  "pair.step2": "如有「檢視更多」請點開，再點「加入主畫面」。",
+  "pair.step3": "點「加入」，然後從主畫面開啟 Lumen。若要求輸入代碼，請在電腦上按「新代碼」。",
+  "pair.continue": "在瀏覽器中繼續",
+  "pair.bad_link": "此 QR 碼已失效。請掃描新的 QR 碼或輸入代碼。"
  }
 };
 const LUMEN_LANG = (() => {

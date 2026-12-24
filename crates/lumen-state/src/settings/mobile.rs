@@ -128,12 +128,14 @@ impl MobileUi {
     }
 
     /// The pairing address to show as a QR code: the tailnet one while Tailscale fronts the
-    /// companion, else the network one. `None` while a phone could not open it.
+    /// companion, else the network one. `None` while a phone could not open it. Carries the
+    /// one-time secret while there is one, so it is for the QR drawing only.
     pub fn phone_url(&self) -> Option<String> {
-        self.tailscale_url().or_else(|| {
+        let url = self.tailscale_url().or_else(|| {
             self.qr_url()
                 .filter(|url| self.network && !is_loopback_url(url))
-        })
+        })?;
+        Some(self.server.as_ref()?.with_pairing_secret(&url))
     }
 
     pub const fn running(&self) -> bool {

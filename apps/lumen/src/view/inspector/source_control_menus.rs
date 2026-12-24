@@ -14,9 +14,7 @@ use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
 };
-use crate::view::widgets::{
-    dialog_surface, drop_shadow, hairline, is_hovered, modal_overlay, spacer,
-};
+use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 
 use super::source_control_field::scm_filter_field;
 
@@ -26,8 +24,8 @@ fn item_h() -> f32 {
 }
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
 const DIALOG_PAD: f32 = 20.0;
-const DIALOG_TITLE_FS: f32 = 15.0;
-const DIALOG_TITLE_LH: f32 = 22.0;
+const DIALOG_TITLE_FS: f32 = 18.0;
+const DIALOG_TITLE_LH: f32 = 24.0;
 const DIALOG_DESC_LH: f32 = 20.0;
 const DIALOG_GAP: f32 = 12.0;
 const DIALOG_BTN_H: f32 = 32.0;
@@ -548,7 +546,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .fill(crate::view::brand::black(SCRIM_ALPHA))
         .enter(crate::view::widgets::enter::scrim("scm.confirm.scrim"))
         .on_press(|_s: &mut State| {});
-    let mut overlay = modal_overlay(
+    Some(modal_overlay(
         width,
         height,
         scrim_el,
@@ -556,20 +554,5 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
             .role("dialog")
             .label(title_shown.clone())
             .absolute(left, top),
-    );
-    let shadow = drop_shadow(
-        left,
-        top,
-        dialog_w,
-        dialog_h,
-        10.0,
-        12.0,
-        32.0,
-        (0.55, 0.20),
-    );
-    let at = overlay.children.len().saturating_sub(1);
-    for (offset, layer) in shadow.into_iter().enumerate() {
-        overlay.children.insert(at + offset, layer);
-    }
-    Some(overlay)
+    ))
 }

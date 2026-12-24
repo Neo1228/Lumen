@@ -16,7 +16,6 @@ use crate::view::theme::{
 use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
 use crate::view::widgets::ElExt as _;
-use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
@@ -178,13 +177,10 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         .trim()
         .to_owned();
     let title = tr("New bot");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new("bots.new.close", &tr("Close"), icons::svg(AppIcon::Close))
-            .size(30.0)
-            .icon_size(15.0)
-            .ink(muted())
-            .radius(RADIUS_MD),
+        "bots.new.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_new(),
     );
     let header = row()
@@ -349,17 +345,10 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     let title = tr("settings_a.bot_import.title");
     let source_index = state.bots_import_source();
     let source = State::BOT_IMPORT_SOURCES[source_index];
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "bots.import.close",
-            &tr("Close"),
-            icons::svg(AppIcon::Close),
-        )
-        .size(30.0)
-        .icon_size(15.0)
-        .ink(muted())
-        .radius(RADIUS_MD),
+        "bots.import.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_import(),
     );
     let header = row()
@@ -544,13 +533,10 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_share.title");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new("bots.share.close", &tr("Close"), icons::svg(AppIcon::Close))
-            .size(30.0)
-            .icon_size(15.0)
-            .ink(muted())
-            .radius(RADIUS_MD),
+        "bots.share.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_share(),
     );
     let header = row()
@@ -770,17 +756,10 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
 
 fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
-    let close = crate::view::widgets::controls::icon_button(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "bots.templates.close",
-            &tr("Close"),
-            icons::svg(AppIcon::Close),
-        )
-        .size(32.0)
-        .icon_size(ICON_LG)
-        .ink(muted())
-        .radius(RADIUS_MD),
+        "bots.templates.close",
+        &tr("Close"),
         |s: &mut State| s.bots_close_templates(),
     );
     row()

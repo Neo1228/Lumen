@@ -15,15 +15,14 @@ use crate::view::settings::i18n::tr as sheet_text;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
 use crate::view::theme::RADIUS_NONE;
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
-    RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red,
-    yellow,
+    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
-use crate::view::theme::{FS_MD, FS_XL, ICON_LG, ICON_MD, RADIUS_XS};
+use crate::view::theme::{FS_XL, ICON_LG, ICON_MD, RADIUS_XS};
 use crate::view::widgets::checkbox;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    icon_button, popover_surface, scroll_thumb, spacer, thumb_len,
+    popover_surface, scroll_thumb, spacer, thumb_len,
 };
 
 mod details;
@@ -205,17 +204,12 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
         .gap(8.0)
         .child(title_line(&label, inner_w - 40.0))
         .child(spacer())
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                "sheet.close",
-                &tr("overlay.sheet.close"),
-                14.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.close_shortcuts_sheet()),
-        );
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "sheet.close",
+            &tr("overlay.sheet.close"),
+            |s: &mut State| s.close_shortcuts_sheet(),
+        ));
 
     // Search field: 36px bordered box showing the filter query.
     let search_text = if sheet.query.is_empty() {
@@ -558,7 +552,7 @@ fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                     state,
                     "whatsnew.guide",
                     &tr("setup.title"),
-                    ButtonTone::Ghost,
+                    ButtonTone::Outline,
                     false,
                     |s: &mut State| {
                         s.close_whats_new();
@@ -1002,7 +996,7 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
                 "platform.update.rollback",
                 &[("version", Arg::Str(&version))],
             ),
-            ButtonTone::Ghost,
+            ButtonTone::Outline,
             false,
             |s: &mut State| s.rollback_update(),
         ));
@@ -1285,15 +1279,15 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
     let panel_w = (width - 48.0).clamp(320.0, 420.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let focus = confirm.focus;
-    // Unified dialog typography: 15px semibold title over a 13px/19.5 description line.
-    let title_h = 21.0;
+    // Unified dialog typography: 18px semibold title over a 13px/19.5 description line.
+    let title_h = 24.0;
     let desc_line_h = 19.5;
     let (body_el, body_h) = if matches!(confirm.kind, ConfirmKind::PluginConsent { .. }) {
         consent_body(&confirm.body, inner_w, desc_line_h)
     } else {
         wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h)
     };
-    let title_fit = fit_text(&confirm.title, 15.0, inner_w, true);
+    let title_fit = fit_text(&confirm.title, FS_XL, inner_w, true);
     let header_h = title_h + 2.0 + body_h;
     let mut content = col()
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
@@ -1303,7 +1297,7 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
                 .size(Size::Fixed(inner_w), Size::Fixed(header_h))
                 .gap(2.0)
                 .child(
-                    El::text(title_fit, FS_MD, fg_text())
+                    El::text(title_fit, FS_XL, fg_text())
                         .semibold()
                         .size(Size::Fixed(inner_w), Size::Fixed(title_h)),
                 )
@@ -1681,7 +1675,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
                     state,
                     "notify.close",
                     &close,
-                    ButtonTone::Ghost,
+                    ButtonTone::Outline,
                     false,
                     |s: &mut State| s.close_notification_setup(),
                 ),
@@ -1732,7 +1726,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
                         state,
                         "notify.close",
                         &close,
-                        ButtonTone::Ghost,
+                        ButtonTone::Outline,
                         false,
                         |s: &mut State| s.close_notification_setup(),
                     ),
@@ -1824,7 +1818,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
                     state,
                     "paste.cancel",
                     &tr("overlay.action.cancel"),
-                    ButtonTone::Ghost,
+                    ButtonTone::Outline,
                     focus == 2,
                     |s: &mut State| s.large_paste_cancel(),
                 ),
@@ -1871,9 +1865,9 @@ fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
         .gap(DIALOG_GAP)
         .child(
-            El::text(fit_text(&title, 14.0, inner_w, true), FS_MD, fg_text())
+            El::text(fit_text(&title, FS_XL, inner_w, true), FS_XL, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0)),
         )
         .child(body_el)
         .child(spacer())
@@ -1886,12 +1880,8 @@ fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
                 .child(cancel)
                 .child(confirm),
         );
-    let panel = col()
-        .key("agent_hooks.dialog")
+    let panel = dialog_surface("agent_hooks.dialog")
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .radius(RADIUS_LG)
-        .fill(t().dialog_surface)
-        .border(over(t().border, t().background), 1.0)
         .padding(edges(PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD))
         .child(content);
     modal_frame(
@@ -1988,9 +1978,9 @@ fn agent_command_overlay(
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
         .gap(DIALOG_GAP)
         .child(
-            El::text(fit_text(&title, 14.0, inner_w, true), FS_MD, fg_text())
+            El::text(fit_text(&title, FS_XL, inner_w, true), FS_XL, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0)),
         )
         .child(body_el)
         .child(command_box);
@@ -2006,12 +1996,8 @@ fn agent_command_overlay(
             .child(cancel)
             .child(run),
     );
-    let panel = col()
-        .key("agent_command.dialog")
+    let panel = dialog_surface("agent_command.dialog")
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .radius(RADIUS_LG)
-        .fill(t().dialog_surface)
-        .border(over(t().border, t().background), 1.0)
         .padding(edges(PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD))
         .child(content);
     modal_frame(
