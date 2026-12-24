@@ -29,7 +29,7 @@ impl State {
     /// Follow the approval gate, apply every event each chat's provider queued since the last
     /// tick and wind down stopped turns. True when anything changed.
     pub(super) fn poll_turn_events(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.drop_left_turn_status();
         for id in self.turn.sessions() {
             changed |= self.advance_chat_turn(&id);
         }
@@ -127,8 +127,25 @@ impl State {
     /// Show a running turn's status line only while its chat is on screen.
     fn turn_status(&mut self, id: &str, status: StatusMessage) {
         if self.session_on_screen(id) {
+            self.turn.status_line = Some((id.to_owned(), status.clone()));
             self.status = status;
         }
+    }
+
+    /// Take a turn's status line down once another chat is on screen.
+    fn drop_left_turn_status(&mut self) -> bool {
+        let Some((chat, status)) = &self.turn.status_line else {
+            return false;
+        };
+        if self.session_on_screen(chat) {
+            return false;
+        }
+        let stale = self.status == *status;
+        self.turn.status_line = None;
+        if stale {
+            self.status = StatusMessage::ready();
+        }
+        stale
     }
 
     fn drain_turn_events(&mut self, id: &str, rx: &Receiver<ChatEvent>) -> TurnDrain {
@@ -159,7 +176,8 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Tool(tool)) => {
-                    self.apply_tool_event(id, tool);
+                    // Text still buffered in this drain was said before the call.
+                    self.apply_tool_event(id, tool, drain.delta.len());
                     drain.changed = true;
                 }
                 Ok(ChatEvent::FileChange(change)) => {
@@ -167,7 +185,7 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::ResponseHeaders(headers)) => {
-                    self.record_provider_headers(headers);
+                    self.record_chat_headers(id, headers);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Compacted { summary }) => {
@@ -215,7 +233,7 @@ impl State {
         drain
     }
 
-    fn apply_tool_event(&mut self, id: &str, tool: ToolActivity) {
+    fn apply_tool_event(&mut self, id: &str, tool: ToolActivity, buffered: usize) {
         if tool.name == "todo" {
             self.invalidate_todos();
         }
@@ -227,7 +245,13 @@ impl State {
         {
             self.diag.auto_pending = true;
         }
-        self.with_stream_msg(id, |msg| record_tool(&mut msg.tools, tool));
+        self.with_stream_msg(id, |msg| {
+            if msg.tools.is_empty() {
+                let lead = msg.text.len() + buffered;
+                msg.lead = (lead > 0).then_some(lead);
+            }
+            record_tool(&mut msg.tools, tool);
+        });
     }
 
     /// Replace the pinned pending placeholder with the summary the compactor produced.

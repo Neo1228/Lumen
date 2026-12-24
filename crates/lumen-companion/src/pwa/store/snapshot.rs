@@ -17,8 +17,48 @@ const STATE_FILE: &str = lumen_core::paths::COMPANION_STATE_FILE;
 pub(crate) fn state_body(data_dir: &Path) -> Option<Vec<u8>> {
     let bytes = read_capped(&data_dir.join(STATE_FILE), MAX_STATE_BYTES)?;
     let mut value: Value = serde_json::from_slice(&bytes).ok()?;
+    redact_approvals(&mut value);
     enrich(data_dir, &mut value);
     serde_json::to_vec(&value).ok()
+}
+
+/// Mask credentials in what a pending tool call would do. A call on a credential file shows its
+/// first line only, and a private key is never shown.
+fn redact_approvals(state: &mut Value) {
+    let Some(approvals) = state.get_mut("approvals").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for approval in approvals.iter_mut().filter_map(Value::as_object_mut) {
+        let text = |key: &str| {
+            approval
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let (mut detail, diff) = (text("detail"), text("diff"));
+        let first = detail.lines().next().unwrap_or_default();
+        let key_material = [&detail, &diff]
+            .iter()
+            .any(|part| part.contains("PRIVATE KEY-----"));
+        let blocked = key_material || crate::pwa::api::names_secret_file(first);
+        if blocked {
+            detail = first.to_owned();
+        }
+        approval.insert(
+            "detail".to_owned(),
+            Value::from(lumen_share::redact_text(&detail, None).0),
+        );
+        if blocked {
+            approval.remove("diff");
+            approval.insert("blocked".to_owned(), Value::from(!diff.is_empty()));
+        } else if !diff.is_empty() {
+            approval.insert(
+                "diff".to_owned(),
+                Value::from(lumen_share::redact_text(&diff, None).0),
+            );
+        }
+    }
 }
 
 /// Longest last-message preview put on a session row, in characters.
@@ -242,6 +282,32 @@ mod tests {
         assert_eq!(value["model"], "m1");
         assert_eq!(value["sessions"][0]["preview"], "Done I updated notes.");
         assert_eq!(value["sessions"][0]["branch"], "fix/a");
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn approval_diffs_carry_no_secrets() -> Result<(), String> {
+        let dir = scratch("approvals")?;
+        let key = format!("sk-{}", "a1B2".repeat(10));
+        let state = serde_json::json!({"approvals": [
+            {"id": 1, "tool": "write_file", "detail": format!("write_file a.py (9 bytes)\nk = \"{key}\""),
+             "diff": format!("@@ -1 +1 @@ a.py\n-k = 1\n+k = \"{key}\"\n")},
+            {"id": 2, "tool": "write_file", "detail": "write_file .env (9 bytes)\nPIN=4471",
+             "diff": "@@ -0,0 +1 @@ .env\n+PIN=4471\n"},
+        ]});
+        std::fs::write(dir.join(STATE_FILE), state.to_string()).map_err(|e| e.to_string())?;
+        let body = state_body(&dir).ok_or("no body")?;
+        let body = String::from_utf8(body).map_err(|e| e.to_string())?;
+        assert!(!body.contains(&key), "{body}");
+        assert!(!body.contains("4471"), "{body}");
+        let value: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+        assert!(
+            value["approvals"][0]["diff"]
+                .as_str()
+                .is_some_and(|d| d.contains("-k = 1"))
+        );
+        assert_eq!(value["approvals"][1]["blocked"], true);
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

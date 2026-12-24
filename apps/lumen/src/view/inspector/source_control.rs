@@ -589,8 +589,9 @@ fn branch_block(state: &State, width: f32) -> El {
     head = head.child(spacer());
     if has_branch {
         let hovered = is_hovered(state, "scm.create-pr");
+        // Unavailable reads as an empty outline with dim words, not as a grey button.
         let fill = if !can_create_pr {
-            mix_alpha(t().muted_foreground, 35.0, 255)
+            Color::TRANSPARENT
         } else if hovered {
             mix_alpha(t().primary, 90.0, 255)
         } else {
@@ -603,6 +604,9 @@ fn branch_block(state: &State, width: f32) -> El {
                 .fill(fill)
                 .radius(RADIUS_MD)
                 .center();
+        if !can_create_pr {
+            button = button.border(divider(), 1.0);
+        }
         button = crate::view::widgets::press::gate(button, can_create_pr, |s: &mut State| {
             s.scm_pr_open()
         });
@@ -614,7 +618,7 @@ fn branch_block(state: &State, width: f32) -> El {
                     if can_create_pr {
                         t().primary_foreground
                     } else {
-                        fg_text()
+                        dim()
                     },
                 )
                 .medium()

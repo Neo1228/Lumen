@@ -210,6 +210,7 @@ impl State {
                 notes: Vec::new(),
                 held: false,
                 terminal: None,
+                model: None,
             });
         }
         self.save();

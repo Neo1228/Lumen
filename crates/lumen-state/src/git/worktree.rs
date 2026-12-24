@@ -293,6 +293,10 @@ impl State {
             ));
             return;
         }
+        if self.refuse_removal_of_chat_work(&[canonical.to_string_lossy().into_owned()]) {
+            self.push_system(self.status.to_string());
+            return;
+        }
         let cwd = self.cwd.clone();
         let data_dir = self.data_dir.clone();
         self.spawn_task(

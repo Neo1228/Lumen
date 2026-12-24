@@ -224,6 +224,7 @@ body.chat #back{margin-inline-end:42px}
 .ask-title .dot{margin:0 4px}
 .ask-card>.muted{padding:0 8px}
 .ask-card .detail{background:var(--page);padding:10px 12px}
+.ask-card .diff{background:var(--page);max-height:min(240px,30dvh);overflow:auto;margin:0}
 .ask-rows{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:none;border-radius:0}
 .ask-rows button,.ask-rows button:active,.composer .ask-rows button{min-height:46px;border-radius:14px;text-align:center;font-weight:600;background:var(--raised);border:0}
 .ask-rows button+button{border:0}
@@ -499,6 +500,7 @@ function messageHtml(m, label) {
   const stamp = assistant && m.timestamp ? '<div class="stamp">' + esc(new Date(m.timestamp * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</div>' : '';
   return '<div class="who">' + esc(label) + '</div>' +
     (m.worked_secs ? '<div class="worked">' + esc(_t('session.worked', { time: duration(m.worked_secs) })) + '</div>' : '') +
+    (m.intro ? '<div class="body">' + markdown(m.intro) + '</div>' : '') +
     (tools.length ? '<div class="tools">' + tools.map(toolHtml).join('') + '</div>' : '') +
     (m.text ? '<div class="body">' + markdown(m.text) + '</div>' + stamp : '');
 }
@@ -542,11 +544,22 @@ function renderApprovals() {
   $('approvals-card').hidden = !approvals.length;
   $('approvals-title').textContent = _t('approvals.title') + (approvals.length > 1 ? ' · ' + approvals.length : '');
   $('approvals-title').classList.toggle('single', approvals.length < 2);
-  paint($('approvals'), approvals.map((item) => {
+  paint($('approvals'), approvals.map((pending) => {
+    let item = pending;
     const owner = route.view === 'session' ? null : sessionOf(item.session);
-    const title = item.title || (item.tool ? _t('approvals.allow_tool', { tool: item.tool }) : _t('approvals.unnamed', { id: item.id }));
-    // What the tool will do, in full: approving by tool name alone would be approving blind.
-    const detail = item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
+    const tool = String(item.tool || '');
+    const verb = TOOL_VERBS.has(tool) ? _t('tool.' + tool) : tool;
+    const title = item.title || (tool ? _t('approvals.allow_tool', { tool: verb }) : _t('approvals.unnamed', { id: item.id }));
+    // What the tool will do, in full: approving by tool name alone would be approving blind. The
+    // title already names the tool, and a file edit shows as its diff.
+    let said = String(item.detail || '');
+    if (tool && said.startsWith(tool)) said = said.slice(tool.length).replace(/^[:\s]+/, '');
+    const diff = item.diff || item.blocked;
+    if (diff) said = said.split('\n')[0];
+    item = { ...item, detail: said };
+    const detail = (item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '') +
+      (diff ? diffHtml({ diff: item.diff, truncated: item.diff_truncated, blocked: item.blocked }) : '') ||
+      '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
     return '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(title) + '</span></div>' + detail +
       '<div class="ask-rows"><button data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="deny" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div>' +
       (owner ? '<button class="link" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + '</div>';

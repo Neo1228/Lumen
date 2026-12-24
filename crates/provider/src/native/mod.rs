@@ -35,8 +35,8 @@ pub(crate) use approval::{
 pub(crate) use cancel::scope as cancel_scope;
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};
 pub(crate) use fs_tools::ToolOutcome;
-pub use patch::text_diff_preview;
 pub(crate) use patch::{apply_diff_text, apply_selected_hunks, multi_file_preview};
+pub use patch::{line_counts, text_diff_preview};
 pub use posix::run_posix_bounded;
 pub use shell::{run_shell_bounded, run_user_shell_bounded};
 pub(crate) use tool_json::parse_tool_arguments;

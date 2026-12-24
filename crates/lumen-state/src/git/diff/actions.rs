@@ -290,7 +290,14 @@ impl State {
             return;
         }
         if entry.area == ScmArea::Branch && *self.scm_scope() == ChangeScope::LastTurn {
-            self.open_turn_diff(&entry.path);
+            match self.last_changed_turn().map(|turn| turn.id) {
+                Some(turn_id) => {
+                    self.open_turn_diff(turn_id, &entry.path);
+                }
+                None => {
+                    self.status = StatusMessage::info(crate::i18n::tr("git.scope.no_turn_diff"))
+                }
+            }
             return;
         }
         let source = match entry.area {
@@ -310,21 +317,18 @@ impl State {
         self.open_diff_for(&entry.path, entry.old_path.as_deref(), source, None);
     }
 
-    /// The diff of one file as the last turn changed it, from its checkpoint.
-    fn open_turn_diff(&mut self, path: &str) {
-        let texts = self
-            .last_changed_turn()
-            .map(|turn| turn.id)
-            .and_then(|id| self.turn_file_texts(id, path));
-        let Some((before, after)) = texts else {
+    /// The diff of one file as checkpoint turn `turn_id` changed it; it outlives a commit.
+    pub(crate) fn open_turn_diff(&mut self, turn_id: u64, path: &str) -> bool {
+        let Some((before, after)) = self.turn_file_texts(turn_id, path) else {
             self.status = StatusMessage::info(crate::i18n::tr("git.scope.no_turn_diff"));
-            return;
+            return false;
         };
         let text = CompareText {
             disk: before,
             buffer: after,
         };
         self.open_diff_for(path, None, DiffSource::Turn(Arc::new(text)), None);
+        true
     }
 
     /// Open the diff of `path` (a note's `reveal` brings that note into view).

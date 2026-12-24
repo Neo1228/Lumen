@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::time::Instant;
 
+use lumen_provider::HarnessMode;
 use lumen_provider::{ChatEvent, ChatMessage, ChatRequest, ProviderRegistry, Role};
 
 use lumen_core::markdown::{Block, parse_blocks};
@@ -93,6 +94,9 @@ pub(super) struct PendingPrompt {
     pub(super) held: bool,
     /// The pane key of the terminal agent this is for, instead of a chat.
     pub(super) terminal: Option<String>,
+    /// Provider and model picked when it was queued, so a later switch does not send this chat
+    /// elsewhere.
+    pub(super) model: Option<(String, String)>,
 }
 
 /// A reply the user cut off: it offers Retry like a failed one.
@@ -482,6 +486,7 @@ impl State {
             notes,
             held: false,
             terminal: None,
+            model: Some((self.provider.clone(), self.model.clone())),
         });
         true
     }
@@ -559,25 +564,19 @@ impl State {
             ));
             return false;
         }
-        let provider = spec.provider.clone();
-        let model = spec.id.clone();
-        let effort = self.effort;
-        let mode = self.mode;
+        let (provider, model) = (spec.provider.clone(), spec.id.clone());
+        let (effort, mode) = (self.effort, self.mode);
         let session_for_bot = self.sessions.get(session_index).map(|s| s.id.clone());
         let bot_binding = session_for_bot
             .as_deref()
             .and_then(|id| self.bots.chat_binding_for(id));
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
-            None => folder.unwrap_or_else(|| self.cwd.clone()),
+            None => folder.unwrap_or_else(|| self.turn_folder(&id)),
         };
         let base_system = match &bot_binding {
             Some((_, system)) => system.clone(),
-            None => {
-                // The standing goal belongs to the folder on screen.
-                let goal = self.goal_for_prompt().filter(|_| !phone && cwd == self.cwd);
-                base_system_prompt(&cwd, mode, goal)
-            }
+            None => self.folder_system_prompt(&cwd, mode, phone),
         };
         let model_budget = lumen_provider::input_budget(spec.context_window());
         let memory_files = if cwd == self.cwd {
@@ -612,6 +611,11 @@ impl State {
             return false;
         };
         self.selection.current = None;
+        let placeholder_index = if bot_binding.is_none() {
+            self.note_folder_gone(session_index, &session_id, &cwd, placeholder_index)
+        } else {
+            placeholder_index
+        };
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -655,6 +659,46 @@ impl State {
         true
     }
 
+    /// The system prompt of a turn in `cwd`.
+    fn folder_system_prompt(&self, cwd: &Path, mode: HarnessMode, phone: bool) -> String {
+        // The standing goal belongs to the folder on screen.
+        let goal = self.goal_for_prompt().filter(|_| !phone && cwd == self.cwd);
+        base_system_prompt(cwd, mode, goal)
+    }
+
+    /// Say so when the chat's own folder is gone and its turn runs in `cwd` instead. Returns
+    /// where the reply now sits.
+    fn note_folder_gone(
+        &mut self,
+        session_index: usize,
+        session_id: &str,
+        cwd: &Path,
+        reply: usize,
+    ) -> usize {
+        let Some(home) = self
+            .session_home(session_id)
+            .filter(|home| !Path::new(home).is_dir())
+            .map(str::to_owned)
+        else {
+            return reply;
+        };
+        let note = crate::i18n::tr_args(
+            "checkpoint.folder_gone",
+            &[
+                ("old", crate::i18n::Arg::Str(&home)),
+                ("new", crate::i18n::Arg::Str(&cwd.display().to_string())),
+            ],
+        );
+        let Some(session) = self.sessions.get_mut(session_index) else {
+            return reply;
+        };
+        // Before this turn's prompt and reply.
+        session
+            .messages
+            .insert(reply.saturating_sub(1), Msg::system(note));
+        reply + 1
+    }
+
     /// Register a started turn with its chat and, when that is on screen, show it working.
     pub(crate) fn begin_chat_turn(&mut self, session_id: &str, mut run: Run, turn_id: u64) {
         run.id = turn_id;
@@ -663,10 +707,15 @@ impl State {
         run.provider = self.provider.clone();
         run.model = self.model.clone();
         self.drop_usage_notice(session_id);
+        self.provider_headers.by_chat.remove(session_id);
+        if run.writes {
+            self.checkpoints.drop_rewind_in(&run.folder);
+        }
         // Admitted a moment ago and nothing ran in between.
         let _ = self.turn.begin(session_id, run);
         if self.session_on_screen(session_id) {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
+            self.turn.status_line = Some((session_id.to_owned(), self.status.clone()));
             self.scroll_up = 0.0;
             self.chat_scroll_extra.set(0.0);
         }
@@ -846,6 +895,7 @@ impl State {
             }
             self.checkpoint_commit_turn(&id);
         }
+        self.checkpoints.commit_agents(|_| true);
         if marked {
             self.save();
         }
@@ -867,6 +917,27 @@ impl State {
             }
         }
         changed
+    }
+
+    /// Run `start` with `pin` as the selected provider and model, then put the selection back.
+    pub(crate) fn with_pinned_model<R>(
+        &mut self,
+        pin: Option<&(String, String)>,
+        start: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some((provider, model)) =
+            pin.filter(|(provider, model)| *provider != self.provider || *model != self.model)
+        else {
+            return start(self);
+        };
+        let selected = (
+            std::mem::replace(&mut self.provider, provider.clone()),
+            std::mem::replace(&mut self.model, model.clone()),
+        );
+        let result = start(self);
+        (self.provider, self.model) = selected;
+        self.save();
+        result
     }
 
     /// Start the oldest queued prompt whose chat may run now. A chat's prompts stay in order.
@@ -921,7 +992,8 @@ impl State {
                 self.run_remote_prompt(request, &pending);
                 return true;
             }
-            self.run_queued_prompt(pending);
+            let pin = pending.model.clone();
+            self.with_pinned_model(pin.as_ref(), |state| state.run_queued_prompt(pending));
             return true;
         }
         false

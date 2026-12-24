@@ -510,7 +510,17 @@ impl State {
             .join("\n")
     }
 
+    fn commit_finished_agent_checkpoints(&mut self) {
+        let agents = &self.agents;
+        self.checkpoints.commit_agents(|id| {
+            !agents
+                .iter()
+                .any(|run| run.id == id && run.status.is_active())
+        });
+    }
+
     pub(super) fn poll_agents(&mut self) -> bool {
+        self.commit_finished_agent_checkpoints();
         if self.agents.is_empty() {
             return false;
         }
@@ -593,6 +603,7 @@ impl State {
             }
         }
         if !completed.is_empty() {
+            self.commit_finished_agent_checkpoints();
             let active_id = self
                 .active_session()
                 .map(|session| session.id.clone())

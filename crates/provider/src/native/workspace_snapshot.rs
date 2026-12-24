@@ -5,11 +5,11 @@
 //! and common build/dependency folders. Without git it covers tracked and untracked files alike;
 //! files larger than the per-file cap are left out because the checkpoint store cannot hold them.
 
+use crate::native::patch::line_counts;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::native::patch::tally_change;
 use crate::types::FileChange;
 
 /// Most files included in one snapshot.
@@ -161,22 +161,6 @@ pub(crate) fn diff(before: &WorkspaceSnapshot, after: &WorkspaceSnapshot) -> Vec
         }
     }
     changes
-}
-
-fn line_counts(before: &[u8], after: Option<&[u8]>) -> (u32, u32) {
-    let old = String::from_utf8_lossy(before);
-    let new = after.map(String::from_utf8_lossy).unwrap_or_default();
-    // The LCS tally is quadratic; big files get a cheap line-count delta instead.
-    if old.len().saturating_add(new.len()) <= 64 * 1024 {
-        tally_change(&old, &new)
-    } else {
-        let old_lines = old.lines().count() as u32;
-        let new_lines = new.lines().count() as u32;
-        (
-            new_lines.saturating_sub(old_lines),
-            old_lines.saturating_sub(new_lines),
-        )
-    }
 }
 
 #[cfg(test)]
