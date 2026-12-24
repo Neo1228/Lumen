@@ -507,7 +507,8 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     if width >= 620.0
         && let Some(full) = blame_raw.as_deref()
     {
-        let room = 256.0_f32;
+        // Most of the bar is empty: the message takes what a wide window can spare.
+        let room = (width * 0.35).clamp(256.0, 640.0);
         let shown = fit_text(full, FS_TINY, room, false);
         let hovered = is_hovered(state, "status.blame");
         bar = bar.child(

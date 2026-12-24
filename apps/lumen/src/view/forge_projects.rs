@@ -120,7 +120,7 @@ fn avatar(login: &str) -> El {
         .radius(RADIUS_LG)
         .center()
         .child(
-            El::text(initials, FS_3XS, color)
+            El::text(initials, FS_3XS, mix(t().foreground, color, 45.0))
                 .semibold()
                 .fit_content()
                 .height(Size::Fixed(14.0)),

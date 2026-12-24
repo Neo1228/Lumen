@@ -255,7 +255,7 @@ impl State {
             EscapeTarget::Viewer
         } else if !self.file_jobs.is_empty() {
             EscapeTarget::FileJob
-        } else if self.busy() || self.active_agents() > 0 {
+        } else if (self.busy() && self.turn_elsewhere().is_none()) || self.active_agents() > 0 {
             EscapeTarget::StopRun
         } else if !self.search.is_empty() {
             // Enter left the filter applied; Esc drops it.

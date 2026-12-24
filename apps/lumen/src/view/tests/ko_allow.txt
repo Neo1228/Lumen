@@ -163,7 +163,7 @@ bo
 build-watch: Last build passed
 checkout-card.png (diff)
 dog. The quick brown fox jumps over the lazy dog. The quick brown
-feature/retry-backoff → main ▾
+feature/retry-backoff → main
 fox jumps over the lazy dog. The quick brown fox jumps over the
 fresh worktree failed: fatal: not a git repository
 git push could not reach the remote.
@@ -213,7 +213,6 @@ wt/review-pr-42 · ws · ↓1
 “Take a screenshot of my open Linear board with the Lumen CLI and tell me what's blocked.”
 “Using the Lumen CLI, open https://github.com/notifications and click the first unread pull request.”
 “With the Lumen CLI, go to our staging app, log in (my cookies are imported), and verify the checkout flow works.”
-→ if backoff attempt_count < MAX {
 Answered 3 in #help
 Deps Bot
 Docs Bot

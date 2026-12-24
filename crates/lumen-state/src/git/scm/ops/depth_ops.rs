@@ -510,6 +510,8 @@ impl State {
             }
             DepthConfirm::UndoCommit => self.scm_undo_last_commit_now(),
             DepthConfirm::DiscardSelection => self.scm_bulk_discard_now(),
+            DepthConfirm::AbortOperation => self.scm_operation_run(OperationStep::Abort),
+            DepthConfirm::SkipCommit => self.scm_operation_run(OperationStep::Skip),
         }
     }
 
@@ -602,6 +604,21 @@ impl State {
 
     /// Continue, skip or abort the unfinished operation.
     pub fn scm_operation_step(&mut self, step: OperationStep) {
+        let Some(kind) = self.scm_operation() else {
+            return;
+        };
+        match step {
+            OperationStep::Abort => {
+                self.scm.depth.confirm = Some(DepthConfirm::AbortOperation);
+            }
+            OperationStep::Skip if kind != OperationKind::Merge => {
+                self.scm.depth.confirm = Some(DepthConfirm::SkipCommit);
+            }
+            _ => self.scm_operation_run(step),
+        }
+    }
+
+    fn scm_operation_run(&mut self, step: OperationStep) {
         let Some(kind) = self.scm_operation() else {
             return;
         };

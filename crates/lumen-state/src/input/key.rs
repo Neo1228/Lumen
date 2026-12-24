@@ -166,6 +166,9 @@ impl State {
             return true;
         }
         self.app_menu_chord();
+        if self.jump_row_chord(chord) {
+            return true;
+        }
         if self.overlay_chord(chord) {
             return true;
         }

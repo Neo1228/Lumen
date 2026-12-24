@@ -253,6 +253,7 @@ fn open_area(source: &DiffSource, area: ScmArea) -> bool {
             | (DiffSource::Branch(_), ScmArea::Branch)
             | (DiffSource::Commit(_), ScmArea::Branch)
             | (DiffSource::Range { .. }, ScmArea::Branch)
+            | (DiffSource::Turn(_), ScmArea::Branch)
     )
 }
 
@@ -379,7 +380,36 @@ fn entry_row(
     let notes = state.scm().notes().count_for(&entry.path);
     // Right side: note count, line counts and the status letter, or the hover actions. Every
     // piece has a fixed width: an auto-sized row has none.
-    let mut right_parts: Vec<(El, f32)> = Vec::with_capacity(4);
+    let mut right_parts: Vec<(El, f32)> = Vec::with_capacity(5);
+    let viewed = state.scm_is_viewed(entry);
+    if (viewed || hovered) && entry.area != ScmArea::Conflicts {
+        let (area, path) = (entry.area, entry.path.clone());
+        let label = tr_args(
+            if viewed {
+                "forge.pr.files.unmark_viewed"
+            } else {
+                "forge.pr.files.mark_viewed"
+            },
+            &[("path", Arg::Str(&entry.path))],
+        );
+        right_parts.push((
+            glyph_button(
+                state,
+                &format!("{key}|viewed"),
+                icons::svg(AppIcon::Check),
+                &label,
+                14.0,
+                if viewed {
+                    git_color(ScmKind::Added)
+                } else {
+                    muted()
+                },
+            )
+            .checked(viewed)
+            .on_press(move |s: &mut State| s.scm_toggle_viewed(area, &path)),
+            24.0,
+        ));
+    }
     if hovered {
         let can_discard = matches!(entry.area, ScmArea::Changes | ScmArea::Untracked);
         if can_discard {
@@ -482,7 +512,7 @@ fn entry_row(
                 for (text, tone) in [
                     (format!("+{added}"), (added > 0).then_some(ScmKind::Added)),
                     (
-                        format!("-{removed}"),
+                        ["\u{2212}", removed.to_string().as_str()].concat(),
                         (removed > 0).then_some(ScmKind::Deleted),
                     ),
                 ] {
@@ -534,7 +564,8 @@ fn entry_row(
         .align(Align::Center)
         .size(Size::Grow(1.0), Size::Fixed(16.0))
         .clip();
-    label = label.child(fixed_label(&shown_name, FS_SMALL, fg_text(), 16.0));
+    let name_ink = if viewed { muted() } else { fg_text() };
+    label = label.child(fixed_label(&shown_name, FS_SMALL, name_ink, 16.0));
     if !state.scm().tree_mode() && !dir.is_empty() && dir_budget > 24.0 {
         let shown_dir = fit_middle(dir, FS_TINY, dir_budget, false);
         label = label.child(fixed_label(&shown_dir, FS_TINY, muted(), 15.0));

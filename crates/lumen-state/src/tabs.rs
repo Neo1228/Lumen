@@ -222,7 +222,9 @@ impl State {
                 if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
                     let left = self.active_session().map(|session| session.id.clone());
                     self.note_session_left(left, &id);
+                    let from = self.draft_key();
                     self.active = index;
+                    self.follow_draft(&from);
                     self.scroll_up = 0.0;
                     self.chat_scroll_extra.set(0.0);
                 } else {

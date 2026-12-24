@@ -1,6 +1,7 @@
 //! Draining a chat turn's provider events into the streaming message.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
 use lumen_core::timeutil::now_secs;
@@ -33,6 +34,7 @@ impl State {
         if !self.turn.busy() {
             return self.turn.poll_stopping(self.store.clock.now()) || parked;
         }
+        let parked = self.turn.tick_second(Instant::now()) || parked;
         let Some(rx) = self.turn.take_rx() else {
             return parked;
         };
@@ -66,6 +68,30 @@ impl State {
             self.turn.restore_rx(rx);
         }
         drain.changed || parked
+    }
+
+    /// What a running turn is doing: whole seconds so far and the step in progress (the tool
+    /// call that is running, `name detail`), if any.
+    pub fn turn_activity(&self) -> Option<(u64, Option<String>)> {
+        if !self.turn.busy() {
+            return None;
+        }
+        let secs = self.store.clock.since(self.turn.started()?).as_secs();
+        let step = self
+            .turn
+            .slot()
+            .and_then(|(session, message)| self.sessions.get(session)?.messages.get(message))
+            .and_then(|msg| {
+                msg.tools
+                    .iter()
+                    .rev()
+                    .find(|tool| tool.status == ToolStatus::Running.to_string())
+            })
+            .map(|tool| {
+                let detail = tool.detail.lines().next().unwrap_or_default();
+                shorten(format!("{} {detail}", tool.name).trim(), 100)
+            });
+        Some((secs, step))
     }
 
     fn drain_turn_events(&mut self, rx: &Receiver<ChatEvent>) -> TurnDrain {
@@ -251,6 +277,7 @@ impl State {
             if msg.thought_secs.is_none() && !msg.thought.is_empty() {
                 msg.thought_secs = Some(elapsed);
             }
+            msg.worked_secs = Some(elapsed);
         });
         self.status = StatusMessage::error(crate::i18n::tr_args(
             "state.msg.error_arg0",
@@ -270,6 +297,7 @@ impl State {
             if msg.thought_secs.is_none() {
                 msg.thought_secs = Some(elapsed);
             }
+            msg.worked_secs = Some(elapsed);
         });
         self.status = StatusMessage::ready();
     }
@@ -281,6 +309,7 @@ impl State {
             return;
         };
         self.checkpoint_commit_turn();
+        self.scm_reread_turn_scope();
         self.flush_agent_sessions();
         // Keep what this turn learned about its agent's models, commands and window.
         self.refresh_model_catalog();
@@ -324,7 +353,8 @@ impl State {
                     )
                 },
             );
-            self.record_error(&title, &body);
+            let session_id = turn_session.map(|(id, _)| id).unwrap_or_default();
+            self.record_error_in(&session_id, &turn_cwd, &title, &body);
             self.save();
         }
     }

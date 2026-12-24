@@ -69,7 +69,7 @@ pub fn mention_token_at(text: &str, caret: usize) -> Option<(usize, usize, Strin
 }
 
 impl State {
-    fn mention_token(&self) -> Option<(usize, usize, String)> {
+    pub(crate) fn mention_token(&self) -> Option<(usize, usize, String)> {
         if !self.preedit.is_empty() || self.searching {
             return None;
         }
@@ -104,6 +104,9 @@ impl State {
     }
 
     fn mention_index_ready(&self) -> bool {
+        if self.active_remote_chat().is_some() {
+            return self.remote_mention_paths(&self.mention_query()).is_some();
+        }
         let root =
             lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         self.quick_root.as_deref() == Some(root.as_path())
@@ -118,6 +121,23 @@ impl State {
         };
         if !self.mention_index_ready() {
             return Vec::new();
+        }
+        if self.active_remote_chat().is_some() {
+            return self
+                .remote_mention_paths(&query)
+                .unwrap_or_default()
+                .iter()
+                .filter(|path| !path.chars().any(char::is_whitespace))
+                .take(MENTION_ROWS)
+                .map(|path| {
+                    let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+                    MentionRow {
+                        name: name.to_owned(),
+                        dir: dir.to_owned(),
+                        path: path.clone(),
+                    }
+                })
+                .collect();
         }
         let key = (
             query.clone(),

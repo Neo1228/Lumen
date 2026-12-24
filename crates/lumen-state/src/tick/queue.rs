@@ -101,6 +101,8 @@ impl State {
             workspace,
             session,
             remote: None,
+            notes: Vec::new(),
+            held: false,
         });
         self.status = StatusMessage::from(label);
         if self.turn.queue.len() > MAX_PENDING_PROMPTS {

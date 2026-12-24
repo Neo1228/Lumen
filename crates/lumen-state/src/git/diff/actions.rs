@@ -2,21 +2,22 @@
 //! discarding one hunk. Reads run on a worker thread; the rows are laid out when they arrive.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_input::KeyInput;
 
 use super::{
-    DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, TARGET_LINE_H,
-    parse_diff,
+    CompareText, DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff,
+    TARGET_LINE_H, parse_diff,
 };
 use crate::State;
 use crate::git::GitError;
 use crate::git::conflict::{ConflictChoice, ConflictError, ConflictLoad, ConflictView};
 use crate::git::scm::ops::{Effect, ScmOp, Step, StepKind};
 use crate::git::scm::read::git_line;
-use crate::git::scm::{ScmArea, ScmBusy, ScmConfirm, ScmEntry};
+use crate::git::scm::{ChangeScope, ScmArea, ScmBusy, ScmConfirm, ScmEntry};
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 
@@ -60,6 +61,7 @@ fn diff_args(
         DiffSource::Untracked
         | DiffSource::Commit(_)
         | DiffSource::Compare(_)
+        | DiffSource::Turn(_)
         | DiffSource::All(_) => {}
     }
     if ignore_ws {
@@ -82,7 +84,7 @@ pub(super) fn read_diff(
     ignore_ws: bool,
     timeout: Duration,
 ) -> Result<String, GitError> {
-    if let DiffSource::Compare(text) = source {
+    if let DiffSource::Compare(text) | DiffSource::Turn(text) = source {
         let context = if full_file { usize::MAX / 4 } else { 3 };
         return Ok(super::unified_diff(path, &text.disk, &text.buffer, context));
     }
@@ -287,6 +289,10 @@ impl State {
             self.open_conflict(&entry.path);
             return;
         }
+        if entry.area == ScmArea::Branch && *self.scm_scope() == ChangeScope::LastTurn {
+            self.open_turn_diff(&entry.path);
+            return;
+        }
         let source = match entry.area {
             ScmArea::Staged => DiffSource::Staged,
             ScmArea::Untracked => DiffSource::Untracked,
@@ -302,6 +308,23 @@ impl State {
             _ => DiffSource::Unstaged,
         };
         self.open_diff_for(&entry.path, entry.old_path.as_deref(), source, None);
+    }
+
+    /// The diff of one file as the last turn changed it, from its checkpoint.
+    fn open_turn_diff(&mut self, path: &str) {
+        let texts = self
+            .last_changed_turn()
+            .map(|turn| turn.id)
+            .and_then(|id| self.turn_file_texts(id, path));
+        let Some((before, after)) = texts else {
+            self.status = StatusMessage::info(crate::i18n::tr("git.scope.no_turn_diff"));
+            return;
+        };
+        let text = CompareText {
+            disk: before,
+            buffer: after,
+        };
+        self.open_diff_for(path, None, DiffSource::Turn(Arc::new(text)), None);
     }
 
     /// Open the diff of `path` (a note's `reveal` brings that note into view).
@@ -727,7 +750,7 @@ impl State {
     /// Replace the open file diff with the diff of every file of the same source.
     pub fn diff_show_all(&mut self) {
         let scope = match self.scm.diff.as_ref().map(|d| &d.source) {
-            Some(DiffSource::All(_) | DiffSource::Compare(_)) => return,
+            Some(DiffSource::All(_) | DiffSource::Compare(_) | DiffSource::Turn(_)) => return,
             Some(DiffSource::Untracked) | None => DiffSource::Unstaged,
             Some(source) => source.clone(),
         };
@@ -876,6 +899,7 @@ impl State {
             | DiffSource::Commit(_)
             | DiffSource::Range { .. }
             | DiffSource::Compare(_)
+            | DiffSource::Turn(_)
             | DiffSource::All(_) => {}
         }
         self.scm_after_file_op();

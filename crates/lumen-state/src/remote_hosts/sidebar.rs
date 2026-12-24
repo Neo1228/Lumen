@@ -67,20 +67,38 @@ impl State {
             let Some(session) = session.filter(|_| files_open) else {
                 continue;
             };
-            rows.extend(session.tree.iter().take(SIDEBAR_FILES).map(|entry| {
-                RemoteSidebarRow::File {
-                    index,
-                    entry: entry.clone(),
-                }
-            }));
-            if session.tree.len() > SIDEBAR_FILES {
+            let shown = SIDEBAR_FILES
+                + self
+                    .settings_ui
+                    .remote
+                    .files_more
+                    .get(&index)
+                    .copied()
+                    .unwrap_or(0);
+            rows.extend(
+                session
+                    .tree
+                    .iter()
+                    .take(shown)
+                    .map(|entry| RemoteSidebarRow::File {
+                        index,
+                        entry: entry.clone(),
+                    }),
+            );
+            if session.tree.len() > shown {
                 rows.push(RemoteSidebarRow::More {
                     index,
-                    count: session.tree.len() - SIDEBAR_FILES,
+                    count: session.tree.len() - shown,
                 });
             }
         }
         rows
+    }
+
+    /// Show the next batch of a host's files.
+    pub fn remote_show_more_files(&mut self, index: usize) {
+        *self.settings_ui.remote.files_more.entry(index).or_default() += SIDEBAR_FILES;
+        self.mark_dirty();
     }
 
     /// Show or hide the files of a connected host in the sidebar.

@@ -43,6 +43,14 @@ impl ToolNote {
 
 /// A content-addressed image attached to a message: the bytes live in `<data dir>/attachments/`
 /// under `sha256`, and this record lets the session replay them on later turns.
+/// The user's answer to one approval request, kept as the transcript's audit trail.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub tool: String,
+    pub detail: String,
+    pub allowed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MsgImage {
     #[serde(default)]
@@ -67,8 +75,13 @@ pub struct Msg {
     pub thought: String,
     #[serde(default)]
     pub thought_secs: Option<u32>,
+    /// How long the whole turn behind this reply ran; unknown for older sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_secs: Option<u32>,
     #[serde(default)]
     pub tools: Vec<ToolNote>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<Decision>,
     #[serde(default)]
     pub error: bool,
     #[serde(default)]
@@ -99,7 +112,9 @@ impl Msg {
             images: Vec::new(),
             thought: String::new(),
             thought_secs: None,
+            worked_secs: None,
             tools: Vec::new(),
+            decisions: Vec::new(),
             error: false,
             tokens: 0,
             cached_tokens: 0,
@@ -222,6 +237,7 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     fp_mix_text(&mut hash, &msg.text);
     fp_mix_text(&mut hash, &msg.thought);
     fp_mix(&mut hash, u64::from(msg.thought_secs.unwrap_or(u32::MAX)));
+    fp_mix(&mut hash, u64::from(msg.worked_secs.unwrap_or(u32::MAX)));
     fp_mix(&mut hash, u64::from(msg.error));
     fp_mix(&mut hash, msg.tokens);
     fp_mix(&mut hash, msg.cached_tokens);
@@ -236,6 +252,12 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix_text(&mut hash, &tool.detail);
         fp_mix_text(&mut hash, &tool.status);
         fp_mix_text(&mut hash, &tool.result);
+    }
+    // Mixed only when set, so a message without decisions keeps its earlier fingerprint.
+    for decision in &msg.decisions {
+        fp_mix_text(&mut hash, &decision.tool);
+        fp_mix_text(&mut hash, &decision.detail);
+        fp_mix(&mut hash, u64::from(decision.allowed));
     }
     fp_mix(&mut hash, msg.images.len() as u64);
     for image in &msg.images {

@@ -244,6 +244,31 @@ impl State {
         }
     }
 
+    /// Why `provider` has no usable model although a key is set ("Key rejected (401)").
+    #[must_use]
+    pub fn provider_problem(&self, provider: &str) -> Option<String> {
+        if provider != "openai" || self.connections_are_fixed() {
+            return None;
+        }
+        Some(match lumen_provider::endpoint_error()? {
+            lumen_provider::EndpointError::KeyRejected(code) => crate::i18n::tr_args(
+                "onboarding.provider.key_rejected",
+                &[("code", crate::i18n::Arg::Str(&code.to_string()))],
+            ),
+            lumen_provider::EndpointError::Unreachable(base) => crate::i18n::tr_args(
+                "onboarding.provider.unreachable",
+                &[("url", crate::i18n::Arg::Str(&base))],
+            ),
+        })
+    }
+
+    /// "Sign in" on a turn that failed for want of a login.
+    pub fn sign_in_selected_provider(&mut self) {
+        if let Some(kind) = cli_kind(&self.provider) {
+            self.provider_sign_in(kind);
+        }
+    }
+
     /// Run the CLI's login command: into the chosen managed account, else its own.
     fn provider_sign_in(&mut self, kind: CliKind) {
         self.cli_accounts_ensure_loaded();
@@ -312,6 +337,30 @@ impl State {
                 || (kind == CliKind::Claude && signed_in_at(kind, &dir.join(".claude")))
                 || std::env::var_os(env_key).is_some_and(|value| !value.is_empty());
             self.onboarding.set_cli_signed_in(kind, signed_in);
+        }
+        self.leave_signed_out_default();
+    }
+
+    /// A default nobody picked moves off a CLI that has no login onto something that can answer.
+    pub(crate) fn leave_signed_out_default(&mut self) {
+        if !self.model_auto
+            || self.provider_status(&self.provider) != Some(ConnectionStatus::NotSignedIn)
+        {
+            return;
+        }
+        let better = self
+            .providers
+            .models()
+            .iter()
+            .filter(|spec| {
+                spec.available
+                    && self.provider_status(&spec.provider) != Some(ConnectionStatus::NotSignedIn)
+            })
+            .max_by_key(|spec| (cli_kind(&spec.provider).is_some(), spec.agentic))
+            .map(|spec| (spec.provider.clone(), spec.id.clone()));
+        if let Some((provider, model)) = better {
+            self.provider = provider;
+            self.model = model;
         }
     }
 }
@@ -425,14 +474,13 @@ mod tests {
             },
         );
         state.apply_provider_fix("codex-cli", ProviderFix::SignIn);
-        while !marker.is_file() && std::time::Instant::now() < deadline {
+        // The shell creates the file before it writes into it: wait for the words, not the file.
+        let written = || std::fs::read_to_string(&marker).unwrap_or_default();
+        while written().trim().is_empty() && std::time::Instant::now() < deadline {
             state.tick();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert_eq!(
-            std::fs::read_to_string(&marker).unwrap_or_default().trim(),
-            "login"
-        );
+        assert_eq!(written().trim(), "login");
     }
 
     #[test]

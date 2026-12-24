@@ -49,6 +49,7 @@ Task-oriented guides for each area of the app.
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
 | [Plugins (format 2)](guide/plugins.md) | Plugin manifest v2, four execution profiles, 17 contribution points, capabilities, consent, install and authoring |
 | [Automations](guide/automations.md) | Scheduled automations, schedule grammar, prechecks, and run history |
+| [Phone app](guide/phone-app.md) | Install the companion on an iPhone over Tailscale, who can see what, and the other ways to connect |
 | [Remote, serve, and companion](guide/remote-companion.md) | SSH REPL, companion PWA, headless daemon, security, and CLI queue |
 | [Deep links and sharing](guide/deep-links-and-sharing.md) | `lumen://` routes, safe handling, and Sharing pane links |
 

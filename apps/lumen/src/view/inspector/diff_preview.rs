@@ -295,7 +295,8 @@ pub(in crate::view) fn mini_button(
     let fill = if toast_hovered {
         mix_alpha(t().input, 60.0, t().input.a)
     } else if active {
-        mix_alpha(t().primary, 40.0, 255)
+        // A light tint: a solid grey under dark ink reads as a disabled button.
+        mix_alpha(t().primary, 8.0, 255)
     } else {
         Color::TRANSPARENT
     };
@@ -306,11 +307,16 @@ pub(in crate::view) fn mini_button(
     } else {
         muted()
     };
+    let edge = if active {
+        mix_alpha(t().primary, 60.0, 255)
+    } else {
+        over(t().input, inspector_bg())
+    };
     crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
         .size(Size::Fixed(w), Size::Fixed(PREVIEW_BUTTON_H))
         .fill(fill)
-        .border(over(t().input, inspector_bg()), 1.0)
+        .border(edge, 1.0)
         .radius(RADIUS_SM)
         .center()
         .child(

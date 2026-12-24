@@ -955,20 +955,14 @@ impl State {
             return false;
         }
         let session = self.active_session().map(|s| s.id.clone());
+        if !self.queue_prompt(raw, session, Vec::new()) {
+            return false;
+        }
         self.draft.clear();
         self.cursor = 0;
         self.preedit.clear();
         self.clear_draft_history();
         self.draft_dirty = true;
-        self.turn.queue.push_back(crate::chat::PendingPrompt {
-            text: raw,
-            workspace: None,
-            session,
-            remote: None,
-        });
-        if self.turn.queue.len() > crate::chat::MAX_PENDING_PROMPTS {
-            self.turn.queue.pop_front();
-        }
         let count = self.turn.queue.len();
         self.status = StatusMessage::info(if count == 1 {
             crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")

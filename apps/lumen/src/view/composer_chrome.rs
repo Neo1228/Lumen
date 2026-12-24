@@ -108,7 +108,8 @@ macro_rules! ring {
 }
 
 const RINGS: [&str; 21] = [
-    ring!("0.0"),
+    // Nothing used: the track alone (a zero-length dash with round caps would paint a dot).
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="7" opacity="0.25"/></svg>"#,
     ring!("2.2"),
     ring!("4.4"),
     ring!("6.6"),
@@ -197,6 +198,7 @@ fn mode_icon(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => HAND,
         HarnessMode::Build => icons::svg(AppIcon::Pencil),
+        HarnessMode::AcceptEdits => icons::svg(AppIcon::Check),
         HarnessMode::Full => SHIELD_ALERT,
     }
 }
@@ -421,6 +423,9 @@ pub(super) fn context_ring(state: &State) -> El {
     )
 }
 
+/// Top corners of a banner joined to the composer card: the card's radius less its 1 px border.
+const BANNER_TOP_RADIUS: f32 = crate::theme_tokens::COMPOSER_FIELD_RADIUS - 1.0;
+
 /// Banner title: "&lt;agent&gt; limit hit" (or "rate limit hit").
 fn banner_title(view: &UsageLimitView) -> String {
     tr_args(
@@ -465,7 +470,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         ))
         .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H))
         .fill(banner_fill())
-        .radius_top(19.0)
+        .radius_top(BANNER_TOP_RADIUS)
         .padding(edges(14.0, 0.0, 10.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
@@ -937,6 +942,10 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .fill(banner_fill())
         .gap(0.0)
         .child(bar);
+    // Under a usage-limit banner the goal banner is not the card's top edge.
+    if state.usage_limit().is_none() {
+        stack = stack.radius_top(BANNER_TOP_RADIUS);
+    }
     if layout.panel_h > 0.0 {
         let mut panel = col()
             .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))

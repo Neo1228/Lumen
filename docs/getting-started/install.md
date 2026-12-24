@@ -69,7 +69,7 @@ mv Lumen.app ~/Applications/
 ~/Applications/Lumen.app/Contents/MacOS/lumen --version
 ```
 
-Open `~/Applications/Lumen.app` or drag it to `/Applications`. Release builds are signed with the Developer ID when repository secrets are configured, notarized, and stapled; otherwise they are ad-hoc signed and the first launch uses right-click **Open** or **System Settings → Privacy & Security → Open Anyway**.
+Open `~/Applications/Lumen.app` or drag it to `/Applications`. Release builds are signed with the Developer ID when repository secrets are configured, notarized, and stapled; otherwise they are ad-hoc signed and the first launch uses **System Settings → Privacy & Security → Open Anyway** (right-click **Open** only works before macOS 15).
 
 The disk image is mounted with `open "Lumen-${VERSION}-macos-universal.dmg"` and installed by dragging `Lumen.app` to Applications.
 

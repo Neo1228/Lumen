@@ -207,6 +207,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Agent => {
             let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
             rows.extend(agent::agent_rows(state, cols, kp));
+            rows.extend(agent::dictation_rows(state, cols, kp));
             rows.extend(extensions::automations_rows(state, cols, kp));
             rows.extend(orchestration::orchestration_rows(state, cols, kp));
             rows
@@ -246,14 +247,16 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         }
         SettingsPane::Usage => usage::usage_rows(state, cols, kp),
         SettingsPane::Bots => bots::bots_rows(state, cols, kp),
-        SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
-        SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),
+        SettingsPane::Integrations => {
+            let mut rows = integrations::integrations_rows(state, cols, kp);
+            rows.extend(tasks::tasks_rows(state, cols, kp));
+            rows
+        }
         SettingsPane::Browser => {
             let mut rows = browser::browser_rows(state, cols, kp);
             rows.extend(browser::computer_use_rows(state, cols, kp));
             rows
         }
-        SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),
     }
 }
@@ -293,36 +296,18 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     let (mut page, outer_w) = page_column(state, main_w, height);
     // settings-page-renderer.tsx:309 `mx-auto max-w-[784px] px-8`: border-box, so 720px of content;
     // `pt-6`. A group card adds its 1px border and `px-5` (SettingsGroup.tsx:11,84) on each side.
-    let wide_plugins = pane == SettingsPane::Plugins;
-    let outer_w = if wide_plugins {
-        // `max-w-6xl` (1152px) with `px-8` on both sides: `outer_w` is the content box inside
-        // that padding, matching the card width the group wrapper lays out.
-        let w = (main_w.clamp(0.0, 1152.0) - 64.0)
-            .max(0.0)
-            .min((main_w - 16.0).max(0.0));
-        page = col()
-            .size(Size::Fixed(w), Size::Fixed(height))
-            .padding(edges(0.0, 24.0, 0.0, 16.0))
-            .gap(0.0)
-            .clip();
-        w
+    // Every pane, Plugins included, keeps the one settings column.
+    let outer_w = outer_w.min(720.0);
+    // A sub-page's back-arrow title row keeps the 24px; a pane title sits 2px higher.
+    let top = if state.settings_ui().sub().is_some() {
+        24.0
     } else {
-        outer_w.min(720.0)
+        22.0
     };
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
-        .padding(if wide_plugins {
-            edges(0.0, 24.0, 0.0, 16.0)
-        } else {
-            // A sub-page's back-arrow title row keeps the 24px; a pane title sits 2px higher.
-            let top = if state.settings_ui().sub().is_some() {
-                24.0
-            } else {
-                22.0
-            };
-            edges(0.0, top, 0.0, 16.0)
-        });
-    // Both layouts pass the page content width above; the card's `px-5` and 1px border take 42px.
+        .padding(edges(0.0, top, 0.0, 16.0));
+    // The card's `px-5` and 1px border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
     let stacked = content_w < control_w + 12.0 + 8.0 + 180.0;

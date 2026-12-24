@@ -15,7 +15,7 @@ pub(crate) fn native_models(opengateway: &[ModelSpec]) -> Vec<ModelSpec> {
         .iter()
         .map(|spec| ModelSpec {
             provider: "lumen-native".to_string(),
-            provider_label: "Lumen Native".to_string(),
+            provider_label: "Lumen".to_string(),
             id: spec.id.clone(),
             label: format!("{} · agent", spec.label),
             efforts: spec.efforts.clone(),

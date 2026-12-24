@@ -8,8 +8,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, controls_width, settings_action_row, settings_group_marker_desc,
-    settings_info_row, settings_switch_row,
+    SettingsCols, anchored, controls_width, settings_action_row, settings_control_row,
+    settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
@@ -227,30 +227,43 @@ fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             |s: &mut State| s.settings_repo_env_add(true),
         ),
     ];
-    // The field gives way to the two buttons, so the three never run past a narrow row.
-    let buttons_w = controls_width(&buttons) + 6.0;
-    let width = if cols.stacked {
-        (cols.content_w - 8.0 - buttons_w).max(80.0)
-    } else {
-        232.0_f32.min(cols.content_w * 0.6 - buttons_w).max(80.0)
-    };
-    let mut controls = vec![text_field(
+    // The field takes its own line over the two buttons, so it never shrinks to fit them.
+    let buttons_w = controls_width(&buttons).min(cols.content_w - 8.0);
+    let field = text_field(
         state,
         kp,
         SettingsField::RepoEnv,
         "STAGE=local", // i18n-ignore
-        width,
-    )];
-    controls.extend(buttons);
+        buttons_w,
+    );
+    let field_h = match field.style.height {
+        Size::Fixed(h) => h,
+        _ => 32.0,
+    };
+    let button_h = 28.0;
+    let control_h = field_h + 8.0 + button_h;
+    let control = col()
+        .size(Size::Fixed(buttons_w), Size::Fixed(control_h))
+        .gap(8.0)
+        .child(field)
+        .child(
+            row()
+                .size(Size::Fixed(buttons_w), Size::Fixed(button_h))
+                .gap(6.0)
+                .align(Align::Center)
+                .children(buttons),
+        );
     rows.push(anchored(
         state,
         kp,
         "repo-env",
-        settings_action_row(
+        settings_control_row(
             cols,
-            "review_loop.env.add",
-            "review_loop.env.add_detail",
-            controls,
+            &tr("review_loop.env.add"),
+            &tr("review_loop.env.add_detail"),
+            control,
+            buttons_w,
+            control_h,
         ),
     ));
     rows

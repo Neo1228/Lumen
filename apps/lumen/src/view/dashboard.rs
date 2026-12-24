@@ -9,7 +9,7 @@ use crate::state::{Board, DashboardCard, DashboardLane, State};
 use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
@@ -110,8 +110,8 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 .focusable(true)
                 .label(placeholder)
                 .size(Size::Fixed(search_w), Size::Fixed(TOOLBAR_H))
-                .fill(t().input)
-                .border(t().ring, 1.0)
+                .fill(crate::view::settings::fields::control_fill())
+                .border(crate::view::theme::control_border(), 1.0)
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(12.0, 0.0))
                 .align(Align::Center)
@@ -279,7 +279,12 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     .enumerate()
                     .filter(|(_, card)| card.lane == *lane)
                     .collect();
-                lane_cards.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+                // Who has waited longest comes first; the rest sort by name.
+                lane_cards.sort_by(|a, b| {
+                    b.1.waited_secs
+                        .cmp(&a.1.waited_secs)
+                        .then_with(|| a.1.name.cmp(&b.1.name))
+                });
                 let inner = lane_w;
                 let lane_aria = tr_args(
                     "a11y_i18n.plural.dashboard.lane_aria",
@@ -328,14 +333,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     } else {
                         t().panel_surface
                     })
-                    .border(
-                        if drop_here {
-                            t().ring
-                        } else {
-                            t().panel_border
-                        },
-                        1.0,
-                    )
+                    .border(if drop_here { t().ring } else { t().border }, 1.0)
                     .radius(RADIUS_LG)
                     .padding(edges(8.0, 8.0, 8.0, 8.0))
                     .gap(CARD_GAP)
@@ -362,7 +360,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 } else {
                     for (index, card) in lane_cards {
                         lane_col = lane_col.child(dashboard_card(state, index, card, inner - 16.0));
-                        lane_h += CARD_H + agent_rows::height(card) + CARD_GAP;
+                        lane_h += card_height(card, inner - 16.0) + CARD_GAP;
                     }
                 }
                 lane_h = lane_h - CARD_GAP + 8.0;
@@ -396,6 +394,44 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     (body, total)
 }
 
+/// Lines of a waiting command the card shows.
+const COMMAND_LINES: usize = 3;
+const COMMAND_LINE_H: f32 = 16.0;
+
+/// The waiting call as the card prints it, wrapped to `width`.
+fn command_lines(card: &DashboardCard, width: f32) -> Vec<String> {
+    let Some(call) = &card.approval else {
+        return Vec::new();
+    };
+    let text = if call.tool == "run_command" {
+        call.detail.clone()
+    } else {
+        format!("{} {}", call.tool, call.detail)
+    };
+    wrap_to_width(text.trim(), FS_TINY, width - 4.0, false)
+}
+
+/// Extra height of the waiting command block, its gap included.
+fn command_height(card: &DashboardCard, width: f32) -> f32 {
+    match command_lines(card, width - 16.0).len() {
+        0 => 0.0,
+        n => n.min(COMMAND_LINES) as f32 * COMMAND_LINE_H + 2.0,
+    }
+}
+
+fn card_height(card: &DashboardCard, width: f32) -> f32 {
+    CARD_H + command_height(card, width) + agent_rows::height(card)
+}
+
+/// Approve from the card only when the request is simple and every word of it is on screen;
+/// otherwise the button opens the workspace to review it.
+fn can_approve_here(card: &DashboardCard, width: f32) -> bool {
+    card.approval
+        .as_ref()
+        .is_some_and(|call| call.simple && !call.detail.trim().contains('\n'))
+        && command_lines(card, width).len() <= COMMAND_LINES
+}
+
 fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32) -> El {
     let open_path = card.path.clone();
     let hovered = is_hovered(state, &format!("dashboard.card.{index}"))
@@ -425,14 +461,26 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     } else {
         String::new()
     };
+    let activity = card.waited_secs.map_or_else(
+        || card.activity.clone(),
+        |secs| {
+            tr_args(
+                "sidebar_home.dashboard.waiting",
+                &[(
+                    "duration",
+                    Arg::Str(&crate::view::text::format_duration(secs.max(1))),
+                )],
+            )
+        },
+    );
     let meta = if moved_note.is_empty() {
-        fit_text(&card.activity, FS_TINY, width - 12.0, false)
+        fit_text(&activity, FS_TINY, width - 12.0, false)
     } else {
         fit_text(
             &tr_args(
                 "dashboard.activity_moved",
                 &[
-                    ("activity", Arg::Str(&card.activity)),
+                    ("activity", Arg::Str(&activity)),
                     ("moved", Arg::Str(&moved_note)),
                 ],
             ),
@@ -449,7 +497,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
             ("status", Arg::Str(&status_text)),
         ],
     );
-    let card_h = CARD_H + agent_rows::height(card);
+    let card_h = card_height(card, width);
     let card_col = col()
         .key(format!("dashboard.card.{}", index))
         .enter(crate::view::widgets::enter::board_card(&format!(
@@ -465,7 +513,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         } else {
             t().background
         })
-        .border(if selected { t().ring } else { t().panel_border }, 1.0)
+        .border(if selected { t().ring } else { t().border }, 1.0)
         .radius(RADIUS_MD)
         .clip()
         .padding(edges(8.0, 6.0, 8.0, 6.0))
@@ -565,6 +613,25 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                 },
             ),
         );
+    let lines = command_lines(card, width - 16.0);
+    let card_col = if lines.is_empty() {
+        card_col
+    } else {
+        let shown = lines.len().min(COMMAND_LINES);
+        let mut block = col().size(
+            Size::Fixed(width - 16.0),
+            Size::Fixed(shown as f32 * COMMAND_LINE_H),
+        );
+        for (at, line) in lines.iter().take(shown).enumerate() {
+            let line = if at + 1 == shown && lines.len() > shown {
+                format!("{}…", fit_text(line, FS_TINY, width - 32.0, false))
+            } else {
+                line.clone()
+            };
+            block = block.child(fixed_label(&line, FS_TINY, fg_text(), COMMAND_LINE_H));
+        }
+        card_col.child(block)
+    };
     let card_col = match agent_rows::section(state, index, card, width - 16.0) {
         Some(rows) => card_col.child(rows),
         None => card_col,
@@ -572,12 +639,70 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     card_col.child(card_footer(state, index, card, width - 16.0))
 }
 
+/// A bordered 24px action at the foot of a card.
+fn footer_button(
+    state: &State,
+    key: String,
+    label: &str,
+    aria: String,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, &key);
+    let button_w = (text_width_px(label, FS_TINY, true) + 16.0).ceil();
+    crate::view::widgets::press::Pressable::new(key, aria)
+        .rest(if hovered {
+            crate::theme_tokens::fg_u8(ALPHA_SOFT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                .border(t().border, 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(fixed_label_medium(label, FS_TINY, fg_text(), 16.0)),
+            on_press,
+        )
+}
+
 /// The line under a card: "Move to…", the single-press alternative to dragging it.
 fn card_footer(state: &State, index: usize, card: &DashboardCard, width: f32) -> El {
-    let footer = row()
+    let mut footer = row()
         .size(Size::Fixed(width), Size::Fixed(28.0))
-        .align(Align::Center)
-        .child(spacer());
+        .align(Align::Center);
+    if let Some(call) = &card.approval {
+        footer = footer.child(if can_approve_here(card, width) {
+            let id = call.id;
+            footer_button(
+                state,
+                format!("dashboard.approve.{index}"),
+                &tr("sidebar_home.dashboard.approve"),
+                tr_args(
+                    "sidebar_home.dashboard.approve_aria",
+                    &[("name", Arg::Str(&card.name))],
+                ),
+                move |s: &mut State| {
+                    s.dashboard_approve(id);
+                },
+            )
+        } else {
+            let path = card.path.clone();
+            footer_button(
+                state,
+                format!("dashboard.review.{index}"),
+                &tr("sidebar_home.dashboard.review"),
+                tr_args(
+                    "sidebar_home.dashboard.review_aria",
+                    &[("name", Arg::Str(&card.name))],
+                ),
+                move |s: &mut State| {
+                    s.dashboard_open(&path);
+                },
+            )
+        });
+    }
+    let footer = footer.child(spacer());
     // An archived card stays where it is.
     if card.archived {
         return footer;

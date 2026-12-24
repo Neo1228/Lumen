@@ -4,15 +4,18 @@
 pub(crate) mod agent_rows;
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use lumen_core::timeutil::now_secs;
+use lumen_provider::{ApprovalDecision, ApprovalKind};
 
 pub use self::agent_rows::{DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow};
 
-use crate::State;
+use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
 use crate::types::{FocusArea, PickerKind};
 use crate::workspaces::AgentMarkState;
 use crate::workspaces::cleanup::age_label;
+use crate::{DotState, State};
 
 /// Columns of the dashboard board, left to right.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -74,6 +77,22 @@ pub struct DashboardCard {
     pub agent_rows: Vec<DashboardAgentRow>,
     /// Every agent row is shown, not just the first few.
     pub agents_expanded: bool,
+    /// Something here waits for the user, whatever bucket the card was moved to.
+    pub needs_you: bool,
+    /// Seconds the longest-waiting request has waited, when known.
+    pub waited_secs: Option<u64>,
+    /// The oldest tool call of this workspace waiting for an answer.
+    pub approval: Option<CardApproval>,
+}
+
+/// A waiting tool call shown on its card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardApproval {
+    pub id: u64,
+    pub tool: String,
+    pub detail: String,
+    /// A plain, low-risk tool call: it may be approved from the card itself.
+    pub simple: bool,
 }
 
 /// Dashboard state kept in `State`.
@@ -88,6 +107,8 @@ pub(crate) struct DashboardState {
     pub error: Option<String>,
     /// Cards showing all their agent rows.
     pub expanded: std::collections::HashSet<String>,
+    /// Scenes seed how long a card has waited (there is no live request behind it).
+    pub seeded_waits: HashMap<String, u64>,
 }
 
 impl State {
@@ -114,6 +135,7 @@ impl State {
     /// Every workspace card with the bucket it currently sits in.
     pub fn dashboard_cards(&self) -> Vec<DashboardCard> {
         let now = now_secs();
+        let approvals = self.pending_approvals();
         let mut out = Vec::new();
         for group in self.workspace_list_view().groups {
             for row in group.rows {
@@ -158,13 +180,26 @@ impl State {
                 } else {
                     crate::i18n::tr_source(lane.label())
                 };
-                let agent_detail = if row.agents > 0 {
-                    let id = if row.agents == 1 {
+                let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
+                // Built-in runs and terminal agents alike count while they work or wait.
+                let live = agent_rows
+                    .iter()
+                    .filter(|agent| {
+                        matches!(
+                            agent.state,
+                            AgentMarkState::Working | AgentMarkState::Waiting
+                        )
+                    })
+                    .map(|agent| agent.count)
+                    .sum::<usize>()
+                    .max(row.agents);
+                let agent_detail = if live > 0 {
+                    let id = if live == 1 {
                         "korean.dashboard.agent"
                     } else {
                         "agents.others_n"
                     };
-                    crate::i18n::tr_with(id, &[("n", &row.agents)])
+                    crate::i18n::tr_with(id, &[("n", &live)])
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
@@ -180,9 +215,19 @@ impl State {
                     || crate::i18n::tr_source("no activity"),
                     |ts| age_label(now, ts),
                 );
-                let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
+                let needs_you = row.needs_you
+                    || row
+                        .marks
+                        .iter()
+                        .any(|mark| mark.state == AgentMarkState::Waiting);
+                let (approval, waited_secs) =
+                    self.card_waiting(&row.path, row.active, &approvals, now);
+                let waited_secs = waited_secs.filter(|_| needs_you);
                 out.push(DashboardCard {
                     agent_rows,
+                    needs_you,
+                    waited_secs,
+                    approval,
                     agents_expanded: self.pages.dashboard.expanded.contains(&row.path),
                     path: row.path.clone(),
                     root: group.root.clone(),
@@ -203,6 +248,47 @@ impl State {
             }
         }
         out
+    }
+
+    /// The oldest tool call waiting in the workspace at `path`, and how long its longest-waiting
+    /// request (a call here, or a terminal agent's) has waited.
+    fn card_waiting(
+        &self,
+        path: &str,
+        active: bool,
+        approvals: &[PendingApproval],
+        now: u64,
+    ) -> (Option<CardApproval>, Option<u64>) {
+        let waiting = approvals.iter().filter(|pending| {
+            (pending.owner == MAIN_TURN_OWNER && self.turn_shown_on(Path::new(path), active))
+                || self
+                    .agent_workspaces
+                    .get(&pending.owner)
+                    .is_some_and(|at| at.as_path() == Path::new(path))
+        });
+        let approval = waiting.clone().next().map(|pending| CardApproval {
+            id: pending.id,
+            tool: pending.tool.clone(),
+            detail: pending.detail.clone(),
+            simple: self.approval_is_simple(pending),
+        });
+        let since = waiting
+            .filter_map(|pending| self.approval.gate.raised_at(pending.id))
+            .chain(
+                self.agent_status_rows_for_workspace(path)
+                    .iter()
+                    .filter(|status| status.dot_state() == Some(DotState::NeedsYou))
+                    .map(|status| status.state_started_at / 1000),
+            )
+            .min();
+        let waited = self
+            .pages
+            .dashboard
+            .seeded_waits
+            .get(path)
+            .copied()
+            .or_else(|| since.map(|at| now.saturating_sub(at)));
+        (approval, waited)
     }
 
     /// The search text over the board.
@@ -253,9 +339,11 @@ impl State {
         let project = self.pages.dashboard.project.as_deref();
         self.dashboard_cards()
             .into_iter()
-            .filter(|card| project.is_none_or(|root| card.root == root))
+            // A filter narrows the board but never hides a card that needs you.
+            .filter(|card| card.needs_you || project.is_none_or(|root| card.root == root))
             .filter(|card| {
-                query.is_empty()
+                card.needs_you
+                    || query.is_empty()
                     || [
                         &card.name,
                         &card.branch,
@@ -292,6 +380,25 @@ impl State {
         true
     }
 
+    /// A plain tool call with no diff to read and no high-risk command.
+    fn approval_is_simple(&self, pending: &PendingApproval) -> bool {
+        pending.preview.is_none()
+            && self.approval.gate.extra(pending.id).kind == ApprovalKind::Tool
+            && crate::approval_risk::classify(&pending.tool, &pending.detail).is_none()
+    }
+
+    /// Approve request `id` from its card. Refused unless it is still a simple one.
+    pub fn dashboard_approve(&mut self, id: u64) -> bool {
+        let simple = self
+            .pending_approvals()
+            .iter()
+            .any(|pending| pending.id == id && self.approval_is_simple(pending));
+        if simple {
+            self.decide_approval(id, ApprovalDecision::Approve);
+        }
+        simple
+    }
+
     /// Open the "Move to…" menu of the card at `path` at `(x, y)`.
     pub fn dashboard_open_lane_menu(&mut self, path: &str, x: f32, y: f32) {
         self.dashboard_select(Some(path.to_owned()));
@@ -315,6 +422,25 @@ impl State {
         self.scene_workspaces();
         self.pin_scene_clock(1_797_781_320);
         self.open_dashboard_page();
+        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+            inner.pending.push(PendingApproval {
+                id: 1,
+                tool: "run_command".into(),
+                detail: "cargo test --offline".into(),
+                preview: None,
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        let waiting: Vec<String> = self
+            .dashboard_cards()
+            .into_iter()
+            .filter(|card| card.needs_you)
+            .map(|card| card.path)
+            .collect();
+        for (at, path) in waiting.into_iter().enumerate() {
+            let waited = 300 + 420 * at as u64;
+            self.pages.dashboard.seeded_waits.insert(path, waited);
+        }
         let cards = self.dashboard_cards();
         if let Some(card) = cards
             .iter()
@@ -337,6 +463,86 @@ impl State {
 mod tests {
     use super::*;
     use crate::State;
+
+    fn waiting_state(tool: &str, detail: &str) -> (lumen_core::testutil::TestDir, State, u64) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "approve");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(dir.as_ref());
+        state.scene_workspaces();
+        state.open_dashboard_page();
+        let id = 7;
+        {
+            let mut inner = state.approval.gate.inner.lock().expect("gate");
+            inner.raised.insert(id, now_secs() - 90);
+            inner.pending.push(PendingApproval {
+                id,
+                tool: tool.to_owned(),
+                detail: detail.to_owned(),
+                preview: None,
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        (dir, state, id)
+    }
+
+    fn card_with_approval(state: &State, id: u64) -> DashboardCard {
+        state
+            .dashboard_cards()
+            .into_iter()
+            .find(|card| card.approval.as_ref().is_some_and(|call| call.id == id))
+            .expect("card of the open workspace")
+    }
+
+    #[test]
+    fn a_simple_request_is_approved_from_its_card_and_shows_its_wait() {
+        let (_dir, mut state, id) = waiting_state("run_command", "cargo test");
+        let card = card_with_approval(&state, id);
+        assert!(card.needs_you);
+        assert!(card.approval.is_some_and(|call| call.simple));
+        assert!(card.waited_secs.is_some_and(|secs| secs >= 90));
+        assert!(state.dashboard_approve(id));
+        assert!(state.pending_approvals().is_empty());
+        // No internal number reaches the status line.
+        assert_eq!(state.status, "Approved the tool call");
+    }
+
+    #[test]
+    fn an_inbox_filter_keeps_an_unread_request_that_still_waits() {
+        let (_dir, mut state, id) = waiting_state("run_command", "cargo test");
+        state.push_inbox("Approval needed", "cargo test", "approval", "");
+        state.set_inbox_filter(crate::InboxFilter::Error);
+        let listed = state.inbox_filtered().len();
+        assert_eq!(listed, 1);
+        state.decide_approval(id, ApprovalDecision::Deny);
+        assert!(
+            state
+                .inbox_filtered()
+                .iter()
+                .all(|(_, entry)| entry.kind != "approval")
+        );
+    }
+
+    #[test]
+    fn a_high_risk_request_cannot_be_approved_from_the_card() {
+        let (_dir, mut state, id) = waiting_state("run_command", "sudo rm -rf /");
+        let card = card_with_approval(&state, id);
+        assert!(card.approval.is_some_and(|call| !call.simple));
+        assert!(!state.dashboard_approve(id));
+        assert_eq!(state.pending_approvals().len(), 1);
+    }
+
+    #[test]
+    fn filters_never_hide_a_card_that_needs_you() {
+        let (_dir, mut state, id) = waiting_state("run_command", "cargo test");
+        state.dashboard_set_query("nothing matches this text");
+        let shown = state.dashboard_visible_cards();
+        assert!(shown.iter().all(|card| card.needs_you));
+        assert!(
+            shown
+                .iter()
+                .any(|card| card.approval.as_ref().is_some_and(|call| call.id == id))
+        );
+    }
 
     #[test]
     fn dragging_a_dashboard_card_to_another_lane_overrides_its_bucket() {

@@ -824,12 +824,20 @@ fn a_dead_session_stops_reading_as_connected() {
     child.kill().expect("kill fake ssh");
     child.wait().expect("reap fake ssh");
     assert!(state.remote_poll());
+    // It reads as reconnecting, with the reason kept, until the retry answers.
     assert_eq!(
         state.remote_session(0).map(|session| session.status),
-        Some(RemoteStatus::Failed)
+        Some(RemoteStatus::Reconnecting)
+    );
+    assert!(
+        state
+            .remote_session(0)
+            .is_some_and(|session| session.error.is_some())
     );
 }
 
+#[cfg(unix)]
+mod flows;
 #[cfg(unix)]
 mod panel;
 

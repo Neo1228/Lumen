@@ -485,6 +485,16 @@ impl State {
         self.save();
     }
 
+    /// Open the macOS Notifications pane. Lumen posts banners through `osascript`, so macOS
+    /// files them under Script Editor and drops them silently until that entry is allowed.
+    pub fn open_notification_settings(&mut self) {
+        let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+        if cfg!(target_os = "macos") && !self.headless && !crate::os_ui::open_settings_page(url) {
+            self.status =
+                StatusMessage::error(crate::i18n::tr("settings_a.notify.open_system_failed"));
+        }
+    }
+
     /// Send a notification through the same path a finished turn uses, so the user sees what a
     /// real one looks like: an inbox entry, an in-app toast and, when desktop notifications are on,
     /// a banner. The explicit test ignores the foreground rule so it can be checked from Settings;

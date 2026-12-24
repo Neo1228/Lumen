@@ -65,7 +65,7 @@ pub(crate) fn models(
 pub(crate) fn sandbox_for_mode(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => "read-only",
-        HarnessMode::Build => "workspace-write",
+        HarnessMode::Build | HarnessMode::AcceptEdits => "workspace-write",
         HarnessMode::Full => "danger-full-access",
     }
 }

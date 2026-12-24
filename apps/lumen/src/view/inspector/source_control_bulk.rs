@@ -348,7 +348,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
             .radius(crate::view::theme::RADIUS_NONE),
             |s: &mut State| s.scm_recovery_dismiss(),
         )
-        .absolute(avail - 24.0, -4.0),
+        .absolute(avail - 14.0, -4.0),
     );
     card = card
         .child(head)
@@ -413,6 +413,18 @@ pub(super) fn depth_confirm_copy(state: &State) -> Option<(String, String, Strin
             tr("git.bulk.discard_title"),
             tr("git.bulk.discard_body"),
             tr("scm.discard"),
+            true,
+        ),
+        DepthConfirm::AbortOperation => (
+            tr("git.op.abort_title"),
+            tr("git.op.abort_body"),
+            tr("git.op.abort"),
+            true,
+        ),
+        DepthConfirm::SkipCommit => (
+            tr("git.op.skip_title"),
+            tr("git.op.skip_body"),
+            tr("git.op.skip"),
             true,
         ),
     })

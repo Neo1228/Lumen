@@ -5,7 +5,7 @@ use super::fit_path::text_width;
 use super::source_control_field::{
     field_fill, field_height, scm_filter_field_labeled, scm_text_field_rows,
 };
-use super::source_control_widgets::{PILL_H, PillTone, divider, pill, pill_w};
+use super::source_control_widgets::{PILL_H, PillTone, divider, pill};
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{PrField, ScmField};
@@ -126,18 +126,20 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         .gap(4.0);
     y += 8.0;
     // Branch line: pressing it lists the base branches.
-    let route = format!("{branch} → {} ▾", dialog.base);
-    let shown = fit_mono_head(&route, FS_TINY, inner);
+    let route = format!("{branch} → {}", dialog.base);
+    let shown = fit_mono_head(&route, FS_TINY, inner - 16.0);
     body = body.child(
         crate::view::widgets::press::Pressable::new("scm.pr.base", tr("nav_flows.pr.base_choose"))
             .build(
                 row()
                     .size(Size::Fixed(inner), Size::Fixed(24.0))
                     .align(Align::Center)
+                    .gap(4.0)
                     .child(El::mono(shown.clone(), FS_TINY, muted()).size(
                         Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
                         Size::Fixed(16.0),
-                    )),
+                    ))
+                    .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, muted())),
                 |s: &mut State| s.scm_pr_toggle_base(),
             )
             .hover_wash(state),
@@ -320,6 +322,35 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         body = body
             .child(El::text(line, FS_TINY, muted()).size(Size::Fixed(inner), Size::Fixed(15.0)));
     }
+    let left_out = state.scm_pr_uncommitted();
+    let reason = state
+        .scm_pr_blocker()
+        .filter(|key| matches!(*key, "git.pr.conflicts" | "git.pr.no_commits"));
+    let warning = reason.map(tr).or_else(|| {
+        (left_out > 0 && dialog.created.is_none())
+            .then(|| tr_args("git.pr.uncommitted", &[("n", Arg::Usize(left_out))]))
+    });
+    if let Some(warning) = warning {
+        for line in wrap_to_width(&warning, FS_TINY, inner, false)
+            .into_iter()
+            .take(3)
+        {
+            body = body.child(
+                El::text(line, FS_TINY, t().destructive)
+                    .size(Size::Fixed(inner), Size::Fixed(15.0)),
+            );
+        }
+        if left_out > 0 {
+            body = body.child(pill(
+                state,
+                "scm.pr.commit_first",
+                &tr("git.pr.commit_first"),
+                PillTone::Plain,
+                dialog.busy,
+                |s: &mut State| s.scm_pr_cancel(),
+            ));
+        }
+    }
     if let Some(error) = &dialog.error {
         let tone = t().destructive;
         let lines: Vec<String> = wrap_to_width(error, FS_TINY, inner - 20.0, false)
@@ -346,49 +377,48 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     if let Some(url) = &dialog.created {
         let copy_label = tr("git.pr.copy");
         let open_label = tr("nav_flows.pr.open");
-        let url_w = (inner - 20.0 - pill_w(&copy_label) - pill_w(&open_label) - 16.0).max(40.0);
+        // The actions sit below the address, so it gets the whole card width.
+        let url_w = inner - 20.0;
         let shown = fit_mono_head(url, FS_TINY, url_w);
         body = body.child(
-            row()
+            col()
                 .key("scm.pr.done")
-                .size(Size::Fixed(inner), Size::Fixed(40.0))
+                .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
                 .fill(mix_alpha(t().primary, 10.0, 255))
                 .border(mix_alpha(t().primary, 40.0, 255), 1.0)
                 .radius(RADIUS_MD)
-                .padding(edges(10.0, 0.0, 8.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
+                .padding(edges(10.0, 8.0, 10.0, 8.0))
                 .child(
-                    col()
-                        .size(Size::Fixed(url_w), Size::Fixed(32.0))
-                        .justify(Justify::Center)
-                        .child(
-                            El::text(tr("git.pr.done"), FS_TINY, fg_text())
-                                .semibold()
-                                .size(Size::Fixed(url_w), Size::Fixed(15.0)),
-                        )
-                        .child(
-                            El::mono(shown.clone(), FS_TINY, muted())
-                                .size(Size::Fixed(url_w), Size::Fixed(15.0)),
-                        ),
+                    El::text(tr("git.pr.done"), FS_TINY, fg_text())
+                        .semibold()
+                        .size(Size::Fixed(url_w), Size::Fixed(15.0)),
                 )
-                .child(spacer())
-                .child(pill(
-                    state,
-                    "scm.pr.open",
-                    &open_label,
-                    PillTone::Plain,
-                    false,
-                    |s: &mut State| s.scm_pr_open_url(),
-                ))
-                .child(pill(
-                    state,
-                    "scm.pr.copy",
-                    &copy_label,
-                    PillTone::Plain,
-                    false,
-                    |s: &mut State| s.scm_pr_copy_url(),
-                )),
+                .child(
+                    El::mono(shown, FS_TINY, muted()).size(Size::Fixed(url_w), Size::Fixed(15.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
+                        .gap(6.0)
+                        .align(Align::Center)
+                        .child(spacer())
+                        .child(pill(
+                            state,
+                            "scm.pr.open",
+                            &open_label,
+                            PillTone::Plain,
+                            false,
+                            |s: &mut State| s.scm_pr_open_url(),
+                        ))
+                        .child(pill(
+                            state,
+                            "scm.pr.copy",
+                            &copy_label,
+                            PillTone::Plain,
+                            false,
+                            |s: &mut State| s.scm_pr_copy_url(),
+                        )),
+                ),
         );
     }
     // Buttons.

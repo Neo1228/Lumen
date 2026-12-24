@@ -10,6 +10,7 @@ use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 
 use crate::State;
 use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
+use crate::git::scm::ScmArea;
 use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
 use crate::git::scm::read::git_text;
 use crate::git::shell_quote;
@@ -260,6 +261,7 @@ impl State {
             base_open: false,
             commits: Vec::new(),
             files: Vec::new(),
+            loaded: false,
             busy: false,
             error: None,
             created: None,
@@ -294,6 +296,7 @@ impl State {
             Ok((commits, files)) => {
                 dialog.commits = commits;
                 dialog.files = files;
+                dialog.loaded = true;
             }
             Err(e) => dialog.error = Some(crate::error_text::localize(&e)),
         }
@@ -529,6 +532,26 @@ impl State {
         ))
     }
 
+    fn scm_conflict_count(&self) -> usize {
+        self.scm
+            .snapshot
+            .as_ref()
+            .map_or(0, |snapshot| snapshot.count(ScmArea::Conflicts))
+    }
+
+    /// Changed files the request would leave out because they are not committed.
+    pub fn scm_pr_uncommitted(&self) -> usize {
+        let Some(snapshot) = self.scm.snapshot.as_ref() else {
+            return 0;
+        };
+        snapshot
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
     /// Why the dialog cannot create the request yet.
     pub fn scm_pr_blocker(&self) -> Option<&'static str> {
         let dialog = self.scm.depth.pr.as_ref()?;
@@ -537,6 +560,12 @@ impl State {
         }
         if dialog.created.is_some() {
             return Some("git.pr.created_already");
+        }
+        if self.scm_conflict_count() > 0 || self.scm_operation().is_some() {
+            return Some("git.pr.conflicts");
+        }
+        if dialog.loaded && dialog.commits.is_empty() {
+            return Some("git.pr.no_commits");
         }
         match self.pr_values() {
             Some((title, ..)) if title.is_empty() => Some("git.pr.title_empty"),
@@ -766,6 +795,7 @@ mod tests {
             base_open: false,
             commits: Vec::new(),
             files: Vec::new(),
+            loaded: false,
             busy: false,
             error: None,
             created: None,

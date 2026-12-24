@@ -191,13 +191,16 @@ pub(super) fn table_items(
         .child(blank(1.0))
         .child(header_el)
         .child(hairline(cell_rule(), 1.0));
-    for row in rows {
+    for (index, row) in rows.iter().enumerate() {
         let (row_h, row_el) = table_row(row, false, &widths, row_w);
         table_h += row_h + 2.0;
-        body = body
-            .child(blank(1.0))
-            .child(row_el)
-            .child(hairline(cell_rule(), 1.0));
+        // No rule under the last row: the wrapper's border is right below it.
+        let rule = if index + 1 == rows.len() {
+            blank(1.0)
+        } else {
+            hairline(cell_rule(), 1.0)
+        };
+        body = body.child(blank(1.0)).child(row_el).child(rule);
     }
     let table_h = table_h.max(32.0);
     body = body.size(Size::Fixed(row_w), Size::Fixed(table_h));

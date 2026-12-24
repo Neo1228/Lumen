@@ -11,6 +11,7 @@
 mod askpass;
 mod chat;
 mod files;
+mod mention;
 mod panel;
 mod ports;
 mod scenes;
@@ -20,7 +21,7 @@ mod store;
 mod upload;
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -296,6 +297,22 @@ pub(crate) fn forward_args(
 #[must_use]
 pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Wait before reconnect attempt `attempts + 1`: 2 s doubling up to a minute.
+fn backoff(attempts: u32) -> Duration {
+    Duration::from_secs((2_u64 << attempts.min(5)).min(60))
+}
+
+/// A failure that retrying cannot fix: the key or the login was refused.
+fn permanent_ssh_error(error: &str, host: &RemoteHost) -> bool {
+    [
+        "REMOTE HOST IDENTIFICATION HAS CHANGED",
+        "Host key verification failed",
+        "Permission denied",
+    ]
+    .iter()
+    .any(|stderr| classify_ssh_error(stderr, &host.host) == error)
 }
 
 /// Turn ssh's stderr into an actionable message; the host key is never weakened.
@@ -629,6 +646,12 @@ pub struct RemoteSession {
     /// Local address of a `-L` port forward to the remote companion, while one runs.
     pub forward_url: Option<String>,
     pub reconnect_attempts: u32,
+    /// Connected once and not closed by the user: a drop is retried.
+    wanted: bool,
+    /// When the next automatic reconnect starts.
+    pub(crate) retry_at: Option<Instant>,
+    /// A folder was opened or closed while the host was busy.
+    refresh_pending: bool,
     /// An action runs on a worker thread: the transport is with it, new actions wait.
     pub busy: bool,
     /// Identity of this runtime session; a finished action for an older one is dropped.
@@ -657,6 +680,9 @@ impl RemoteSession {
             ports: Vec::new(),
             forward_url: None,
             reconnect_attempts: 0,
+            wanted: false,
+            retry_at: None,
+            refresh_pending: false,
             busy: false,
             generation,
             transport: None,
@@ -683,6 +709,8 @@ impl RemoteSession {
 
     /// Close the stdio session and any port forward.
     pub fn disconnect(&mut self) {
+        self.wanted = false;
+        self.retry_at = None;
         self.transport = None;
         // A running action is abandoned: its result no longer matches this generation.
         self.busy = false;
@@ -720,6 +748,9 @@ pub struct RemoteHostsUi {
     link_origin: Option<HostKey>,
     /// Hosts whose files the sidebar lists.
     files_open: BTreeSet<usize>,
+    /// Extra rows of a host's tree the user asked to see.
+    files_more: BTreeMap<usize, usize>,
+    mention: mention::RemoteMention,
     askpass: Option<askpass::AskpassServer>,
     question: Option<AskpassPrompt>,
     /// Hosts connected last time have been reconnected.
@@ -825,6 +856,8 @@ struct RemoteOpened {
     hostname: String,
     workspace: Option<String>,
     workspaces: Option<(Option<String>, Vec<RemoteWorkspace>)>,
+    /// The remembered folder when the host no longer has it.
+    folder_gone: Option<String>,
 }
 
 /// One user action's view of a remote session, owned by the worker thread running it. It holds
@@ -837,6 +870,8 @@ pub(crate) struct RemoteWorker {
     /// Reconnects this action may still make (one per action, not one per request).
     reconnects_left: u32,
     opened: Option<RemoteOpened>,
+    /// The folder the user had open, opened again on every new session.
+    folder: Option<String>,
 }
 
 impl RemoteWorker {
@@ -849,6 +884,21 @@ impl RemoteWorker {
         if !self.connect.env.is_empty() {
             self.deadline = Instant::now() + REMOTE_ACTION_DEADLINE;
         }
+        let mut folder_gone = None;
+        let mut opened_folder = None;
+        if let Some(folder) = self.folder.clone()
+            && hello.get("workspace").and_then(Value::as_str) != Some(folder.as_str())
+        {
+            match self.request("open_workspace", json!({"path": folder}), REMOTE_TIMEOUT) {
+                Ok(reply) => {
+                    opened_folder = reply
+                        .get("workspace")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                }
+                Err(_) => folder_gone = Some(folder),
+            }
+        }
         let listed = self
             .call("list_workspaces", json!({}), REMOTE_TIMEOUT, false)
             .ok();
@@ -857,7 +907,8 @@ impl RemoteWorker {
             shell: hello.get("shell").and_then(Value::as_bool) != Some(false),
             version: text("version").unwrap_or("").to_owned(),
             hostname: text("hostname").unwrap_or("").to_owned(),
-            workspace: text("workspace").map(str::to_owned),
+            workspace: opened_folder.or_else(|| text("workspace").map(str::to_owned)),
+            folder_gone,
             workspaces: listed.map(|reply| {
                 (
                     reply.get("root").and_then(Value::as_str).map(str::to_owned),
@@ -1101,6 +1152,7 @@ impl State {
             session.expanded.clear();
         }
         session.busy = true;
+        session.retry_at = None;
         let generation = session.generation;
         let mut worker = RemoteWorker {
             transport: session.transport.take(),
@@ -1108,7 +1160,15 @@ impl State {
             deadline: Instant::now() + deadline,
             reconnects_left: 1,
             opened: None,
+            folder: session.workspace.clone(),
         };
+        if worker.folder.is_none() {
+            worker.folder = self
+                .remote_hosts()
+                .get(index)
+                .map(HostKey::of)
+                .and_then(|key| self.remote_store().folder(&key));
+        }
         self.spawn_task(
             "ssh",
             move || {
@@ -1116,6 +1176,10 @@ impl State {
                 (worker, result)
             },
             move |state, (worker, result)| {
+                let gone = worker
+                    .opened
+                    .as_ref()
+                    .and_then(|opened| opened.folder_gone.clone());
                 // The host may have moved in the list while the action ran.
                 let Some(index) = state.remote_settle(generation, worker, result.as_ref().err())
                 else {
@@ -1124,6 +1188,20 @@ impl State {
                 match result {
                     Ok(value) => done(state, index, value),
                     Err(err) => state.status = StatusMessage::error(err),
+                }
+                if let Some(folder) = gone {
+                    state.status = StatusMessage::error(crate::i18n::tr_with(
+                        "terminal_browser.remote.folder_gone",
+                        &[("path", &folder)],
+                    ));
+                }
+                let pending = state
+                    .settings_ui
+                    .remote
+                    .session_mut(index)
+                    .is_some_and(|session| std::mem::take(&mut session.refresh_pending));
+                if pending {
+                    state.settings_remote_refresh_tree(index);
                 }
             },
         );
@@ -1163,9 +1241,15 @@ impl State {
         if session.transport.is_some() {
             session.status = RemoteStatus::Connected;
             session.error = None;
+            session.wanted = true;
+            session.reconnect_attempts = 0;
         } else if let Some(err) = failure {
             session.status = RemoteStatus::Failed;
             session.error = Some(crate::error_text::localize(err));
+            if session.wanted && !permanent_ssh_error(err, &session.config) {
+                session.retry_at = Some(Instant::now() + backoff(session.reconnect_attempts));
+                session.status = RemoteStatus::Reconnecting;
+            }
         }
         if opened_now {
             self.remote_host_connected(index);
@@ -1367,7 +1451,12 @@ impl State {
                 let stderr = transport.stderr_text();
                 session.transport = None;
                 session.status = RemoteStatus::Failed;
-                session.error = Some(classify_ssh_error(&stderr, &session.host));
+                let error = classify_ssh_error(&stderr, &session.host);
+                if session.wanted && !permanent_ssh_error(&error, &session.config) {
+                    session.retry_at = Some(Instant::now() + backoff(session.reconnect_attempts));
+                    session.status = RemoteStatus::Reconnecting;
+                }
+                session.error = Some(crate::error_text::localize(&error));
                 changed = true;
             }
             if let Some(forward) = session.forward.as_mut()
@@ -1378,6 +1467,24 @@ impl State {
                 changed = true;
             }
         }
+        let due: Vec<usize> = self
+            .settings_ui
+            .remote
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| {
+                slot.as_ref().is_some_and(|session| {
+                    !session.busy && session.retry_at.is_some_and(|at| at <= Instant::now())
+                })
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in due {
+            self.settings_remote_reconnect(index);
+            changed = true;
+        }
+        changed |= self.poll_remote_mentions();
         changed
     }
 
@@ -1413,6 +1520,10 @@ impl State {
                         item.active = item.path == workspace;
                     }
                     session.expanded.clear();
+                }
+                if let Some(key) = state.remote_hosts().get(index).map(HostKey::of) {
+                    let folder = workspace.clone();
+                    state.edit_remote_store(|store| store.remember_folder(&key, folder));
                 }
                 state.settings_remote_apply_tree(index, tree);
                 state.settings_note(crate::i18n::tr_with(
@@ -1465,6 +1576,11 @@ impl State {
             } else {
                 session.expanded.push(path.to_owned());
             }
+        }
+        if let Some(session) = self.settings_ui.remote.session_mut(index)
+            && session.busy
+        {
+            session.refresh_pending = true;
         }
         self.settings_remote_refresh_tree(index);
     }

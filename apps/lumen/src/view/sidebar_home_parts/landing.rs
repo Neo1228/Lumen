@@ -40,6 +40,8 @@ const EXTERNAL_LINK: &str = lucide!(
 );
 
 const LOGO: f32 = 80.0;
+/// Below this window height the full landing does not fit above the composer.
+const SHORT_VIEWPORT_H: f32 = 700.0;
 const GAP: f32 = 16.0;
 const BUTTON_H: f32 = 36.0;
 const KEYCAP_H: f32 = 22.0;
@@ -64,7 +66,13 @@ pub(in crate::view) fn no_project(state: &State) -> bool {
 /// The landing as a transcript item: its height and the element, `width` wide.
 pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El) {
     let content_w = (width - 48.0).clamp(120.0, 512.0);
-    let mut items: Vec<(f32, El)> = vec![(LOGO, logo_tile()), (40.0, wordmark())];
+    // A short window drops the mark and the shortcut sheet, so the block fits instead of being
+    // cut off under the tab strip.
+    let short = state.panels().viewport.1 < SHORT_VIEWPORT_H;
+    let mut items: Vec<(f32, El)> = vec![(40.0, wordmark())];
+    if !short {
+        items.insert(0, (LOGO, logo_tile()));
+    }
     if !state.git_installed() {
         items.push(git_banner(content_w.min(384.0)));
     }
@@ -81,7 +89,11 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     for line in wrap_to_width(&chat_hint, FS_CAPTION, content_w, false) {
         items.push((16.0, centered(&line, FS_CAPTION, muted(), 16.0, content_w)));
     }
-    let sheet = shortcut_sheet(state, content_w.min(SHEET_W));
+    let sheet = if short {
+        None
+    } else {
+        shortcut_sheet(state, content_w.min(SHEET_W))
+    };
     let mut total = 0.0;
     let mut column = col()
         .key("home.landing")
@@ -103,7 +115,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     // Roughly centre the block in the transcript: the window minus the header, composer and
     // status bar (about 270 px), never closer than 16 px to the top.
     let free = state.panels().viewport.1 - 270.0 - content_h;
-    let top = (free / 2.0).clamp(16.0, 160.0);
+    let top = ((free / 8.0).floor() * 4.0).clamp(16.0, 160.0);
     let height = content_h + top + 16.0;
     (
         height,

@@ -2,8 +2,7 @@
 
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    ALPHA_DIM, ALPHA_FADED, ALPHA_GHOST, ALPHA_PRESSED, ALPHA_SECONDARY, ALPHA_TRACK, RADIUS_CHIP,
-    RADIUS_XXS,
+    ALPHA_DIM, ALPHA_FADED, ALPHA_GHOST, ALPHA_PRESSED, ALPHA_SECONDARY, RADIUS_CHIP, RADIUS_XXS,
 };
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -242,11 +241,15 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
             }),
         )
         .child(
-            image_tool("-", "viewer.svg.zoom_out", false)
-                .label(tr("inspector.viewer.image_zoom_out"))
-                .on_press(|s: &mut State| {
-                    s.image_zoom_out();
-                }),
+            image_tool_icon(
+                icons::svg(AppIcon::Minus),
+                &tr("inspector.pdf.zoom_out"),
+                "viewer.svg.zoom_out",
+            )
+            .label(tr("inspector.viewer.image_zoom_out"))
+            .on_press(|s: &mut State| {
+                s.image_zoom_out();
+            }),
         )
         .child(
             El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
@@ -254,11 +257,15 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 .size(Size::Fixed(36.0), Size::Fixed(16.0)),
         )
         .child(
-            image_tool("+", "viewer.svg.zoom_in", false)
-                .label(tr("inspector.viewer.image_zoom_in"))
-                .on_press(|s: &mut State| {
-                    s.image_zoom_in();
-                }),
+            image_tool_icon(
+                icons::svg(AppIcon::Plus),
+                &tr("inspector.pdf.zoom_in"),
+                "viewer.svg.zoom_in",
+            )
+            .label(tr("inspector.viewer.image_zoom_in"))
+            .on_press(|s: &mut State| {
+                s.image_zoom_in();
+            }),
         )
         .child(
             image_tool(
@@ -367,6 +374,16 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
         )
 }
 
+/// An icon-only button of the image and document control rows, same height as [`image_tool`].
+pub(super) fn image_tool_icon(icon: &'static str, label: &str, key: &str) -> El {
+    crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
+        .size(Size::Fixed(26.0), Size::Fixed(24.0))
+        .radius(RADIUS_XS)
+        .center()
+        .child(El::icon(icon, ICON_MD, muted()))
+}
+
 /// One row of image tool buttons.
 pub(super) fn image_tool_row(state: &State, key: &str, buttons: Vec<El>) -> El {
     let mut row = row()
@@ -466,10 +483,20 @@ fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: 
         .on_press(|s: &mut State| {
             s.image_zoom_actual();
         }),
-        image_tool("-", "viewer.image.tool.zoom_out", false).on_press(|s: &mut State| {
+        image_tool_icon(
+            icons::svg(AppIcon::Minus),
+            &tr("inspector.pdf.zoom_out"),
+            "viewer.image.tool.zoom_out",
+        )
+        .on_press(|s: &mut State| {
             s.image_zoom_out();
         }),
-        image_tool("+", "viewer.image.tool.zoom_in", false).on_press(|s: &mut State| {
+        image_tool_icon(
+            icons::svg(AppIcon::Plus),
+            &tr("inspector.pdf.zoom_in"),
+            "viewer.image.tool.zoom_in",
+        )
+        .on_press(|s: &mut State| {
             s.image_zoom_in();
         }),
     ];
@@ -1178,12 +1205,8 @@ fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
         line_row
             .fill(fg_u8(ALPHA_PRESSED))
             .border(fg_u8(ALPHA_FADED), 1.0)
-    } else if has_match {
+    } else if has_match || selected_line {
         line_row.fill(fg_u8(ALPHA_SOFT))
-    } else if selected_line {
-        line_row
-            .fill(fg_u8(ALPHA_TRACK))
-            .border(fg_u8(ALPHA_SECONDARY), 1.0)
     } else if diff_line && line.starts_with('+') && !line.starts_with("+++") {
         line_row.fill(t().diff_added_background)
     } else if diff_line && line.starts_with('-') && !line.starts_with("---") {
@@ -1679,7 +1702,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .size(Size::Fixed(3.0), Size::Fixed(3.0))
                 .radius(RADIUS_XXS)
                 .fill(color)
-                .absolute(width - 10.5, y),
+                .absolute(width + minimap_w - 10.5, y),
         );
     }
     if minimap_w > 0.0 {
@@ -1699,7 +1722,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
         let thumb_y = (view_h - thumb_h) * (scroll_top / max_scroll);
         overlays.push(scroll_thumb(
             ScrollThumb::Sleek,
-            width - 12.0,
+            // At the pane's edge: a minimap must not split the text from its scrollbar.
+            width + minimap_w - 12.0,
             8.0,
             view_h,
             thumb_h,

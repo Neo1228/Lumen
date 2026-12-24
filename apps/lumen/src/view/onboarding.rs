@@ -8,7 +8,7 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, RADIUS_CHIP,
     RADIUS_MD, RADIUS_SM, RADIUS_XXS, SCRIM_ALPHA, dim, divider, edges, fg_body, fg_text, green,
@@ -20,9 +20,11 @@ use crate::view::widgets::{
 };
 
 const PANEL_PAD: f32 = 24.0;
-const BODY_H: f32 = 397.0;
+/// Side padding inside a provider tile.
+const TILE_PAD_X: f32 = 12.0;
+const BODY_H: f32 = 421.0;
 /// Height of the step body between the title and the footer.
-const BODY_STEP_H: f32 = 180.0;
+const BODY_STEP_H: f32 = 204.0;
 
 #[allow(
     clippy::too_many_arguments,
@@ -261,7 +263,9 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
 
 /// Most CLIs and providers the step lists.
 const MAX_TILES: usize = 6;
-const TILE_H: f32 = 36.0;
+/// Line heights of a tile: the name, then each line of its status.
+const TILE_NAME_H: f32 = 17.0;
+const TILE_STATUS_H: f32 = 16.0;
 
 fn status_label(status: ConnectionStatus) -> (String, Color) {
     match status {
@@ -297,7 +301,14 @@ fn return_pill(state: &State, width: f32) -> El {
         .absolute(((width - button_w) / 2.0).round().max(8.0), 44.0)
 }
 
-fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
+/// `slot` is the room every tile reserves for a fix button, so both columns are equally wide.
+fn connection_tile(
+    state: &State,
+    connection: Connection,
+    width: f32,
+    slot: f32,
+    tile_h: f32,
+) -> El {
     let key = format!("onboarding.connect.{}", connection.provider);
     let (status, color) = status_label(connection.status);
     let selected = connection.selected && connection.status.usable();
@@ -318,14 +329,16 @@ fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
         )
         .label(format!("{label}: {}", connection.label)) // i18n-ignore
     });
-    let button_w = fix.map_or(0.0, |fix| card_button_width(&tr(fix.label_id()), 0.0) + 6.0);
-    let width = width - button_w;
-    let text_w = width - 20.0;
+    let cell_w = width;
+    let width = width - slot;
+    let text_w = width - TILE_PAD_X * 2.0;
+    let status_lines = wrap_to_width(&status, FS_CAPTION, text_w - 14.0, false);
+    let words_h = TILE_NAME_H + TILE_STATUS_H * status_lines.len().max(1) as f32;
     let content = row()
-        .size(Size::Fixed(width), Size::Fixed(TILE_H))
+        .size(Size::Fixed(width), Size::Fixed(tile_h))
         .border(if selected { t().ring } else { divider() }, 1.0)
         .radius(RADIUS_SM)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(TILE_PAD_X, 0.0))
         .gap(8.0)
         .align(Align::Center)
         .child(
@@ -335,21 +348,18 @@ fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
                 .fill(color),
         )
         .child(
-            col()
-                .size(Size::Fixed(text_w - 14.0), Size::Fixed(33.0))
-                .justify(Justify::Center)
-                .child(fixed_label_medium(
-                    &fit_text(&connection.label, FS_SMALL, text_w - 14.0, true),
-                    FS_SMALL,
-                    fg_text(),
-                    17.0,
-                ))
-                .child(fixed_label(
-                    &fit_text(&status, FS_CAPTION, text_w - 14.0, false),
-                    FS_CAPTION,
-                    muted(),
-                    16.0,
-                )),
+            status_lines.iter().fold(
+                col()
+                    .size(Size::Fixed(text_w - 14.0), Size::Fixed(words_h))
+                    .justify(Justify::Center)
+                    .child(fixed_label_medium(
+                        &fit_text(&connection.label, FS_SMALL, text_w - 14.0, true),
+                        FS_SMALL,
+                        fg_text(),
+                        TILE_NAME_H,
+                    )),
+                |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), TILE_STATUS_H)),
+            ),
         );
     let name = format!("{}, {status}", connection.label); // i18n-ignore
     let main = if connection.status.usable() {
@@ -367,14 +377,14 @@ fn connection_tile(state: &State, connection: Connection, width: f32) -> El {
     } else {
         content.key(key).role("text").label(name)
     };
+    let cell = row()
+        .size(Size::Fixed(cell_w), Size::Fixed(tile_h))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(main);
     match button {
-        Some(button) => row()
-            .size(Size::Fixed(width + button_w), Size::Fixed(TILE_H))
-            .gap(6.0)
-            .align(Align::Center)
-            .child(main)
-            .child(button),
-        None => main,
+        Some(button) => cell.child(button),
+        None => cell,
     }
 }
 
@@ -387,6 +397,22 @@ fn connect_body(state: &State, width: f32) -> El {
         tr("sidebar_home.connect.none")
     };
     let tile_w = ((width - 8.0) / 2.0).floor();
+    let slot = connections
+        .iter()
+        .filter_map(|c| c.status.fix())
+        .map(|fix| card_button_width(&tr(fix.label_id()), 0.0) + 6.0)
+        .fold(0.0, f32::max);
+    // Twelve px of air above and below the longest tile's words.
+    let lines = connections
+        .iter()
+        .map(|c| {
+            let room = tile_w - slot - TILE_PAD_X * 2.0 - 14.0;
+            wrap_to_width(&status_label(c.status).0, FS_CAPTION, room, false).len()
+        })
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let tile_h = TILE_NAME_H + TILE_STATUS_H * lines as f32 + 14.0;
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H))
         .gap(6.0);
@@ -398,9 +424,9 @@ fn connect_body(state: &State, width: f32) -> El {
     ));
     let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
     while tiles.peek().is_some() {
-        let mut line = row().size(Size::Fixed(width), Size::Fixed(TILE_H)).gap(8.0);
+        let mut line = row().size(Size::Fixed(width), Size::Fixed(tile_h)).gap(8.0);
         for connection in tiles.by_ref().take(2) {
-            line = line.child(connection_tile(state, connection, tile_w));
+            line = line.child(connection_tile(state, connection, tile_w, slot, tile_h));
         }
         body = body.child(line);
     }
@@ -577,6 +603,18 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
             body = body
                 .child(fixed_label_medium(&field_label, FS_SMALL, fg_body(), 16.0))
                 .child(field)
+                .then_if(state.folder_chooser_available(), |el| {
+                    el.child(card_button_with(
+                        state,
+                        "onboarding.browse",
+                        &tr("nav_flows.addrepo.browse"),
+                        ButtonVariant::Primary,
+                        true,
+                        None,
+                        None,
+                        |s: &mut State| s.onboarding_browse(),
+                    ))
+                })
                 .child(fixed_label(
                     &fit_text(&current, FS_CAPTION, width, false),
                     FS_CAPTION,

@@ -108,16 +108,24 @@ impl Effort {
 pub enum HarnessMode {
     Plan,
     Build,
+    /// Build, with file edits allowed without asking; commands still ask.
+    AcceptEdits,
     Full,
 }
 
 impl HarnessMode {
-    pub const ALL: [HarnessMode; 3] = [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full];
+    pub const ALL: [HarnessMode; 4] = [
+        HarnessMode::Plan,
+        HarnessMode::Build,
+        HarnessMode::AcceptEdits,
+        HarnessMode::Full,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             HarnessMode::Plan => "plan",
             HarnessMode::Build => "build",
+            HarnessMode::AcceptEdits => "accept-edits",
             HarnessMode::Full => "full",
         }
     }
@@ -126,6 +134,7 @@ impl HarnessMode {
         match self {
             HarnessMode::Plan => "Plan",
             HarnessMode::Build => "Build",
+            HarnessMode::AcceptEdits => "Accept edits",
             HarnessMode::Full => "Full",
         }
     }
@@ -134,6 +143,7 @@ impl HarnessMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "plan" | "read-only" | "readonly" => Some(HarnessMode::Plan),
             "build" | "workspace-write" => Some(HarnessMode::Build),
+            "accept-edits" | "acceptedits" => Some(HarnessMode::AcceptEdits),
             "full" | "danger-full-access" => Some(HarnessMode::Full),
             _ => None,
         }

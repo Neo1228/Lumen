@@ -5,7 +5,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab};
+use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
@@ -819,14 +819,19 @@ pub(super) fn new_workspace_dialog(
         24.0,
     );
     stack.at(agent_top + 22.0);
-    let agent_label = if view.agent_on {
-        tr("newws.agent_start")
-    } else {
-        tr("newws.agent_blank")
+    let chosen = match (&view.agent_cli, view.agent_on) {
+        (_, false) => WorkspaceAgent::Blank,
+        (Some(id), true) => WorkspaceAgent::Cli(id.clone()),
+        (None, true) => WorkspaceAgent::Chat,
     };
+    let agent_label = view
+        .agent_choices
+        .iter()
+        .find(|(choice, _)| *choice == chosen)
+        .map_or_else(|| tr("newws.agent_chat"), |(_, label)| label.clone());
     stack.push(
         control("newws.agent", &tr("newws.agent"), false, |s: &mut State| {
-            s.new_workspace_toggle_agent();
+            s.new_workspace_toggle_agent_menu();
         })
         .hover_wash(state)
         .child(fixed_label(
@@ -839,6 +844,28 @@ pub(super) fn new_workspace_dialog(
         .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
         FIELD_H,
     );
+    if view.agent_menu {
+        for (index, (choice, label)) in view.agent_choices.iter().enumerate() {
+            stack.gap(2.0);
+            let picked = choice.clone();
+            stack.push(
+                control(
+                    &format!("newws.agent.{index}"),
+                    label,
+                    *choice == chosen,
+                    move |s: &mut State| s.new_workspace_pick_agent(picked.clone()),
+                )
+                .hover_wash(state)
+                .child(fixed_label(
+                    &fit_text(label, FS_BODY, inner - 24.0, false),
+                    FS_BODY,
+                    fg_text(),
+                    20.0,
+                )),
+                FIELD_H,
+            );
+        }
+    }
     if view.agent_on {
         stack.gap(8.0);
         let prompt_focus = view.focus == CreateField::Prompt;

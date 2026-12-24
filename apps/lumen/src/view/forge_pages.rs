@@ -415,6 +415,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
             None => String::new(),
         };
+        let state_text = crate::state::i18n::tr_source(&state_text);
         let tone = if lowered.contains("merge") {
             t().callout_important
         } else if lowered.contains("clos") || lowered.contains("cancel") {
@@ -737,7 +738,10 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     .on_press(|s: &mut State| s.cancel_forge_merge()),
                 );
             }
-            bar = bar
+            // One split button: the halves 1px apart, as the Commit button draws it.
+            let split = row()
+                .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(28.0))
+                .gap(1.0)
                 .child(
                     crate::view::widgets::press::Pressable::new(
                         format!("{key_prefix}pr.merge"),
@@ -785,6 +789,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     )
                     .radius_corners([0.0, 8.0, 8.0, 0.0]),
                 );
+            bar = bar.child(split);
             header = header.child(bar).child(hairline(divider(), 1.0));
             fixed_h += 45.0;
         }
@@ -1689,11 +1694,11 @@ fn comment_block(
         .child(
             row()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
-                .padding(Edges::xy(12.0, 8.0))
+                .padding(Edges::xy(16.0, 8.0))
                 .align(Align::Center)
                 .child(
                     El::text(
-                        fit_text(&meta, FS_SMALL, width - 26.0, true),
+                        fit_text(&meta, FS_SMALL, width - 34.0, true),
                         FS_SMALL,
                         muted(),
                     )

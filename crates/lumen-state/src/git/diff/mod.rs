@@ -61,6 +61,8 @@ pub enum DiffSource {
     Range { from: String, to: String },
     /// An unsaved editor buffer against the file as it is on disk.
     Compare(std::sync::Arc<CompareText>),
+    /// One file of the last chat turn: its checkpoint before and after.
+    Turn(std::sync::Arc<CompareText>),
     /// Every changed file of the inner source; `Unstaged` means all uncommitted changes.
     All(Box<DiffSource>),
 }
@@ -74,6 +76,7 @@ impl DiffSource {
             Self::Branch(base) => crate::i18n::tr_with("korean.labels.vs", &[("base", base)]),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
             Self::Compare(_) => crate::i18n::tr("korean.browser.disk_vs_buffer"),
+            Self::Turn(_) => crate::i18n::tr("git.scope.last_turn"),
             Self::All(scope) => match **scope {
                 Self::Unstaged => crate::i18n::tr("editor_files.diff.all_files"),
                 _ => scope.label(),
@@ -893,7 +896,12 @@ impl DiffView {
         };
         self.cursor = Some(next);
         let row = self.changes[next];
-        self.scroll = (self.row_top(row) - LINE_H * 3.0).clamp(0.0, self.max_scroll());
+        let target = (self.row_top(row) - LINE_H * 3.0).clamp(0.0, self.max_scroll());
+        // Rest on a row edge, so a hunk header never sits half under the toolbar.
+        let cut = (0..self.rows.len())
+            .map(|index| (self.row_top(index), self.row_height(index)))
+            .find(|(y, h)| *y < target && y + h > target);
+        self.scroll = cut.map_or(target, |(y, _)| y);
     }
 
     /// The text of line `index` as it reads in the file.

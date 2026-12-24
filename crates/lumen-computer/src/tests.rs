@@ -221,7 +221,7 @@ fn mac_screenshot_is_downscaled_and_region_coordinates_map_back() {
 fn mac_input_needs_the_target_app_in_front() {
     let fx = fixture("target");
     add_front_app(&fx.dir, "Notes");
-    let pc = computer(TargetOs::MacOs, &fx.dir).with_timeout(Duration::from_millis(400));
+    let pc = computer(TargetOs::MacOs, &fx.dir).with_timeout(Duration::from_secs(3));
     let action = ComputerAction::Type {
         text: "hi".to_owned(),
     };

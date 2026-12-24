@@ -266,7 +266,8 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
             ("tokens", Arg::Str(&tokens)),
         ],
     );
-    let meta_nat = (text_width_px(&meta, FS_TINY, false) + 1.0).min(168.0);
+    // `fit_text` keeps a 3 % margin, so ask for that much more than the text measures.
+    let meta_nat = (text_width_px(&meta, FS_TINY, false) / 0.97).ceil() + 1.0;
     let meta_budget = (available - 60.0).max(24.0).min(meta_nat);
     let meta_fit = fit_text_owned(meta, FS_TINY, meta_budget, false);
     let meta_w = text_width_px(&meta_fit, FS_TINY, false) + 1.0;

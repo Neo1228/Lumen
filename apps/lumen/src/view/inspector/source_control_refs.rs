@@ -71,14 +71,18 @@ pub(super) fn stashes_body(state: &State, width: f32, height: f32) -> El {
             &tr("git.stash.placeholder"),
             &tr("git.stash.message"),
         ))
-        .child(pill(
-            state,
-            "scm.stash.push",
-            &stash_label,
-            PillTone::Plain,
-            false,
-            |s: &mut State| s.scm_stash_push(),
-        ));
+        .child(
+            pill(
+                state,
+                "scm.stash.push",
+                &stash_label,
+                PillTone::Plain,
+                false,
+                |s: &mut State| s.scm_stash_push(),
+            )
+            // One control height per toolbar row: the field's.
+            .height(Size::Fixed(28.0)),
+        );
     let list_h = height - TOOLBAR_H - 1.0;
     let mut out = col()
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -223,25 +227,28 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
             &placeholder,
             &label,
         ))
-        .child(if editing.is_some() {
-            pill(
-                state,
-                "scm.branch.commit",
-                &action_label,
-                PillTone::Primary,
-                false,
-                |s: &mut State| s.scm_branch_commit_edit(),
-            )
-        } else {
-            pill(
-                state,
-                "scm.branch.new",
-                &action_label,
-                PillTone::Plain,
-                false,
-                |s: &mut State| s.scm_branch_begin_create(),
-            )
-        });
+        .child(
+            if editing.is_some() {
+                pill(
+                    state,
+                    "scm.branch.commit",
+                    &action_label,
+                    PillTone::Primary,
+                    false,
+                    |s: &mut State| s.scm_branch_commit_edit(),
+                )
+            } else {
+                pill(
+                    state,
+                    "scm.branch.new",
+                    &action_label,
+                    PillTone::Plain,
+                    false,
+                    |s: &mut State| s.scm_branch_begin_create(),
+                )
+            }
+            .height(Size::Fixed(28.0)),
+        );
     if editing.is_some() {
         toolbar = toolbar.child(
             glyph_button(

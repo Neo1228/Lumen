@@ -6,7 +6,7 @@ mod approvals;
 mod devices;
 pub(crate) mod fsio;
 pub(crate) mod invite;
-mod snapshot;
+pub(super) mod snapshot;
 
 pub(crate) use actions::ActionLog;
 pub use approvals::take_approvals;

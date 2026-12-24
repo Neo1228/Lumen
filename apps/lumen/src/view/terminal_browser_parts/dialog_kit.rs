@@ -6,7 +6,7 @@ use crate::state::State;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_MD, FS_TINY, RADIUS_XS};
+use crate::view::theme::{FS_MD, FS_TINY};
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red, wash,
 };
@@ -33,6 +33,22 @@ pub(in crate::view) fn panel_height(blocks: &[f32]) -> f32 {
     2.0 * PAD + blocks.iter().sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32 + 2.0
 }
 
+/// Pre-broken lines, so no line starts with the space it was broken at. Text past `rows` lines
+/// ends the last one with an ellipsis.
+fn wrapped(text: &str, size: f32, color: Color, width: f32, line_h: f32, rows: usize) -> El {
+    let mut lines = wrap_to_width(text, size, width, false);
+    if lines.len() > rows {
+        let rest = lines.split_off(rows.saturating_sub(1)).join(" ");
+        lines.push(fit_text(&rest, size, width, false));
+    }
+    let mut block = col().size(Size::Fixed(width), Size::Fixed(line_h * rows as f32));
+    for line in lines {
+        block =
+            block.child(El::text(line, size, color).size(Size::Fixed(width), Size::Fixed(line_h)));
+    }
+    block
+}
+
 /// The dialog surface with its padding and block gap.
 pub(in crate::view) fn surface(key: &str) -> El {
     dialog_surface(key).padding(Edges::all(PAD)).gap(GAP)
@@ -55,12 +71,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     if rows > 0 {
         // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
         let line_h = (FS_SMALL * 1.35).ceil();
-        block = block.child(
-            El::text(description.to_owned(), FS_SMALL, muted())
-                .wrap()
-                .max_lines(rows as u16)
-                .size(Size::Fixed(inner), Size::Fixed(line_h * rows as f32)),
-        );
+        block = block.child(wrapped(description, FS_SMALL, muted(), inner, line_h, rows));
         height += 4.0 + line_h * rows as f32;
     }
     (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
@@ -88,7 +99,7 @@ pub(in crate::view) fn field(
         .label(label.to_owned())
         .fill(fill)
         .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
-        .radius(RADIUS_XS)
+        .radius(RADIUS_MD)
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
@@ -107,13 +118,7 @@ pub(in crate::view) fn field(
 pub(in crate::view) fn error_block(message: &str, inner: f32) -> (El, f32) {
     let rows = lines(message, 11.0, inner, 3);
     let height = 16.0 * rows as f32;
-    (
-        El::text(message.to_owned(), FS_TINY, red())
-            .wrap()
-            .max_lines(rows as u16)
-            .size(Size::Fixed(inner), Size::Fixed(height)),
-        height,
-    )
+    (wrapped(message, 11.0, red(), inner, 16.0, rows), height)
 }
 
 /// A `size="sm"` button: primary (filled) or outline.

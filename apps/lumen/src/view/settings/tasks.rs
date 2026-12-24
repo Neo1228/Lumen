@@ -77,8 +77,10 @@ fn provider_row(
     expanded: bool,
 ) -> El {
     let content_w = cols.content_w;
-    let show_label = tr(if shown { "Hide" } else { "Show" });
-    let btn_w = 62.0;
+    let btn_w = crate::view::widgets::column_width(
+        &["Hide", "Show"],
+        crate::view::settings::fields::action_button_width,
+    );
     let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(48.0);
     let compact_provider = text_w < 240.0;
     let desc_lines =
@@ -147,23 +149,13 @@ fn provider_row(
         .gap(8.0)
         .padding(Edges::xy(20.0, 0.0))
         .child(left)
-        .child(
-            action_button(
-                state,
-                kp,
-                &format!("tasks.provider.{id}.toggle"),
-                &show_label,
-                move |s| {
-                    let now = match toggle_id.as_str() {
-                        "github" => !s.pane_prefs().task_show_github,
-                        "gitlab" => !s.pane_prefs().task_show_gitlab,
-                        "linear" => !s.pane_prefs().task_show_linear,
-                        _ => !s.pane_prefs().task_show_jira,
-                    };
-                    s.set_task_provider_shown(&toggle_id, now);
-                },
-            )
-            .label(crate::view::i18n::tr_args(
+        .child(crate::view::settings::fields::column_button(
+            state,
+            kp,
+            &format!("tasks.provider.{id}.toggle"),
+            if shown { "Hide" } else { "Show" },
+            &["Hide", "Show"],
+            crate::view::i18n::tr_args(
                 if shown {
                     "korean.browser.hide"
                 } else {
@@ -173,8 +165,17 @@ fn provider_row(
                     if shown { "provider" } else { "name" },
                     crate::state::i18n::Arg::Str(name),
                 )],
-            )),
-        )
+            ),
+            move |s| {
+                let now = match toggle_id.as_str() {
+                    "github" => !s.pane_prefs().task_show_github,
+                    "gitlab" => !s.pane_prefs().task_show_gitlab,
+                    "linear" => !s.pane_prefs().task_show_linear,
+                    _ => !s.pane_prefs().task_show_jira,
+                };
+                s.set_task_provider_shown(&toggle_id, now);
+            },
+        ))
         .child(crate::view::widgets::disclosure_chevron(
             format!("{kp}tasks.provider.chev.{id}"),
             expanded,
@@ -413,18 +414,6 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             false,
         ));
     }
-    rows.push(crate::view::settings::rows::settings_action_row(
-        cols,
-        "settings_a.tasks.provider_hint",
-        "",
-        vec![action_button(
-            state,
-            kp,
-            "tasks.open.integrations",
-            "settings_a.tasks.open_integrations",
-            |s| s.show_settings_pane(crate::state::SettingsPane::Integrations),
-        )],
-    ));
     rows.extend([
         settings_group_marker_desc(
             "Task sources",

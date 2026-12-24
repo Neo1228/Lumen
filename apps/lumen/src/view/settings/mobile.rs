@@ -828,6 +828,15 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             flow_controls,
         ));
     }
+    // What the buttons above run, so the user can also do (and undo) it by hand.
+    let port = mobile_port(state);
+    rows.push(settings_info_row(
+        "platform_cli.tailscale_commands",
+        tr_args(
+            "platform_cli.tailscale_commands_run",
+            &[("port", Arg::Str(&port.to_string()))],
+        ),
+    ));
     rows
 }
 

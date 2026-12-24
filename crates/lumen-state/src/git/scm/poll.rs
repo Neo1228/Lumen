@@ -184,6 +184,7 @@ impl State {
                     .as_ref()
                     .is_some_and(|old| old.head != read.snapshot.head);
                 self.scm.snapshot = Some(read.snapshot);
+                changed |= self.scm_prune_viewed();
                 if head_moved && self.scm.scope == super::ChangeScope::LastCommit {
                     self.scm_reread_scope();
                 }

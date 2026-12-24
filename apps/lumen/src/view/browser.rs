@@ -1172,9 +1172,11 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                 fg_text(),
             )
             .placeholder(tr("browser.history.search"))
-            .fill(over(t().input, canvas()))
-            .border(over(t().border, canvas()), 1.0)
-            .radius(RADIUS_SM)
+            .fill(crate::view::settings::fields::control_fill())
+            .border(crate::view::theme::control_border(), 1.0)
+            .radius(RADIUS_MD)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(28.0))
             .on_input(|s: &mut State, text: &str| s.browser_history_set_query(text));
             body = body.child(
                 row()
@@ -1473,6 +1475,8 @@ fn browser_main_row(state: &State, width: f32, height: f32, page_label: &str) ->
     }
     let mut main = row()
         .key("browser.main")
+        // The sidebar's fill stays inside the card's 1px outline.
+        .padding(edges(1.0, 0.0, 0.0, 0.0))
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .fill(canvas())
         .gap(0.0);
@@ -1705,10 +1709,15 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                     .height(Size::Fixed(16.0)),
             )
             .child(
-                small_button(state, &tr("browser.refresh"), "browser.error.retry", 84.0)
-                    .border(over(divider(), canvas()), 1.0)
-                    .fill(fg_u8(ALPHA_SOFT))
-                    .on_press(|s: &mut State| s.browser_refresh()),
+                small_button(
+                    state,
+                    &tr("browser.refresh"),
+                    "browser.error.retry",
+                    (text_width_px(&tr("browser.refresh"), FS_SMALL, true) + 24.0).max(84.0),
+                )
+                .border(over(divider(), canvas()), 1.0)
+                .fill(fg_u8(ALPHA_SOFT))
+                .on_press(|s: &mut State| s.browser_refresh()),
             )
     } else if let Some(image) = image {
         row()
@@ -1808,6 +1817,8 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 ),
         );
     }
+    // One width and one quiet outline for the notes that stack at the page's foot.
+    let banner_w = (width - 20.0).clamp(80.0, 440.0);
     if !ui.preedit.is_empty() {
         let shown = fit_text(
             &tr_args("browser.composition", &[("text", Arg::Str(&ui.preedit))]),
@@ -1818,10 +1829,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(
             row()
                 .key("browser.preedit")
-                .size(
-                    Size::Fixed((width - 20.0).clamp(80.0, 360.0)),
-                    Size::Fixed(24.0),
-                )
+                .size(Size::Fixed(banner_w), Size::Fixed(24.0))
                 .absolute(
                     10.0,
                     (height
@@ -1838,7 +1846,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                     .max(10.0),
                 )
                 .fill(t().sidebar)
-                .border(accent(), 1.0)
+                .border(over(divider(), canvas()), 1.0)
                 .radius(RADIUS_SM)
                 .padding(edges(8.0, 0.0, 8.0, 0.0))
                 .align(Align::Center)
@@ -1851,7 +1859,6 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .is_some_and(|notice| !notice.trim().is_empty());
     if let Some(download) = ui.download_notice() {
         let label = crate::state::browser_download_text(download);
-        let banner_w = (width - 20.0).clamp(80.0, 440.0);
         let shown = fit_text(&label, FS_TINY, (banner_w - 72.0).max(80.0), false);
         let banner_y = (height - if notice_present { 60.0 } else { 32.0 }).max(10.0);
         view = view.child(
@@ -1860,7 +1867,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .size(Size::Fixed(banner_w), Size::Fixed(24.0))
                 .absolute(10.0, banner_y)
                 .fill(t().sidebar)
-                .border(accent(), 1.0)
+                .border(over(divider(), canvas()), 1.0)
                 .radius(RADIUS_SM)
                 .padding(edges(8.0, 0.0, 4.0, 0.0))
                 .gap(6.0)
@@ -1886,7 +1893,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(
             row()
                 .key("browser.notice")
-                .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(22.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(22.0))
                 .absolute(10.0, (height - 32.0).max(10.0))
                 .fill(t().sidebar)
                 .border(divider(), 1.0)

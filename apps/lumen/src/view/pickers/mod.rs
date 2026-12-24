@@ -37,7 +37,7 @@ const LIST_FILTER: &str = include_str!("../../../../../assets/icons/list-filter.
 pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
     match state.picker().kind {
         PickerKind::Models => (state.filtered_models().len().min(9), 1),
-        PickerKind::Modes => (3, 1),
+        PickerKind::Modes => (4, 1),
         PickerKind::Efforts => (
             state
                 .selected_model()
