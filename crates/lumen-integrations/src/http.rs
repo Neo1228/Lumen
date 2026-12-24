@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn pinned_fetch_talks_to_the_given_address_and_does_not_follow_redirects() {
-        use std::io::{Read as _, Write as _};
+        use std::io::Write as _;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
         let server = std::thread::spawn(move || {
@@ -281,9 +281,8 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello world",
             ] {
                 let (mut stream, _) = listener.accept().expect("accept");
-                let mut buf = [0u8; 2048];
-                let n = stream.read(&mut buf).expect("read");
-                let seen = String::from_utf8_lossy(&buf[..n]).to_string();
+                let request = lumen_core::testutil::read_http_request(&mut stream);
+                let seen = String::from_utf8_lossy(&request).to_string();
                 assert!(
                     seen.starts_with("GET /a HTTP/1.1") || seen.starts_with("POST /a HTTP/1.1"),
                     "{seen}"

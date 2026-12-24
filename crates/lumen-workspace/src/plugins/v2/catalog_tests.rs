@@ -136,12 +136,14 @@ impl NetClient for LoopbackNet {
             .and_then(|(_, rest)| rest.find('/').map(|at| rest[at..].to_owned()))
             .unwrap_or_else(|| "/".into());
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).map_err(|e| e.to_string())?;
-        write!(
-            stream,
+        // One write: `write!` sends pieces, and the server may answer and close between them.
+        let head = format!(
             "GET {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
             request.host
-        )
-        .map_err(|e| e.to_string())?;
+        );
+        stream
+            .write_all(head.as_bytes())
+            .map_err(|e| e.to_string())?;
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
         let split = raw

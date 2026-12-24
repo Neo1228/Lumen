@@ -1,6 +1,6 @@
 //! Loopback end-to-end tests of the streaming transport (no network).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -18,16 +18,7 @@ fn serve_once(pieces: Vec<Vec<u8>>) -> String {
         let Ok((mut stream, _)) = listener.accept() else {
             return;
         };
-        let mut seen = Vec::new();
-        let mut chunk = [0u8; 4096];
-        while !String::from_utf8_lossy(&seen).contains("\r\n\r\n") {
-            match stream.read(&mut chunk) {
-                Ok(0) | Err(_) => return,
-                Ok(n) => seen.extend_from_slice(&chunk[..n]),
-            }
-        }
-        // The body may still be in flight; give it a moment, then answer.
-        std::thread::sleep(Duration::from_millis(50));
+        let _ = lumen_core::testutil::read_http_request(&mut stream);
         for piece in pieces {
             let _ = stream.write_all(&piece);
             let _ = stream.flush();
