@@ -14,6 +14,7 @@ use crate::view::theme::{FS_MD, ICON_MD, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{icon_button, is_hovered, overlay_root, spacer};
+use lumen_framework::{Shadow, ShadowLayer};
 
 const HEADER_H: f32 = 36.0;
 const BODY_PAD: f32 = 0.0;
@@ -33,19 +34,7 @@ pub(in crate::view) fn floating_terminal_overlay(
     }
     let bounds = state.floating_terminal_bounds();
     let maximized = state.floating_terminal_maximized();
-    let mut root = overlay_root(width, height);
-    // Light: `0 4px 12px rgba(0,0,0,.16), 0 24px 64px rgba(0,0,0,.32)`; dark: `0 8px 20px
-    // rgba(0,0,0,.35), 0 28px 72px rgba(0,0,0,.58)` (the reference surface's two shadow stacks).
-    let shadows: [(f32, f32, f32); 2] = if t().dark {
-        [(28.0, 72.0, 0.58), (8.0, 20.0, 0.35)]
-    } else {
-        [(24.0, 64.0, 0.32), (4.0, 12.0, 0.16)]
-    };
-    for (dy, blur, alpha) in shadows {
-        for layer in soft_shadow(bounds, PANEL_RADIUS, dy, blur, alpha) {
-            root = root.child(layer);
-        }
-    }
+    let root = overlay_root(width, height);
     let body_w = (bounds.width - 2.0 * BODY_PAD).max(160.0);
     let body_h = (bounds.height - HEADER_H - 2.0 * BODY_PAD).max(100.0);
     let header = floating_header(state, bounds.width);
@@ -71,7 +60,8 @@ pub(in crate::view) fn floating_terminal_overlay(
         .fill(t().background)
         .border(over(t().floating_border, t().card), 1.0)
         .radius(PANEL_RADIUS)
-        .clip()
+        .shadow(floating_shadow())
+        .clip_rounded()
         .child(header)
         .child(
             row()
@@ -82,6 +72,14 @@ pub(in crate::view) fn floating_terminal_overlay(
                 .padding(Edges::all(BODY_PAD))
                 .align(Align::Start)
                 .child(body),
+        )
+        // The header fills to the panel's edge, so the border is drawn once more over it.
+        .child(
+            row()
+                .size(Size::Fixed(bounds.width), Size::Fixed(bounds.height))
+                .absolute(0.0, 0.0)
+                .border(over(t().floating_border, t().card), 1.0)
+                .radius(PANEL_RADIUS),
         );
     if !maximized {
         panel = panel
@@ -145,54 +143,16 @@ pub(in crate::view) fn floating_terminal_overlay(
     Some(root.child(panel))
 }
 
-/// One CSS `box-shadow` stack: concentric rounded rects with Gaussian cumulative alphas so the
-/// edge profile matches `blur` (std-dev = blur / 2, visible to 3 sigma).
-fn soft_shadow(
-    bounds: crate::state::FloatingBounds,
-    radius: f32,
-    dy: f32,
-    blur: f32,
-    alpha: f32,
-) -> Vec<El> {
-    /// Layers per shadow stack.
-    const LAYERS: usize = 16;
-    let sigma = (blur * 0.5).max(0.5);
-    let max_spread = 3.0 * sigma;
-    let tail = |spread: f32| -> f32 {
-        // Gaussian upper tail Q(x) = 0.5 * erfc(x / sqrt(2)), Abramowitz & Stegun 7.1.26.
-        let x = spread / sigma;
-        let t = 1.0 / (1.0 + 0.327_591_1 * x);
-        let poly = t
-            * (0.254_829_6
-                + t * (-0.284_496_7 + t * (1.421_413_7 + t * (-1.453_152 + t * 1.061_405_5))));
-        alpha * 0.5 * poly * (-x * x).exp()
-    };
-    let mut layers = Vec::with_capacity(LAYERS + 1);
-    let mut previous = 0.0_f32;
-    let mut push = |spread: f32, cumulative: f32| {
-        let step = (cumulative - previous) / (1.0 - previous).max(1e-6);
-        previous = cumulative;
-        if step <= 0.0 {
-            return;
-        }
-        let byte = (step * 255.0).round().clamp(1.0, 255.0) as u8;
-        layers.push(
-            row()
-                .size(
-                    Size::Fixed(bounds.width + 2.0 * spread),
-                    Size::Fixed(bounds.height + 2.0 * spread),
-                )
-                .absolute(bounds.left - spread, bounds.top + dy - spread)
-                .radius(radius + spread)
-                .fill(crate::view::brand::black(byte)),
-        );
-    };
-    for index in 0..LAYERS {
-        let spread = max_spread * (LAYERS - index) as f32 / LAYERS as f32;
-        push(spread, tail(spread));
+/// The panel's two stacked box shadows. Light: `0 4px 12px rgba(0,0,0,.16), 0 24px 64px
+/// rgba(0,0,0,.32)`; dark: `0 8px 20px rgba(0,0,0,.35), 0 28px 72px rgba(0,0,0,.58)`.
+fn floating_shadow() -> Shadow {
+    let layer =
+        |dy, blur, alpha| ShadowLayer::new(0.0, dy, blur, 0.0, crate::view::brand::black(alpha));
+    if t().dark {
+        Shadow::new(&[layer(8.0, 20.0, 89), layer(28.0, 72.0, 148)])
+    } else {
+        Shadow::new(&[layer(4.0, 12.0, 41), layer(24.0, 64.0, 82)])
     }
-    push(0.0, alpha * 0.5);
-    layers
 }
 
 fn resize_handle(key: &str, w: f32, h: f32, x: f32, y: f32) -> El {

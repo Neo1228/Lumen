@@ -74,6 +74,8 @@ SidebarHome	crates/lumen-state/src/workspaces/*
 SidebarHome	crates/lumen-state/src/sidebar_plan.rs
 SidebarHome	crates/lumen-state/src/pages.rs
 SidebarHome	crates/lumen-state/src/history.rs
+ChatAgents	crates/lumen-state/src/approval_risk.rs
+ChatAgents	crates/lumen-state/src/attention.rs
 ChatAgents	crates/lumen-state/src/history_cli.rs
 ChatAgents	crates/lumen-state/src/dictation/models.rs
 ChatAgents	apps/lumen/src/view/history_cli.rs
@@ -220,6 +222,7 @@ ChatAgents	crates/lumen-state/src/tests/agent_history.rs
 ChatAgents	crates/lumen-state/src/tests/agent_launch.rs
 ChatAgents	crates/lumen-state/src/tests/agent_maintain.rs
 ChatAgents	crates/lumen-state/src/tests/agents_approvals.rs
+ChatAgents	crates/lumen-state/src/tests/approval_attention.rs
 ChatAgents	crates/lumen-state/src/tests/background_tasks.rs
 ChatAgents	crates/lumen-state/src/tests/bench.rs
 ChatAgents	crates/lumen-state/src/tests/bots.rs
@@ -230,6 +233,7 @@ ChatAgents	crates/lumen-state/src/tests/chat_queue.rs
 ChatAgents	crates/lumen-state/src/tests/commands.rs
 ChatAgents	crates/lumen-state/src/tests/context_management.rs
 ChatAgents	crates/lumen-state/src/tests/dictation.rs
+ChatAgents	crates/lumen-state/src/tests/flow_audit.rs
 ChatAgents	crates/lumen-state/src/tests/image_lightbox.rs
 ChatAgents	crates/lumen-state/src/tests/orchestration.rs
 ChatAgents	crates/lumen-state/src/tests/send_queue.rs
@@ -520,6 +524,7 @@ TerminalBrowser	crates/lumen-state/src/browser/*
 TerminalBrowser	crates/lumen-state/src/workspaces/ports.rs
 TerminalBrowser	crates/lumen-state/src/remote_hosts.rs
 TerminalBrowser	crates/lumen-state/src/remote_hosts/*
+TerminalBrowser	crates/lumen-state/src/tests/flow_parity.rs
 TerminalBrowser	crates/lumen-state/src/input/key_terminal.rs
 TerminalBrowser	crates/lumen-state/src/tests/terminal_panes.rs
 TerminalBrowser	crates/lumen-state/src/tests/terminal_park.rs
@@ -613,6 +618,7 @@ PlatformCli	docs/guide/mcp-server.md
 PlatformCli	docs/guide/notifications.md
 PlatformCli	docs/guide/telemetry-and-crash-reports.md
 PlatformCli	docs/guide/updates.md
+PlatformCli	docs/guide/phone-app.md
 PlatformCli	docs/guide/plugins.md
 PlatformCli	docs/guide/extensions.md
 PlatformCli	docs/reference/cli.md

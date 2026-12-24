@@ -78,7 +78,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
         let list_w = if stacked {
             width
         } else {
-            (width * 0.38).clamp(220.0, 380.0).floor()
+            (width * 0.46).clamp(220.0, 520.0).floor()
         };
         let preview_w = if stacked {
             width
@@ -164,8 +164,8 @@ fn search_row(state: &State, width: f32) -> El {
     let mut row_el = row()
         .key("artifacts.search")
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .fill(t().input)
-        .border(t().ring, 1.0)
+        .fill(crate::view::settings::fields::control_fill())
+        .border(crate::view::theme::control_border(), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
@@ -367,7 +367,7 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
 
 fn artifact_columns(width: f32) -> (f32, f32, f32) {
     let action_w = 72.0;
-    let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
+    let session_w = ((width - 16.0 - action_w) * 0.38).floor().max(60.0);
     let name_w = (width - action_w - session_w - 16.0 - 24.0 - 8.0 - 32.0).max(40.0);
     (name_w, session_w, action_w)
 }

@@ -89,7 +89,11 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
         .key(format!("{kp}settings.mobile.{key}"))
         .role("img")
         .label(tr("settings.pairing_qr_code"))
-        .access(lumen_framework::AccessInfo::default().with_description(url))
+        .access(
+            // The address only: the fragment is the one-time pairing secret.
+            lumen_framework::AccessInfo::default()
+                .with_description(url.split('#').next().unwrap_or_default()),
+        )
         .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
         .fill(crate::view::brand::WHITE)
         .radius(RADIUS_MD)
@@ -828,6 +832,15 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             flow_controls,
         ));
     }
+    // What the buttons above run, so the user can also do (and undo) it by hand.
+    let port = mobile_port(state);
+    rows.push(settings_info_row(
+        "platform_cli.tailscale_commands",
+        tr_args(
+            "platform_cli.tailscale_commands_run",
+            &[("port", Arg::Str(&port.to_string()))],
+        ),
+    ));
     rows
 }
 

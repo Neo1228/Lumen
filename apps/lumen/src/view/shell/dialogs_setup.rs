@@ -19,8 +19,8 @@ use crate::view::theme::{
 use crate::view::theme::{FS_XL, ICON_MD, ICON_SM, ICON_XL, RADIUS_LG};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
-    hairline, is_hovered, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
+    spacer,
 };
 
 const SETUP_W: f32 = 1080.0;
@@ -65,7 +65,19 @@ pub(in crate::view) fn setup_guide_dialog(
     let view_h = panel_h - 2.0 - HEAD_H - 1.0;
     // The two columns keep their full height; a shorter panel scrolls them.
     let body_h = view_h.max(nav_height(view.steps.len()) + 38.0);
-    let nav_w = if panel_w < 760.0 { 140.0 } else { NAV_W };
+    // As wide as the longest step title, so long as the detail keeps the larger half.
+    let longest = view
+        .steps
+        .iter()
+        .map(|step| {
+            text_width_px(&tr(&step.milestone.text_id("title")), FS_BODY + 1.0, false) + 80.0
+        })
+        .fold(0.0, f32::max);
+    let nav_w = if panel_w < 760.0 {
+        140.0
+    } else {
+        longest.clamp(NAV_W, (inner_w * 0.5).max(NAV_W))
+    };
     let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
@@ -161,13 +173,10 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
             row()
                 .size(Size::Fixed(24.0), Size::Fixed(24.0 + 13.0))
                 .padding(edges(0.0, 13.0, 0.0, 0.0))
-                .child(ghost_svg_button(
+                .child(crate::view::widgets::controls::dialog_close(
                     state,
-                    icons::svg(AppIcon::Close),
                     "setup.close",
-                    tr("common.close_dialog"),
-                    16.0,
-                    false,
+                    &tr("common.close_dialog"),
                     |s: &mut State| s.close_nav_overlay(),
                 )),
         )

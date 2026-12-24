@@ -79,6 +79,14 @@ impl CreateField {
     }
 }
 
+/// What the New workspace dialog starts in the new worktree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceAgent {
+    Chat,
+    Cli(String),
+    Blank,
+}
+
 /// A field's text split at its caret (preedit included before the caret), for drawing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldView {
@@ -146,6 +154,12 @@ pub struct NewWorkspaceView {
     pub tab: SourceTab,
     /// An agent starts in the new worktree (`Agent` is not `Blank Terminal`).
     pub agent_on: bool,
+    /// The installed CLI that runs it; `None` is Lumen's own chat.
+    pub agent_cli: Option<String>,
+    /// The agent list is open.
+    pub agent_menu: bool,
+    /// Every choice the list offers: `(id, label)`, chat first and blank terminal last.
+    pub agent_choices: Vec<(WorkspaceAgent, String)>,
     /// Keep the dialog open after creating, for the next worktree.
     pub create_more: bool,
     /// The branch the worktree gets.
@@ -248,6 +262,8 @@ pub(crate) struct CreateState {
     pub(crate) from_link: bool,
     pub(crate) tab: SourceTab,
     pub(crate) agent_on: bool,
+    pub(crate) agent_cli: Option<String>,
+    pub(crate) agent_menu: bool,
     pub(crate) create_more: bool,
     run_setup: bool,
     setup: SetupSummary,
@@ -307,6 +323,8 @@ impl Default for CreateState {
             from_link: false,
             tab: SourceTab::Smart,
             agent_on: false,
+            agent_cli: None,
+            agent_menu: false,
             create_more: false,
             run_setup: true,
             setup: SetupSummary::default(),
@@ -630,6 +648,9 @@ impl State {
             from_link: create.from_link,
             tab: create.tab,
             agent_on: create.agent_on,
+            agent_cli: create.agent_cli.clone(),
+            agent_menu: create.agent_menu,
+            agent_choices: self.new_workspace_agent_choices(),
             create_more: create.create_more,
             branch: create.branch(),
             destination,
@@ -735,6 +756,40 @@ impl State {
         } else {
             CreateField::Name
         };
+    }
+
+    /// Open or close the agent list.
+    pub fn new_workspace_toggle_agent_menu(&mut self) {
+        self.nav.create.agent_menu = !self.nav.create.agent_menu;
+    }
+
+    pub fn new_workspace_pick_agent(&mut self, choice: WorkspaceAgent) {
+        let create = &mut self.nav.create;
+        create.agent_on = choice != WorkspaceAgent::Blank;
+        create.agent_cli = match choice {
+            WorkspaceAgent::Cli(id) => Some(id),
+            WorkspaceAgent::Chat | WorkspaceAgent::Blank => None,
+        };
+        create.agent_menu = false;
+        create.focus = if create.agent_on {
+            CreateField::Prompt
+        } else {
+            CreateField::Name
+        };
+    }
+
+    fn new_workspace_agent_choices(&self) -> Vec<(WorkspaceAgent, String)> {
+        let mut choices = vec![(WorkspaceAgent::Chat, crate::i18n::tr("newws.agent_chat"))];
+        choices.extend(
+            self.agent_clis()
+                .iter()
+                .filter(|cli| {
+                    cli.status.installed() && self.agent_launch.prefs.agent_enabled(cli.id)
+                })
+                .map(|cli| (WorkspaceAgent::Cli(cli.id.to_owned()), cli.name.to_owned())),
+        );
+        choices.push((WorkspaceAgent::Blank, crate::i18n::tr("newws.agent_blank")));
+        choices
     }
 
     /// Keep the dialog open after Create.
@@ -1116,31 +1171,6 @@ impl State {
         changed
     }
 
-    /// Hand the next queued prompt to a new chat turn once the previous one finishes.
-    pub(super) fn poll_prompt_queue(&mut self) -> bool {
-        if self.nav.prompt_queue.is_empty()
-            || self.nav.overlay == NavOverlay::NewWorkspace
-            || self.busy()
-            || self.active_agents() > 0
-        {
-            return false;
-        }
-        let Some(prompt) = self.nav.prompt_queue.pop_front() else {
-            return false;
-        };
-        self.nav.prompt_queue_last = Some(prompt.clone());
-        let sent = self.send_prompt_text(&prompt);
-        if !sent && self.nav.prompt_queue.is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.queued_prompts_finished"));
-        }
-        true
-    }
-
-    /// Prompts waiting to run in order after creation.
-    pub fn queued_prompts(&self) -> Vec<String> {
-        self.nav.prompt_queue.iter().cloned().collect()
-    }
-
     /// `Create more`: stay in the dialog with empty fields, ready for the next worktree.
     fn finish_create_more(&mut self, name: &str, branch: &str) {
         let create = &mut self.nav.create;
@@ -1161,19 +1191,7 @@ impl State {
             CreateField::Name
         };
         self.create_revalidate();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.worktree_name_branch",
-            &[
-                (
-                    "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
-                ),
-                (
-                    "branch",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
-                ),
-            ],
-        ));
+        self.status = worktree_status(name, branch);
         self.save();
     }
 
@@ -1194,16 +1212,52 @@ impl State {
             self.nest_workspace(&created.path.to_string_lossy(), &parent);
         }
         self.request_workspace_scan();
+        let cli = self.nav.create.agent_cli.clone().filter(|_| start_agent);
+        let blank = !start_agent;
+        let folder = created.path.clone();
+        let mut note = crate::i18n::tr_with(
+            "korean.msg.created_worktree_on_branch",
+            &[("cwd", &folder.display()), ("branch", &branch)],
+        );
+        for warning in &created.warnings {
+            note.push_str("\nSetup: ");
+            note.push_str(warning);
+        }
+        let mut prompts: Vec<String> = Vec::new();
+        if start_agent && !prompt.is_empty() {
+            prompts.push(prompt.to_owned());
+        }
+        prompts.extend(queued.iter().cloned());
         if self.nav.create.create_more {
+            let previous = self.cwd.clone();
             self.finish_create_more(name, branch);
+            if let Some(id) = cli {
+                // A terminal agent starts in the folder on screen: visit it and come back.
+                self.set_workspace(&folder);
+                if self.cwd == folder {
+                    // A terminal takes one opening message: it carries the follow-ups too.
+                    let opening = prompts.join("\n\n");
+                    self.launch_agent_cli_with(&id, None, Some(&opening));
+                    self.set_workspace(&previous);
+                } else if !prompts.is_empty() {
+                    self.start_background_chat(name, &folder, note, prompts);
+                }
+                self.nav.overlay = NavOverlay::NewWorkspace;
+            } else if !blank && !prompts.is_empty() {
+                self.start_background_chat(name, &folder, note, prompts);
+            }
             return;
         }
         self.nav.overlay = NavOverlay::None;
-        self.set_workspace(&created.path);
-        if self.cwd != created.path {
+        self.set_workspace(&folder);
+        if self.cwd != folder {
+            // The switch was refused (an unsaved buffer): the agent still starts over there.
+            if !blank && !prompts.is_empty() {
+                self.start_background_chat(name, &folder, note, prompts);
+            }
             self.push_system(crate::i18n::tr_with(
                 "korean.msg.created_worktree_on_branch_switch_to_it",
-                &[("a1", &created.path.display()), ("branch", &branch)],
+                &[("a1", &folder.display()), ("branch", &branch)],
             ));
             return;
         }
@@ -1212,56 +1266,80 @@ impl State {
             session.title = format!("Worktree {name}");
             session.updated = lumen_core::timeutil::now_secs();
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.worktree_name_branch",
-            &[
-                (
-                    "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
-                ),
-                (
-                    "branch",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
-                ),
-            ],
-        ));
-        let mut note = crate::i18n::tr_with(
-            "korean.msg.created_worktree_on_branch",
-            &[("cwd", &self.cwd.display()), ("branch", &branch)],
-        );
-        for warning in &created.warnings {
-            note.push_str("\nSetup: ");
-            note.push_str(warning);
+        if let Some(id) = self.active_session().map(|session| session.id.clone()) {
+            self.note_session_home(&id, &folder);
         }
+        self.status = worktree_status(name, branch);
         self.push_system(note);
-        if !prompt.is_empty() && start_agent && self.send_prompt_text(prompt) {
+        if let Some(id) = cli {
+            let opening = prompts.join("\n\n");
+            self.launch_agent_cli_with(&id, None, Some(&opening));
+            return;
+        }
+        if blank {
+            self.run_menu_action(crate::menus::MenuAction::OpenTerminalTab);
+        }
+        if prompts.is_empty() {
+            return;
+        }
+        let first = prompts.remove(0);
+        if blank {
+            self.prefill_composer(&first);
+        } else if self.turn.busy() {
+            let session = self.active_session().map(|session| session.id.clone());
+            if self.queue_prompt(first, session, Vec::new()) {
+                self.push_system(crate::i18n::tr(
+                    "state.msg.message_queued_sends_when_this_turn_ends",
+                ));
+            }
+        } else if self.send_prompt_text(&first) {
             self.push_system(crate::i18n::tr(
                 "korean.msg.started_the_agent_with_your_prompt",
             ));
-        } else if !prompt.is_empty() {
-            self.prefill_composer(prompt);
+        } else {
+            self.prefill_composer(&first);
             self.push_system(crate::i18n::tr(
                 "korean.msg.prompt_is_in_the_composer_press_enter_to",
             ));
         }
-        if !queued.is_empty() {
-            self.nav.prompt_queue = queued.iter().cloned().collect();
-            self.nav.prompt_queue_last = None;
+        let session = self.active_session().map(|session| session.id.clone());
+        let count = prompts.len();
+        for queued in prompts {
+            self.queue_prompt(queued, session.clone(), Vec::new());
+        }
+        if count > 0 {
             self.push_system(crate::i18n::tr_with(
                 "korean.msg.queued_will_run_in_order",
                 &[
-                    ("count", &queued.len()),
-                    (
-                        "a2",
-                        &(if queued.len() == 1 {
-                            "prompt"
-                        } else {
-                            "prompts"
-                        }),
-                    ),
+                    ("count", &count),
+                    ("a2", &(if count == 1 { "prompt" } else { "prompts" })),
                 ],
             ));
         }
+        self.save();
+    }
+
+    /// A chat for the new worktree that the view does not switch to: its prompts wait in the
+    /// queue and run there as soon as no other turn does.
+    fn start_background_chat(
+        &mut self,
+        name: &str,
+        folder: &Path,
+        note: String,
+        prompts: Vec<String>,
+    ) {
+        let index = self.new_background_session();
+        let Some(session) = self.sessions.get_mut(index) else {
+            return;
+        };
+        session.title = format!("Worktree {name}");
+        session.messages.push(crate::model::Msg::system(note));
+        let id = session.id.clone();
+        self.note_session_home(&id, folder);
+        for prompt in prompts {
+            self.queue_prompt(prompt, Some(id.clone()), Vec::new());
+        }
+        self.drain_pending_prompt();
         self.save();
     }
 
@@ -1291,6 +1369,23 @@ impl State {
             || self.nav.create.link_job.is_some()
             || self.nav.create.tracker_job.is_some()
     }
+}
+
+/// The status line naming a new worktree and its branch.
+fn worktree_status(name: &str, branch: &str) -> StatusMessage {
+    StatusMessage::info(crate::i18n::tr_args(
+        "state.msg.worktree_name_branch",
+        &[
+            (
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            ),
+            (
+                "branch",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+            ),
+        ],
+    ))
 }
 
 fn describe_outcome(outcome: &HookOutcome) -> String {

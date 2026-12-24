@@ -39,10 +39,37 @@ use crate::view::inspector::files::{
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 use crate::view::prelude::*;
+use crate::view::theme::{FS_TINY, edges, muted};
 use crate::view::theme::{divider_strong, inspector_surface, over};
+use crate::view::widgets::fixed_label;
 use crate::view::widgets::hairline;
 
 pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
+    let Some(chat) = state.active_remote_chat() else {
+        return inspector_tabs(state, width, height);
+    };
+    // The tabs below read this computer's folder; say so beside a host chat.
+    let text = crate::view::i18n::tr_args(
+        "terminal_browser.remote.local_here",
+        &[("host", crate::state::i18n::Arg::Str(&chat.label))],
+    );
+    let lines = crate::view::text::wrap_to_width(&text, FS_TINY, width - 16.0, false);
+    let banner_h = lines.len() as f32 * 16.0 + 8.0;
+    let mut banner = col()
+        .key("inspector.remote_banner")
+        .size(Size::Fixed(width), Size::Fixed(banner_h))
+        .padding(edges(8.0, 4.0, 8.0, 4.0))
+        .fill(inspector_surface());
+    for line in lines {
+        banner = banner.child(fixed_label(&line, FS_TINY, muted(), 16.0));
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .child(banner)
+        .child(inspector_tabs(state, width, height - banner_h))
+}
+
+fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
     let mut panel = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(inspector_surface())

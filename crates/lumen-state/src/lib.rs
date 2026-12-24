@@ -34,10 +34,12 @@ mod agents;
 mod app_menu;
 mod app_menu_native;
 mod approval_reply;
+pub mod approval_risk;
 mod approvals;
 mod artifacts;
 mod attach_picker;
 mod attachments;
+mod attention;
 mod automation;
 mod automations_ui;
 mod bots_ui;
@@ -280,7 +282,7 @@ pub use self::context_info::{
 };
 pub use self::crash::{CrashReport, install_panic_hook};
 pub use self::dashboard::{
-    DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardCard, DashboardLane,
+    CardApproval, DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardCard, DashboardLane,
 };
 pub use self::dictation::{
     DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
@@ -342,7 +344,7 @@ pub use self::notify::{
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::panes::PeekView;
-pub use connections::{Connection, ConnectionStatus};
+pub use connections::{Connection, ConnectionStatus, ProviderFix};
 pub use editor::{Carry, Syntax, indent_guides, indent_unit};
 /// Lower-crate error or reason text in the UI language, for a field a view shows directly.
 /// The stored text stays English.
@@ -450,11 +452,11 @@ pub use self::workspaces::{
     QuickManageView, QuickScope, RowOverlap, SetupAction, SetupGuideView, SetupMilestone,
     SetupStepView, SidebarSection, SortBy, SourceTab, TabAction, ViewFilter,
     WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H,
-    WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView,
-    WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView,
-    WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for, looks_like_git_url,
-    parse_clone_progress, parse_reference, repo_name_from_url, row_height, row_two_line,
-    set_hidden_kind,
+    WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceAgent,
+    WorkspaceGroupView, WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr,
+    WorkspaceRowView, WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for,
+    looks_like_git_url, parse_clone_progress, parse_reference, repo_name_from_url, row_height,
+    row_two_line, set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
@@ -707,6 +709,10 @@ pub struct State {
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
     pub(crate) format_on_save: bool,
+    /// The model was chosen for the person, so a failed login probe may move it.
+    pub(crate) model_auto: bool,
+    /// The person picked the entry without tools; do not move it at the next start.
+    pub(crate) chat_only_picked: bool,
     pub(crate) hide_turn_diffs: bool,
     pub(crate) lsp_diagnostics: Vec<lumen_editor::editor_tools::LspDiagnostic>,
     search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
@@ -783,6 +789,8 @@ pub struct State {
     context: context_info::ContextState,
     /// Images staged in the composer for the next user turn.
     pending_images: Vec<lumen_provider::ImageAttachment>,
+    /// Unsent input of the sessions that are not on screen.
+    pub(crate) parked_drafts: Vec<draft::ParkedDraft>,
     /// The workspace todo list shown above the composer.
     todos: Vec<lumen_provider::todo::TodoItem>,
     todos_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
@@ -910,6 +918,8 @@ impl State {
             state.start_platform_services(true);
             state.mobile_arm_restore();
             state.agent_updates_arm();
+            // Installed agent CLIs are listed the first time a menu asks for them.
+            state.refresh_agent_clis();
             state.notice_unsaved_backups();
         }
         state
@@ -1099,6 +1109,8 @@ impl State {
             expanded_details: HashSet::new(),
             vim_mode: false,
             format_on_save: false,
+            model_auto: false,
+            chat_only_picked: false,
             hide_turn_diffs: false,
             lsp_diagnostics: Vec::new(),
             search_cache: RefCell::new(None),
@@ -1151,6 +1163,7 @@ impl State {
             restore_scroll: None,
             draft_dirty: false,
             pending_images: Vec::new(),
+            parked_drafts: Vec::new(),
             todos: Vec::new(),
             todos_stamp: None,
             fields: composer_field::FieldAux::new(),
@@ -1355,7 +1368,9 @@ impl State {
     }
 
     pub(crate) fn home(&mut self) {
+        let left = self.draft_key();
         self.active = 0;
+        self.follow_draft(&left);
         self.picker = PickerKind::None;
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);

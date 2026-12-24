@@ -59,7 +59,7 @@ pub(super) fn consent_overlay(state: &State, width: f32, height: f32) -> El {
                     state,
                     "consent.preview",
                     &tr("platform.consent.preview"),
-                    ButtonTone::Ghost,
+                    ButtonTone::Outline,
                     false,
                     |s: &mut State| s.set_telemetry_viewer(true),
                 ),
@@ -447,10 +447,10 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 button(
                     "crash.copy",
                     "platform.crash.copy",
-                    ButtonTone::Ghost,
+                    ButtonTone::Outline,
                     State::copy_crash_report,
                 ),
-                open_folder(ButtonTone::Ghost),
+                open_folder(ButtonTone::Outline),
             ],
         ));
         let send = state.crash_endpoint_configured();

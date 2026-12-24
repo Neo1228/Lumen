@@ -78,12 +78,18 @@ impl State {
             return false;
         };
         self.turn.queue.push_front(pending);
+        // Stopping holds the queue; this row is the one the person asked for.
         // "Send now" is the person's answer to the spending pause.
         let index = self.active_index();
         self.spend_confirm(index);
-        if self.busy() {
+        let was_busy = self.busy();
+        if was_busy {
             self.stop();
-        } else {
+        }
+        if let Some(front) = self.turn.queue.front_mut() {
+            front.held = false;
+        }
+        if !was_busy {
             self.drain_pending_prompt();
         }
         true

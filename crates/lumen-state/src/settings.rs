@@ -125,6 +125,7 @@ impl State {
             if let Some((provider, model)) = fallback {
                 self.provider = provider;
                 self.model = model;
+                self.model_auto = true;
             }
         }
         let efforts = self
@@ -195,6 +196,8 @@ impl State {
         {
             self.providers = std::sync::Arc::new(registry);
         }
+        self.model_auto = false;
+        self.chat_only_picked = provider == "opengateway";
         let Some(spec) = self.providers.find(provider, model) else {
             self.status = StatusMessage::error(crate::i18n::text_args(
                 self.lang(),
@@ -535,7 +538,8 @@ impl State {
     pub(super) fn cycle_mode(&mut self) {
         self.mode = match self.mode {
             HarnessMode::Plan => HarnessMode::Build,
-            HarnessMode::Build => HarnessMode::Full,
+            HarnessMode::Build => HarnessMode::AcceptEdits,
+            HarnessMode::AcceptEdits => HarnessMode::Full,
             HarnessMode::Full => HarnessMode::Plan,
         };
         self.status = StatusMessage::info(crate::i18n::text_args(

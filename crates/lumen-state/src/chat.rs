@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
@@ -87,6 +87,15 @@ pub(super) struct PendingPrompt {
     pub(super) session: Option<String>,
     /// A paired phone's request id: the turn must not move the desktop (`remote_prompt.rs`).
     pub(super) remote: Option<String>,
+    /// Review notes this prompt carries: they count as sent once its turn starts.
+    pub(super) notes: Vec<u64>,
+    /// Stop holds what was queued; only "Send now" releases it.
+    pub(super) held: bool,
+}
+
+/// A reply the user cut off: it offers Retry like a failed one.
+fn is_stopped_reply(msg: &Msg) -> bool {
+    msg.role == RoleKind::Assistant && msg.text.ends_with("_Stopped_")
 }
 
 /// Events a provider thread may have queued for the UI before it is made to wait: a stalled UI thread
@@ -277,7 +286,10 @@ impl State {
     pub fn can_retry_last_turn(&self) -> bool {
         !self.busy()
             && self.active_session().is_some_and(|session| {
-                session.messages.last().is_some_and(|m| m.error)
+                session
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.error || is_stopped_reply(m))
                     && session.messages.iter().any(|m| m.role == RoleKind::User)
             })
     }
@@ -418,6 +430,33 @@ impl State {
         self.start_chat(session_index, raw.to_owned())
     }
 
+    /// Put `text` in line for `session`, to run in that chat's own folder. False (with the
+    /// reason in the status line) when the queue is full; nothing is dropped.
+    pub(crate) fn queue_prompt(
+        &mut self,
+        text: String,
+        session: Option<String>,
+        notes: Vec<u64>,
+    ) -> bool {
+        if self.turn.queue.len() >= MAX_PENDING_PROMPTS {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.queue_full"));
+            return false;
+        }
+        let folder = session
+            .as_deref()
+            .and_then(|id| self.session_home(id).map(str::to_owned))
+            .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
+        self.turn.queue.push_back(PendingPrompt {
+            text,
+            workspace: Some(folder),
+            session,
+            remote: None,
+            notes,
+            held: false,
+        });
+        true
+    }
+
     /// Show why a new turn cannot start now; true when it cannot.
     pub(super) fn refuse_new_turn(&mut self) -> bool {
         if self.context.compacting {
@@ -459,7 +498,7 @@ impl State {
         if let Some(sent) = self.try_host_turn(session_index, &raw, &images) {
             return sent;
         }
-        self.start_turn(session_index, raw, images, None)
+        self.start_turn(session_index, raw, images, None, false)
     }
 
     /// A turn for a phone in `folder`, whatever workspace the desktop has open. The
@@ -473,7 +512,7 @@ impl State {
         if let Some(sent) = self.try_host_turn(session_index, &raw, &[]) {
             return sent;
         }
-        self.start_turn(session_index, raw, Vec::new(), Some(folder))
+        self.start_turn(session_index, raw, Vec::new(), Some(folder), true)
     }
 
     fn start_turn(
@@ -481,7 +520,8 @@ impl State {
         session_index: usize,
         raw: String,
         images: Vec<lumen_provider::ImageAttachment>,
-        remote_folder: Option<PathBuf>,
+        folder: Option<PathBuf>,
+        phone: bool,
     ) -> bool {
         if self.refuse_new_turn() || self.spend_hold(session_index) {
             return false;
@@ -514,15 +554,15 @@ impl State {
         let bot_binding = session_for_bot
             .as_deref()
             .and_then(|id| self.bots.chat_binding_for(id));
-        let remote = remote_folder.is_some();
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
-            None => remote_folder.unwrap_or_else(|| self.cwd.clone()),
+            None => folder.unwrap_or_else(|| self.cwd.clone()),
         };
         let base_system = match &bot_binding {
             Some((_, system)) => system.clone(),
             None => {
-                let goal = self.goal_for_prompt().filter(|_| !remote);
+                // The standing goal belongs to the folder on screen.
+                let goal = self.goal_for_prompt().filter(|_| !phone && cwd == self.cwd);
                 base_system_prompt(&cwd, mode, goal)
             }
         };
@@ -696,6 +736,10 @@ impl State {
         self.turn.acknowledge();
         self.approval.gate.deny_all();
         self.approval.last_pending = 0;
+        let worked = self.elapsed_secs();
+        for pending in &mut self.turn.queue {
+            pending.held = true;
+        }
         if let Some(stopped) = self.turn.request_stop(self.store.clock.now()) {
             if let Some((session_index, msg_index)) = stopped.slot
                 && let Some(msg) = self
@@ -703,6 +747,7 @@ impl State {
                     .get_mut(session_index)
                     .and_then(|s| s.messages.get_mut(msg_index))
             {
+                msg.worked_secs = Some(worked);
                 if msg.text.trim().is_empty() {
                     msg.text = "_Stopped_".into();
                 } else {
@@ -714,8 +759,13 @@ impl State {
         }
         self.cancel_all_agents();
         self.checkpoint_commit_turn();
+        self.scm_reread_turn_scope();
         self.flush_agent_sessions();
-        self.status = StatusMessage::success(crate::i18n::tr("chat.worker.state.stopped"));
+        self.status = StatusMessage::success(crate::i18n::tr(if self.turn.queue.is_empty() {
+            "chat.worker.state.stopped"
+        } else {
+            "state.msg.stopped_queue_held"
+        }));
         self.save();
     }
 
@@ -767,33 +817,60 @@ impl State {
         if self.context.compacting || self.turn.admits().is_err() {
             return false;
         }
-        // Queued follow-ups stay queued while the chat's spending pause holds it.
-        if !self.turn.queue.is_empty() && self.spend_hold(self.active_index()) {
+        let Some(next) = self.turn.queue.iter().position(|pending| !pending.held) else {
+            return false;
+        };
+        // Queued follow-ups stay queued while their chat's spending pause holds them.
+        let target = self.turn.queue[next]
+            .session
+            .as_deref()
+            .and_then(|id| self.sessions.iter().position(|session| session.id == id))
+            .unwrap_or_else(|| self.active_index());
+        if self.turn.queue[next].remote.is_none() && self.spend_hold(target) {
             return false;
         }
-        let Some(pending) = self.turn.queue.pop_front() else {
+        let Some(pending) = self.turn.queue.remove(next) else {
             return false;
         };
         if let Some(request) = &pending.remote {
             self.run_remote_prompt(request, &pending);
             return true;
         }
-        if let Some(workspace) = &pending.workspace {
-            let path = PathBuf::from(workspace);
-            if !path.is_dir() {
-                let notice = crate::i18n::tr_args(
-                    "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
-                    &[(
-                        "workspace",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&workspace)),
-                    )],
-                );
-                self.status = StatusMessage::from(notice.clone());
-                self.push_system(notice);
-                return true;
+        self.run_queued_prompt(pending);
+        true
+    }
+
+    /// Start a queued prompt in its own chat and folder. The view does not move.
+    fn run_queued_prompt(&mut self, pending: PendingPrompt) {
+        let text = pending.text.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let index = match &pending.session {
+            Some(id) => {
+                let Some(index) = self.sessions.iter().position(|session| &session.id == id) else {
+                    let notice =
+                        crate::i18n::tr("state.msg.queued_prompt_not_sent_session_deleted");
+                    self.status = StatusMessage::error(notice.clone());
+                    self.push_system(notice);
+                    return;
+                };
+                index
             }
+            None => {
+                if self.sessions.is_empty() {
+                    self.new_session();
+                }
+                self.active_index()
+            }
+        };
+        // A prompt for no chat in particular (the CLI naming a folder) opens that folder.
+        if pending.session.is_none()
+            && let Some(workspace) = &pending.workspace
+            && Path::new(workspace).is_dir()
+        {
             if self.editor.as_ref().is_some_and(|editor| editor.dirty)
-                && lumen_common::paths::canonicalize(&path).ok()
+                && lumen_common::paths::canonicalize(Path::new(workspace)).ok()
                     != lumen_common::paths::canonicalize(&self.cwd).ok()
             {
                 let notice = crate::i18n::tr(
@@ -801,41 +878,42 @@ impl State {
                 );
                 self.status = StatusMessage::from(notice.clone());
                 self.push_system(notice);
-                return true;
+                return;
             }
-            self.set_workspace(&path);
+            self.set_workspace(Path::new(workspace));
         }
-        if let Some(session_id) = &pending.session {
-            if let Some(index) = self
-                .sessions
-                .iter()
-                .position(|session| &session.id == session_id)
-            {
-                self.keeping_route(|state| state.select_session(index));
-            } else {
-                let notice = crate::i18n::tr_args(
-                    "state.msg.queued_session_not_found_session_routed_to_active_session",
-                    &[(
-                        "session",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&session_id)),
-                    )],
-                );
-                self.status = StatusMessage::from(notice.clone());
-                self.push_system(notice);
-            }
+        let index = match &pending.session {
+            Some(_) => index,
+            None => self.active_index(),
+        };
+        let folder = pending
+            .workspace
+            .as_ref()
+            .map_or_else(|| self.cwd.clone(), PathBuf::from);
+        if !folder.is_dir() {
+            let notice = crate::i18n::tr_args(
+                "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
+                &[(
+                    "workspace",
+                    crate::i18n::Arg::Str(&folder.display().to_string()),
+                )],
+            );
+            self.status = StatusMessage::from(notice.clone());
+            self.push_system(notice);
+            return;
         }
-        let text = pending.text.trim().to_owned();
-        if text.is_empty() {
-            return true;
+        if let Some(id) = self.sessions.get(index).map(|session| session.id.clone()) {
+            self.hydrate_session(&id);
         }
-        // Queued text came from another process (the CLI, a phone): it is a prompt for the model,
-        // never a command for this app, whatever it starts with.
-        if self.sessions.is_empty() {
-            self.new_session();
+        // Queued text came from another process (the CLI, a phone) or was typed for the model:
+        // it is never a command for this app, whatever it starts with.
+        let sent = match self.try_host_turn(index, &text, &[]) {
+            Some(sent) => sent,
+            None => self.start_turn(index, text, Vec::new(), Some(folder), false),
+        };
+        if sent {
+            self.mark_notes_sent(&pending.notes);
         }
-        let session_index = self.active_index();
-        self.start_chat(session_index, text);
-        true
     }
 
     pub(super) fn with_stream_msg(&mut self, update: impl FnOnce(&mut Msg)) {

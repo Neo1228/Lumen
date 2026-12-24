@@ -11,7 +11,7 @@ use crate::view::widgets::{
 };
 
 const PANEL_PAD: f32 = 24.0;
-const PANEL_W: f32 = 440.0;
+const PANEL_W: f32 = 488.0;
 const PANEL_H: f32 = 298.0;
 
 fn update_status(state: &State) -> String {
@@ -143,7 +143,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     state,
                     "about.check",
                     &tr("about.check_updates"),
-                    crate::view::widgets::controls::ButtonVariant::Ghost,
+                    crate::view::widgets::controls::ButtonVariant::Outline,
                     false,
                     |s| s.check_for_updates(),
                 ))
@@ -151,7 +151,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     state,
                     "about.settings",
                     &tr("about.about_settings"),
-                    crate::view::widgets::controls::ButtonVariant::Ghost,
+                    crate::view::widgets::controls::ButtonVariant::Outline,
                     false,
                     |s| {
                         s.close_about_dialog();

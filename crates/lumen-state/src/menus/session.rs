@@ -88,23 +88,31 @@ impl State {
         });
     }
 
+    /// The Projects header's "+": add a project or create a workspace, under the pointer.
+    pub fn open_projects_add_menu(&mut self) {
+        let (px, py) = self.pointer;
+        self.open_context_menu_at(px, py + 12.0, "section.workspaces.toggle");
+    }
+
     /// Open the menu of the inspector tabs that did not fit (`hidden`: stored tab names, with
     /// `checks` for the checks panel), under the inspector's activity bar.
     pub fn open_inspector_tabs_menu(&mut self, hidden: &[&str]) {
         let left = self.viewport.0 - self.layout_widths().inspector;
-        // Under the pointer that pressed the button; a key press has no pointer in the bar.
+        // The menu hangs from its button by the right edge: `x` is that edge, and the view
+        // subtracts the menu width. A key press has no pointer in the bar, so the edge is the
+        // window's (the view clamps it).
         let (px, py) = self.pointer;
-        let y = if px >= left && py > 0.0 && py < 72.0 {
-            py + 18.0
+        let (x, y) = if px >= left && py > 0.0 && py < 72.0 {
+            (px + 14.0, py + 18.0)
         } else {
-            64.0
+            (f32::MAX, 64.0)
         };
         let key = format!(
             "{}{}",
             super::entries::INSPECTOR_TABS_MENU,
             hidden.join(",")
         );
-        self.open_context_menu_at((left + 8.0).max(8.0), y, &key);
+        self.open_context_menu_at(x, y, &key);
     }
 
     /// Close the menu and give focus back to where it was before it opened.

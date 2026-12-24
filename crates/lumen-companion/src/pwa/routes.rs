@@ -6,7 +6,7 @@ use super::api;
 use super::assets;
 use super::auth::{authenticate, handle_pair, handle_pair_page, same_origin_ok};
 use super::http::url::percent_decode;
-use super::http::{HttpError, Method, Request, Response};
+use super::http::{Header, Headers, HttpError, Method, Request, Response};
 use super::inner::Inner;
 
 /// Who may call a route.
@@ -157,6 +157,22 @@ impl<'a> Route<'a> {
     }
 }
 
+/// DNS rebinding guard: a plain loopback listener with no declared proxy only answers to its own
+/// names (and a tailnet name, for a `tailscale serve` set up by hand).
+fn host_ok(inner: &Inner, headers: &Headers) -> bool {
+    if inner.config.tls_proxy || !crate::companion::is_loopback(&inner.config.bind) {
+        return true;
+    }
+    headers.first(Header::Host).is_none_or(|host| {
+        let host = host.trim().to_ascii_lowercase();
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => &host,
+        };
+        crate::companion::is_loopback(name) || name.ends_with(".ts.net")
+    })
+}
+
 /// Split `target` into its decoded path and raw query, rejecting anything that could escape the
 /// route table (fragments, bad escapes, NUL/backslash/control characters, `..`).
 fn split_target(target: &str) -> Result<(Cow<'_, str>, &str), HttpError> {
@@ -183,6 +199,9 @@ pub(crate) fn route(inner: &Inner, req: &Request) -> Response {
 fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     let (path, _query) = split_target(&req.target)?;
     let route = Route::resolve(&path).ok_or(HttpError::new(404, "not found"))?;
+    if !host_ok(inner, &req.headers) {
+        return Err(HttpError::new(403, "unexpected host"));
+    }
     if matches!(req.method, Method::Post | Method::Delete)
         && !matches!(route, Route::BotWebhook(_, _))
         && !same_origin_ok(&req.headers)
@@ -208,7 +227,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
                 // only to page loads and non-browser clients (no `Sec-Fetch-Mode`).
                 let scripted = req
                     .headers
-                    .first(super::http::Header::SecFetchMode)
+                    .first(Header::SecFetchMode)
                     .is_some_and(|mode| !mode.eq_ignore_ascii_case("navigate"));
                 return Ok(if inner.basic_auth_allowed() && !scripted {
                     Response::unauthorized_basic()

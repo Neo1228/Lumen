@@ -21,7 +21,9 @@ use super::lumen_mcp;
 use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
-use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::config::{
+    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars,
+};
 use crate::emit::{cancelled, fail};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::types::ApprovalPreview;
@@ -55,7 +57,7 @@ pub(crate) fn send_codex_app_server(
 pub(crate) fn policy_for(mode: HarnessMode) -> (&'static str, &'static str) {
     match mode {
         HarnessMode::Plan => ("on-request", "read-only"),
-        HarnessMode::Build => ("on-request", "workspace-write"),
+        HarnessMode::Build | HarnessMode::AcceptEdits => ("on-request", "workspace-write"),
         HarnessMode::Full => ("never", "danger-full-access"),
     }
 }
@@ -1171,7 +1173,7 @@ impl Turn<'_> {
                     &hook,
                     ApprovalRequest {
                         tool: "run_command".to_string(),
-                        detail: truncate_chars(detail, DETAIL_TEXT_CHARS),
+                        detail: truncate_chars(detail, APPROVAL_TEXT_CHARS),
                         preview: None,
                         kind: ApprovalKind::Tool,
                         always_label,

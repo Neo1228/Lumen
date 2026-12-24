@@ -291,7 +291,21 @@ impl State {
             .iter()
             .flat_map(|group| group.rows.iter())
         {
-            if row.needs_you {
+            // A pending approval listed above is this workspace's decision: count it once.
+            let listed = self.inbox.iter().any(|entry| {
+                !entry.read
+                    && entry.kind == "approval"
+                    && self
+                        .notify
+                        .approval_entry_workspace(entry.id)
+                        .map(|cwd| cwd.to_string_lossy().into_owned())
+                        .or_else(|| {
+                            crate::dashboard::agent_rows::parse_pane_target(&entry.session_id)
+                                .map(|(workspace, _)| workspace.to_owned())
+                        })
+                        .is_some_and(|workspace| workspace == row.path)
+            });
+            if row.needs_you && !listed {
                 items.push(AttentionItemView {
                     key: format!("attention.ws.{}", row.path),
                     title: row.name.clone(),
@@ -305,14 +319,7 @@ impl State {
     }
 
     pub fn attention_count(&self) -> usize {
-        self.inbox.iter().filter(|entry| !entry.read).count()
-            + self
-                .workspace_list_view()
-                .groups
-                .iter()
-                .flat_map(|group| group.rows.iter())
-                .filter(|row| row.needs_you)
-                .count()
+        self.attention_items().len()
     }
 
     /// Open the item of the attention popover with `key`.

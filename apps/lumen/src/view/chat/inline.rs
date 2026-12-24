@@ -2,7 +2,6 @@
 
 use crate::markdown::inline_spans;
 use crate::state::i18n::Arg;
-use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::stable_key;
 use crate::view::chat::metrics::{
     BODY_LINE_HEIGHT_RATIO, INLINE_BOLD_SLACK_PX, INLINE_CODE_EXTRA_W_PX, INLINE_CODE_MIN_W_PX,
@@ -12,7 +11,7 @@ use crate::view::chat::metrics::{
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{looks_like_file_path, mono_width, text_width};
-use crate::view::theme::{ALPHA_HOVER, RADIUS_SM, code_text, inline_code, muted};
+use crate::view::theme::{RADIUS_SM, code_text, inline_code};
 
 /// Width of one styled run: inline code is monospace with its chip padding, prose is measured at
 /// its weight (`rich_line` paints exactly these widths).
@@ -439,13 +438,15 @@ pub(in crate::view) fn rich_line_weighted(
                         .label(label)
                         .focusable(true)
                         .size(Size::Fixed(chip_w), Size::Fixed(line_h))
-                        .fill(fg_u8(ALPHA_HOVER))
+                        // The same chip as other inline code; the link ink says it opens.
+                        .fill(inline_code())
+                        .border(t().chat_inline_code_border, 1.0)
                         .radius(RADIUS_SM)
                         .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
                         .center()
                         .on_press(move |s: &mut State| s.open_chat_link(&click_path))
                         .child(
-                            El::mono(path.clone(), mono_size, muted())
+                            El::mono(path.clone(), mono_size, t().callout_note)
                                 .size(Size::Fixed(label_w), Size::Fixed(label_h)),
                         ),
                 );

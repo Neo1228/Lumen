@@ -39,8 +39,8 @@ pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
 pub(crate) use text::{
-    DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, slash_command,
-    truncate_bytes, truncate_chars,
+    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt,
+    slash_command, truncate_bytes, truncate_chars,
 };
 
 #[cfg(test)]

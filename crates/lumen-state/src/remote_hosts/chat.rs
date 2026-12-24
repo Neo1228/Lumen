@@ -247,6 +247,35 @@ fn emit_reply_messages(response: &Value, hooks: &mut TurnHooks<'_>) {
     }
 }
 
+/// Built-in commands that only touch the conversation or this window, so they
+/// are safe in a remote chat. The rest act on this computer's files or shell.
+const CHAT_COMMANDS: &[&str] = &[
+    "/new",
+    "/stop",
+    "/retry",
+    "/clear",
+    "/delete",
+    "/copy",
+    "/rename",
+    "/search",
+    "/sessions",
+    "/export",
+    "/mode",
+    "/model",
+    "/models",
+    "/effort",
+    "/theme",
+    "/split",
+    "/layout",
+    "/status",
+    "/usage",
+    "/stats",
+    "/history",
+    "/tree",
+    "/help",
+    "/jump",
+];
+
 /// Everything a turn's worker needs.
 struct TurnJob {
     connect: RemoteConnect,
@@ -662,6 +691,17 @@ impl State {
             return true;
         }
         let command = raw.split_whitespace().next().unwrap_or("");
+        if command != "/diff"
+            && command != "/git"
+            && crate::slash::is_built_in(command)
+            && !CHAT_COMMANDS.contains(&command)
+        {
+            self.status = StatusMessage::error(crate::i18n::tr_with(
+                "terminal_browser.remote.local_command",
+                &[("command", &command), ("host", &chat.label)],
+            ));
+            return true;
+        }
         if command == "/diff" || command == "/git" {
             match self.remote_host_index(&chat.host) {
                 Some(index) => self.remote_show_changes(index, Some(chat.workspace)),

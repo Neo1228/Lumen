@@ -141,14 +141,14 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let tool_h = if editable { TABLE_TOOL_H + 1.0 } else { 0.0 };
     let selection = state.table_selection().filter(|_| editable);
     let editing = state.table_cell_edit();
-    // Body height less the 6px padding above and below and the 18px summary row.
-    let view_h = (body_h - 30.0 - tool_h).max(40.0);
+    // Body height less the 6px padding above and below and the 26px summary row.
+    let view_h = (body_h - 38.0 - tool_h).max(40.0);
     let total_rows = 1 + data.rows.len();
     let total_h = total_rows as f32 * TABLE_ROW_H + 20.0;
     state.report_viewer_extent(&viewer.path, total_h, view_h);
     let max_scroll = (total_h - view_h).max(0.0);
     let scroll_top = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
-    let inner_w = (width - 20.0).max(80.0);
+    let inner_w = (width - 28.0).max(80.0);
     // Columns share the width evenly, with a readable minimum; extra columns scroll off.
     let col_count = data.columns.len().max(1);
     let col_w = (inner_w / col_count as f32).floor().clamp(72.0, 220.0);
@@ -339,8 +339,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     body.child(
         row()
             .key("table.summary")
-            .size(Size::Grow(1.0), Size::Fixed(18.0))
-            .padding(Edges::xy(10.0, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .padding(Edges::xy(14.0, 0.0))
             .gap(6.0)
             .align(Align::Center)
             .child(

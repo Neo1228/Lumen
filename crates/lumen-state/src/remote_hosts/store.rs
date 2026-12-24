@@ -118,12 +118,27 @@ pub(crate) struct RemoteStore {
     /// Hosts that were connected when the app closed.
     #[serde(default)]
     pub reconnect: Vec<HostKey>,
+    /// The folder last opened on each host.
+    #[serde(default)]
+    folders: Vec<(HostKey, String)>,
     /// By path below the mirror directory, with `/` separators.
     #[serde(default)]
     pub files: BTreeMap<String, MirrorFile>,
 }
 
 impl RemoteStore {
+    pub(crate) fn folder(&self, host: &HostKey) -> Option<String> {
+        self.folders
+            .iter()
+            .find(|(key, _)| key == host)
+            .map(|(_, folder)| folder.clone())
+    }
+
+    pub(crate) fn remember_folder(&mut self, host: &HostKey, folder: String) {
+        self.folders.retain(|(key, _)| key != host);
+        self.folders.push((host.clone(), folder));
+    }
+
     fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
         match std::fs::read_to_string(&path) {

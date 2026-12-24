@@ -9,8 +9,8 @@ use crate::view::prelude::*;
 use crate::view::shell::metrics::{
     HEADER_CHIP_GAP_PX, HEADER_CHIP_H_PX, HEADER_CHIP_HOVER_ALPHA, HEADER_CHIP_ICON_PX,
     HEADER_COMPACT_BELOW_PX, HEADER_CONTROLS_INSET_PX, HEADER_GAP_PX, HEADER_PAD_LEFT_PX,
-    HEADER_TRAFFIC_INSET_PX, INBOX_CHIP_CHROME_PX, INBOX_CHIP_MIN_W_PX, INSPECTOR_CHIP_CHROME_PX,
-    INSPECTOR_CHIP_MIN_W_PX, SIDEBAR_TOGGLE_H_PX, SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
+    HEADER_TRAFFIC_INSET_PX, INBOX_CHIP_CHROME_PX, INBOX_CHIP_MIN_W_PX, SIDEBAR_TOGGLE_H_PX,
+    SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
 };
 use crate::view::shell::session_tabs::session_tabs;
 use crate::view::text::{format_tokens, text_width_px};
@@ -44,10 +44,8 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     let inbox_w = (text_width_px(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX)
         .max(INBOX_CHIP_MIN_W_PX)
         .ceil();
-    let inspector_w = (text_width_px(&tr("shell.header.inspector"), FS_SMALL, false)
-        + INSPECTOR_CHIP_CHROME_PX)
-        .max(INSPECTOR_CHIP_MIN_W_PX)
-        .ceil();
+    // Icon only: the tooltip and accessible name say what it does.
+    let inspector_w = HEADER_CHIP_H_PX;
     let pad_left = if cfg!(target_os = "macos") && !state.panels().sidebar_open {
         HEADER_TRAFFIC_INSET_PX
     } else {
@@ -59,6 +57,8 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         HEADER_PAD_LEFT_PX
     };
     let show_sidebar_toggle = !state.panels().sidebar_open;
+    // The rail already carries the inbox while the sidebar is open.
+    let show_inbox = show_sidebar_toggle;
     // "0 · $0.00" says nothing: the meter appears once something was used.
     let meter = !compact && (state.total_tokens() > 0 || state.total_cost() > 0.0);
     let cost_w = if !meter {
@@ -66,7 +66,8 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     } else {
         (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
-    let fixed_children = 1 + usize::from(show_sidebar_toggle) + usize::from(meter) + 2;
+    let fixed_children =
+        1 + usize::from(show_sidebar_toggle) + usize::from(meter) + usize::from(show_inbox) + 1;
     let gaps_w = fixed_children.saturating_sub(1) as f32 * HEADER_GAP_PX;
     let tabs_w = (main_w
         - pad_left
@@ -78,7 +79,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
             0.0
         }
         - cost_w
-        - inbox_w
+        - if show_inbox { inbox_w } else { 0.0 }
         - inspector_w)
         .max(60.0);
     let mut bar = row()
@@ -121,32 +122,34 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     }
     let inbox_active = state.panels().center_tab == CenterTab::Inbox;
     let panel_active = state.inspector_shown() && state.panels().inspector_open;
-    bar = bar.child(
-        header_chip(
-            state,
-            HeaderChip {
-                key: "inbox.toggle",
-                aria: if unread > 0 {
-                    tr_args("shell.rail.inbox_unread", &[("n", Arg::Usize(unread))])
-                } else {
-                    tr("shell.header.inbox")
+    if show_inbox {
+        bar = bar.child(
+            header_chip(
+                state,
+                HeaderChip {
+                    key: "inbox.toggle",
+                    aria: if unread > 0 {
+                        tr_args("shell.rail.inbox_unread", &[("n", Arg::Usize(unread))])
+                    } else {
+                        tr("shell.header.inbox")
+                    },
+                    label: &inbox_label,
+                    icon: AppIcon::Inbox,
+                    width: inbox_w,
+                    active: inbox_active,
+                    strong: unread > 0 || inbox_active,
                 },
-                label: &inbox_label,
-                icon: AppIcon::Inbox,
-                width: inbox_w,
-                active: inbox_active,
-                strong: unread > 0 || inbox_active,
-            },
-        )
-        .on_press(|s: &mut State| s.toggle_inbox()),
-    );
+            )
+            .on_press(|s: &mut State| s.toggle_inbox()),
+        );
+    }
     bar = bar.child(
         header_chip(
             state,
             HeaderChip {
                 key: "inspector.header.toggle",
                 aria: tr("shell.header.toggle_inspector"),
-                label: &tr("shell.header.inspector"),
+                label: "",
                 icon: AppIcon::PanelRight,
                 width: inspector_w,
                 active: panel_active,
@@ -221,8 +224,10 @@ fn header_chip(state: &State, chip: HeaderChip<'_>) -> El {
             HEADER_CHIP_ICON_PX,
             foreground,
         ))
-        .child(El::text(chip.label, FS_SMALL, foreground).medium().size(
-            Size::Fixed(text_width_px(chip.label, FS_SMALL, false) + 1.0),
-            Size::Fixed(LINE_H_SMALL),
-        ))
+        .then_if(!chip.label.is_empty(), |el| {
+            el.child(El::text(chip.label, FS_SMALL, foreground).medium().size(
+                Size::Fixed(text_width_px(chip.label, FS_SMALL, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL),
+            ))
+        })
 }

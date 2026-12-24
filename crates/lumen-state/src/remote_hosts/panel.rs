@@ -29,6 +29,8 @@ pub enum RemoteTab {
     /// Stage, commit and switch branches.
     Changes,
     Worktrees,
+    /// Browse the host's folders and open one.
+    Folders,
     /// The model the active remote chat uses.
     Model,
     /// Test the connection and install `lumen`.
@@ -113,6 +115,9 @@ pub struct RemotePanel {
     pub branch: String,
     pub repo: Option<RemoteRepo>,
     pub worktrees: Option<Vec<RemoteWorktree>>,
+    /// The folder being browsed and its subfolders.
+    pub folder: String,
+    pub folders: Option<Vec<String>>,
     pub models: Option<Vec<ModelSpec>>,
     pub setup: Option<RemoteSetup>,
     /// What the last action did.
@@ -121,6 +126,16 @@ pub struct RemotePanel {
     pub busy: bool,
     /// Identity of the newest request; answers to older ones are dropped.
     pub(super) seq: u64,
+}
+
+/// `/a/b` → `/a`; the root is its own parent.
+#[must_use]
+pub(crate) fn parent_folder(path: &str) -> &str {
+    let path = path.trim_end_matches('/');
+    match path.rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((parent, _)) => parent,
+    }
 }
 
 fn text_of(value: &Value, key: &str) -> String {
@@ -322,6 +337,7 @@ impl State {
                     self.remote_panel_search();
                 }
             }
+            RemoteTab::Folders => self.remote_panel_browse(None),
             RemoteTab::Changes => self.remote_panel_refresh_repo(),
             RemoteTab::Worktrees => {
                 self.remote_panel_run(RemoteLink::read_worktrees, |state, worktrees| {
@@ -346,6 +362,64 @@ impl State {
             RemoteTab::Setup => self.remote_test_connection(),
         }
         self.mark_dirty();
+    }
+
+    /// List the folders below `path`, or below the one shown now.
+    pub fn remote_panel_browse(&mut self, path: Option<String>) {
+        let Some(panel) = self.remote_panel() else {
+            return;
+        };
+        let root = path.unwrap_or_else(|| {
+            if panel.folder.is_empty() {
+                panel.workspace.clone()
+            } else {
+                panel.folder.clone()
+            }
+        });
+        self.remote_panel_run(
+            move |link| link.call("list_workspaces", json!({"root": root})),
+            |state, reply| {
+                let Some(panel) = state.remote_panel_mut() else {
+                    return;
+                };
+                let root = text_of(&reply, "root");
+                // The open folder is listed too; keep only the direct children.
+                let folders = items(&reply, "workspaces")
+                    .map(|item| text_of(item, "path"))
+                    .filter(|path| *path != root && parent_folder(path) == root)
+                    .collect();
+                panel.query.clone_from(&root);
+                panel.folder = root;
+                panel.folders = Some(folders);
+            },
+        );
+    }
+
+    /// Browse the folder above the one shown.
+    pub fn remote_panel_browse_up(&mut self) {
+        if let Some(panel) = self.remote_panel() {
+            let parent = parent_folder(&panel.folder).to_owned();
+            self.remote_panel_browse(Some(parent));
+        }
+    }
+
+    /// Browse the folder typed in the path field.
+    pub fn remote_panel_browse_typed(&mut self) {
+        if let Some(panel) = self.remote_panel() {
+            let typed = panel.query.trim().to_owned();
+            if !typed.is_empty() {
+                self.remote_panel_browse(Some(typed));
+            }
+        }
+    }
+
+    /// Make `path` the host's open folder and close the dialog.
+    pub fn remote_panel_open_folder(&mut self, path: &str) {
+        let Some(index) = self.remote_panel().map(|panel| panel.index) else {
+            return;
+        };
+        self.remote_panel_close();
+        self.settings_remote_open_workspace(index, path);
     }
 
     /// Run `work` against the host's open folder, then `done` while the dialog still asks for it.

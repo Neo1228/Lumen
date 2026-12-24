@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_GHOST, ALPHA_NEAR, ALPHA_PRESSED, ALPHA_STRONG};
+use crate::view::theme::{ALPHA_NEAR, ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
 use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
 use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::is_hovered;
@@ -33,7 +33,10 @@ const ACTION_RADIUS: f32 = 8.0;
 const ACTION_FONT: f32 = 14.0;
 const CLOSE_SIZE: f32 = 24.0;
 /// Collapsed-stack step between the front card and each toast tucked behind it.
-const SLIVER_STEP: f32 = 11.0;
+const SLIVER_STEP: f32 = 8.0;
+/// Close button inset from the card's top and right border: centred on the title line.
+const CLOSE_TOP: f32 = 12.0;
+const CLOSE_RIGHT: f32 = 10.0;
 const VISIBLE_BEHIND: usize = 2;
 
 fn notice_surface() -> Color {
@@ -86,14 +89,24 @@ fn icon_for(kind: ToastKind) -> AppIcon {
         ToastKind::Turn => AppIcon::CircleCheck,
         ToastKind::Agent => AppIcon::CircleCheck,
         ToastKind::Approval => AppIcon::TriangleAlert,
-        ToastKind::Error => AppIcon::OctagonX,
+        ToastKind::Error => AppIcon::CircleAlert,
         ToastKind::Job | ToastKind::Deleted => AppIcon::Info,
         ToastKind::Test => AppIcon::Loader,
     }
 }
 
-/// The toast stack, when any card is open. Sonner folded layout: the newest card sits fully
-/// visible at the bottom-right above the status bar and up to two older cards peek from behind.
+/// The icon carries the severity, so a failure reads as one before its words are read.
+fn icon_ink(kind: ToastKind) -> Color {
+    match kind {
+        ToastKind::Turn | ToastKind::Agent => green(),
+        ToastKind::Approval => yellow(),
+        ToastKind::Error => red(),
+        ToastKind::Job | ToastKind::Deleted | ToastKind::Test => fg_text(),
+    }
+}
+
+/// The toast stack, when any card is open: the newest card sits fully visible at the bottom-right
+/// above the status bar and up to two older cards show their top edge from behind it.
 pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     // The approval card in the chat already asks; its toast would say it twice.
     let chat_up = crate::view::shell::panes::chat_on_screen(state);
@@ -119,7 +132,15 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     if toasts.is_empty() {
         return None;
     }
-    let w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
+    let widths = state.layout_widths();
+    let main_left = widths.rail + widths.sidebar;
+    let mut w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
+    // Where the column right of the chat (the inspector) holds a readable toast, the stack
+    // narrows into it and stays at the bottom right instead of floating above the composer.
+    let beside_chat = width - (main_left + widths.main) - 2.0 * TOAST_RIGHT;
+    if chat_up && beside_chat >= 240.0 {
+        w = w.min(beside_chat);
+    }
     let inner_w = (w - PAD_LEFT - PAD_RIGHT).max(80.0);
     // A question needs an answer, not an "Approve": its toast only offers Open.
     let pending: Vec<u64> = state
@@ -134,8 +155,6 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     let stack_h = front_h + behind_count as f32 * SLIVER_STEP;
     let x = (width - TOAST_RIGHT - w).max(8.0);
     // Over the chat column the stack sits above the composer, never on it.
-    let widths = state.layout_widths();
-    let main_left = widths.rail + widths.sidebar;
     let over_chat = chat_up && x + w > main_left && x < main_left + widths.main;
     let lift = if over_chat {
         crate::view::shell::panes::chat_bottom_reserve(state, widths.main, height) + 8.0
@@ -151,36 +170,33 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
         .absolute(x, y)
         .layer(1)
         .gap(0.0);
-    // Cards behind the front card: each is clipped to its visible top sliver. The oldest cards
-    // stay in the tree (accessibility/labels) but paint nothing.
+    // Cards behind the front card are whole cards of its height, narrower and a step higher, so
+    // the front card covers all but a rounded top edge. The oldest cards stay in the tree
+    // (accessibility/labels) but paint nothing.
     for index in (1..toasts.len()).rev() {
         let toast = &toasts[index];
         let approve_pending = toast
             .approval_id
             .is_some_and(|approval_id| pending.contains(&approval_id));
-        if index <= behind_count {
-            let scale = 0.95_f32.powi(index as i32);
-            let bw = (w * scale).round();
-            let bx = ((w - bw) * 0.5).round();
-            let by = ((behind_count - index) as f32 * SLIVER_STEP).round();
-            let wrapper = col()
-                .absolute(bx, by)
-                .size(Size::Fixed(bw), Size::Fixed(SLIVER_STEP))
-                .clip()
+        let wrapper = if index <= behind_count {
+            let bw = w - index as f32 * 24.0;
+            let by = (behind_count - index) as f32 * SLIVER_STEP;
+            col()
+                .absolute(index as f32 * 12.0, by)
+                .size(Size::Fixed(bw), Size::Fixed(front_h))
                 .child(
-                    toast_card(state, toast, inner_w, approve_pending, bw, true).absolute(0.0, 0.0),
-                );
-            stack = stack.child(wrapper);
+                    toast_card(state, toast, inner_w, approve_pending, bw, true)
+                        .size(Size::Fixed(bw), Size::Fixed(front_h))
+                        .shadow(lumen_framework::Shadow::sm()),
+                )
         } else {
-            let wrapper = col()
+            col()
                 .absolute(0.0, 0.0)
                 .size(Size::Fixed(0.0), Size::Fixed(0.0))
                 .clip()
-                .child(
-                    toast_card(state, toast, inner_w, approve_pending, w, true).absolute(0.0, 0.0),
-                );
-            stack = stack.child(wrapper);
-        }
+                .child(toast_card(state, toast, inner_w, approve_pending, w, true))
+        };
+        stack = stack.child(wrapper);
     }
     let approve_pending = front
         .approval_id
@@ -189,13 +205,16 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
         col()
             .absolute(0.0, behind_count as f32 * SLIVER_STEP)
             .size(Size::Fixed(w), Size::Fixed(front_h))
-            .child(toast_card(state, front, inner_w, approve_pending, w, false)),
+            .child(
+                toast_card(state, front, inner_w, approve_pending, w, false)
+                    .shadow(lumen_framework::Shadow::notice(t().dark)),
+            ),
     );
     Some(stack)
 }
 
 /// One Sonner-style card: icon and copy in the first row, action buttons wrapping below the
-/// copy, and the round close button pinned over the top-left corner.
+/// copy, and the close button in the top-right corner.
 fn toast_card(
     state: &State,
     toast: &Toast,
@@ -211,7 +230,8 @@ fn toast_card(
     let text_w = toast_text_w(inner_w);
     let title = crate::view::inbox::shown_title(&toast.title);
     let card_title = title.clone();
-    let title = fit_text(&title, FS_BODY, text_w, true);
+    let title_w = text_w - CLOSE_SIZE;
+    let title = fit_text(&title, FS_BODY, title_w, true);
     let body_lines = toast_body_lines(toast, text_w);
     let content_h = content_height(toast, inner_w);
     let card_h = toast_card_height(toast, inner_w);
@@ -222,7 +242,7 @@ fn toast_card(
         .child(
             El::text(title, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(TITLE_H)),
+                .size(Size::Fixed(title_w + 1.0), Size::Fixed(TITLE_H)),
         );
     if !body_lines.is_empty() {
         let mut body_col = col()
@@ -244,7 +264,11 @@ fn toast_card(
             // Sonner's loading toast: the icon turns.
             crate::view::widgets::loading_spinner(16.0, fg_text())
         } else {
-            El::icon(icons::svg(icon_for(toast.kind)), ICON_LG, fg_text())
+            El::icon(
+                icons::svg(icon_for(toast.kind)),
+                ICON_LG,
+                icon_ink(toast.kind),
+            )
         }
         .absolute(0.0, 2.0),
     );
@@ -259,7 +283,7 @@ fn toast_card(
         .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
         .align(Align::Center)
         .gap(10.0)
-        .padding(edges(29.0, 0.0, 0.0, 0.0));
+        .padding(edges(16.0 + ROW_GAP, 0.0, 0.0, 0.0));
     let undo = toast.kind == ToastKind::Deleted;
     let open_label = tr(if undo {
         "session.undo.action"
@@ -313,35 +337,28 @@ fn toast_card(
         | ToastKind::Deleted => Live::Polite,
     };
     let close_hovered = is_hovered(state, &dismiss_key);
-    // Sonner pins its close button to the top-left corner and translates it by 42% of its size
-    // (reference main.css `[data-close-button]`), so it sits over the border equally on both axes.
-    let close_offset = -(CLOSE_SIZE * 0.42);
     let close =
         crate::view::widgets::press::Pressable::new(dismiss_key.clone(), tr("toast.dismiss"))
             .rest(if close_hovered {
                 notice_secondary()
             } else {
-                t().background
+                Color::TRANSPARENT
             })
             .build(
                 row()
                     .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
+                    // Offsets count from the content box, inside the card's padding.
                     .absolute(
-                        (-PAD_LEFT + close_offset).round(),
-                        (-PAD_TOP + close_offset).round(),
+                        card_w - PAD_LEFT - CLOSE_RIGHT - CLOSE_SIZE,
+                        CLOSE_TOP - PAD_TOP,
                     )
                     .layer(2)
-                    .border(notice_border(), 1.0)
-                    .radius(CLOSE_SIZE / 2.0)
+                    .radius(ACTION_RADIUS)
                     .center()
                     .child(El::icon(
                         icons::svg(AppIcon::Close),
                         ICON_SM,
-                        if close_hovered {
-                            fg_text()
-                        } else {
-                            fg_u8(ALPHA_STRONG)
-                        },
+                        if close_hovered { fg_text() } else { muted() },
                     )),
                 move |s: &mut State| {
                     s.dismiss_toast(toast_id);
@@ -395,9 +412,14 @@ fn action_button(
             t().primary
         }
     } else if hovered {
-        over(fg_u8(ALPHA_GHOST), notice_surface())
-    } else {
         notice_secondary()
+    } else {
+        notice_surface()
+    };
+    let border = if primary {
+        Color::TRANSPARENT
+    } else {
+        notice_border()
     };
     let color = if primary {
         t().primary_foreground
@@ -410,6 +432,7 @@ fn action_button(
             row()
                 .size(Size::Fixed(width), Size::Fixed(ACTION_H))
                 .radius(ACTION_RADIUS)
+                .border(border, 1.0)
                 .center()
                 .child(
                     El::text(label.to_owned(), ACTION_FONT, color)

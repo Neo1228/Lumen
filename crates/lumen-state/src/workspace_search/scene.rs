@@ -31,20 +31,20 @@ impl State {
         panel.results = vec![
             SearchFileResult {
                 path: "crates/provider/src/backoff.rs".into(),
-                matches: vec![hit(18, 12, 5, "    let delay = retry_delay(attempt);")],
+                matches: vec![hit(18, 17, 5, "    let delay = retry_delay(attempt);")],
             },
             SearchFileResult {
                 path: "crates/provider/src/retry.rs".into(),
                 matches: vec![
                     hit(42, 8, 5, "    if retry_count < MAX {"),
-                    hit(67, 26, 5, "        schedule_next(retry_count);"),
+                    hit(67, 23, 5, "        schedule_next(retry_count);"),
                 ],
             },
         ];
         panel.collapsed.insert("docs/retry.md".into());
         panel.results.push(SearchFileResult {
             path: "docs/retry.md".into(),
-            matches: vec![hit(7, 3, 5, "The retry loop backs off.")],
+            matches: vec![hit(7, 5, 5, "The retry loop backs off.")],
         });
         panel.results.sort_by(|a, b| a.path.cmp(&b.path));
         panel.phase = SearchPhase::Done;
@@ -56,7 +56,7 @@ impl State {
         panel.active = Some(ActiveMatch {
             path: "crates/provider/src/backoff.rs".into(),
             line: 18,
-            column: 12,
+            column: 17,
         });
         panel.checkpoint = Some(ReplaceCheckpoint {
             files: vec![ReplacedFile {

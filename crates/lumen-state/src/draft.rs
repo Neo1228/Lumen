@@ -7,7 +7,64 @@ use crate::State;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 
+/// Most sessions whose unsent draft is kept while another one is on screen.
+const MAX_PARKED_DRAFTS: usize = 64;
+
+/// The unsent input of a session that is not on screen.
+pub(crate) struct ParkedDraft {
+    pub(crate) session: String,
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+    pub(crate) images: Vec<lumen_provider::ImageAttachment>,
+}
+
 impl State {
+    /// Id of the session the composer writes to.
+    pub(crate) fn draft_key(&self) -> String {
+        self.active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default()
+    }
+
+    /// Call after the active session changed from `from`: its draft stays with it, and the
+    /// composer takes the draft of the session now on screen.
+    pub(crate) fn follow_draft(&mut self, from: &str) {
+        let to = self.draft_key();
+        if from == to {
+            return;
+        }
+        let text = std::mem::take(&mut self.draft);
+        let images = std::mem::take(&mut self.pending_images);
+        let cursor = std::mem::take(&mut self.cursor);
+        self.park_draft(ParkedDraft {
+            session: from.to_owned(),
+            text,
+            cursor,
+            images,
+        });
+        if let Some(at) = self.parked_drafts.iter().position(|d| d.session == to) {
+            let parked = self.parked_drafts.remove(at);
+            self.cursor = crate::util::clamp_boundary(&parked.text, parked.cursor);
+            self.draft = parked.text;
+            self.pending_images = parked.images;
+        }
+        self.preedit.clear();
+        self.clear_draft_history();
+        self.mark_dirty();
+    }
+
+    /// Keep `draft` for its session (nothing to keep: forget the older one).
+    pub(crate) fn park_draft(&mut self, draft: ParkedDraft) {
+        self.parked_drafts.retain(|d| d.session != draft.session);
+        if draft.text.is_empty() && draft.images.is_empty() {
+            return;
+        }
+        self.parked_drafts.push(draft);
+        if self.parked_drafts.len() > MAX_PARKED_DRAFTS {
+            self.parked_drafts.remove(0);
+        }
+    }
+
     pub(super) fn mark_dirty(&mut self) {
         self.draft_dirty = true;
         self.last_autosave = std::time::Instant::now();

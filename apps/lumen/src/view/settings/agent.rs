@@ -106,6 +106,11 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                     &[
                         ("settings.plan", "settings.mode.plan", HarnessMode::Plan),
                         ("settings.build", "settings.mode.build", HarnessMode::Build),
+                        (
+                            "picker.mode.accept_edits",
+                            "settings.mode.accept_edits",
+                            HarnessMode::AcceptEdits,
+                        ),
                         ("settings.full", "settings.mode.full", HarnessMode::Full),
                     ],
                 ),
@@ -488,12 +493,13 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             state,
             kp,
             "dictation-language",
-            settings_toggle_row(
+            settings_select_row(
                 state,
                 small,
                 "settings.dictation_language",
                 "settings.dictation_language_desc",
                 &choice_options(prefs.dictation_language, &language_choices),
+                "dictation_language",
                 kp,
                 State::set_dictation_language,
             ),
@@ -1502,7 +1508,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         )],
     ));
     let gap = 12.0;
-    let card_w = ((cols.content_w - 8.0 - gap) / 2.0).floor().max(120.0);
+    let card_w = ((cols.content_w - gap) / 2.0).floor().max(120.0);
     let card_heights = [
         scroll_mini_card(
             state,
@@ -1544,7 +1550,11 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             .align(Align::Start)
             .justify(Justify::Start)
             .gap(gap)
-            .children(card_heights),
+            // The pair stays level: the shorter card takes the taller one's height.
+            .children(card_heights.map(|mut card| {
+                card.style.height = Size::Fixed(card_h);
+                card
+            })),
     );
     rows.push(settings_switch_row(
         state,

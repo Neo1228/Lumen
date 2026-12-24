@@ -18,7 +18,7 @@ use crate::view::text::{text_width_px, text_width_px_weight};
 use crate::view::theme::{
     FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface,
 };
-use crate::view::widgets::{fixed_label, is_hovered, overlay_root, popover_surface};
+use crate::view::widgets::{drop_shadow, fixed_label, is_hovered, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
 
 /// Height of the menu bar band above the 36px header.
@@ -182,6 +182,19 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         active_root,
         submenu_open,
     );
+    // The same lift as the context menu: a 1px border alone has no edge on a light window.
+    for layer in drop_shadow(
+        left,
+        top,
+        panel_w,
+        panel_height(&items),
+        12.0,
+        12.0,
+        32.0,
+        (0.45, 0.14),
+    ) {
+        wrapper = wrapper.child(layer);
+    }
     wrapper = wrapper.child(panel.absolute(left, top));
     if submenu_open
         && let Some(root_index) = active_root
@@ -208,6 +221,18 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
             sub_active,
             false,
         );
+        for layer in drop_shadow(
+            sub_left,
+            sub_top,
+            sub_w,
+            sub_h,
+            12.0,
+            12.0,
+            32.0,
+            (0.45, 0.14),
+        ) {
+            wrapper = wrapper.child(layer);
+        }
         wrapper = wrapper.child(sub.absolute(sub_left, sub_top));
     }
     Some(wrapper)

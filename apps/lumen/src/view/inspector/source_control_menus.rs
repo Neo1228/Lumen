@@ -14,9 +14,7 @@ use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
 };
-use crate::view::widgets::{
-    dialog_surface, drop_shadow, hairline, is_hovered, modal_overlay, spacer,
-};
+use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 
 use super::source_control_field::scm_filter_field;
 
@@ -26,8 +24,8 @@ fn item_h() -> f32 {
 }
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
 const DIALOG_PAD: f32 = 20.0;
-const DIALOG_TITLE_FS: f32 = 15.0;
-const DIALOG_TITLE_LH: f32 = 22.0;
+const DIALOG_TITLE_FS: f32 = 18.0;
+const DIALOG_TITLE_LH: f32 = 24.0;
 const DIALOG_DESC_LH: f32 = 20.0;
 const DIALOG_GAP: f32 = 12.0;
 const DIALOG_BTN_H: f32 = 32.0;
@@ -68,7 +66,19 @@ fn menu_label(action: ScmAction, fallback: &'static str) -> String {
 /// The commit button's menu, `y` below the top of the panel.
 pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let items = state.scm_menu_items();
-    let w = MENU_W.min(width - 16.0);
+    // As wide as the longest label with its status, so no language is cut at the edge.
+    let widest = items
+        .iter()
+        .map(|item| {
+            let label = menu_label(item.action, item.label);
+            let status = item
+                .status
+                .as_ref()
+                .map_or(0.0, |status| text_width(status, FS_TINY, false) + 12.0);
+            text_width(&label, FS_BODY, false) + status + 36.0
+        })
+        .fold(MENU_W, f32::max);
+    let w = widest.ceil().min(width - 16.0);
     let separators = 2.0;
     let h = items.len() as f32 * item_h() + separators * 13.0 + 16.0 + 2.0;
     let mut menu = card(w, h)
@@ -536,7 +546,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .fill(crate::view::brand::black(SCRIM_ALPHA))
         .enter(crate::view::widgets::enter::scrim("scm.confirm.scrim"))
         .on_press(|_s: &mut State| {});
-    let mut overlay = modal_overlay(
+    Some(modal_overlay(
         width,
         height,
         scrim_el,
@@ -544,20 +554,5 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
             .role("dialog")
             .label(title_shown.clone())
             .absolute(left, top),
-    );
-    let shadow = drop_shadow(
-        left,
-        top,
-        dialog_w,
-        dialog_h,
-        10.0,
-        12.0,
-        32.0,
-        (0.55, 0.20),
-    );
-    let at = overlay.children.len().saturating_sub(1);
-    for (offset, layer) in shadow.into_iter().enumerate() {
-        overlay.children.insert(at + offset, layer);
-    }
-    Some(overlay)
+    ))
 }

@@ -116,6 +116,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::settings::Lang::Ko);
         state.scene_remote_panel(RemoteTab::Changes);
     }),
+    ("remote-folders", |state| {
+        state.set_theme(false);
+        state.scene_remote_panel(RemoteTab::Folders);
+    }),
     ("remote-worktrees", |state| {
         state.set_theme(false);
         state.scene_remote_panel(RemoteTab::Worktrees);

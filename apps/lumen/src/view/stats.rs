@@ -41,7 +41,7 @@ fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .border(t().border, 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(CARD_PAD, CARD_PAD_Y))
         .gap(CARD_GAP)
@@ -115,7 +115,7 @@ fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
         .map(|option| {
             let option = *option;
             ToolPill::new(
-                crate::state::i18n::tr_source(option.short_label()),
+                range_label(option),
                 format!("stats.range.{}", option.short_label()),
                 48.0,
                 option == range,
@@ -142,6 +142,15 @@ fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
         TOOLBAR_H,
         pills,
         Some((export_note, FS_SMALL, muted(), 18.0)),
+    )
+}
+
+/// The word on a range pill: "All" from the catalog, the day counts in the language's unit.
+fn range_label(range: crate::state::StatsRange) -> String {
+    let label = range.short_label();
+    label.strip_suffix('d').map_or_else(
+        || crate::state::i18n::tr_source(label),
+        |n| tr_args("settings_a.stats.range_days", &[("n", Arg::Str(n))]),
     )
 }
 
@@ -177,7 +186,7 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 .key(format!("stats.summary.{index}"))
                 .size(Size::Fixed(card_w), Size::Fixed(SUMMARY_H))
                 .fill(t().panel_surface)
-                .border(t().panel_border, 1.0)
+                .border(t().border, 1.0)
                 .radius(RADIUS_LG)
                 .padding(Edges::xy(pad_x, 10.0))
                 .gap(4.0)
@@ -567,7 +576,12 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .gap(gap);
     for day in days {
         let value = if day.cost > 0.0 {
-            fit_text(&format_cost(day.cost), FS_TINY, bar_w.max(38.0), false)
+            fit_text(
+                &format!("${}", format_cost(day.cost)),
+                FS_TINY,
+                bar_w.max(38.0),
+                false,
+            )
         } else {
             String::new()
         };

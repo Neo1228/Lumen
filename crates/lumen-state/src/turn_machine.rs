@@ -20,9 +20,7 @@
 //! they cannot disagree about whether a turn may start.
 
 use std::collections::VecDeque;
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -95,6 +93,8 @@ pub(crate) struct Run {
     pub(crate) rx: Option<Receiver<ChatEvent>>,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) started: Instant,
+    /// The last whole second of running time the screen was told about.
+    pub(crate) shown_secs: u64,
     /// The workspace the turn runs in (its completion notice names it even if the user moved on).
     pub(crate) cwd: PathBuf,
     /// `(session index, message index)` of the reply being streamed.
@@ -112,6 +112,7 @@ impl Run {
             rx,
             cancel,
             started: Instant::now(),
+            shown_secs: 0,
             cwd,
             slot: Some(slot),
         }
@@ -234,7 +235,28 @@ impl TurnMachine {
         self.run().map(|run| run.started)
     }
 
-    #[cfg(test)]
+    /// Scenes show a turn that has already run for a while.
+    pub(crate) fn backdate(&mut self, by: Duration) {
+        if let Some(run) = self.run_mut() {
+            run.started = run.started.checked_sub(by).unwrap_or(run.started);
+        }
+    }
+
+    /// True once per second of a running turn, so its elapsed time repaints while nothing streams.
+    pub(crate) fn tick_second(&mut self, now: Instant) -> bool {
+        if !self.busy() {
+            return false;
+        }
+        let Some(run) = self.run_mut() else {
+            return false;
+        };
+        let secs = now.saturating_duration_since(run.started).as_secs();
+        let changed = secs != run.shown_secs;
+        run.shown_secs = secs;
+        changed
+    }
+
+    /// The folder the running turn works in, whatever workspace is on screen.
     pub(crate) fn cwd(&self) -> Option<&Path> {
         self.run().map(|run| run.cwd.as_path())
     }

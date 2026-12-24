@@ -10,6 +10,7 @@ use lumen_provider::{
 };
 
 use crate::State;
+use crate::approval_risk::{ApprovalRisk, classify_request};
 use crate::status::StatusMessage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,14 @@ pub enum ApprovalMode {
     Auto,
     Ask,
     Deny,
+}
+
+impl State {
+    /// What happens to a tool call that needs permission.
+    #[must_use]
+    pub const fn approval_policy(&self) -> ApprovalMode {
+        self.approval_mode
+    }
 }
 
 impl ApprovalMode {
@@ -49,6 +58,20 @@ pub struct PendingApproval {
     pub(crate) owner: u32,
 }
 
+impl PendingApproval {
+    /// Why this call deserves a second look, from its request and diff. The card also reads the
+    /// path the provider says it needs: see [`State::approval_risk`].
+    #[must_use]
+    pub fn risk(&self) -> Option<ApprovalRisk> {
+        classify_request(
+            &self.tool,
+            &self.detail,
+            self.preview.as_ref(),
+            &lumen_provider::ApprovalContext::default(),
+        )
+    }
+}
+
 /// Approval owner id used by the foreground chat turn (subagent ids start at 1).
 pub(super) const MAIN_TURN_OWNER: u32 = 0;
 
@@ -79,6 +102,8 @@ pub(super) struct GateInner {
     pub(super) decisions: HashMap<u64, ApprovalDecision>,
     /// What each pending request asks for beyond a tool call (question, plan review, "always").
     pub(super) extras: HashMap<u64, ApprovalExtra>,
+    /// When each pending request was raised, in Unix seconds (how long it has waited).
+    pub(super) raised: HashMap<u64, u64>,
 }
 
 /// Kind and remember-choice label of a pending request (see [`ApprovalKind`]).
@@ -103,6 +128,7 @@ impl ApprovalGate {
                 pending: Vec::new(),
                 decisions: HashMap::new(),
                 extras: HashMap::new(),
+                raised: HashMap::new(),
             }),
             cond: Condvar::new(),
             next_id: AtomicU64::new(instance_id_base()),
@@ -111,6 +137,14 @@ impl ApprovalGate {
 
     pub(super) fn request(&self, owner: u32, request: ApprovalRequest) -> ApprovalDecision {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let risky = request.kind == ApprovalKind::Tool
+            && classify_request(
+                &request.tool,
+                &request.detail,
+                request.preview.as_ref(),
+                &request.context,
+            )
+            .is_some();
         let Ok(mut inner) = self.inner.lock() else {
             return ApprovalDecision::Deny;
         };
@@ -118,10 +152,12 @@ impl ApprovalGate {
             id,
             ApprovalExtra {
                 kind: request.kind,
-                always_label: request.always_label,
+                // A risky call is asked about every time.
+                always_label: request.always_label.filter(|_| !risky),
                 context: request.context,
             },
         );
+        inner.raised.insert(id, lumen_core::timeutil::now_secs());
         inner.pending.push(PendingApproval {
             id,
             tool: request.tool,
@@ -137,6 +173,7 @@ impl ApprovalGate {
             let now = Instant::now();
             if now >= deadline {
                 inner.extras.remove(&id);
+                inner.raised.remove(&id);
                 inner.pending.retain(|item| item.id != id);
                 return ApprovalDecision::Deny;
             }
@@ -171,6 +208,11 @@ impl ApprovalGate {
             .unwrap_or_default()
     }
 
+    /// When pending request `id` was raised (`None` when unknown).
+    pub(crate) fn raised_at(&self, id: u64) -> Option<u64> {
+        self.inner.lock().ok()?.raised.get(&id).copied()
+    }
+
     pub(crate) fn pending_count(&self) -> usize {
         self.inner
             .lock()
@@ -188,6 +230,7 @@ impl ApprovalGate {
             return false;
         }
         inner.extras.remove(&id);
+        inner.raised.remove(&id);
         inner.decisions.insert(id, decision);
         self.cond.notify_all();
         true
@@ -210,6 +253,7 @@ impl ApprovalGate {
             inner.pending = kept;
             for item in denied {
                 inner.extras.remove(&item.id);
+                inner.raised.remove(&item.id);
                 inner.decisions.insert(item.id, ApprovalDecision::Deny);
             }
             self.cond.notify_all();
@@ -230,15 +274,56 @@ impl State {
         self.approval.gate.pending()
     }
 
-    /// Answer the oldest waiting tool call, the main turn's first.
+    /// The Allow and Deny keys answer only while the composer is empty; otherwise Enter sends.
+    #[must_use]
+    pub fn approval_keys_answer(&self) -> bool {
+        self.draft.is_empty()
+    }
+
+    /// Why pending request `id` deserves a second look. Plans and questions never do.
+    #[must_use]
+    pub fn approval_risk(&self, id: u64) -> Option<ApprovalRisk> {
+        let extra = self.approval.gate.extra(id);
+        if extra.kind != ApprovalKind::Tool {
+            return None;
+        }
+        let pending = self.approval.gate.pending();
+        let item = pending.iter().find(|item| item.id == id)?;
+        classify_request(
+            &item.tool,
+            &item.detail,
+            item.preview.as_ref(),
+            &extra.context,
+        )
+    }
+
+    /// Where pending request `id` runs, when that is not obvious: another workspace than the one on
+    /// screen, or a linked worktree. `None` means the visible main checkout.
+    #[must_use]
+    pub fn approval_location(&self, id: u64) -> Option<String> {
+        let pending = self.approval.gate.pending();
+        let item = pending.iter().find(|item| item.id == id)?;
+        let turn = self.turn_folder();
+        let cwd = self.agent_workspaces.get(&item.owner).unwrap_or(&turn);
+        let path = cwd.to_string_lossy();
+        let row = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.path == path);
+        match row {
+            Some(row) if row.main && *cwd == self.cwd => None,
+            Some(row) if row.branch.is_empty() => Some(row.name),
+            Some(row) => Some(format!("{} · {}", row.name, row.branch)),
+            None => (*cwd != self.cwd).then(|| crate::attention::folder_name(cwd)),
+        }
+    }
+
+    /// Answer the waiting tool call the card shows (the oldest one).
     pub fn decide_pending_approval(&mut self, approve: bool) {
         let pending = self.pending_approvals();
-        let Some(id) = pending
-            .iter()
-            .find(|item| item.owner == MAIN_TURN_OWNER)
-            .or_else(|| pending.first())
-            .map(|item| item.id)
-        else {
+        let Some(id) = pending.first().map(|item| item.id) else {
             return;
         };
         let decision = if approve {
@@ -250,7 +335,23 @@ impl State {
     }
 
     pub fn decide_approval(&mut self, id: u64, decision: ApprovalDecision) {
+        // "Always" is not offered for a risky call, so no surface may answer it that way.
+        let decision =
+            if decision == ApprovalDecision::ApproveAlways && self.approval_risk(id).is_some() {
+                ApprovalDecision::Approve
+            } else {
+                decision
+            };
+        let asked = self
+            .approval
+            .gate
+            .pending()
+            .into_iter()
+            .find(|item| item.id == id);
         let applied = self.approval.gate.decide(id, decision.clone());
+        if applied && let Some(asked) = asked {
+            self.record_decision(&asked, &decision);
+        }
         self.approval.last_pending = self.approval.gate.pending_count();
         self.approval.ui.denied.remove(&id);
         self.approval.ui.layouts.remove(&id);
@@ -259,37 +360,49 @@ impl State {
         self.status = StatusMessage::from(if applied {
             match decision {
                 ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => {
-                    crate::i18n::tr_args(
-                        "state.msg.approved_tool_call_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                    )
+                    crate::i18n::tr("chat_agents.approval.approved")
                 }
-                ApprovalDecision::Answers(_) => crate::i18n::tr_args(
-                    "state.msg.answered_request_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                ),
-                ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => crate::i18n::tr_args(
-                    "state.msg.denied_tool_call_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                ),
+                ApprovalDecision::Answers(_) => crate::i18n::tr("chat_agents.approval.answered"),
+                ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => {
+                    crate::i18n::tr("chat_agents.approval.denied")
+                }
                 ApprovalDecision::ApproveHunks(ids) => crate::i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.approved_n_hunk_s_of_tool_call_id",
-                    &[
-                        (
-                            "n",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(ids.len()))),
-                        ),
-                        ("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id))),
-                    ],
+                    "chat_agents.approval.approved_parts",
+                    &[("n", crate::i18n::Arg::Usize(ids.len()))],
                 ),
             }
         } else {
-            crate::i18n::tr_args(
-                "state.msg.approval_id_is_no_longer_pending",
-                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-            )
+            crate::i18n::tr("chat_agents.approval.gone")
         });
         self.save();
+    }
+
+    /// Note an allow or deny on the reply that asked, so the transcript keeps it.
+    fn record_decision(&mut self, asked: &PendingApproval, decision: &ApprovalDecision) {
+        let allowed = match decision {
+            ApprovalDecision::Approve
+            | ApprovalDecision::ApproveAlways
+            | ApprovalDecision::ApproveHunks(_) => true,
+            ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => false,
+            ApprovalDecision::Answers(_) => return,
+        };
+        let slot = self.turn.slot().or_else(|| {
+            let session = self.active_index();
+            let last = self.sessions.get(session)?.messages.len().checked_sub(1)?;
+            Some((session, last))
+        });
+        if let Some((session, message)) = slot
+            && let Some(msg) = self
+                .sessions
+                .get_mut(session)
+                .and_then(|session| session.messages.get_mut(message))
+        {
+            msg.decisions.push(lumen_core::session::Decision {
+                tool: asked.tool.clone(),
+                detail: asked.detail.lines().next().unwrap_or_default().to_owned(),
+                allowed,
+            });
+        }
     }
 
     /// True when the user toggled hunk `hunk_id` of approval `id` to denied.
@@ -388,6 +501,11 @@ impl State {
     pub(super) fn approval_hook_for(&self, owner: u32, provider: &str) -> Option<ApprovalHook> {
         let gate = Arc::clone(&self.approval.gate);
         if crate::agent_backend::is_external_agent(provider) {
+            if self.mode == lumen_provider::HarnessMode::AcceptEdits
+                && self.approval_mode == ApprovalMode::Ask
+            {
+                return Some(accept_edits_hook(gate, owner));
+            }
             return Some(match self.approval_mode {
                 ApprovalMode::Ask => Arc::new(move |request| gate.request(owner, request)),
                 ApprovalMode::Auto => Arc::new(move |request| match request.kind {
@@ -399,6 +517,11 @@ impl State {
                     _ => gate.request(owner, request),
                 }),
             });
+        }
+        if self.mode == lumen_provider::HarnessMode::AcceptEdits
+            && self.approval_mode == ApprovalMode::Ask
+        {
+            return Some(accept_edits_hook(gate, owner));
         }
         match self.approval_mode {
             ApprovalMode::Auto => Some(lumen_provider::auto_approve_hook()),
@@ -419,10 +542,7 @@ impl State {
                 .iter()
                 .any(|approval| approval.id == id);
             if !pending {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "state.msg.ignored_stale_approval_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                ));
+                self.status = StatusMessage::info(crate::i18n::tr("chat_agents.approval.gone"));
                 changed = true;
                 continue;
             }
@@ -448,6 +568,27 @@ pub(crate) struct ApprovalState {
     pub(crate) ui: ApprovalUi,
     /// Resumable sessions of external agent backends.
     pub(crate) agent_sessions: crate::agent_backend::AgentSessions,
+}
+
+/// Allow ordinary file edits, the calls that carry a diff; ask for everything else, and for
+/// an edit that deletes a file or touches a secret or a path outside the workspace.
+fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: u32) -> ApprovalHook {
+    Arc::new(move |request| {
+        let ordinary_edit = request.kind == ApprovalKind::Tool
+            && request.preview.is_some()
+            && classify_request(
+                &request.tool,
+                &request.detail,
+                request.preview.as_ref(),
+                &request.context,
+            )
+            .is_none();
+        if ordinary_edit {
+            ApprovalDecision::Approve
+        } else {
+            gate.request(owner, request)
+        }
+    })
 }
 
 #[derive(Default)]

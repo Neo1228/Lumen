@@ -351,6 +351,8 @@ pub struct ScmState {
     pub(crate) scope: ChangeScope,
     /// The files of the commit scope.
     pub(crate) scope_files: Option<ScopeFiles>,
+    /// Files the user marked as viewed, with what the file looked like then.
+    pub(crate) viewed: std::collections::HashMap<String, scope::ViewedStamp>,
     /// The workspace the snapshot describes.
     pub(crate) cwd: PathBuf,
     pub(crate) last_read: Option<Instant>,
@@ -484,6 +486,7 @@ impl Default for ScmState {
             compare: None,
             scope: ChangeScope::All,
             scope_files: None,
+            viewed: std::collections::HashMap::new(),
             cwd: PathBuf::new(),
             last_read: None,
             window_focused: false,

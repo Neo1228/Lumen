@@ -467,11 +467,6 @@ impl<'a> IconButtonSpec<'a> {
         }
     }
 
-    pub(in crate::view) fn tone(mut self, tone: IconButtonTone) -> Self {
-        self.tone = tone;
-        self
-    }
-
     pub(in crate::view) fn size(mut self, size: f32) -> Self {
         self.size = size.max(24.0);
         self
@@ -659,14 +654,9 @@ impl<'a> DialogButton<'a> {
             .width(width)
             .font(self.font)
             .enabled(self.enabled)
-            .radius(RADIUS_MD)
-            .border(if self.focused {
-                t().ring
-            } else {
-                Color::TRANSPARENT
-            });
-        // Ghost dialog buttons keep their transparent fill even when focused.
-        if self.focused && self.variant == ButtonVariant::Ghost {
+            .radius(RADIUS_MD);
+        // The focus ring replaces the variant's own border.
+        if self.focused {
             spec = spec.border(t().ring);
         }
         let mut b = Button::new(spec);
@@ -738,6 +728,21 @@ impl DialogFooter {
         }
         (row_el, 32.0)
     }
+}
+
+/// The close X in a dialog's top-right corner: one size, ink and hover wash for every dialog.
+pub(in crate::view) fn dialog_close(
+    state: &State,
+    key: &str,
+    label: &str,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let spec = IconButtonSpec::new(key, label, icons::svg(AppIcon::Close))
+        .size(28.0)
+        .icon_size(16.0)
+        .ink(muted())
+        .radius(RADIUS_MD);
+    icon_button(state, spec, press)
 }
 
 /// Compatibility build for dialog buttons used by product overlays: `(state, key, label, tone,

@@ -1220,7 +1220,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "bots.avatar.path",
-        source: "Path to a PNG, JPEG, GIF or WebP image",
+        source: "Image file path",
     },
     Message {
         id: "bots.avatar.remove",
@@ -2461,14 +2461,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "chat.composer.queue_hint",
         source: "Enter queues · ⌘Enter steers",
-    },
-    Message {
-        id: "chat.composer.queued_n",
-        source: "{queued} queued · {preview}",
-    },
-    Message {
-        id: "chat.composer.queued_one",
-        source: "1 queued · {preview}",
     },
     Message {
         id: "chat.composer.remove_image",
@@ -10720,7 +10712,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.full",
-        source: "Full",
+        source: "Full access",
     },
     Message {
         id: "settings.general",
@@ -14560,7 +14552,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_model_missing",
-        source: "Whisper model not found at {path}. Check the path in {settings_voice}.",
+        source: "Whisper model not found at {path}. Check the path in {settings_agent}.",
     },
     Message {
         id: "state.dictation.local_no_binary",
@@ -14568,7 +14560,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.local_no_model",
-        source: "Local Whisper has no model path. Set the Whisper model path in {settings_voice}.",
+        source: "Local Whisper has no model path. Set the Whisper model path in {settings_agent}.",
     },
     Message {
         id: "state.dictation.local_start_failed",

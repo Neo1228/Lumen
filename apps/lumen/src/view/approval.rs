@@ -7,7 +7,9 @@ use crate::view::agent_cards::{
     AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
 };
 use crate::view::approval_context::{ContextBlock, context_block};
-use crate::view::approval_reply::{Answer, Look, answer, cancel_note, footer_height, reply_footer};
+use crate::view::approval_reply::{
+    Answer, Look, answer, answer_keyed, cancel_note, footer_height, reply_footer,
+};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
@@ -491,7 +493,7 @@ pub(super) fn footer_spec(
             tr("chat.approval.approve_selected")
         }
         Some(preview) if kind == ApprovalKind::Tool && preview.files.len() == 1 => {
-            tr("shell_ux.approval.allow_all_one")
+            tr("chat.approval.allow_file")
         }
         Some(preview) if kind == ApprovalKind::Tool && preview.files.len() > 1 => tr_args(
             "shell_ux.approval.allow_all_many",
@@ -536,14 +538,23 @@ pub(super) fn footer_spec(
             .on_press(move |s: &mut State| s.send_approval_reply(id)),
         );
     } else {
+        // The keys answer only while the composer is empty; otherwise Enter sends.
+        let chord = |action: &str| {
+            if plan || !state.approval_keys_answer() {
+                String::new()
+            } else {
+                state.shortcut_label(action)
+            }
+        };
         answers.push(
-            answer(
+            answer_keyed(
                 state,
                 format!("approval.deny.{id}"),
                 &deny_label,
                 Look::Ghost,
                 quiet,
                 false,
+                &chord("approval.deny"),
             )
             .on_press(move |s: &mut State| s.deny_with_draft(id)),
         );
@@ -568,13 +579,14 @@ pub(super) fn footer_spec(
             );
         }
         answers.push(
-            answer(
+            answer_keyed(
                 state,
                 format!("approval.approve.{id}"),
                 &allow_label,
                 Look::Primary,
                 quiet,
                 plan,
+                &chord("approval.approve"),
             )
             .on_press(move |s: &mut State| {
                 if has_preview {
@@ -676,7 +688,6 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
             chat_w,
             id,
             preview,
-            &metrics,
             PreviewCard {
                 title_text: &title_text,
                 extra: &extra,
@@ -732,7 +743,6 @@ fn approval_card_preview(
     chat_w: f32,
     id: u64,
     preview: &ApprovalPreview,
-    metrics: &ApprovalMetrics,
     parts: PreviewCard<'_>,
 ) -> El {
     let PreviewCard {
@@ -743,7 +753,9 @@ fn approval_card_preview(
         cancel,
     } = parts;
     let split = state.approval_layout_split(id);
-    let inner_w = (chat_w - 24.0).max(160.0);
+    // Card border 1 + the 9px padding of the preview card, on each side: tinted rows sit at an
+    // even 10px inset.
+    let inner_w = (chat_w - 20.0).max(160.0);
     let items = preview_items(preview, split);
     let preview_h = preview_items_h(&items);
     let layout_key = format!("approval.layout.{id}");
@@ -917,7 +929,7 @@ fn approval_card_preview(
                         skip_key.clone(),
                         &skip_label,
                         denied,
-                        true,
+                        denied,
                         deny_w,
                         is_hovered(state, &skip_key),
                     )
@@ -990,10 +1002,12 @@ fn approval_card_preview(
             }
         }
     }
+    let body_h =
+        8.0 + 24.0 + 6.0 + preview_h + ctx.height() + if extra.is_empty() { 0.0 } else { 26.0 };
     let mut col_body = col()
-        .size(Size::Grow(1.0), Size::Fixed(metrics.card_h - 2.0))
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(edges(12.0, 8.0, 12.0, 0.0))
+        .padding(edges(9.0, 8.0, 9.0, 0.0))
         .child(header)
         .child(blank(6.0))
         .child(body);
@@ -1005,8 +1019,12 @@ fn approval_card_preview(
             .child(blank(6.0))
             .child(fixed_label(extra, FS_BODY, dim(), 20.0));
     }
-    col_body = col_body.child(blank(8.0)).child(footer);
-    card = card.child(col_body);
+    // The footer sits outside the padded column, so its divider spans the card like the others.
+    card = card
+        .padding(Edges::all(1.0))
+        .child(col_body)
+        .child(blank(8.0))
+        .child(footer);
     card
 }
 

@@ -202,7 +202,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             SettingsField::BotAvatarPath,
-            "Path to a PNG, JPEG, GIF or WebP image",
+            "Image file path",
             field_w,
         ),
         action_button(

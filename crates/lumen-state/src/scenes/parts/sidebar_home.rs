@@ -100,6 +100,7 @@ impl State {
                 updated: now.saturating_sub(600 + n as u64 * 7_200),
                 tokens: 12_000,
                 model: String::new(),
+                preview: "Done. The tests pass and the change is ready to review.".to_owned(),
             })
             .collect();
         self.set_agent_sessions_for_scene(sessions);

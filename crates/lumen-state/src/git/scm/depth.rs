@@ -137,9 +137,16 @@ pub enum BranchEdit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DepthConfirm {
     DropStash(usize),
-    DeleteBranch { name: String, force: bool },
+    DeleteBranch {
+        name: String,
+        force: bool,
+    },
     UndoCommit,
     DiscardSelection,
+    /// `merge --abort` / `rebase --abort`: hand resolutions are lost.
+    AbortOperation,
+    /// `rebase --skip`: the stopped commit is dropped.
+    SkipCommit,
 }
 
 /// A text input of the pull-request dialog.
@@ -165,6 +172,8 @@ pub struct PrDialog {
     /// Commits and files the generated description summarises.
     pub commits: Vec<String>,
     pub files: Vec<String>,
+    /// The commits and files were read, so an empty list means there are none.
+    pub loaded: bool,
     /// Creating it is running.
     pub busy: bool,
     pub error: Option<String>,

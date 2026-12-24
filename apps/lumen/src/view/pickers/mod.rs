@@ -37,7 +37,7 @@ const LIST_FILTER: &str = include_str!("../../../../../assets/icons/list-filter.
 pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
     match state.picker().kind {
         PickerKind::Models => (state.filtered_models().len().min(9), 1),
-        PickerKind::Modes => (3, 1),
+        PickerKind::Modes => (4, 1),
         PickerKind::Efforts => (
             state
                 .selected_model()
@@ -88,23 +88,12 @@ pub(super) fn picker_dialog_overlay(state: &State, width: f32, height: f32) -> O
         |s: &mut State| s.set_picker(PickerKind::None),
     );
     let left = ((width - dialog_w) / 2.0).round();
-    let mut overlay = modal_overlay(width, height, scrim_el, panel.absolute(left, top - 6.0));
-    // `shadow-[0_24px_72px_rgba(0,0,0,0.55)]` (light: `0_20px_60px_0.28`).
-    let shadow = crate::view::widgets::drop_shadow(
-        left,
-        top - 6.0,
-        dialog_w,
-        total_h,
-        10.0,
-        20.0,
-        60.0,
-        (0.55, 0.28),
-    );
-    let at = overlay.children.len().saturating_sub(1);
-    for (offset, layer) in shadow.into_iter().enumerate() {
-        overlay.children.insert(at + offset, layer);
-    }
-    Some(overlay)
+    Some(modal_overlay(
+        width,
+        height,
+        scrim_el,
+        panel.absolute(left, top - 6.0),
+    ))
 }
 
 /// Height of the centered empty/loading state: `py-6 text-center text-sm`.
@@ -300,7 +289,7 @@ fn jump_dialog_overlay(state: &State, width: f32, height: f32) -> El {
     let left = ((width - dialog_w) / 2.0).round();
     let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
     let available = (height - top - 16.0).max(160.0);
-    let (panel, panel_h) = jump_open_row(state, dialog_w, available);
+    let (panel, _) = jump_open_row(state, dialog_w, available);
     let scrim_el = scrim(
         "picker.scrim",
         &tr("picker.close"),
@@ -310,21 +299,6 @@ fn jump_dialog_overlay(state: &State, width: f32, height: f32) -> El {
         |s: &mut State| s.set_picker(PickerKind::None),
     );
     let mut overlay = modal_overlay(width, height, scrim_el, panel.absolute(left, top));
-    // `shadow-lg` under the palette surface.
-    let shadow = crate::view::widgets::drop_shadow(
-        left,
-        top,
-        dialog_w,
-        panel_h,
-        14.0,
-        24.0,
-        72.0,
-        (0.55, 0.32),
-    );
-    let at = overlay.children.len().saturating_sub(1);
-    for (offset, layer) in shadow.into_iter().enumerate() {
-        overlay.children.insert(at + offset, layer);
-    }
     if state.picker().jump_filter_open {
         overlay = overlay.child(jump_filter_menu(
             state,
@@ -905,13 +879,16 @@ fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El {
             },
             1.0,
         )
-        .radius(if state.picker().kind == PickerKind::Jump {
-            14.0
+        .radius(if picker_is_dialog(state) {
+            RADIUS_LG
         } else {
             10.0
         })
         .padding(Edges::xy(14.0, 12.0))
         .gap(2.0)
+        .then_if(picker_is_dialog(state), |el| {
+            el.shadow(lumen_framework::Shadow::dialog(t().dark))
+        })
 }
 
 /// Value and caret of the picker query, which the app paints itself.

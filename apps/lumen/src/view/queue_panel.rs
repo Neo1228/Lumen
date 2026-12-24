@@ -55,6 +55,50 @@ pub(in crate::view) fn queue_panel_height(state: &State) -> f32 {
     HEADER_H + rows as f32 * ROW_H + more + GAP_BELOW
 }
 
+/// Height of the running-turn line.
+const TURN_LINE_H: f32 = 24.0;
+
+/// Height the running-turn line takes above the composer (0 while no turn runs).
+pub(in crate::view) fn turn_line_height(state: &State) -> f32 {
+    if state.turn_activity().is_some() {
+        TURN_LINE_H
+    } else {
+        0.0
+    }
+}
+
+/// "Working 2m 10s · run_command cargo test": how long the turn has run and its current step.
+pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
+    let width = chat_w.max(160.0);
+    let Some((secs, step)) = state.turn_activity() else {
+        return row().size(Size::Grow(1.0), Size::Fixed(0.0));
+    };
+    let mut text = tr_args(
+        "chat_agents.turn.working_for",
+        &[(
+            "duration",
+            Arg::Str(&crate::view::text::format_duration(secs.max(1))),
+        )],
+    );
+    if let Some(step) = step {
+        text.push_str(" · ");
+        text.push_str(&step);
+    }
+    let shown = fit_text(&text, FS_SMALL, width - 16.0, false);
+    row()
+        .key("chat.turn.activity")
+        .role("status")
+        .label(text)
+        .size(Size::Fixed(width), Size::Fixed(TURN_LINE_H))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .child(
+            El::text(shown, FS_SMALL, muted())
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+        )
+}
+
 /// Whether the pointer is over row `index` or one of its tool buttons.
 fn row_hovered(state: &State, index: usize) -> bool {
     let Some(key) = state.input().hovered else {

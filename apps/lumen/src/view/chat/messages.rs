@@ -615,20 +615,35 @@ pub(in crate::view) fn assistant_actions_item(
     // icon actions with `gap-2`.
     let mut x = buttons_w + 8.0;
     let mut setup_shown = false;
-    if latest && msg.error && state.can_retry_last_turn() {
+    if latest && state.can_retry_last_turn() {
         item = item.child(retry_button(state).absolute(x, 6.0));
         let retry_w = 32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0;
         x += retry_w + 8.0;
-        if provider_needs_setup(&msg.text) {
-            setup_shown = true;
-            let (setup, setup_w) = recovery_button(
-                state,
-                "msg.provider.setup",
-                &tr("nav_flows.provider.setup"),
-                |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Accounts),
-            );
-            item = item.child(setup.absolute(x, 6.0));
-            x += setup_w + 8.0;
+        if msg.error {
+            let signed_out = msg.text.contains("/login"); // i18n-ignore: matched against provider error text
+            if signed_out {
+                setup_shown = true;
+                let (sign_in, sign_in_w) = recovery_button(
+                    state,
+                    "msg.provider.sign_in",
+                    &tr("nav_flows.provider.sign_in"),
+                    |s: &mut State| {
+                        s.sign_in_selected_provider();
+                    },
+                );
+                item = item.child(sign_in.absolute(x, 6.0));
+                x += sign_in_w + 8.0;
+            } else if provider_needs_setup(&msg.text) {
+                setup_shown = true;
+                let (setup, setup_w) = recovery_button(
+                    state,
+                    "msg.provider.setup",
+                    &tr("nav_flows.provider.setup"),
+                    |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Accounts),
+                );
+                item = item.child(setup.absolute(x, 6.0));
+                x += setup_w + 8.0;
+            }
             let (switch, switch_w) = recovery_button(
                 state,
                 "msg.provider.switch",
@@ -743,6 +758,9 @@ fn retry_button(state: &State) -> El {
         )
 }
 
+/// Height of one "You allowed …" line under a reply.
+pub(in crate::view) const DECISION_H: f32 = 20.0;
+
 pub(in crate::view) fn assistant_items(
     state: &State,
     session_id: &str,
@@ -756,6 +774,42 @@ pub(in crate::view) fn assistant_items(
     let key = format!("{session_id}:{index}");
     let expanded = state.is_detail_expanded(&key);
     let toggle_key = key.clone();
+    // A finished turn's process (reasoning and tool calls) is one "Worked for N" line.
+    let fold = worked_fold(msg, streaming);
+    if let Some(secs) = fold {
+        let mut label = tr_args(
+            "chat_agents.turn.worked_for",
+            &[(
+                "duration",
+                Arg::Str(&crate::view::text::format_duration(u64::from(secs).max(1))),
+            )],
+        );
+        let failed = subagents::top_level(&msg.tools)
+            .iter()
+            .filter(|tool| tool_phase(&tool.status) == ToolPhase::Failed)
+            .count();
+        if failed > 0 {
+            label.push_str(" · ");
+            label.push_str(&tr_args(
+                "chat_agents.tool.failed_count",
+                &[("n", Arg::Usize(failed))],
+            ));
+        }
+        let fold_key = format!("thread.worked.{key}");
+        items.push((
+            META_TOGGLE_H,
+            meta_toggle(
+                AppIcon::Wrench,
+                &label,
+                &fold_key,
+                toggle_key.clone(),
+                expanded,
+                is_hovered(state, &fold_key),
+                true,
+            ),
+        ));
+    }
+    let process_shown = fold.is_none() || expanded;
     let thought_label = if let Some(secs) = msg.thought_secs {
         tr_args(
             "chat.thought_for",
@@ -769,7 +823,7 @@ pub(in crate::view) fn assistant_items(
     } else {
         String::new()
     };
-    if !thought_label.is_empty() || !msg.thought.is_empty() {
+    if process_shown && (!thought_label.is_empty() || !msg.thought.is_empty()) {
         let label = if thought_label.is_empty() {
             tr("chat.thought")
         } else {
@@ -802,12 +856,14 @@ pub(in crate::view) fn assistant_items(
             items.push((6.0, blank(6.0)));
         }
     }
-    if !msg.tools.is_empty() {
+    if process_shown && !msg.tools.is_empty() {
+        // A tool left "running" by a turn that has ended reads in the past tense.
         let live = streaming
-            || msg
-                .tools
-                .iter()
-                .any(|tool| tool_phase(&tool.status) == ToolPhase::Running);
+            || (state.turn_activity().is_some()
+                && msg
+                    .tools
+                    .iter()
+                    .any(|tool| tool_phase(&tool.status) == ToolPhase::Running));
         // A subagent's own steps are listed under its row, not counted with the main agent's.
         let top = subagents::top_level(&msg.tools);
         let sentence = tool_run_sentence(&top, live);
@@ -885,6 +941,27 @@ pub(in crate::view) fn assistant_items(
             items.push((6.0, blank(6.0)));
         }
     }
+    for decision in &msg.decisions {
+        let key = if decision.allowed {
+            "chat.decision.allowed"
+        } else {
+            "chat.decision.denied"
+        };
+        let call = format!("{} {}", decision.tool, decision.detail);
+        let text = tr_args(key, &[("call", Arg::Str(call.trim()))]);
+        items.push((
+            DECISION_H,
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(DECISION_H))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&text, FS_SMALL, chat_w - 8.0, false),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
+        ));
+    }
     if msg.text.trim().is_empty() && streaming {
         items.push((
             30.0,
@@ -908,6 +985,16 @@ pub(in crate::view) fn assistant_items(
     }
     items.push((22.0, blank(22.0)));
     items
+}
+
+/// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
+pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
+    let running = msg
+        .tools
+        .iter()
+        .any(|tool| tool_phase(&tool.status) == ToolPhase::Running);
+    msg.worked_secs
+        .filter(|_| !streaming && !running && !msg.tools.is_empty())
 }
 
 /// What a tool-run header shows and toggles.

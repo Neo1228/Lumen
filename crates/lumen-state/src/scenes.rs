@@ -13,6 +13,12 @@ use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
 use crate::status::StatusMessage;
 use crate::util::shorten;
 
+/// Prompts of the recorded runs in the automation scenes.
+pub(crate) const RUN_AUDIT_PROMPT: &str =
+    "Audit dependency advisories and open a PR for safe updates.";
+pub(crate) const RUN_RELEASE_PROMPT: &str = "Draft release notes from merged pull requests.";
+pub(crate) const RUN_TRIAGE_PROMPT: &str = "Label new issues and route them to the right owner.";
+
 impl State {
     /// `<slug>[:light][:ko]`: open one settings pane in the chosen theme and language.
     fn apply_pane_scene(&mut self, spec: &str) -> bool {
@@ -192,6 +198,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("inbox", |state| state.open_inbox()),
     ("inbox-populated", |state| state.scene_inbox_items()),
+    ("inbox-working", |state| {
+        state.scene_chat_working();
+        state.scene_inbox_items();
+    }),
     ("stats", |state| state.scene_stats()),
     ("light-stats", |state| {
         state.set_theme(false);
@@ -261,7 +271,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("settings-dictation", |state| {
         state.scene_dictation_fixture();
-        state.show_settings_pane(crate::SettingsPane::Voice);
+        state.show_settings_anchor(crate::SettingsPane::Agent, "dictation-status");
     }),
     ("settings-remote", |state| state.scene_settings_remote()),
     ("settings-remote-add", |state| {
@@ -364,7 +374,9 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_settings_integrations();
     }),
     ("settings-tasks", |state| {
-        state.show_settings_pane(crate::SettingsPane::Tasks);
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
+        state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("settings-quick-commands", |state| {
         state.show_settings_anchor(crate::SettingsPane::Terminal, "quick-list");
@@ -485,7 +497,9 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-tasks", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Tasks);
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
+        state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("light-settings-skills", |state| {
         state.set_theme(false);
@@ -509,7 +523,9 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-tasks", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Tasks);
+        // Seeded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        state.scene_settings_integrations();
+        state.show_settings_anchor(crate::SettingsPane::Integrations, "tasks-source");
     }),
     ("ko-settings-skills", |state| {
         state.set_language(crate::Lang::Ko);
@@ -602,6 +618,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("scm-live", |state| state.scene_scm_live(false)),
     ("scm-live-diff", |state| state.scene_scm_live(true)),
     ("scm-menu", |state| state.scene_scm_menu()),
+    ("scm-turn", |state| state.scene_scm_turn()),
+    ("chat-working", |state| state.scene_chat_working()),
     ("scm-base", |state| state.scene_scm_base_picker()),
     ("scm-confirm", |state| state.scene_scm_confirm()),
     ("scm-tree", |state| state.scene_scm_tree()),
@@ -1614,7 +1632,10 @@ impl State {
             .map(|session| session.title.clone())
             .unwrap_or_else(|| "Session".into());
         self.push_inbox(
-            &format!("Turn complete · {}", shorten(&title, 42)),
+            &crate::i18n::tr_with(
+                "state.msg.turn_complete_title",
+                &[("title", &shorten(&title, 42))],
+            ),
             "Finished the request and updated the workspace.",
             "turn",
             &session_id,

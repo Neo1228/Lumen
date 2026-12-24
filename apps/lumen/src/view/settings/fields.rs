@@ -62,6 +62,13 @@ pub(in crate::view) fn text_field_sized(
     height: f32,
     font: f32,
 ) -> El {
+    // A field grows to show its whole hint in every language, as far as the page allows.
+    let hint = text_width_px(&tr(placeholder), font, false) + 28.0;
+    let width = if hint <= HINT_MAX_W.min(page_content_w() - 8.0) {
+        width.max(hint)
+    } else {
+        width
+    };
     input(
         state,
         key_prefix,
@@ -73,6 +80,9 @@ pub(in crate::view) fn text_field_sized(
         false,
     )
 }
+
+/// The widest a field grows for its placeholder alone.
+const HINT_MAX_W: f32 = 420.0;
 
 /// A search box: one surface and one focus ring around the magnifier and the text.
 pub(in crate::view) fn search_field(
@@ -118,6 +128,14 @@ fn input(
     let Some(inner) = state.settings_ui().field(field) else {
         return row().size(Size::Fixed(width), Size::Fixed(height));
     };
+    // Keys are drawn as dots until the person asks to see them.
+    let masked = (field == SettingsField::AccountKeys && !state.settings_ui().keys_revealed())
+        .then(|| {
+            let mut dots = inner.clone();
+            dots.set_text(&"•".repeat(inner.text().chars().count()));
+            dots
+        });
+    let inner = masked.as_ref().unwrap_or(inner);
     let committed = inner.text().to_owned();
     let caret = inner.caret().min(committed.len());
     let look = FieldLook {
@@ -212,7 +230,13 @@ pub(in crate::view) fn open_pane_button(
 }
 
 /// A short status word in a list row (`active`, `untrusted`), `width` px wide.
+/// The room a status word needs in the current language.
+pub(in crate::view) fn status_word_width(text: &str) -> f32 {
+    text_width_px(&tr(text), DESC_FS_PX, false) + 2.0
+}
+
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
+    let width = width.max(status_word_width(text));
     El::text(tr(text).to_string(), DESC_FS_PX, color)
         .size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
 }

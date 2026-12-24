@@ -50,6 +50,8 @@ pub struct Evidence {
     pub remote: RemoteBranch,
     /// Unix seconds of the newest commit.
     pub last_commit: Option<u64>,
+    /// The branch has no commit of its own since it was created, so "merged" proves nothing.
+    pub no_commits: bool,
 }
 
 /// How a branch's work got into the base branch.
@@ -375,11 +377,30 @@ pub fn evidence(path: &Path, base: &str) -> Evidence {
         equivalent_merge(path, base)
     };
     found.merged = found.merge != MergeKind::None;
+    found.no_commits = found.merged && never_committed(path);
+    if found.no_commits {
+        found.merged = false;
+        found.merge = MergeKind::None;
+    }
     found.remote = remote_branch(path);
     found.last_commit = git_ok(path, &["log", "-1", "--format=%ct"])
         .ok()
         .and_then(|text| text.trim().parse().ok());
     found
+}
+
+/// Whether the checked-out branch's history holds nothing but its creation.
+fn never_committed(path: &Path) -> bool {
+    let Ok(branch) = git_ok(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
+        return false;
+    };
+    let Ok(log) = git_ok(
+        path,
+        &["reflog", "show", "--format=%gs", branch.trim(), "--"],
+    ) else {
+        return false;
+    };
+    !log.trim().is_empty() && log.lines().all(|line| line.starts_with("branch:"))
 }
 
 /// Stdout of `git -C path args` fed `input` on stdin; `None` when git fails.
@@ -1007,6 +1028,17 @@ mod tests {
         let found = evidence(&root, "main");
         assert!(found.merged);
         assert_eq!(found.merge, MergeKind::Ancestor);
+    }
+
+    #[test]
+    fn evidence_does_not_call_a_branch_without_commits_merged() {
+        let dir = crate::test_dir::TestDir::new("scan-no-commits");
+        let root = dir.join("repo");
+        init_repo(&root);
+        run_git(&root, &["checkout", "-q", "-b", "fresh"]);
+        let found = evidence(&root, "main");
+        assert!(found.no_commits);
+        assert!(!found.merged);
     }
 
     #[test]

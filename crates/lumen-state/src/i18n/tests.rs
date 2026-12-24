@@ -630,3 +630,24 @@ fn every_id_built_at_runtime_resolves() {
     let missing: Vec<&String> = ids.iter().filter(|id| lookup(id).is_none()).collect();
     assert!(missing.is_empty(), "unknown runtime ids: {missing:?}");
 }
+
+/// A permission mode is one name, wherever it is shown.
+#[test]
+fn permission_modes_read_the_same_in_the_composer_the_picker_and_settings() {
+    let names = [
+        ("picker.mode.plan", "settings.plan"),
+        ("picker.mode.plan", "chat.composer.plan"),
+        ("picker.mode.build", "settings.build"),
+        ("picker.mode.full", "settings.full"),
+    ];
+    for language in Language::ALL {
+        for (mode, other) in names {
+            assert_eq!(
+                text(language, other),
+                text(language, mode),
+                "{}",
+                language.code()
+            );
+        }
+    }
+}

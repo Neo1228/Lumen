@@ -44,7 +44,7 @@ pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult,
     CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
 };
-pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
+pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab, WorkspaceAgent};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
@@ -89,10 +89,6 @@ pub(crate) struct NavState {
     ports: ports::PortsState,
     pub(crate) quick: quick::QuickState,
     blame: blame::BlameState,
-    /// Prompts queued after a workspace creation; they run one at a time as turns finish.
-    pub(crate) prompt_queue: std::collections::VecDeque<String>,
-    /// The last queued prompt handed to the chat turn.
-    pub(crate) prompt_queue_last: Option<String>,
     /// The workspace board's prompt field, cursor, focus and error.
     pub(crate) board: board::BoardState,
     /// The new-tab popover's field, cursor, submenu and anchor.
@@ -118,8 +114,6 @@ impl NavState {
             ports: ports::PortsState::default(),
             quick: quick::QuickState::load(data_dir),
             blame: blame::BlameState::default(),
-            prompt_queue: std::collections::VecDeque::new(),
-            prompt_queue_last: None,
             board: board::BoardState::default(),
             new_tab: new_tab::NewTabState::default(),
             resources: crate::status_bar::ResourceSnapshot::default(),
@@ -244,7 +238,6 @@ impl State {
     /// Advance the workspace scans and jobs; true when something on screen changed.
     pub(crate) fn poll_nav(&mut self) -> bool {
         let mut changed = self.poll_create();
-        changed |= self.poll_prompt_queue();
         changed |= self.poll_cleanup();
         changed |= self.poll_add_repo();
         changed |= self.poll_setup_guide();

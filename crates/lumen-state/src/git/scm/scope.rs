@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use super::depth::{DepthRead, HistoryLoad};
 use super::read::{git_text, parse_name_status, parse_numstat};
-use super::{ScmArea, ScmEntry, ScmMenu};
+use super::{ScmArea, ScmEntry, ScmKind, ScmMenu};
 use crate::State;
+use crate::checkpoints::FileAction;
 use crate::git::DiffSource;
 
 /// The object name of the empty tree: the left side of a range that starts at a root commit.
@@ -24,6 +25,8 @@ pub enum ChangeScope {
     All,
     /// Staged, unstaged and untracked work only.
     Uncommitted,
+    /// What the latest chat turn changed, from its checkpoint.
+    LastTurn,
     /// What `HEAD` changed against its first parent.
     LastCommit,
     /// What one commit changed against its first parent.
@@ -38,6 +41,7 @@ impl ChangeScope {
         match self {
             Self::All => "all".to_owned(),
             Self::Uncommitted => "uncommitted".to_owned(),
+            Self::LastTurn => "turn".to_owned(),
             Self::LastCommit => "last".to_owned(),
             Self::Commit(id) => format!("commit:{id}"),
             Self::Range { from, to } => format!("range:{from}..{to}"),
@@ -51,7 +55,15 @@ impl ChangeScope {
             Self::LastCommit | Self::Commit(_) | Self::Range { .. }
         )
     }
+
+    /// The list is the scope's own file list, not the working tree.
+    pub fn lists_own_files(&self) -> bool {
+        self.is_commits() || *self == Self::LastTurn
+    }
 }
+
+/// Length and modification time of a file when it was marked viewed (`None` when it is gone).
+pub(crate) type ViewedStamp = Option<(u64, Option<std::time::SystemTime>)>;
 
 /// The files of a commit scope, as read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +126,7 @@ pub(crate) fn read_scope(
     timeout: Duration,
 ) -> Result<ScopeRead, String> {
     match scope {
-        ChangeScope::All | ChangeScope::Uncommitted => Ok(ScopeRead {
+        ChangeScope::All | ChangeScope::Uncommitted | ChangeScope::LastTurn => Ok(ScopeRead {
             entries: Vec::new(),
             from: None,
         }),
@@ -175,6 +187,9 @@ impl State {
         self.scm.diff = None;
         self.scm.scope = scope.clone();
         self.scm.scope_files = None;
+        if scope == ChangeScope::LastTurn {
+            self.scm_reread_turn_scope();
+        }
         if scope.is_commits() {
             self.scm.scope_files = Some(ScopeFiles {
                 scope: scope.clone(),
@@ -187,6 +202,91 @@ impl State {
                 DepthRead::Scope(scope, result)
             });
         }
+    }
+
+    /// Marks belong to a section of one scope, so a mark on a commit's file says nothing about
+    /// the working tree's.
+    fn viewed_key(&self, entry_area: ScmArea, path: &str) -> String {
+        let scope = if entry_area == ScmArea::Branch {
+            self.scm.scope.key()
+        } else {
+            String::new()
+        };
+        format!("{entry_area:?}\u{1f}{scope}\u{1f}{path}")
+    }
+
+    fn viewed_stamp(&self, path: &str) -> ViewedStamp {
+        let meta = std::fs::metadata(self.scm_root().join(path)).ok()?;
+        Some((meta.len(), meta.modified().ok()))
+    }
+
+    /// The user marked this row viewed and its file has not changed since.
+    pub fn scm_is_viewed(&self, entry: &ScmEntry) -> bool {
+        self.scm
+            .viewed
+            .contains_key(&self.viewed_key(entry.area, &entry.path))
+    }
+
+    pub fn scm_toggle_viewed(&mut self, area: ScmArea, path: &str) {
+        let key = self.viewed_key(area, path);
+        if self.scm.viewed.remove(&key).is_none() {
+            let stamp = self.viewed_stamp(path);
+            self.scm.viewed.insert(key, stamp);
+        }
+    }
+
+    /// Drop the marks of files that changed since they were marked (run after each status read).
+    pub(crate) fn scm_prune_viewed(&mut self) -> bool {
+        let stale: Vec<String> = self
+            .scm
+            .viewed
+            .iter()
+            .filter(|(key, stamp)| {
+                key.rsplit('\u{1f}')
+                    .next()
+                    .is_some_and(|path| self.viewed_stamp(path) != **stamp)
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &stale {
+            self.scm.viewed.remove(key);
+        }
+        !stale.is_empty()
+    }
+
+    /// The latest checkpoint turn of the active session that changed files in this workspace.
+    pub fn last_changed_turn(&self) -> Option<&crate::checkpoints::CheckpointTurn> {
+        let workspace = self.cwd.to_string_lossy();
+        self.checkpoint_turns()
+            .into_iter()
+            .rev()
+            .find(|turn| !turn.files.is_empty() && turn.workspace == workspace)
+    }
+
+    /// List the last turn's files again (a turn ended).
+    pub(crate) fn scm_reread_turn_scope(&mut self) {
+        if self.scm.scope != ChangeScope::LastTurn {
+            return;
+        }
+        let entries = self.last_changed_turn().map_or_else(Vec::new, |turn| {
+            turn.files
+                .iter()
+                .map(|file| ScmEntry {
+                    path: file.path.clone(),
+                    old_path: None,
+                    area: ScmArea::Branch,
+                    kind: turn_file_kind(&file.action),
+                    counts: Some((file.added, file.removed)),
+                    conflict: None,
+                })
+                .collect()
+        });
+        self.scm.scope_files = Some(ScopeFiles {
+            scope: ChangeScope::LastTurn,
+            load: HistoryLoad::Ready,
+            entries,
+            from: None,
+        });
     }
 
     /// Read the scope's commits again (after a commit moved `HEAD`).
@@ -280,7 +380,7 @@ impl State {
     /// The diff source of a file of the commit scope.
     pub(crate) fn scm_scope_diff_source(&self) -> Option<DiffSource> {
         match &self.scm.scope {
-            ChangeScope::All | ChangeScope::Uncommitted => None,
+            ChangeScope::All | ChangeScope::Uncommitted | ChangeScope::LastTurn => None,
             ChangeScope::LastCommit => Some(DiffSource::Commit("HEAD".to_owned())),
             ChangeScope::Commit(id) => Some(DiffSource::Commit(id.clone())),
             ChangeScope::Range { to, .. } => {
@@ -339,6 +439,7 @@ impl State {
             (ChangeScope::Range { .. }, ScmArea::Branch) => {
                 crate::i18n::tr("scm.scope.section_range")
             }
+            (ChangeScope::LastTurn, ScmArea::Branch) => crate::i18n::tr("git.scope.section_turn"),
             (ChangeScope::LastCommit | ChangeScope::Commit(_), ScmArea::Branch) => {
                 crate::i18n::tr("scm.scope.section_commit")
             }
@@ -348,7 +449,7 @@ impl State {
 
     /// The entries the `Branch` section lists: the compare, or the commit scope's files.
     pub(crate) fn scm_branch_entries(&self) -> Vec<&ScmEntry> {
-        if self.scm.scope.is_commits() {
+        if self.scm.scope.lists_own_files() {
             return self
                 .scm_scope_files()
                 .map(|files| files.entries.iter().collect())
@@ -359,6 +460,14 @@ impl State {
             .as_ref()
             .map(|c| c.entries.iter().collect())
             .unwrap_or_default()
+    }
+}
+
+fn turn_file_kind(action: &FileAction) -> ScmKind {
+    match action {
+        FileAction::Added => ScmKind::Added,
+        FileAction::Modified => ScmKind::Modified,
+        FileAction::Deleted => ScmKind::Deleted,
     }
 }
 

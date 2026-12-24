@@ -9,6 +9,13 @@ pub(crate) mod words;
 use crate::State;
 
 pub(crate) use self::table::SLASH_COMMANDS;
+
+/// Whether `name` (with its slash) is a built-in command.
+pub(crate) fn is_built_in(name: &str) -> bool {
+    SLASH_COMMANDS
+        .iter()
+        .any(|command| command.names.contains(&name))
+}
 #[cfg(test)]
 pub(super) use self::table::help_text;
 use self::table::parse_toggle;

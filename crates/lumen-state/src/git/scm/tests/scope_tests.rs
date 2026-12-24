@@ -88,6 +88,44 @@ fn scopes_narrow_the_list_and_pick_the_diff_source() {
 }
 
 #[test]
+fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
+    let (repo, _data, mut state) = seeded();
+    open_panel(&mut state);
+    state.new_session();
+    let session = state.active_session().expect("session").id.clone();
+    let cwd = state.cwd.clone();
+    state.checkpoints.begin_turn(&session, 0, &cwd);
+    state.checkpoints.record_change(lumen_provider::FileChange {
+        path: "turn.txt".into(),
+        before: Some(b"old\n".to_vec()),
+        after: Some(b"new\n".to_vec()),
+        added: 1,
+        removed: 1,
+    });
+    state.checkpoints.commit_turn();
+    write(&repo.0, "turn.txt", "new\n");
+    settle(&mut state);
+    state.scm_set_scope(ChangeScope::LastTurn);
+    assert_eq!(listed(&state), ["turn.txt"]);
+    assert_eq!(areas(&state), [ScmArea::Branch]);
+    let entry = state.scm_branch_entries()[0].clone();
+    state.scm_toggle_viewed(entry.area, &entry.path);
+    assert!(state.scm_is_viewed(&entry));
+    assert!(!state.scm_prune_viewed());
+    write(&repo.0, "turn.txt", "changed again\n");
+    assert!(state.scm_prune_viewed());
+    assert!(!state.scm_is_viewed(&entry));
+    state.scm_open_entry(&entry);
+    wait_until(&mut state, "turn diff", |s| {
+        s.diff().is_some_and(|d| {
+            matches!(d.source, DiffSource::Turn(_)) && d.load == crate::git::DiffLoad::Ready
+        })
+    });
+    let lines = &state.diff().expect("diff").lines;
+    assert!(lines.iter().any(|line| line.text == "old"), "{lines:?}");
+}
+
+#[test]
 fn a_range_of_commits_lists_their_combined_files() {
     let (repo, _data, mut state) = seeded();
     commit_file(&repo.0, "one.txt", "1\n", "add one");

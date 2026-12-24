@@ -3,152 +3,321 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lumen">
 <title>Lumen Companion</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
-:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--line:#e2e2e6;--fg:#17171a;--dim:#66666f;--field:#fff;--solid:#17171a;--on-solid:#fff;--code:#f0f0f3;--add:#e4f5e9;--add-fg:#14602c;--del:#fbe7e7;--del-fg:#8c1d1d;--warn:#fff6df;--warn-line:#ecd79a;--bad:#b42318;--ok:#157347}
-@media(prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#141416;--line:#26262b;--fg:#ececee;--dim:#96969f;--field:#0e0e10;--solid:#ececee;--on-solid:#0b0b0c;--code:#1b1b1f;--add:#10291a;--add-fg:#9fdcb3;--del:#2e1416;--del-fg:#f4b4b4;--warn:#221d0f;--warn-line:#4a3f1c;--bad:#ff8f8f;--ok:#7bd0a0}}
-*{box-sizing:border-box}
+:root{color-scheme:light dark;--page:#f5f5f5;--canvas:#fff;--group:#fff;--raised:#f5f5f5;--line:rgba(10,10,10,.09);--edge:rgba(10,10,10,.14);--fg:#0a0a0a;--dim:#525252;--faint:#696969;--composer:#fff;--composer-edge:rgba(10,10,10,.11);--bubble:#f5f5f5;--bubble-edge:rgba(10,10,10,.07);--code:#fafafa;--fill:rgba(120,120,128,.16);--primary:#171717;--on-primary:#fff;--add:#dafbe1;--add-fg:#1a7f37;--del:#ffebe9;--del-fg:#cf222e;--bad:#e40014;--ok:#147638;--accent:#225be3;--working:#a16207;--track:rgba(161,98,7,.25);--ask:#ea580c;--ask-fg:#c2410c;--ask-tint:rgba(234,88,12,.12)}
+@media(prefers-color-scheme:dark){:root{--page:#0a0a0a;--canvas:#151515;--group:#171717;--raised:#262626;--line:rgba(255,255,255,.07);--edge:rgba(250,250,250,.16);--fg:#fafafa;--dim:#acacac;--faint:#8f8f8f;--composer:#1f1f1f;--composer-edge:rgba(250,250,250,.09);--bubble:#262626;--bubble-edge:rgba(250,250,250,.06);--code:#1f1f1f;--fill:rgba(120,120,128,.36);--primary:#e5e5e5;--on-primary:#0a0a0a;--add:rgba(46,160,67,.15);--add-fg:#3fb950;--del:rgba(248,81,73,.13);--del-fg:#f85149;--bad:#ff6568;--ok:#10b981;--accent:#3276f2;--working:#eab308;--track:rgba(234,179,8,.25);--ask:#f97316;--ask-fg:#fdba74}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
-main{max-width:720px;margin:0 auto;padding:0 12px 24px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-header{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 0 10px}
-h1{font-size:18px;margin:0;font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.badge{flex:none;font-size:12px;padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim);white-space:nowrap}
-.badge.busy{color:var(--ok);border-color:var(--ok)}
-.badge.offline{color:var(--bad);border-color:var(--bad)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
-h2,summary{font-size:13px;margin:0;font-weight:600;color:var(--dim)}
-summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
-details[open]>summary{margin-bottom:8px}
-details>div+div{margin-top:8px}
-input,textarea,select,button{font:inherit;color:inherit}
-input,textarea,select{width:100%;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
-textarea{min-height:88px;resize:vertical}
-button{background:var(--solid);color:var(--on-solid);border:1px solid var(--solid);border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;min-height:44px}
-button:disabled{opacity:.45}
-button.secondary{background:transparent;color:var(--fg);border-color:var(--line)}
-button.small{min-height:34px;padding:4px 10px;font-size:13px}
+html{-webkit-text-size-adjust:100%}
+body{--bg:var(--page);margin:0;background:var(--bg);color:var(--fg);font:16px/23px system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+body.chat{--bg:var(--canvas)}
+main{max-width:720px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}
+svg{display:block;flex:none}
+header{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:4px;min-height:calc(52px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);margin:0 -16px;padding-inline:16px 8px;border-bottom:.5px solid transparent}
+header.scrolled,body.chat header{border-bottom-color:var(--line)}
+body.sub .titles{text-align:center}
+body.sub .conn{justify-content:center}
+body.sub header{padding-inline:12px}
+body:not(.sub) header{flex-wrap:wrap;justify-content:flex-end;position:static;padding-inline:16px 12px}
+body:not(.sub) .titles{order:9;flex-basis:100%;padding:0 4px 4px}
+body:not(.sub) h1{font-size:25px;line-height:31px;letter-spacing:-.3px;font-weight:700}
+header .icon,.circle{border-radius:50%;background:var(--fill)}
+header .icon{width:38px;height:38px;min-height:38px;position:relative}
+header .icon::after{content:"";position:absolute;inset:-3px}
+body.sub header .spacer{display:block}
+.spacer{display:none;width:38px;flex:none}
+.tabs{display:flex;overflow-x:auto;scrollbar-width:none;position:sticky;top:calc(52px + env(safe-area-inset-top));z-index:2;background:var(--bg);margin:0 -16px;padding:0 12px;border-bottom:.5px solid var(--line)}
+.tabs button{flex:none;max-width:44vw;min-height:36px;border-radius:0;background:none;color:var(--faint);font-size:14px;font-weight:500;padding:0 10px;display:flex;align-items:center;gap:6px;border-bottom:2px solid transparent}
+.tabs button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tabs button[aria-current=true]{color:var(--fg);border-bottom-color:var(--fg)}
+.titles{flex:1;min-width:0}
+h1{font-size:23px;line-height:27px;letter-spacing:-.2px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.sub h1{font-size:17px;line-height:21px;letter-spacing:0}
+.conn{display:flex;align-items:center;gap:6px;font-size:13px;line-height:17px;color:var(--dim);white-space:nowrap}
+.conn span{overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--faint);opacity:.6}
+.dot.ok,.dot.bad,.dot.ask,.dot.working{opacity:1}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.ask{background:var(--ask)}
+.dot.working{width:12px;height:12px;background:none;border:2px solid var(--track);border-top-color:var(--working);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+input,textarea,select,button{font:inherit;color:inherit;margin:0}
+button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;background:var(--primary);color:var(--on-primary);border:0;border-radius:12px;padding:0 16px;min-height:44px;font-weight:600;font-size:16px;line-height:21px;transition:opacity .12s,transform .12s}
+button:active{opacity:.7}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.icon{flex:none;width:44px;height:44px;padding:0;display:grid;place-items:center;background:none;color:var(--fg)}
+
+[dir=rtl] .flip{transform:scaleX(-1)}
+button.secondary{background:var(--fill);color:var(--fg)}
+button.small{min-height:36px;border-radius:999px;padding:0 14px;font-size:14px;line-height:19px}
+.link{background:none;color:var(--accent);min-height:44px;margin:-14px 0;padding:0 8px;font-size:13px}
+input,textarea,select{width:100%;background:var(--fill);border:0;border-radius:12px;padding:11px 14px;min-height:44px;font-size:17px;line-height:22px}
+textarea{resize:none}
+select{-webkit-appearance:none;appearance:none;padding-inline-end:36px;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238f8f8f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E") no-repeat right 12px center/16px;text-overflow:ellipsis}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
 .grow{flex:1;min-width:0}
-.muted{color:var(--dim);font-size:13px}
-.item{width:100%;display:block;text-align:start;background:transparent;color:var(--fg);border:0;border-top:1px solid var(--line);border-radius:0;padding:10px 2px;font-weight:400}
-.item:first-child{border-top:0}
-.item b{display:block;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.item span{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
-.tag{color:var(--ok);font-weight:600}
-.approval{background:var(--warn);border:1px solid var(--warn-line);border-radius:12px;padding:10px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-pre{margin:0;padding:8px;background:var(--code);border:1px solid var(--line);border-radius:8px;overflow:auto;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-width:100%}
-.detail{max-height:220px;white-space:pre-wrap}
-.msg{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);min-width:0}
-.msg .who{font-size:12px;font-weight:600;color:var(--dim)}
-.msg.user .body{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-.msg.system .body{color:var(--dim);font-size:13px}
-.msg.error .body{background:var(--del);color:var(--del-fg);border:2px solid var(--bad);border-radius:12px;padding:8px 12px}
-.body>*{margin:0 0 8px}
-.body>*:last-child{margin-bottom:0}
-.body h1,.body h2,.body h3,.body h4,.body h5,.body h6{font-size:16px;color:var(--fg);white-space:normal}
-.body h1{font-size:19px}.body h2{font-size:17px}
-.body ul,.body ol{padding-inline-start:22px}
-.body blockquote{border-inline-start:3px solid var(--line);padding-inline-start:10px;color:var(--dim)}
-.body code{font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:5px;padding:1px 4px}
-.body pre code{background:none;padding:0;font-size:inherit}
-.body a{color:inherit}
-.body hr{border:0;border-top:1px solid var(--line)}
-.tablewrap{overflow-x:auto}
-table{border-collapse:collapse;font-size:14px}
-th,td{border:1px solid var(--line);padding:4px 8px;text-align:start}
-.code{display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;gap:4px}
-.code pre{width:100%}
-.code button{background:transparent;color:var(--dim);border-color:var(--line)}
-.composer{position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(env(safe-area-inset-bottom) + 8px);display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-.composer textarea{min-height:52px}
-.deliver{font-size:13px;color:var(--dim);min-height:20px}
+.muted{color:var(--dim);font-size:14px;line-height:19px}
+.section{display:flex;gap:6px;margin:20px 16px 8px;font-size:14px;line-height:19px;font-weight:500;color:var(--faint)}
+.section.ask{color:var(--ask-fg)}
+.list{background:var(--group);border-radius:16px;overflow:hidden;margin-top:12px}
+.section+.list{margin-top:0}
+.list>*+*{position:relative}
+.list>*+*::before{content:"";position:absolute;top:0;inset-inline:16px 0;border-top:.5px solid var(--line)}
+.list.status>*+*::before{inset-inline-start:52px}
+.item{width:100%;display:flex;gap:12px;align-items:center;text-align:start;background:transparent;color:var(--fg);border-radius:0;padding:9px 16px;font-weight:400;min-height:60px}
+.item:active,summary:active{background:var(--fill);opacity:1}
+.item .lead{width:24px;height:21px;align-self:flex-start;flex:none;display:flex;align-items:center;justify-content:center}
+.item .main{flex:1;min-width:0;display:grid;gap:2px}
+.item b{font-weight:500;font-size:16px;line-height:21px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item.unread b{font-weight:700}
+.item .meta{display:flex;gap:8px;align-items:center;min-width:0;font-size:14px;line-height:19px;color:var(--dim);white-space:nowrap}
+.item .meta i{font-style:normal}
+.item .meta .path{overflow:hidden;text-overflow:ellipsis}
+.item .end{flex:none;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums;font-style:normal;display:flex;gap:6px;align-items:center}
+.tag{flex:none;color:var(--ok);font-weight:500}
+.tag.ask{color:var(--ask-fg);background:var(--ask-tint);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600}
+.tag.working{color:var(--working)}
+.row-link{min-height:48px}
+.row-link .main,summary .main{font-size:16px;line-height:21px}
+.chevron{color:var(--faint);transition:transform .15s}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 16px}
+summary::-webkit-details-marker{display:none}
+summary .muted{font-size:13px}
+details[open]>summary .chevron{transform:rotate(90deg)}
+[dir=rtl] details:not([open])>summary .chevron,[dir=rtl] .row-link .chevron{transform:scaleX(-1)}
+.drawer{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:4px 16px 16px}
+.drawer>.row:empty{display:none}
+.empty{text-align:center;color:var(--dim);padding:48px 24px}
+.skeleton{height:60px;border-radius:16px;background:var(--fill);opacity:.5;margin-top:12px;animation:pulse 1.2s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.2}}
+#view-home{padding-bottom:calc(env(safe-area-inset-bottom) + 68px)}
+#view-new,#view-changes{padding-top:4px}
+.group-head{display:flex;align-items:center;gap:8px;width:calc(100% + 32px);margin:8px -16px 0;min-height:44px;border-radius:0;background:none;color:var(--dim);font-size:14px;font-weight:500;padding:0 16px;text-align:start}
+.group-head .chevron{width:24px;display:flex;justify-content:center;transform:rotate(90deg)}
+.group-head[aria-expanded=false] .chevron{transform:none}
+.group-head span:last-child{color:var(--faint)}
+.rows{margin:0 -16px}
+.rows .item{align-items:flex-start;padding:10px 16px;position:relative}
+.rows .item.current{background:var(--group)}
+.rows .item.current::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:3px;background:var(--faint)}
+.rows .item .lead{height:21px}
+.rows .item b{font-weight:600}
+.branch{font:12px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--faint);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rows .item .meta{font-size:13px;line-height:18px;color:var(--faint)}
+.rows .item .meta .preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bar{position:fixed;z-index:4;inset-inline:0;bottom:0;max-width:720px;margin:0 auto;display:flex;gap:8px;align-items:center;padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(transparent,var(--bg) 16px);padding-top:16px}
+.circle{flex:none;width:44px;height:44px;padding:0;display:grid;place-items:center;color:var(--fg)}
+.circle.solid{background:var(--primary);color:var(--on-primary)}
+.circle.on{background:var(--accent);color:#fff}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:44px;border-radius:999px;background:var(--fill);color:var(--faint);padding:0 14px}
+.search input{background:none;padding:0;min-height:44px;outline:0;color:var(--fg);-webkit-appearance:none}
+.menu{position:fixed;z-index:6;bottom:calc(env(safe-area-inset-bottom) + 68px);inset-inline-start:max(16px,calc(50vw - 344px));min-width:200px;background:var(--composer);border:.5px solid var(--edge);border-radius:16px;overflow:hidden;padding:4px 0;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.menu button{display:flex;justify-content:space-between;gap:16px;width:100%;border-radius:0;background:none;color:var(--fg);font-weight:400;min-height:44px}
+.menu button+button{border-top:.5px solid var(--line)}
+#view-more>.list{margin-top:4px}
+.tool-line{min-width:0}
+.tool-line>summary,.tool-line>div.head{display:flex;gap:8px;align-items:center;min-height:32px;padding:0;font-size:15px;line-height:21px;color:var(--faint);white-space:nowrap}
+.tool-line summary:active{background:none;opacity:.7}
+.tool-line b{font-weight:500;color:var(--fg);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tool-line.failed svg,.tool-line.failed .verb{color:var(--bad)}
+.tool-line pre{max-height:220px;margin:4px 0 6px 24px;white-space:pre-wrap;font-size:12px;line-height:17px}
+.tool-line[open]>summary .chevron{transform:rotate(90deg)}
+.tools{display:flex;flex-direction:column;margin-bottom:10px}
+.worked{font-size:15px;line-height:21px;color:var(--faint);margin-bottom:6px}
+.stamp{font-size:12px;line-height:16px;color:var(--faint);margin-top:6px;font-variant-numeric:tabular-nums}
+#view-new textarea{min-height:132px}
+#view-new label{display:block;margin:20px 16px 8px;font-size:14px;line-height:19px;font-weight:500;color:var(--faint)}
+#view-new select,#view-new textarea{background-color:var(--group);border-radius:16px;padding-inline-start:16px}
+#new-start{width:100%;margin-top:16px;min-height:50px;background:var(--accent);color:#fff}
+#changes-workspace{background-color:var(--group);margin-top:8px}
+pre{margin:0;padding:10px 12px;background:var(--code);border-radius:10px;overflow:auto;font:13px/19px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-width:100%;-webkit-overflow-scrolling:touch}
+.detail{max-height:min(180px,22dvh);white-space:pre-wrap;overscroll-behavior:contain}
+.ask-card{background:var(--composer);border:.5px solid var(--edge);border-radius:24px;padding:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.ask-title{display:flex;gap:12px;align-items:center;min-height:32px;padding:0 4px;font-weight:600;line-height:21px}
+.ask-title .dot{margin:0 6px}
+.ask-rows{background:var(--raised);border-radius:16px;overflow:hidden}
+.ask-rows button{display:block;width:100%;min-height:48px;border-radius:0;background:none;color:var(--fg);text-align:start;font-weight:500;padding:8px 16px}
+.ask-rows button+button{border-top:.5px solid var(--line)}
+.ask-rows button:active{background:var(--fill)}
+.ask-rows button.deny{color:var(--bad)}
+.ask-card>.link{justify-self:start;margin:0;padding:0 4px;font-size:14px}
+#approvals{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#view-session:not([hidden]){display:flex;flex-direction:column;min-height:calc(100dvh - 53px - 24px - env(safe-area-inset-top))}
+#transcript{display:flex;flex-direction:column;gap:16px;padding:16px 0}
+.composer{position:sticky;bottom:0;margin:auto -16px -24px;background:var(--bg);padding:6px 16px calc(env(safe-area-inset-bottom) + 8px);display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.composer #approvals{max-height:calc(100dvh - 250px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;border-radius:24px}
+.composer .detail{max-height:14dvh}
+.composer .ask-card{padding:8px}
+.composer .ask-title>span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.composer .ask-rows button{min-height:44px}
+.composer #approvals-card .section{margin:0 16px 4px}
+.composer #approvals-card .section.single{display:none}
+.box{display:flex;flex-direction:column;gap:2px;background:var(--composer);border:1px solid var(--composer-edge);border-radius:24px;padding:8px}
+.box:focus-within{border-color:var(--accent)}
+.box textarea{border:0;background:none;min-height:40px;max-height:144px;padding:8px 8px 4px;outline:0;border-radius:0}
+.controls{display:flex;align-items:center;gap:6px;min-width:0}
+.tool{flex:none;width:38px;height:38px;min-height:38px;padding:0;display:grid;place-items:center;background:none;color:var(--dim);border-radius:50%}
+.chip{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;line-height:19px;color:var(--dim);background:var(--fill);border-radius:999px;padding:5px 12px}
+.round{flex:none;width:38px;height:38px;min-height:38px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--primary);color:var(--on-primary);position:relative}
+.round::after{content:"";position:absolute;inset:-3px}
+.round:disabled{opacity:1;background:var(--fill);color:var(--faint)}
+.working-line{display:flex;gap:8px;align-items:center;color:var(--dim);font-size:15px;line-height:21px;padding:0 4px}
+.deliver{font-size:13px;line-height:17px;color:var(--faint);padding:0 12px;text-align:end}
+.deliver:empty{display:none}
 .deliver.bad{color:var(--bad)}
-.diff{white-space:pre;max-height:60vh;padding:6px 0}
-.diff span{display:block;padding:0 8px;min-width:max-content}
-.diff .add{background:var(--add);color:var(--add-fg)}
-.diff .del{background:var(--del);color:var(--del-fg)}
-.diff .hunk{color:var(--dim)}
-.stat{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.stat .add{color:var(--ok)}.stat .del{color:var(--bad)}
-.terminal{white-space:pre;min-height:120px;max-height:260px}
+.msg{display:flex;flex-direction:column;min-width:0;font-size:17px;line-height:24px}
+.msg:nth-last-child(n+12){content-visibility:auto;contain-intrinsic-size:auto 72px}
+.msg .who{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.msg.user{align-items:flex-end}
+.msg.user .body{max-width:88%;background:var(--bubble);border:1px solid var(--bubble-edge);border-radius:16px;padding:8px 12px}
+.msg.system .body{color:var(--faint);font-size:14px;line-height:19px}
+.msg.error .body{background:var(--del);color:var(--del-fg);border-radius:16px;padding:10px 12px;font-size:15px;line-height:21px}
+.body{min-width:0}
+.body>*{margin:0 0 12px}
+.body>*:last-child{margin-bottom:0}
+.body h1,.body h2,.body h3,.body h4,.body h5,.body h6{font-size:17px;line-height:23px;font-weight:600;letter-spacing:0;white-space:normal}
+.body h1{font-size:21px;line-height:27px}.body h2{font-size:19px;line-height:25px}
+.body ul,.body ol{padding-inline-start:22px}
+.body li+li{margin-top:4px}
+.body blockquote{border-inline-start:2px solid var(--edge);padding-inline-start:12px;color:var(--dim)}
+.body code{font:.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--fill);border-radius:4px;padding:1px 4px}
+.body pre code{background:none;padding:0;font-size:inherit}
+.body a{color:var(--accent)}
+.body hr{border:0;border-top:.5px solid var(--edge)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;line-height:19px}
+th,td{border:.5px solid var(--edge);padding:6px 10px;text-align:start}
+.code{background:var(--code);border-radius:16px;display:flex;flex-direction:column}
+.code button{align-self:flex-end;background:none;color:var(--faint);min-height:36px;font-size:13px}
+.code pre{background:none;border-radius:0;padding:0 12px 12px}
+#changes .item{min-height:60px}
+#changes .item[aria-expanded=true] .chevron{transform:rotate(90deg)}
+#changes .note{padding:12px 16px}
+.diff{white-space:pre;max-height:60vh;padding:6px 0;border-radius:0;font-size:12px;line-height:18px}
+.diff span{display:block;padding:0 12px 0 0;min-width:max-content}
+.diff i{display:inline-block;width:44px;padding-inline-end:10px;text-align:end;font-style:normal;color:var(--faint);-webkit-user-select:none;user-select:none}
+.diff .add{background:var(--add)}.diff .del{background:var(--del)}
+.diff .add b{color:var(--add-fg)}.diff .del b{color:var(--del-fg)}
+.diff b{font-weight:400}
+.diff .hunk{color:var(--faint);padding-inline-start:12px}
+.stat .add{color:var(--ok);font-style:normal}.stat .del{color:var(--bad);font-style:normal}
+.terminal{white-space:pre;min-height:120px;max-height:260px;background:#1a1b26;color:#c0caf5}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;max-width:60vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Centred titles: the two sides of a bar weigh the same. */
+body.sub .titles{padding-inline-end:42px}
+body.chat .titles{padding-inline-end:0}
+body.chat #back{margin-inline-end:42px}
+/* Approval card: one text edge, an inset that shows, and the two answers side by side. */
+.ask-card{gap:10px}
+.ask-title{padding:0 4px}
+.ask-title .dot{margin:0 4px}
+.ask-card>.muted{padding:0 8px}
+.ask-card .detail{background:var(--page);padding:10px 12px}
+.ask-rows{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:none;border-radius:0}
+.ask-rows button,.ask-rows button:active,.composer .ask-rows button{min-height:46px;border-radius:14px;text-align:center;font-weight:600;background:var(--raised);border:0}
+.ask-rows button+button{border:0}
+.ask-rows button[data-approve]{order:2;background:var(--primary);color:var(--on-primary)}
+.ask-rows button:active{opacity:.7}
+.ask-card>.link{min-height:28px;padding:0 8px}
+/* Markdown: tables scroll instead of breaking words; the copy row stays short. */
+table{width:max-content;max-width:none}
+th,td{overflow-wrap:normal;word-break:normal;max-width:240px}
+.code button{min-height:30px;padding:0 12px;margin:2px 2px -2px 0}
+.code pre{padding-bottom:12px}
+/* Terminal: every action visible; only the tab strip scrolls. */
+.drawer .chips:not(#terminal-tabs){flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+summary .main{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* A long path keeps its end, the part that tells files apart. */
+#changes .path{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left}
+.box textarea{padding:8px 8px 0;margin-bottom:4px;max-height:140px;min-height:36px}
 </style>
 </head>
 <body>
 <main>
 <header>
-<button class="secondary small" id="back" data-i18n="nav.back" hidden></button>
-<h1 id="title">Lumen</h1>
-<span class="badge" id="status"></span>
+<button class="icon" id="back" data-i18n-label="nav.back" hidden><span class="flip"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></span></button>
+<div class="titles"><h1 id="title">Lumen</h1><div class="conn" role="status"><i class="dot" id="status-dot"></i><span id="status"></span><button class="link" id="reconnect" data-i18n="connect.retry" hidden></button></div></div>
+<button class="icon" id="more" data-i18n-label="nav.more" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></button>
+<button class="icon" id="session-changes" data-i18n-label="nav.changes" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 12h6M12 9v6M9 18h6"/></svg></button>
+<button class="icon" id="session-show" data-i18n-label="session.show_on_desktop" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
 </header>
+<nav class="tabs" id="tabs" hidden></nav>
 
-<section id="approvals-card" class="card" hidden>
-<h2 data-i18n="approvals.title"></h2>
+<section id="approvals-card" hidden>
+<h2 id="approvals-title" class="section ask"></h2>
 <div id="approvals"></div>
 </section>
 
 <div id="view-home" class="view">
-<button id="new-task" data-i18n="home.new_task" style="width:100%"></button>
-<section class="card" style="margin-top:12px">
-<h2 data-i18n="home.sessions"></h2>
-<div id="sessions"></div>
-</section>
-<button id="home-changes" class="secondary" data-i18n="home.changes" style="width:100%;margin-top:12px"></button>
-<details class="card" id="terminal-card" style="display:block;margin-top:12px">
-<summary><span data-i18n="terminal.title"></span>&nbsp;<span class="muted" id="terminal-meta"></span></summary>
-<div class="row" id="terminal-tabs"></div>
-<div><pre class="terminal" id="terminal"></pre></div>
+<div id="sessions"><div class="skeleton"></div><div class="skeleton"></div></div>
+<div class="bar">
+<button class="circle" id="filter" data-i18n-label="home.filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+<label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="search" type="search" data-i18n-placeholder="home.search" data-i18n-label="home.search" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<button id="new-task" class="circle solid" data-i18n-label="home.new_task"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+<div class="menu" id="filter-menu" role="menu" hidden></div>
+</div>
+
+<div id="view-more" class="view" hidden>
+<div class="list">
+<button id="home-changes" class="item row-link"><span class="main" data-i18n="home.changes"></span><span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></button>
+<details id="terminal-card">
+<summary><span class="main"><span data-i18n="terminal.title"></span> <span class="muted" id="terminal-meta"></span></span><span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></summary>
+<div class="drawer">
+<div class="chips" id="terminal-tabs"></div>
+<pre class="terminal" id="terminal"></pre>
 <div class="row"><input class="grow" id="terminal-input" data-i18n-placeholder="terminal.input" data-i18n-label="terminal.input" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="terminal-send" data-i18n="terminal.send"></button></div>
-<div class="row"><button class="secondary small" id="terminal-fit" data-i18n="terminal.fit"></button><button class="secondary small" id="terminal-release" data-i18n="terminal.release"></button><button class="secondary small" id="terminal-restore" data-i18n="terminal.restore"></button><button class="secondary small" id="terminal-copy" data-i18n="terminal.copy"></button><button class="secondary small" id="terminal-new" data-i18n="terminal.new"></button><button class="secondary small" id="terminal-close" data-i18n="terminal.close"></button></div>
-<div class="row"><button class="secondary small" data-term-key="ctrlc">Ctrl+C</button><button class="secondary small" data-term-key="esc">Esc</button><button class="secondary small" data-term-key="tab">Tab</button><button class="secondary small" data-term-key="up" aria-label="Up">↑</button><button class="secondary small" data-term-key="down" aria-label="Down">↓</button></div>
+<div class="chips"><button class="secondary small" data-term-key="ctrlc">Ctrl+C</button><button class="secondary small" data-term-key="esc">Esc</button><button class="secondary small" data-term-key="tab">Tab</button><button class="secondary small" data-term-key="up" aria-label="Up">↑</button><button class="secondary small" data-term-key="down" aria-label="Down">↓</button></div>
+<div class="chips"><button class="secondary small" id="terminal-fit" data-i18n="terminal.fit"></button><button class="secondary small" id="terminal-release" data-i18n="terminal.release"></button><button class="secondary small" id="terminal-restore" data-i18n="terminal.restore"></button><button class="secondary small" id="terminal-copy" data-i18n="terminal.copy"></button><button class="secondary small" id="terminal-new" data-i18n="terminal.new"></button><button class="secondary small" id="terminal-close" data-i18n="terminal.close"></button></div>
+</div>
 </details>
-<details class="card" style="display:block;margin-top:12px">
-<summary data-i18n="notify.title"></summary>
+<details>
+<summary><span class="main" data-i18n="notify.title"></span><span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></summary>
+<div class="drawer">
 <div class="muted" id="push-meta" data-i18n="notify.hint"></div>
-<div class="row"><button id="push-on" data-i18n="notify.on"></button><button class="secondary" id="push-off" data-i18n="notify.off"></button></div>
+<div class="row"><button class="small" id="push-on" data-i18n="notify.on"></button><button class="secondary small" id="push-off" data-i18n="notify.off"></button></div>
+</div>
 </details>
-<details class="card" style="display:block;margin-top:12px">
-<summary data-i18n="devices.title"></summary>
-<div id="devices"></div>
+<details>
+<summary><span class="main" data-i18n="devices.title"></span><span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></summary>
+<div class="drawer" id="devices"></div>
 </details>
+</div>
 </div>
 
 <div id="view-new" class="view" hidden>
-<section class="card">
-<label class="muted" for="new-workspace" data-i18n="new.workspace"></label>
+<label for="new-workspace" data-i18n="new.workspace"></label>
 <select id="new-workspace"></select>
-<label class="muted" for="new-text" data-i18n="new.prompt_label"></label>
+<label for="new-text" data-i18n="new.prompt_label"></label>
 <textarea id="new-text" data-i18n-placeholder="new.placeholder"></textarea>
 <button id="new-start" data-i18n="new.start"></button>
 <div class="deliver" id="new-deliver" role="status"></div>
-</section>
 </div>
 
 <div id="view-session" class="view" hidden>
-<div class="row" style="margin-bottom:8px">
-<span class="muted grow" id="session-meta"></span>
-<button class="secondary small" id="session-changes" data-i18n="nav.changes"></button>
-<button class="secondary small" id="session-show" data-i18n="session.show_on_desktop"></button>
-</div>
-<div id="transcript" style="display:grid;gap:14px;grid-template-columns:minmax(0,1fr)"></div>
-<div class="composer">
-<textarea id="text" rows="2" data-i18n-placeholder="session.reply_placeholder" data-i18n-label="session.reply_label"></textarea>
-<div class="row"><button id="send" class="grow" data-i18n="session.send"></button><button id="stop" class="secondary" data-i18n="session.stop" hidden></button></div>
+<div id="transcript"></div>
+<div class="composer" id="composer">
+<div class="working-line" id="working" hidden><i class="dot working"></i><span data-i18n="status.working"></span></div>
 <div class="deliver" id="deliver" role="status"></div>
+<div class="box"><textarea id="text" rows="1" data-i18n-placeholder="session.reply_placeholder" data-i18n-label="session.reply_label"></textarea><div class="controls"><button class="tool" id="composer-new" data-i18n-label="home.new_task"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span class="chip" id="model" hidden></span><span class="grow"></span><button id="stop" class="round" data-i18n-label="session.stop" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></button><button id="send" class="round" data-i18n-label="session.send" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>
+</div>
 </div>
 </div>
 
 <div id="view-changes" class="view" hidden>
-<section class="card">
 <select id="changes-workspace" data-i18n-label="new.workspace"></select>
-<div id="changes"></div>
-</section>
+<div class="list" id="changes"></div>
 </div>
 </main>
 <script src="/strings.js"></script>
@@ -169,7 +338,10 @@ async function api(path, opts) {
   let res;
   try { res = await fetch(path, init); }
   catch (_) { throw new Error(_t('error.unreachable')); }
+  const tag = res.ok && opts && opts.seen ? res.headers.get('etag') : null;
+  if (tag && tag === opts.seen.tag) return null;
   const data = await res.json().catch(() => ({}));
+  if (tag) opts.seen.tag = tag;
   if (res.status === 401) {
     // A revoked or expired device: leave at once, do not keep polling.
     location.replace('/pair');
@@ -188,11 +360,39 @@ function esc(value) {
 }
 /** Replace an element's content only when it changed, so a poll does not eat taps or scroll. */
 function paint(el, html) {
-  if (el.dataset.painted === html) return false;
-  el.dataset.painted = html;
+  if (el.lumenHtml === html) return false;
+  el.lumenHtml = html;
   el.innerHTML = html;
   return true;
 }
+/** Keyed list update: rows that did not change stay (no re-parse, no lost selection or scroll). */
+function patch(el, items) {
+  const old = new Map();
+  for (const node of el.children) {
+    const same = old.get(node.lumenKey);
+    if (same) same.push(node); else old.set(node.lumenKey, [node]);
+  }
+  let at = el.firstChild;
+  let changed = false;
+  for (const item of items) {
+    const kept = old.get(item.key);
+    let node = kept && kept.shift();
+    if (!node) {
+      node = document.createElement('div');
+      node.lumenKey = item.key;
+      node.className = item.cls;
+      if (item.alert) node.setAttribute('role', 'alert');
+      node.innerHTML = item.html();
+      changed = true;
+    }
+    if (node === at) at = at.nextSibling;
+    else { el.insertBefore(node, at); changed = true; }
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; changed = true; }
+  return changed;
+}
+const placeholder = (el, cls, text) => patch(el, [{ key: cls + text, cls, html: () => esc(text) }]);
+const CHEVRON = '<span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>';
 
 // ---- Markdown: everything is escaped first, then a small set of constructs is marked up. ----
 function inline(text) {
@@ -260,6 +460,37 @@ function markdown(source) {
   return out.join('');
 }
 
+// ---- Tool calls, as one quiet line each; output opens on a tap. ----
+const TOOL_ICONS = {
+  read: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>',
+  write: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/><path d="M18 3.5a1.8 1.8 0 0 1 2.5 2.5L13 13.5 9.5 14.5l1-3.500z"/></svg>',
+  run: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>',
+};
+const DISCLOSE = '<span class="chevron"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>';
+function duration(secs) {
+  return secs < 60 ? secs + 's' : Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+}
+function toolHtml(tool) {
+  const name = String(tool.name || '');
+  const icon = /write|edit|patch|replace/.test(name) ? TOOL_ICONS.write : /command|shell|bash|terminal/.test(name) ? TOOL_ICONS.run : TOOL_ICONS.read;
+  const verb = name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const target = String(tool.detail || '').replace(new RegExp('^' + name.replace(/[^\w]/g, '') + '\\s+'), '').split('\n')[0];
+  const head = icon + '<span class="verb">' + esc(verb) + '</span><b>' + esc(target) + '</b>';
+  const failed = /fail|error|denied/i.test(tool.status || '') ? ' failed' : '';
+  return tool.result
+    ? '<details class="tool-line' + failed + '"><summary>' + head + DISCLOSE + '</summary><pre>' + esc(tool.result) + '</pre></details>'
+    : '<div class="tool-line' + failed + '"><div class="head">' + head + '</div></div>';
+}
+function messageHtml(m, label) {
+  const tools = Array.isArray(m.tools) ? m.tools : [];
+  const assistant = String(m.role || '').toLowerCase() === 'assistant';
+  const stamp = assistant && m.timestamp ? '<div class="stamp">' + esc(new Date(m.timestamp * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</div>' : '';
+  return '<div class="who">' + esc(label) + '</div>' +
+    (m.worked_secs ? '<div class="worked">' + esc(_t('session.worked', { time: duration(m.worked_secs) })) + '</div>' : '') +
+    (tools.length ? '<div class="tools">' + tools.map(toolHtml).join('') + '</div>' : '') +
+    (m.text ? '<div class="body">' + markdown(m.text) + '</div>' + stamp : '');
+}
+
 // ---- State ----
 let latest = {};
 let online = true;
@@ -279,38 +510,86 @@ function ago(unix) {
   if (secs < 86400) return _t('time.hours', { n: Math.floor(secs / 3600) });
   return _t('time.days', { n: Math.floor(secs / 86400) });
 }
+let offlineSince = '';
 function renderStatus() {
-  const badge = $('status');
-  const busy = latest.status === 'working';
-  const value = !online ? 'offline' : busy ? 'working' : 'idle';
-  badge.textContent = _t('status.' + value);
-  badge.className = 'badge' + (value === 'working' ? ' busy' : value === 'offline' ? ' offline' : '');
+  if (online) offlineSince = '';
+  else if (!offlineSince) offlineSince = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const session = route.view === 'session' ? sessionOf(route.session) : null;
+  const busy = route.view === 'session' ? latest.running_session === route.session : latest.status === 'working';
+  const place = session && session.workspace ? folderName(session.workspace) : '';
+  const machine = String(latest.machine || '').replace(/\.local$/, '');
+  const home = route.view === 'home' && machine ? _t('connect.connected') + ' · ' + machine : '';
+  $('status').textContent = !online ? _t('connect.offline_since', { time: offlineSince }) : busy ? _t('status.working') : place || home || _t('connect.connected');
+  $('status-dot').className = 'dot ' + (online ? 'ok' : 'bad');
+  $('reconnect').hidden = online;
 }
 function renderApprovals() {
-  const approvals = Array.isArray(latest.approvals) ? latest.approvals : [];
+  const all = Array.isArray(latest.approvals) ? latest.approvals : [];
+  // In a session, only what that session asks (and what belongs to none).
+  const approvals = route.view === 'session' ? all.filter((a) => !a.session || a.session === route.session) : all;
   $('approvals-card').hidden = !approvals.length;
+  $('approvals-title').textContent = _t('approvals.title') + (approvals.length > 1 ? ' · ' + approvals.length : '');
+  $('approvals-title').classList.toggle('single', approvals.length < 2);
   paint($('approvals'), approvals.map((item) => {
-    const owner = sessionOf(item.session);
-    const title = item.title || item.tool || _t('approvals.unnamed', { id: item.id });
+    const owner = route.view === 'session' ? null : sessionOf(item.session);
+    const title = item.title || (item.tool ? _t('approvals.allow_tool', { tool: item.tool }) : _t('approvals.unnamed', { id: item.id }));
     // What the tool will do, in full: approving by tool name alone would be approving blind.
     const detail = item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
-    return '<div class="approval"><b>' + esc(title) + ' #' + esc(item.id) + '</b>' +
-      (owner ? '<button class="secondary small" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + detail +
-      '<div class="row"><button class="grow" data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="secondary grow" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div></div>';
+    return '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(title) + '</span></div>' + detail +
+      '<div class="ask-rows"><button data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="deny" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div>' +
+      (owner ? '<button class="link" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + '</div>';
   }).join(''));
 }
+let filterBy = 'all';
+const closedGroups = new Set();
+const FILTERS = [['all', 'home.filter_all'], ['ask', 'home.needs_you'], ['working', 'status.working'], ['done', 'session.unread']];
 function renderSessions() {
   // An untouched "New session" tab of the desktop is noise here. (An unloaded transcript also
   // counts no messages, so the title decides.)
-  const sessions = sessionsOf().filter((s) => s.messages !== 0 || s.title !== 'New session' || s.id === latest.running_session)
-    .sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  paint($('sessions'), sessions.length ? sessions.map((s) =>
-    '<button class="item" data-session="' + esc(s.id) + '"><b>' + esc(s.title || s.id) + '</b><span>' +
-    (s.id === latest.running_session ? '<i class="tag">' + esc(_t('session.running')) + '</i>' : '') +
-    (s.unread ? '<i class="tag">' + esc(_t('session.unread')) + '</i>' : '') +
-    (s.workspace ? '<i>' + esc(folderName(s.workspace)) + '</i>' : '') +
-    '<i>' + esc(ago(s.updated)) + '</i></span></button>'
-  ).join('') : '<div class="muted">' + esc(_t('home.no_sessions')) + '</div>');
+  const all = sessionsOf().filter((s) => s.messages !== 0 || s.title !== 'New session' || s.id === latest.running_session);
+  const asks = new Set((Array.isArray(latest.approvals) ? latest.approvals : []).map((a) => a.session));
+  const stateOf = (s) => asks.has(s.id) ? 'ask' : s.id === latest.running_session ? 'working' : s.unread ? 'done' : 'idle';
+  const urgency = { ask: 0, working: 1, done: 2, idle: 3 };
+  const query = $('search').value.trim().toLowerCase();
+  const sessions = all.filter((s) => (filterBy === 'all' || stateOf(s) === filterBy) &&
+    (!query || [s.title, s.preview, s.branch, folderName(s.workspace)].some((v) => String(v || '').toLowerCase().includes(query))))
+    // What waits on you first, then what runs, then the newest.
+    .sort((a, b) => urgency[stateOf(a)] - urgency[stateOf(b)] || (b.updated || 0) - (a.updated || 0));
+  const row = (s) => {
+    const state = stateOf(s);
+    const tag = state === 'ask' ? '<i class="tag ask">' + esc(_t('home.needs_you')) + '</i>' : '';
+    return '<button class="item' + (s.unread ? ' unread' : '') + (s.active ? ' current' : '') + '" data-session="' + esc(s.id) + '"><span class="lead"><i class="dot ' + (state === 'done' ? 'ok' : state === 'idle' ? '' : state) + '"></i></span><span class="main"><b>' + esc(s.title || s.id) + '</b>' +
+      (s.branch ? '<span class="branch">' + esc(s.branch) + '</span>' : '') +
+      '<span class="meta">' + tag + '<i class="preview">' + esc(s.preview || '') + '</i><i class="end">' + esc(ago(s.updated)) + '</i></span></span></button>';
+  };
+  const groups = new Map();
+  for (const s of sessions) {
+    const name = s.workspace ? folderName(s.workspace) : _t('home.sessions');
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(s);
+  }
+  paint($('sessions'), sessions.length ? Array.from(groups, ([name, rows]) => {
+    const open = !closedGroups.has(name) || Boolean(query);
+    return '<button class="group-head" aria-expanded="' + open + '" data-group="' + esc(name) + '">' + CHEVRON + name.replace(/[&<>]/g, (c) => esc(c)) + ' <span>' + rows.length + '</span></button>' +
+      (open ? '<div class="rows">' + rows.map(row).join('') + '</div>' : '');
+  }).join('') : '<p class="empty">' + esc(_t(all.length ? 'home.no_match' : 'home.no_sessions')) + '</p>');
+  $('filter').classList.toggle('on', filterBy !== 'all');
+}
+function renderFilterMenu() {
+  $('filter-menu').innerHTML = FILTERS.map(([value, label]) => '<button role="menuitemradio" aria-checked="' + (value === filterBy) + '" data-filter="' + value + '"><span>' + esc(_t(label)) + '</span><span>' + (value === filterBy ? '✓' : '') + '</span></button>').join('');
+}
+/** The other sessions of the same folder, one tap away. */
+function renderTabs() {
+  const current = route.view === 'session' ? sessionOf(route.session) : null;
+  const siblings = current && current.workspace
+    ? sessionsOf().filter((s) => s.workspace === current.workspace && (s.messages !== 0 || s.id === current.id)).slice(0, 8) : [];
+  $('tabs').hidden = siblings.length < 2;
+  if (siblings.length < 2) return;
+  if (paint($('tabs'), siblings.map((s) => '<button data-tab="' + esc(s.id) + '" aria-current="' + (s.id === current.id) + '">' +
+    (s.id === latest.running_session ? '<i class="dot working"></i>' : s.unread ? '<i class="dot ok"></i>' : '') + '<span>' + esc(s.title || s.id) + '</span></button>').join(''))) {
+    const shown = $('tabs').querySelector('[aria-current=true]');
+    if (shown) $('tabs').scrollLeft = Math.max(0, shown.offsetLeft - 16);
+  }
 }
 function renderPickers() {
   const list = workspaces();
@@ -324,10 +603,13 @@ function renderPickers() {
 function renderState() {
   renderStatus();
   renderApprovals();
-  renderSessions();
-  renderPickers();
+  // Only the view on screen is built; the others are built when shown.
+  if (route.view === 'home') { renderSessions(); $('title').textContent = 'Lumen'; }
+  else renderPickers();
   if (route.view === 'session') renderSessionHeader();
-  if (route.view === 'home') $('title').textContent = latest.machine ? 'Lumen · ' + latest.machine : 'Lumen';
+  renderTabs();
+  $('model').textContent = String(latest.model || '').split('/').pop();
+  $('model').hidden = !latest.model;
   checkDelivery();
 }
 
@@ -337,6 +619,7 @@ function parseRoute(search) {
   const query = new URLSearchParams(search);
   if (query.get('session')) return { view: 'session', session: query.get('session') };
   if (query.get('view') === 'new') return { view: 'new' };
+  if (query.get('view') === 'more') return { view: 'more' };
   if (query.get('view') === 'changes') return { view: 'changes', workspace: query.get('workspace') || '' };
   return { view: 'home' };
 }
@@ -350,6 +633,15 @@ function show(next) {
   route = next;
   for (const view of document.querySelectorAll('.view')) view.hidden = view.id !== 'view-' + route.view;
   $('back').hidden = route.view === 'home';
+  $('more').hidden = route.view !== 'home';
+  $('filter-menu').hidden = true;
+  if (route.view === 'more') $('title').textContent = _t('nav.more');
+  $('session-changes').hidden = $('session-show').hidden = route.view !== 'session';
+  document.body.classList.toggle('sub', route.view !== 'home');
+  document.body.classList.toggle('chat', route.view === 'session');
+  // In a session, what waits for an answer is docked above the reply box.
+  if (route.view === 'session') $('composer').prepend($('approvals-card'));
+  else $('view-home').before($('approvals-card'));
   if (route.view === 'new') { $('title').textContent = _t('new.title'); $('new-deliver').textContent = ''; }
   if (route.view === 'changes') {
     $('title').textContent = _t('changes.title');
@@ -358,7 +650,8 @@ function show(next) {
     loadChanges();
   }
   if (route.view === 'session' && changed) {
-    paint($('transcript'), '');
+    patch($('transcript'), [{ key: 'loading', cls: 'skeleton', html: () => '' }]);
+    syncSend();
     transcriptSignature = '';
     if (!delivery || delivery.session !== route.session) deliverStatus('');
     loadTranscript(true);
@@ -374,12 +667,13 @@ window.addEventListener('popstate', () => show(parseRoute(location.search)));
 
 // ---- Session: following is read only and leaves the computer as it is. ----
 let transcriptSignature = '';
+let transcriptSeen = {};
 let transcriptLoading = false;
 function renderSessionHeader() {
   const session = sessionOf(route.session);
   $('title').textContent = session ? session.title : _t('nav.chat');
-  $('session-meta').textContent = session && session.workspace ? folderName(session.workspace) : '';
-  $('stop').hidden = latest.running_session !== route.session;
+  $('working').hidden = latest.running_session !== route.session;
+  syncSend();
   if (!session) return;
   const signature = [session.messages, session.updated, latest.running_session === session.id].join(':');
   if (transcriptSignature && signature !== transcriptSignature) loadTranscript(false);
@@ -389,21 +683,28 @@ async function loadTranscript(first) {
   const id = route.session;
   if (transcriptLoading && !first) return;
   transcriptLoading = true;
+  if (first) transcriptSeen = {};
   try {
-    const data = await api('/api/transcript?session=' + encodeURIComponent(id) + '&limit=50');
-    if (route.session !== id) return;
+    const data = await api('/api/transcript?session=' + encodeURIComponent(id) + '&limit=50', { seen: transcriptSeen });
+    if (route.session !== id || !data) return;
     const messages = Array.isArray(data.messages) ? data.messages : [];
-    const html = (data.truncated ? '<div class="muted">' + esc(_t('session.truncated')) + '</div>' : '') +
-      (messages.length ? messages.filter((m) => m.text || m.error).map((m) => {
-        const role = String(m.role || '').toLowerCase();
-        const who = role === 'user' ? 'user' : role === 'system' ? 'system' : 'assistant';
-        const label = m.error === true ? _t('session.error') : _t('session.role_' + who);
-        return '<div class="msg ' + who + (m.error === true ? ' error" role="alert' : '') + '"><div class="who">' + esc(label) + '</div><div class="body">' + markdown(m.text || '') + '</div></div>';
-      }).join('') : '<div class="muted">' + esc(_t('session.no_messages')) + '</div>');
+    const items = messages.filter((m) => m.text || m.error || (m.tools && m.tools.length)).map((m) => {
+      const role = String(m.role || '').toLowerCase();
+      const who = role === 'user' ? 'user' : role === 'system' ? 'system' : 'assistant';
+      const failed = m.error === true;
+      return {
+        key: who + (failed ? '!' : '.') + JSON.stringify([m.text, m.tools, m.worked_secs]),
+        cls: 'msg ' + who + (failed ? ' error' : ''),
+        alert: failed,
+        html: () => messageHtml(m, failed ? _t('session.error') : _t('session.role_' + who)),
+      };
+    });
+    if (data.truncated) items.unshift({ key: 'truncated', cls: 'muted', html: () => esc(_t('session.truncated')) });
+    if (!messages.length) items.push({ key: 'none', cls: 'empty', html: () => esc(_t('session.no_messages')) });
     const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
-    if (paint($('transcript'), html) && (first || atEnd)) window.scrollTo(0, document.body.scrollHeight);
+    if (patch($('transcript'), items) && (first || atEnd)) window.scrollTo(0, document.body.scrollHeight);
   } catch (err) {
-    if (route.session === id) paint($('transcript'), '<div class="muted">' + esc(err.status === 404 ? _t('session.gone') : err.message) + '</div>');
+    if (route.session === id) placeholder($('transcript'), 'empty', err.status === 404 ? _t('session.gone') : err.message);
   } finally { transcriptLoading = false; }
 }
 
@@ -430,6 +731,7 @@ function checkDelivery() {
     // Give the text back: nothing ran.
     const box = done.from === 'new' ? $('new-text') : $('text');
     if (!box.value) box.value = done.text;
+    syncSend();
     deliverStatus(result.message || _t('error.http', { status: result.status }), true);
     return;
   }
@@ -437,10 +739,18 @@ function checkDelivery() {
   if (done.from === 'new' && route.view === 'new' && result.session) go('/?session=' + encodeURIComponent(result.session), true);
   else if (route.view === 'session' && route.session === result.session) loadTranscript(true);
 }
+function syncSend() {
+  const typed = Boolean($('text').value.trim());
+  const stoppable = latest.running_session === route.session && !typed;
+  $('stop').hidden = !stoppable;
+  $('send').hidden = stoppable;
+  $('send').disabled = !typed || sending;
+}
+let sending = false;
 async function submit(path, body, box, button, from) {
   const text = box.value.trim();
   if (!text) return;
-  button.disabled = true;
+  button.disabled = sending = true;
   deliverStatus(_t('deliver.sending'));
   try {
     const data = await post(path, Object.assign({ text }, body));
@@ -450,8 +760,9 @@ async function submit(path, body, box, button, from) {
     setTimeout(refresh, 2500);
     setTimeout(checkDelivery, WAIT_NOTICE_MS + 100);
   } catch (err) { deliverStatus(err.message, true); }
-  finally { button.disabled = false; }
+  finally { button.disabled = sending = false; fitText(); syncSend(); }
 }
+function fitText() { const box = $('text'); box.style.height = 'auto'; box.style.height = box.scrollHeight && box.value ? box.scrollHeight + 'px' : ''; }
 const sendReply = () => submit('/api/reply', { session: route.session }, $('text'), $('send'), 'session');
 const startTask = () => submit('/api/task', { workspace: $('new-workspace').value }, $('new-text'), $('new-start'), 'new');
 $('send').addEventListener('click', sendReply);
@@ -474,16 +785,21 @@ $('session-show').addEventListener('click', async () => {
 
 // ---- Changed files ----
 function diffHtml(data) {
-  if (data.binary) return '<div class="muted">' + esc(_t('changes.binary')) + '</div>';
+  if (data.binary) return '<div class="muted note">' + esc(_t('changes.binary')) + '</div>';
   const lines = String(data.diff || '').replace(/\n$/, '').split('\n');
   let inHunk = false;
+  let before = 0;
+  let after = 0;
   const body = lines.map((line) => {
-    if (line.startsWith('@@')) { inHunk = true; return '<span class="hunk">' + esc(line) + '</span>'; }
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+    if (hunk) { inHunk = true; before = Number(hunk[1]); after = Number(hunk[2]); return '<span class="hunk">' + esc(line) + '</span>'; }
     if (!inHunk) return '';
     const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '';
-    return '<span class="' + kind + '">' + (esc(line) || ' ') + '</span>';
+    const number = kind === 'del' ? before++ : after++;
+    if (kind === '' && !line.startsWith('\\')) before++;
+    return '<span class="' + kind + '"><i>' + number + '</i><b>' + (esc(line) || ' ') + '</b></span>';
   }).join('');
-  return '<pre class="diff">' + body + '</pre>' + (data.truncated ? '<div class="muted">' + esc(_t('changes.cut')) + '</div>' : '');
+  return '<pre class="diff">' + body + '</pre>' + (data.truncated ? '<div class="muted note">' + esc(_t('changes.cut')) + '</div>' : '');
 }
 async function loadChanges() {
   const workspace = $('changes-workspace').value || route.workspace || '';
@@ -491,16 +807,16 @@ async function loadChanges() {
     const data = await api('/api/changes?workspace=' + encodeURIComponent(workspace));
     const files = Array.isArray(data.files) ? data.files : [];
     let html;
-    if (!data.git) html = '<div class="muted">' + esc(_t('changes.no_git')) + '</div>';
-    else if (!files.length) html = '<div class="muted">' + esc(_t('changes.none')) + '</div>';
+    if (!data.git) html = '<div class="empty">' + esc(_t('changes.no_git')) + '</div>';
+    else if (!files.length) html = '<div class="empty">' + esc(_t('changes.none')) + '</div>';
     else html = files.map((f) =>
-      '<div><button class="item" aria-expanded="false" data-file="' + esc(f.path) + '"><b>' + esc(f.path) + '</b><span><i>' + esc(_t('changes.' + f.status)) + '</i>' +
-      (f.added === undefined ? '' : '<i class="stat"><i class="add">+' + esc(f.added) + '</i> <i class="del">−' + esc(f.removed || 0) + '</i></i>') +
-      '</span></button><div hidden></div></div>'
-    ).join('') + (data.truncated ? '<div class="muted">' + esc(_t('changes.more')) + '</div>' : '');
+      '<div><button class="item" aria-expanded="false" data-file="' + esc(f.path) + '"><span class="main"><b>' + esc(folderName(f.path)) + '</b><span class="meta"><i>' + esc(_t('changes.' + f.status)) + '</i><i class="path"><bdi dir="ltr">' + esc(f.path.slice(0, f.path.lastIndexOf('/') + 1)) + '</bdi></i></span></span>' +
+      (f.added === undefined ? '' : '<i class="end stat"><i class="add">+' + esc(f.added) + '</i><i class="del">−' + esc(f.removed || 0) + '</i></i>') +
+      CHEVRON + '</button><div hidden></div></div>'
+    ).join('') + (data.truncated ? '<div class="muted note">' + esc(_t('changes.more')) + '</div>' : '');
     $('changes').dataset.workspace = data.workspace;
     paint($('changes'), html);
-  } catch (err) { paint($('changes'), '<div class="muted">' + esc(err.message) + '</div>'); }
+  } catch (err) { paint($('changes'), '<div class="empty">' + esc(err.message) + '</div>'); }
 }
 async function toggleDiff(button) {
   const box = button.nextElementSibling;
@@ -511,7 +827,7 @@ async function toggleDiff(button) {
   try {
     const data = await api('/api/diff?workspace=' + encodeURIComponent($('changes').dataset.workspace || '') + '&path=' + encodeURIComponent(button.dataset.file));
     box.innerHTML = diffHtml(data);
-  } catch (err) { box.innerHTML = '<div class="muted">' + esc(err.message) + '</div>'; }
+  } catch (err) { box.innerHTML = '<div class="muted note">' + esc(err.message) + '</div>'; }
 }
 $('changes-workspace').addEventListener('change', () => go('/?view=changes&workspace=' + encodeURIComponent($('changes-workspace').value), true));
 $('home-changes').addEventListener('click', () => go('/?view=changes&workspace=' + encodeURIComponent(latest.workspace || '')));
@@ -519,16 +835,36 @@ $('session-changes').addEventListener('click', () => {
   const session = sessionOf(route.session);
   go('/?view=changes&workspace=' + encodeURIComponent((session && session.workspace) || latest.workspace || ''));
 });
-$('new-task').addEventListener('click', () => {
+function newTask(workspace) {
   go('/?view=new');
-  if (latest.workspace) $('new-workspace').value = latest.workspace;
+  if (workspace) $('new-workspace').value = workspace;
+}
+$('new-task').addEventListener('click', () => newTask(latest.workspace));
+$('composer-new').addEventListener('click', () => {
+  const session = sessionOf(route.session);
+  newTask((session && session.workspace) || latest.workspace);
+});
+$('more').addEventListener('click', () => go('/?view=more'));
+$('search').addEventListener('input', renderSessions);
+$('filter').addEventListener('click', () => {
+  renderFilterMenu();
+  $('filter-menu').hidden = !$('filter-menu').hidden;
 });
 
 // Buttons rendered from data.
 document.addEventListener('click', async (event) => {
   const el = event.target.closest('button');
+  if (!event.target.closest('#filter-menu,#filter')) $('filter-menu').hidden = true;
   if (!el) return;
-  if (el.dataset.session) go('/?session=' + encodeURIComponent(el.dataset.session));
+  if (el.dataset.filter) {
+    filterBy = el.dataset.filter;
+    $('filter-menu').hidden = true;
+    renderSessions();
+  } else if (el.dataset.group !== undefined) {
+    if (!closedGroups.delete(el.dataset.group)) closedGroups.add(el.dataset.group);
+    renderSessions();
+  } else if (el.dataset.tab) go('/?session=' + encodeURIComponent(el.dataset.tab), true);
+  else if (el.dataset.session) go('/?session=' + encodeURIComponent(el.dataset.session));
   else if (el.dataset.file) toggleDiff(el);
   else if (el.dataset.approve || el.dataset.deny) {
     el.disabled = true;
@@ -556,13 +892,18 @@ async function refreshDevices() {
     const data = await api('/api/devices');
     const devices = Array.isArray(data.devices) ? data.devices : [];
     paint($('devices'), devices.length ? devices.map((d) =>
-      '<div class="row" style="margin-bottom:8px"><span class="grow">' + esc(d.name || d.id) + '</span><button class="secondary small" data-revoke="' + esc(d.id) + '">' + esc(_t('devices.revoke')) + '</button></div>'
+      '<div class="row"><span class="grow">' + esc(d.name || d.id) + '</span><button class="secondary small" data-revoke="' + esc(d.id) + '">' + esc(_t('devices.revoke')) + '</button></div>'
     ).join('') : '<div class="muted">' + esc(_t('devices.none')) + '</div>');
   } catch (err) { paint($('devices'), '<div class="muted">' + esc(err.message) + '</div>'); }
 }
+let streamAlive = 0;
 function connectEvents() {
   if (!('EventSource' in window)) return;
   const events = new EventSource('/api/events');
+  events.addEventListener('open', () => {
+    streamAlive = Date.now();
+    if (!online) { online = true; renderStatus(); }
+  });
   // The server sends only the keys that changed since the id this page last got (Last-Event-ID
   // is sent by the browser on every reconnect), so merge them into what is already shown.
   events.addEventListener('state', (event) => {
@@ -578,7 +919,7 @@ function connectEvents() {
 // ---- Terminal ----
 let phoneFitted = false;
 let terminalBusy = false;
-const terminalShown = () => route.view === 'home' && $('terminal-card').open;
+const terminalShown = () => route.view === 'more' && $('terminal-card').open;
 async function refreshTerminal() {
   // The poll fires every 1.5 s: never stack requests behind a slow or dead connection.
   if (terminalBusy || !terminalShown()) return;
@@ -661,8 +1002,9 @@ if ('serviceWorker' in navigator) {
 }
 const canPush = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 if (!canPush) {
-  $('push-on').disabled = $('push-off').disabled = true;
-  $('push-meta').textContent = _t('notify.unavailable');
+  $('push-on').hidden = $('push-off').hidden = true;
+  // iOS offers Web Push only to the app on the Home Screen.
+  $('push-meta').textContent = _t(navigator.standalone === false ? 'install.first' : 'notify.unavailable');
 }
 function keyBytes(text) {
   const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
@@ -688,11 +1030,16 @@ $('push-off').addEventListener('click', async () => {
   } catch (err) { $('push-meta').textContent = err.message; }
 });
 
+$('reconnect').addEventListener('click', refresh);
+$('text').addEventListener('input', () => { fitText(); syncSend(); });
+window.addEventListener('scroll', () => document.querySelector('header').classList.toggle('scrolled', window.scrollY > 4), { passive: true });
+// iOS shows the pressed state only on pages that listen for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
 show(parseRoute(location.search));
 refresh();
 refreshDevices();
 connectEvents();
-setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+setInterval(() => { if (!document.hidden && Date.now() - streamAlive > 10000) refresh(); }, 15000);
 setInterval(() => { if (!document.hidden) refreshTerminal(); }, 1500);
 // A running reply grows without the session list changing: reload the followed transcript.
 setInterval(() => {

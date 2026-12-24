@@ -21,9 +21,10 @@ use lumen_state::AgentSurface;
 const WELL_H: f32 = 292.0;
 /// Padding of the well around the mini window (`p-3`).
 const WELL_PAD: f32 = 12.0;
-/// Tile height: border, `p-2.5`, well, `mt-3`, title line, `mt-0.5`, two-line-capped description
-/// line, `pb-3.5`, border.
+/// Tile height with a one-line description: border, `p-2.5`, well, `mt-3`, title line, `mt-0.5`,
+/// description line, `pb-3.5`, border. Each further description line adds [`DESC_LINE_H`].
 const TILE_H: f32 = 372.0;
+const DESC_LINE_H: f32 = 18.0;
 /// Gap between the tiles (`gap-3.5`).
 const TILE_GAP: f32 = 14.0;
 /// Card body padding above and below the tiles (`py-4`).
@@ -44,7 +45,7 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
         .absolute(1.0, 1.0)
         .radius(RADIUS_LG)
-        .clip();
+        .clip_rounded();
     for part in parts {
         layer = layer.child(part);
     }
@@ -53,7 +54,7 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
         .radius(RADIUS_LG)
         .fill(fill)
         .border(t().border, 1.0)
-        .clip()
+        .clip_rounded()
         .child(layer)
 }
 
@@ -319,7 +320,8 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     let bg = rgb(colors.background);
     let fg = rgb(colors.foreground);
     let green = rgb(colors.ansi[2]);
-    let dim = rgb(colors.ansi[8]);
+    // Halfway from the text to the ground: the scheme's bright black can vanish into it.
+    let dim = crate::theme_tokens::mix(fg, bg, 55.0);
     let inner_w = w - 2.0;
     let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
     for part in tab_strip(inner_w, "Claude", t().card) {
@@ -415,7 +417,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     win = win.child(
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .absolute(10.0, 122.0 + 7.5 * lines.len() as f32 - 1.0)
+            .absolute(10.0, 128.0)
             .radius(RADIUS_CHIP)
             .fill(fg),
     );
@@ -456,6 +458,7 @@ fn tile(
     description: &str,
     selected: bool,
     preview: El,
+    tile_h: f32,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
@@ -503,7 +506,7 @@ fn tile(
         .padding(Edges::xy(4.0, 0.0))
         .child(radio)
         .child(fixed_label_semibold(title, 15.0, fg_text(), 22.0));
-    let desc_lines = wrap_to_width(description, 12.5, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false);
+    let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
         Size::Fixed(tile_w - 22.0),
         Size::Fixed(18.0 * desc_lines.len().max(1) as f32),
@@ -527,7 +530,7 @@ fn tile(
         .label(title.to_owned())
         .checked(selected)
         .focusable(true)
-        .size(Size::Fixed(tile_w), Size::Fixed(TILE_H))
+        .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
         .radius(RADIUS_XL)
         .fill(fill)
         .border(border, 1.0)
@@ -544,17 +547,22 @@ fn tile(
         .child(title_row)
         .child(blank_h(2.0))
         .child(desc);
-    let mut wrapper = col().size(Size::Fixed(tile_w), Size::Fixed(TILE_H));
+    let mut wrapper = col().size(Size::Fixed(tile_w), Size::Fixed(tile_h));
     if selected {
         wrapper = wrapper.child(
             row()
-                .size(Size::Fixed(tile_w + 2.0), Size::Fixed(TILE_H + 2.0))
+                .size(Size::Fixed(tile_w + 2.0), Size::Fixed(tile_h + 2.0))
                 .absolute(-1.0, -1.0)
                 .radius(RADIUS_2XL)
                 .fill(fg),
         );
     }
     wrapper.child(body.absolute(0.0, 0.0))
+}
+
+/// The description wrapped to the room beside the radio mark.
+fn description_lines(description: &str, tile_w: f32) -> Vec<String> {
+    wrap_to_width(description, 12.5, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false)
 }
 
 fn blank_h(h: f32) -> El {
@@ -577,6 +585,17 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     };
     let window_w = tile_w - 22.0 - 2.0 * WELL_PAD;
     let window_h = WELL_H - 2.0 * WELL_PAD;
+    // Both tiles take the height of the longer description, so the pair stays level.
+    let lines = [
+        "settings_a.surface.chat_desc",
+        "settings_a.surface.terminal_desc",
+    ]
+    .iter()
+    .map(|id| description_lines(&tr(id), tile_w).len())
+    .max()
+    .unwrap_or(1)
+    .max(1);
+    let tile_h = TILE_H + DESC_LINE_H * (lines - 1) as f32;
     let chat = tile(
         state,
         &format!("{kp}settings.agents.surface.chat"),
@@ -585,6 +604,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         &tr("settings_a.surface.chat_desc"),
         selected == AgentSurface::Chat,
         chat_preview(window_w, window_h),
+        tile_h,
         |s: &mut State| s.set_agent_default_surface(AgentSurface::Chat),
     );
     let terminal = tile(
@@ -595,11 +615,12 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         &tr("settings_a.surface.terminal_desc"),
         selected == AgentSurface::Terminal,
         terminal_preview(state, window_w, window_h),
+        tile_h,
         |s: &mut State| s.set_agent_default_surface(AgentSurface::Terminal),
     );
     // The card hides the first pixel of its first row (`-mt-px`): the tiles start 15 px down, and
     // the row is one pixel taller than the 16 px of padding below them need.
-    let tiles_h = if two { TILE_H } else { 2.0 * TILE_H + TILE_GAP };
+    let tiles_h = if two { tile_h } else { 2.0 * tile_h + TILE_GAP };
     let height = tiles_h + 2.0 * BODY_PAD_Y + 1.0 + PER_AGENT_GAP + PER_AGENT_H;
     let tiles = if two {
         row()

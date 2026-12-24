@@ -4,6 +4,8 @@ use crate::types::{ChatMessage, Role};
 pub(crate) const ERROR_TEXT_CHARS: usize = 512;
 /// Longest tool activity detail shown in the transcript, in characters.
 pub(crate) const DETAIL_TEXT_CHARS: usize = 300;
+/// Longest command shown (and risk-checked) on an approval card, in characters.
+pub(crate) const APPROVAL_TEXT_CHARS: usize = 4_000;
 /// Longest trailing child-process stderr kept for an exit failure, in bytes.
 pub(crate) const STDERR_TEXT_BYTES: usize = 1024;
 

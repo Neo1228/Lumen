@@ -70,7 +70,7 @@ fn picker_active_key(state: &State) -> Option<String> {
         PickerKind::None | PickerKind::Context => None,
         PickerKind::Quick => Some(format!("quick.{index}")),
         PickerKind::Jump => Some(format!("jump.{index}")),
-        PickerKind::Modes => [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full]
+        PickerKind::Modes => HarnessMode::ALL
             .get(index)
             .map(|mode| format!("mode.{mode:?}")),
         PickerKind::Efforts => state

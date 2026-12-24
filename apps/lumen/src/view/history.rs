@@ -9,7 +9,7 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, short_time_ago};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, divider, fg_text, muted, red,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
 use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::{
@@ -166,8 +166,8 @@ fn search_row(state: &State, width: f32) -> El {
         .focusable(true)
         .label(placeholder.clone())
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
-        .fill(t().input)
-        .border(t().ring, 1.0)
+        .fill(crate::view::settings::fields::control_fill())
+        .border(crate::view::theme::control_border(), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(12.0, 0.0))
         .align(Align::Center)
@@ -384,7 +384,7 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         .key("history.bulk")
         .size(Size::Fixed(width), Size::Fixed(BULK_H))
         .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
@@ -554,7 +554,7 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
         .child(line(
             fit_text(&meta, FS_TINY, text_w, false),
             FS_TINY,
-            cyan(),
+            muted(),
             15.0,
         ));
     if item.selected {
@@ -671,6 +671,6 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
         } else {
             t().panel_surface
         })
-        .border(t().panel_border, 1.0)
+        .border(t().border, 1.0)
         .radius(RADIUS_MD)
 }

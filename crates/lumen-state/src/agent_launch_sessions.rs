@@ -44,6 +44,8 @@ pub struct AgentSessionEntry {
     pub tokens: u64,
     /// Last model seen in the session, when it records one.
     pub model: String,
+    /// The newest thing either side said, shortened.
+    pub preview: String,
 }
 
 impl AgentSessionEntry {
@@ -154,6 +156,7 @@ fn parse_claude_session(path: &Path, id: String, updated: u64) -> Option<AgentSe
     let mut title = String::new();
     let mut model = String::new();
     let mut tokens = 0_u64;
+    let mut preview = String::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -166,6 +169,12 @@ fn parse_claude_session(path: &Path, id: String, updated: u64) -> Option<AgentSe
             continue;
         };
         let role = message.role.as_deref().or(record.kind.as_deref());
+        if !record.is_sidechain.unwrap_or(false)
+            && let Some(text) = message.content.as_ref().and_then(claude_content_text)
+            && let Some(said) = useful_prompt(&text)
+        {
+            preview = said;
+        }
         if role == Some("assistant") {
             if let Some(usage) = message.usage {
                 tokens = tokens
@@ -199,6 +208,7 @@ fn parse_claude_session(path: &Path, id: String, updated: u64) -> Option<AgentSe
         updated,
         tokens,
         model,
+        preview,
     })
 }
 
@@ -340,6 +350,19 @@ fn codex_user_text(payload: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Text of a message from either side of a Codex rollout.
+fn codex_said(payload: &serde_json::Value) -> Option<String> {
+    if payload.get("type").and_then(serde_json::Value::as_str) != Some("message") {
+        return None;
+    }
+    let content = payload.get("content")?.as_array()?;
+    content
+        .iter()
+        .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
+        .find(|text| !text.trim_start().starts_with('<'))
+        .map(str::to_owned)
+}
+
 /// Token count in a usage object: `total_tokens`, else input plus output.
 fn usage_total(usage: &serde_json::Value) -> u64 {
     usage
@@ -366,6 +389,7 @@ fn parse_codex_session(path: &Path, id: String, updated: u64) -> Option<AgentSes
     let mut model = String::new();
     let mut cumulative_tokens = 0_u64;
     let mut summed_tokens = 0_u64;
+    let mut preview = String::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -411,6 +435,11 @@ fn parse_codex_session(path: &Path, id: String, updated: u64) -> Option<AgentSes
                 }
             }
             "response_item" => {
+                if let Some(text) = codex_said(payload)
+                    && let Some(said) = useful_prompt(&text)
+                {
+                    preview = said;
+                }
                 if title.is_empty()
                     && let Some(text) = codex_user_text(payload)
                     && let Some(prompt) = useful_prompt(&text)
@@ -431,6 +460,7 @@ fn parse_codex_session(path: &Path, id: String, updated: u64) -> Option<AgentSes
         updated,
         tokens: cumulative_tokens.max(summed_tokens),
         model,
+        preview,
     })
 }
 
@@ -569,6 +599,7 @@ mod tests {
             .expect("claude session");
         assert_eq!(claude.id, "sess-claude-1");
         assert_eq!(claude.title, "Fix the login bug");
+        assert_eq!(claude.preview, "done");
         assert_eq!(claude.tokens, 180);
         assert_eq!(claude.model, "claude-sonnet-4");
         let codex = sessions

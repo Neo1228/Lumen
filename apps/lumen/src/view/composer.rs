@@ -24,7 +24,18 @@ use lumen_framework::AccessInfo;
 /// Height of the whole composer row for a lane `chat_w` wide in a pane `body_h` tall: the field
 /// grows with its text up to the field cap, then scrolls.
 pub(super) fn composer_row_height(state: &State, chat_w: f32, body_h: f32) -> f32 {
+    if composer_replaced(state) {
+        return 0.0;
+    }
     state.composer_geometry(chat_w, body_h).row_h()
+}
+
+/// A pending approval or question takes the composer's place until the user starts typing,
+/// so the chat never shows two inputs.
+pub(in crate::view) fn composer_replaced(state: &State) -> bool {
+    !state.pending_approvals().is_empty()
+        && state.composer().draft.is_empty()
+        && state.pending_images().is_empty()
 }
 
 /// Selection highlight: the opaque primary wash with inverse foreground text (L-07/L-11).
@@ -244,28 +255,10 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     let icon = FOOTER_ICON_PX;
     let gap = FOOTER_GAP_PX;
     let budget = (chat_w - 24.0).max(60.0);
-    let queued = state.chat_queued_count();
-    let indicator = if queued > 0 {
-        let preview = state.chat_queued_preview().unwrap_or_default();
-        Some(if queued == 1 {
-            tr_args(
-                "chat.composer.queued_one",
-                &[("preview", Arg::Str(&preview))],
-            )
-        } else {
-            tr_args(
-                "chat.composer.queued_n",
-                &[
-                    ("queued", Arg::Usize(queued)),
-                    ("preview", Arg::Str(&preview)),
-                ],
-            )
-        })
-    } else if state.chat_draft_pending() {
-        Some(tr("chat.composer.draft"))
-    } else {
-        None
-    };
+    // Queued prompts are listed in the tray above the composer; the footer only marks a draft.
+    let indicator = state
+        .chat_draft_pending()
+        .then(|| tr("chat.composer.draft"));
     let indicator_w = if indicator.is_some() {
         (budget * 0.4).clamp(96.0, 200.0).floor()
     } else {
@@ -484,9 +477,17 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
         // Icon, name, optional size and remove button all sit inside the chip: icon 12, remove 20,
         // padding 8 and a 4px gap between neighbours; the size column drops out when tight.
         let show_size = chip_w >= 140.0;
-        let fixed = 12.0 + 24.0 + 8.0 + 4.0 * 2.0 + if show_size { 36.0 + 4.0 } else { 0.0 };
+        let size_w = if show_size {
+            text_width_px(&size, FS_TINY, false) + 1.0
+        } else {
+            0.0
+        };
+        let fixed = 12.0 + 24.0 + 8.0 + 4.0 * 2.0 + if show_size { size_w + 4.0 } else { 0.0 };
         let name_w = (chip_w - fixed).max(16.0);
         let name = fit_text(&image.name, FS_TINY, name_w, false);
+        // The chip hugs its content; `chip_w` is only the most it may take.
+        let name_w = (text_width_px(&name, FS_TINY, false) + 1.0).min(name_w);
+        let chip_w = fixed + name_w;
         let remove_key = format!("composer.image.remove.{index}");
         let remove = crate::view::widgets::controls::icon_button(
             state,
@@ -526,7 +527,7 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                     El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
                 )
                 .child(if show_size {
-                    El::text(size, FS_TINY, dim()).size(Size::Fixed(36.0), Size::Fixed(16.0))
+                    El::text(size, FS_TINY, dim()).size(Size::Fixed(size_w), Size::Fixed(16.0))
                 } else {
                     spacer().size(Size::Fixed(0.0), Size::Fixed(16.0))
                 })
@@ -722,12 +723,14 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         let caret_x =
             measure(&geometry.display[line.start..paint.caret.clamp(line.start, line.end)]);
         let y = top + line_index as f32 * COMPOSER_LINE_H - paint.scroll + 2.0;
+        // At the start of a line the caret stands left of the first glyph, not on its ink.
+        let lead = if paint.caret == line.start { 1.5 } else { 0.0 };
         if y >= top - 2.0 && y + 16.0 <= top + geometry.viewport_h() + 2.0 {
             field = field.child(
                 row()
                     .size(Size::Fixed(1.5), Size::Fixed(16.0))
                     .fill(fg_text())
-                    .absolute(((x0 + caret_x) * 2.0).round() / 2.0, y)
+                    .absolute(((x0 + caret_x - lead) * 2.0).round() / 2.0, y)
                     .blink(),
             );
         }
@@ -919,7 +922,8 @@ fn send_button(state: &State) -> El {
     let send_hovered = is_hovered(state, "ctrl.send");
     let surface = composer_fill();
     let empty = state.composer().draft.trim().is_empty() && state.pending_images().is_empty();
-    let stops = state.busy() && empty;
+    // Stop belongs to the chat whose turn it is: elsewhere the button queues.
+    let stops = state.busy() && empty && state.turn_elsewhere().is_none();
     let send_disabled = empty && !stops;
     let (send_bg, send_color) = if stops {
         (
@@ -964,7 +968,7 @@ fn send_button(state: &State) -> El {
     if !send_disabled {
         button = button.on_press(|s: &mut State| {
             // `stops = isWorking && !hasDraft`: a typed draft sends while the agent works.
-            if s.busy() && s.composer().draft.trim().is_empty() {
+            if s.busy() && s.turn_elsewhere().is_none() && s.composer().draft.trim().is_empty() {
                 s.stop();
             } else {
                 s.submit_from_composer();

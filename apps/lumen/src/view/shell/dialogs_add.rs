@@ -21,7 +21,6 @@ use crate::view::theme::{
     fg_body, fg_text, muted, over,
 };
 use crate::view::theme::{ALPHA_ROW_HOVER, FS_XL, ICON_LG, ICON_MD, ICON_SM};
-use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
@@ -368,7 +367,7 @@ fn page_foot(
             state,
             "addrepo.cancel",
             &tr("addrepo.cancel"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.add_repo_cancel(),
         )
@@ -377,7 +376,7 @@ fn page_foot(
             state,
             "addrepo.close",
             &tr("common.cancel"),
-            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
             true,
             |s: &mut State| s.close_nav_overlay(),
         )
@@ -464,8 +463,8 @@ fn start_action(
     selected: bool,
     primary: bool,
     enabled: bool,
-    height: f32,
-) -> El {
+    (width, height): (f32, f32),
+) -> (El, f32) {
     let (title_id, desc_id, svg) = action_parts(step);
     let key = format!("addrepo.action.{index}");
     let hovered = is_hovered(state, &key);
@@ -478,6 +477,21 @@ fn start_action(
     } else {
         Color::TRANSPARENT
     };
+    // Padding, border, icon, gaps and the keycap leave this much for the words; a description
+    // that needs a second line grows the row instead of losing its end.
+    let line_h = if primary { 20.0 } else { 16.0 };
+    let text_w = (width - 2.0 - 24.0 - 28.0 - 12.0 - 36.0).max(80.0);
+    let lines = crate::view::text::wrap_to_width(&desc, FS_SMALL, text_w, false);
+    let extra = line_h * lines.len().saturating_sub(1) as f32;
+    let height = height + extra;
+    let mut words = col()
+        .size(Size::Grow(1.0), Size::Fixed(40.0 + extra))
+        .gap(0.0)
+        .justify(Justify::Center)
+        .child(fixed_label_medium(&title, FS_BODY + 1.0, fg_text(), 20.0));
+    for line in lines {
+        words = words.child(fixed_label(&line, FS_SMALL, muted(), line_h));
+    }
     let mut item = crate::view::widgets::press::Pressable::new(key, title.clone())
         .rest(fill)
         .build(
@@ -502,19 +516,7 @@ fn start_action(
                             if selected { fg_text() } else { muted() },
                         )),
                 )
-                .child(
-                    col()
-                        .size(Size::Grow(1.0), Size::Fixed(40.0))
-                        .gap(0.0)
-                        .justify(Justify::Center)
-                        .child(fixed_label_medium(&title, FS_BODY + 1.0, fg_text(), 20.0))
-                        .child(fixed_label(
-                            &desc,
-                            FS_SMALL,
-                            muted(),
-                            if primary { 20.0 } else { 16.0 },
-                        )),
-                ),
+                .child(words),
             move |s: &mut State| s.add_repo_choose(step),
         );
     if selected {
@@ -534,7 +536,7 @@ fn start_action(
             1.0,
         );
     }
-    item
+    (item, height)
 }
 
 /// `Host` label and the select that picks where the project lives.
@@ -640,27 +642,15 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
 
 /// `top-4 right-4` close control of the dialog.
 fn close_button(state: &State, panel_w: f32) -> El {
-    let hovered = is_hovered(state, "addrepo.close_x");
-    crate::view::widgets::controls::icon_button(
+    crate::view::widgets::controls::dialog_close(
         state,
-        IconButtonSpec::new(
-            "addrepo.close_x",
-            &tr("overlay.action.close"),
-            icons::svg(AppIcon::Close),
-        )
-        .icon_size(ICON_LG)
-        .ink(if hovered { fg_text() } else { muted() })
-        .fill(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD),
+        "addrepo.close_x",
+        &tr("overlay.action.close"),
         |s: &mut State| s.close_nav_overlay(),
     )
     .absolute(
-        panel_w - 12.0 - 24.0 - DIALOG_PAD - 1.0,
-        15.0 - DIALOG_PAD - 1.0,
+        panel_w - 10.0 - 28.0 - DIALOG_PAD - 1.0,
+        13.0 - DIALOG_PAD - 1.0,
     )
 }
 
@@ -697,20 +687,29 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
     ));
     blocks.push((host_row(state, view), HOST_H));
     let remote = view.host != 0;
-    blocks.push((
-        start_action(
-            state,
-            0,
-            ADD_REPO_ACTIONS[0],
-            view.cursor == 0,
-            true,
-            true,
-            CARD_H,
-        ),
-        CARD_H,
+    blocks.push(start_action(
+        state,
+        0,
+        ADD_REPO_ACTIONS[0],
+        view.cursor == 0,
+        true,
+        true,
+        (inner, CARD_H),
     ));
     let other = tr("addrepo.other").to_uppercase();
-    let group_h = 2.0 * ROW_H + 2.0;
+    let [(clone_row, clone_h), (create_row, create_h)] = [1, 2].map(|index| {
+        start_action(
+            state,
+            index,
+            ADD_REPO_ACTIONS[index],
+            view.cursor == index,
+            false,
+            !remote,
+            (inner, ROW_H - 1.0),
+        )
+    });
+    // The rule between the rows and the border round them.
+    let group_h = clone_h + create_h + 4.0;
     let group = col()
         .key("addrepo.other")
         .role("list")
@@ -719,25 +718,9 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
         .radius(RADIUS_MD)
         .border(over(t().input, t().dialog_surface), 1.0)
         .clip()
-        .child(start_action(
-            state,
-            1,
-            ADD_REPO_ACTIONS[1],
-            view.cursor == 1,
-            false,
-            !remote,
-            ROW_H - 1.0,
-        ))
+        .child(clone_row)
         .child(hairline(over(t().border, t().dialog_surface), 1.0))
-        .child(start_action(
-            state,
-            2,
-            ADD_REPO_ACTIONS[2],
-            view.cursor == 2,
-            false,
-            !remote,
-            ROW_H - 1.0,
-        ));
+        .child(create_row);
     // `space-y-1.5`: the label sits 6px above the grouped list.
     let block_h = 16.0 + 6.0 + group_h;
     blocks.push((

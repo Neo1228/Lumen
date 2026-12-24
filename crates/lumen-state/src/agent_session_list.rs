@@ -7,7 +7,7 @@ use lumen_input::KeyInput;
 use crate::{InspectorTab, State};
 
 /// Height of one session row.
-pub const AGENT_SESSION_ROW_H: f32 = 44.0;
+pub const AGENT_SESSION_ROW_H: f32 = 60.0;
 /// Space above the first and below the last session row.
 pub const AGENT_SESSION_PAD_Y: f32 = 8.0;
 
@@ -17,6 +17,7 @@ const ROW_PREFIX: &str = "inspector.session.";
 #[derive(Default)]
 pub(crate) struct SessionList {
     scroll: f32,
+    query: String,
     /// `(content height, view height)`.
     extent: Cell<(f32, f32)>,
 }
@@ -33,6 +34,34 @@ impl SessionList {
 }
 
 impl State {
+    /// What is typed in the sessions search box.
+    #[must_use]
+    pub fn agent_session_query(&self) -> &str {
+        &self.agent_launch.list.query
+    }
+
+    pub fn set_agent_session_query(&mut self, query: &str) {
+        query.clone_into(&mut self.agent_launch.list.query);
+        self.agent_launch.list.rewind();
+        self.mark_dirty();
+    }
+
+    /// The sessions the search box lets through: title, last message, agent or model.
+    #[must_use]
+    pub fn agent_sessions_shown(&self) -> Vec<&crate::AgentSessionEntry> {
+        let query = self.agent_launch.list.query.trim().to_lowercase();
+        self.agent_sessions()
+            .iter()
+            .filter(|entry| {
+                query.is_empty()
+                    || [&entry.title, &entry.preview, &entry.model]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&query))
+                    || entry.agent.contains(&query)
+            })
+            .collect()
+    }
+
     /// How far the sessions list is scrolled, within what the view last reported.
     #[must_use]
     pub fn agent_session_scroll(&self) -> f32 {
@@ -50,7 +79,7 @@ impl State {
     /// Focus key of the row of session `index`.
     #[must_use]
     pub fn agent_session_key(&self, index: usize) -> Option<String> {
-        self.agent_sessions()
+        self.agent_sessions_shown()
             .get(index)
             .map(|entry| format!("{ROW_PREFIX}{}.{}", entry.agent, entry.id))
     }
@@ -75,7 +104,7 @@ impl State {
     fn agent_session_index(&self, key: &str) -> Option<usize> {
         let tail = key.strip_prefix(ROW_PREFIX)?;
         let (agent, id) = tail.split_once('.')?;
-        self.agent_sessions()
+        self.agent_sessions_shown()
             .iter()
             .position(|entry| entry.agent == agent && entry.id == id)
     }
@@ -109,7 +138,7 @@ impl State {
         if at.is_none() && focused != "inspector.tab.agents" {
             return false;
         }
-        let Some(last) = self.agent_sessions().len().checked_sub(1) else {
+        let Some(last) = self.agent_sessions_shown().len().checked_sub(1) else {
             return false;
         };
         let (_, view) = self.agent_launch.list.extent.get();
@@ -152,6 +181,7 @@ mod tests {
                     updated: 0,
                     tokens: 0,
                     model: String::new(),
+                    preview: String::new(),
                 })
                 .collect(),
         );

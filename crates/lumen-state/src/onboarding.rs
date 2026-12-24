@@ -173,6 +173,14 @@ impl OnboardingState {
     }
 }
 
+impl State {
+    /// The folder chosen in the system chooser replaces whatever the field held.
+    pub(crate) fn onboarding_folder_picked(&mut self, path: &str) {
+        self.onboarding.folder = folder_field(path);
+        self.onboarding.folder_error = None;
+    }
+}
+
 fn folder_field(text: &str) -> TextField {
     let mut field = TextField::with_text(Lines::Single, text).with_limit(FIELD_LIMIT);
     field.move_doc_end(false);
