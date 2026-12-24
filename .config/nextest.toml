@@ -62,7 +62,7 @@ report-name = "lumen"
 store-success-output = false
 store-failure-output = true
 
-# Hosted Windows, one of six slices (about 3 minutes of tests expected). The
+# Hosted Windows, one of ten slices (about 2 minutes of tests expected). The
 # run stops here instead of idling into the job timeout.
 [profile.ci-windows]
 inherits = "ci"
