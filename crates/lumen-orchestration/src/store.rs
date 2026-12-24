@@ -11,7 +11,7 @@
 //! per data directory: append + lock is enough for the CLI, the engine and the loopback API.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -175,9 +175,14 @@ impl Store {
         line.push('\n');
         let mut file = OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(&path)
             .map_err(|err| format!("cannot open {}: {err}", path.display()))?;
+        // A crash can leave half a line; the next record must not be glued onto it.
+        if ends_mid_line(&mut file) {
+            line.insert(0, '\n');
+        }
         file.write_all(line.as_bytes())
             .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
         let _ = file.sync_data();
@@ -312,6 +317,11 @@ impl Store {
     pub fn clear_api_endpoint(&self) {
         let _ = fs::remove_file(self.api_path());
     }
+}
+
+fn ends_mid_line(file: &mut fs::File) -> bool {
+    let mut last = [0_u8];
+    file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last != *b"\n"
 }
 
 /// Summary counters of a run.

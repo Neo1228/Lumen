@@ -19,6 +19,8 @@
 # Default baseline: tests/pixel-gate-baseline.txt (pixels) or
 # tests/pixel-gate-structure-baseline.txt (structure)
 set -euo pipefail
+# The hashes are taken of text the shell tools rewrite: their locale is fixed too.
+export LC_ALL=C
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SELF="$ROOT/scripts/regression_gate.sh"
@@ -101,6 +103,25 @@ normalise_tree() {
     BEGIN { body = -1; rows = 0 }'
 }
 
+# Render one scene with an environment built from nothing: API keys, locale, time zone, shell,
+# user name, temporary directory and `LUMEN_*` settings of the caller all change what is drawn.
+# Only what a Linux runner needs to open its GPU is passed on.
+render() {
+  local home="$1" name
+  shift
+  local pass=()
+  for name in DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR LD_LIBRARY_PATH LIBGL_ALWAYS_SOFTWARE \
+    MESA_LOADER_DRIVER_OVERRIDE VK_ICD_FILENAMES VK_DRIVER_FILES WGPU_BACKEND \
+    WGPU_ADAPTER_NAME; do
+    [ -z "${!name:-}" ] || pass+=("$name=${!name}")
+  done
+  mkdir -p "$home/tmp"
+  (cd "$WS" && timeout_run "$TIMEOUT" env -i ${pass[@]+"${pass[@]}"} \
+    HOME="$home" LUMEN_HOME="$home" TMPDIR="$home/tmp" LUMEN_SEED_DATA=1 LUMEN_FONTS=bundled \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/sh USER=gate LOGNAME=gate \
+    LANG=en_US.UTF-8 TZ=UTC TERM=xterm-256color "$BIN" "$@" >/dev/null)
+}
+
 # Worker mode: render one scene and write its hash line (plus the raw PNG/tree for
 # mismatch artifacts) into GATE_OUT.
 if [ "${1:-}" = "__render" ]; then
@@ -122,15 +143,13 @@ if [ "${1:-}" = "__render" ]; then
   status=0
   hash=""
   if [ "${GATE_STRUCTURE:-0}" = 1 ] || is_tree_scene "$scene"; then
-    (cd "$WS" && timeout_run "$TIMEOUT" env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
-      --scene "$scene" --tree "$tree" --size 1512x948 --scale 2 >/dev/null) || status=$?
+    render "$home" --scene "$scene" --tree "$tree" --size 1512x948 --scale 2 || status=$?
     if [ -f "$tree" ]; then
       hash="$(normalise_tree "$tree" "$home" | shasum | cut -c1-40)"
       cp "$tree" "$OUT/$scene.tree" 2>/dev/null || true
     fi
   else
-    (cd "$WS" && timeout_run "$TIMEOUT" env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
-      --scene "$scene" --snap "$png" --size 1512x948 --scale 2 >/dev/null) || status=$?
+    render "$home" --scene "$scene" --snap "$png" --size 1512x948 --scale 2 || status=$?
     if [ -f "$png" ]; then
       hash="$(shasum "$png" | cut -c1-40)"
       cp "$png" "$OUT/$scene.png" 2>/dev/null || true
@@ -214,7 +233,7 @@ WS="${GATE_WORKSPACE:-/tmp/lumen-gate-ws}"
 TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-out-XXXXXX")"
 RETRY_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-retry-XXXXXX")"
 cleanup() {
-  rm -rf "$WS" "$TMP_OUT" "$RETRY_OUT"
+  rm -rf "$WS" "$WS.bin" "$TMP_OUT" "$RETRY_OUT"
   rmdir "$LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -258,17 +277,28 @@ done
 mkdir -p "$WS/assets"
 cp "$ROOT/assets/lumen-mark.svg" "$WS/assets/lumen-mark.svg"
 
-export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
-# Bundled fonts only: text widths (and so every layout rect) must not depend on the fonts
-# installed on the machine, or the runner and a developer Mac hash differently.
-export LUMEN_FONTS=bundled
+# The Settings screen prints the path of the running binary, so it runs from a fixed one.
+rm -rf "$WS.bin" && mkdir -p "$WS.bin"
+cp "$BIN" "$WS.bin/lumen"
+export GATE_BIN="$WS.bin/lumen" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
+# Each render also gets bundled fonts only (`render` above): text widths, and so every layout
+# rect, must not depend on the fonts installed on the machine.
 # System tools only: a render must not start the agent CLIs this machine happens to have. Their
 # presence changes the pictures, and one still writing into a scene's home breaks its cleanup.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export GATE_STRUCTURE="$STRUCTURE"
 export GATE_OUT="$TMP_OUT"
-# Portable parallel pool: each worker invocation renders one scene.
-printf '%s\n' "${SCENES[@]}" | xargs -P "$JOBS" -n 1 "$SELF" __render
+# Portable parallel pool: each worker invocation renders one scene. The Skills scenes install and
+# delete skills in the shared workspace, so they run one by one after the pool, and what they
+# leave behind is removed before anything else renders.
+printf '%s\n' "${SCENES[@]}" | awk '!/skills/' | xargs -P "$JOBS" -n 1 "$SELF" __render
+render_alone() {
+  GATE_OUT="$2" "$SELF" __render "$1"
+  case "$1" in *skills*) rm -rf "$WS/sources" "$WS/.lumen" ;; esac
+}
+for scene in "${SCENES[@]}"; do
+  case "$scene" in *skills*) render_alone "$scene" "$TMP_OUT" ;; esac
+done
 
 base_hash() { awk -v scene="$1" '$1 == scene { print $2 }' "$BASELINE" 2>/dev/null; }
 
@@ -284,7 +314,7 @@ for scene in "${SCENES[@]}"; do
     if [ -n "$expected" ]; then
       for attempt in $(seq 2 "$ATTEMPTS"); do
         rm -f "$RETRY_OUT/$scene.hash" "$RETRY_OUT/$scene.png" "$RETRY_OUT/$scene.tree"
-        GATE_OUT="$RETRY_OUT" "$SELF" __render "$scene"
+        render_alone "$scene" "$RETRY_OUT"
         retry="$(awk '{print $2}' "$RETRY_OUT/$scene.hash" 2>/dev/null || true)"
         hash="$retry"
         if [ "$retry" = "$expected" ]; then

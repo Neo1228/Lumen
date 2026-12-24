@@ -336,15 +336,17 @@ impl HostedReview for GiteaClient {
             enc(&review.head_sha)
         );
         let body = self.get(&url)?.json().map_err(|e| e.to_string())?;
-        let items = body
+        let items: Vec<CheckItem> = body
             .get("statuses")
             .and_then(Value::as_array)
             .map(|v| v.iter().map(parse_status).collect())
             .unwrap_or_default();
-        Ok(ChecksSummary {
-            items,
-            incomplete: false,
-        })
+        // The host pages this list; statuses it left out must not read as passed.
+        let incomplete = body
+            .get("total_count")
+            .and_then(Value::as_u64)
+            .is_some_and(|total| total > items.len() as u64);
+        Ok(ChecksSummary { items, incomplete })
     }
 
     fn create(&self, new: &NewReview) -> Result<CreatedItem, String> {
@@ -625,5 +627,27 @@ mod tests {
             fake.seen()[0].header("authorization"),
             Some("token gt-token")
         );
+    }
+
+    #[test]
+    fn statuses_left_on_a_later_page_do_not_read_as_passed() {
+        let fake = Fake::start(vec![
+            Route::new(
+                "GET",
+                "/api/v1/repos/acme/app/pulls/3",
+                vec![Resp::json(200, r#"{"number":3,"head":{"sha":"abc"}}"#)],
+            ),
+            Route::new(
+                "GET",
+                "/api/v1/repos/acme/app/commits/abc/status",
+                vec![Resp::json(
+                    200,
+                    r#"{"total_count":2,"statuses":[{"context":"ci","status":"success"}]}"#,
+                )],
+            ),
+        ]);
+        let checks = client(&fake).checks(3).unwrap();
+        assert!(checks.incomplete);
+        assert_eq!(checks.text(), "1 passed, 1 pending");
     }
 }

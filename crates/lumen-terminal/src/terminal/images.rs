@@ -8,6 +8,10 @@ use super::sixel;
 
 /// Limit on one image payload (decoded bytes).
 pub(crate) const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Limit on the picture bytes one terminal keeps (stored or on screen); the oldest go first.
+pub(crate) const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+/// Limit on chunked transmissions in progress at once.
+const MAX_CHUNKED: usize = 8;
 /// Limit on buffered partial escape sequence bytes.
 const MAX_PENDING: usize = 16 * 1024 * 1024;
 
@@ -173,6 +177,8 @@ type PendingChunks = (ImageFormat, Vec<u8>, Option<u16>, Option<u16>);
 pub(crate) struct ImageScanner {
     pending: Vec<u8>,
     stored: HashMap<u32, InlineImage>,
+    /// Ids of `stored`, oldest first.
+    stored_order: Vec<u32>,
     chunks: HashMap<u32, PendingChunks>,
     next_id: u32,
 }
@@ -189,6 +195,26 @@ impl ImageScanner {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         id
+    }
+
+    fn store(&mut self, image: InlineImage) {
+        self.forget(image.id);
+        self.stored_order.push(image.id);
+        self.stored.insert(image.id, image);
+        let mut held: usize = self.stored.values().map(|image| image.data.len()).sum();
+        while held > MAX_RETAINED_BYTES && self.stored_order.len() > 1 {
+            let oldest = self.stored_order.remove(0);
+            held -= self
+                .stored
+                .remove(&oldest)
+                .map_or(0, |image| image.data.len());
+        }
+    }
+
+    fn forget(&mut self, id: u32) {
+        if self.stored.remove(&id).is_some() {
+            self.stored_order.retain(|known| *known != id);
+        }
     }
 
     /// Buffered partial-sequence bytes (for anchor offset calculation).
@@ -370,6 +396,10 @@ impl ImageScanner {
             id = *self.chunks.keys().next().unwrap_or(&0);
         }
         if more {
+            if self.chunks.len() >= MAX_CHUNKED && !self.chunks.contains_key(&id) {
+                // Transmissions that never finished.
+                self.chunks.clear();
+            }
             let slot = self
                 .chunks
                 .entry(id)
@@ -411,7 +441,7 @@ impl ImageScanner {
         };
         match action {
             'd' => {
-                self.stored.remove(&id);
+                self.forget(id);
                 None
             }
             't' => {
@@ -423,7 +453,7 @@ impl ImageScanner {
                     cols,
                     rows,
                 };
-                self.stored.insert(image.id, image);
+                self.store(image);
                 None
             }
             'T' => {
@@ -435,7 +465,7 @@ impl ImageScanner {
                     cols,
                     rows,
                 };
-                self.stored.insert(image.id, image.clone());
+                self.store(image.clone());
                 Some(image)
             }
             'p' => {
@@ -604,6 +634,23 @@ mod tests {
         assert_eq!(placed[0].rows, Some(4));
         assert!(scanner.feed(b"\x1b_Ga=d,i=11\x1b\\").is_empty());
         assert!(scanner.feed(b"\x1b_Ga=p,i=11\x1b\\").is_empty());
+    }
+
+    #[test]
+    fn stored_pictures_and_unfinished_transfers_are_bounded() {
+        let mut png = tiny_png();
+        png.resize(6 * 1024 * 1024, 0);
+        let mut scanner = ImageScanner::new();
+        for id in 1..=12 {
+            scanner.feed(&kitty(&format!("a=t,f=32,i={id}"), &png));
+        }
+        let held: usize = scanner.stored.values().map(|image| image.data.len()).sum();
+        assert!(held <= MAX_RETAINED_BYTES, "{held}");
+        assert!(!scanner.stored.contains_key(&1) && scanner.stored.contains_key(&12));
+        for id in 100..200 {
+            scanner.feed(&kitty(&format!("a=t,m=1,i={id}"), b"part"));
+        }
+        assert!(scanner.chunks.len() <= MAX_CHUNKED);
     }
 
     #[test]

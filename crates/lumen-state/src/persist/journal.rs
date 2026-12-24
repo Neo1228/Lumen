@@ -8,7 +8,7 @@
 //! checkpoint and, when small, the delta of the save that triggered it.
 
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use lumen_core::session::{combine_fingerprints, session_fingerprint};
@@ -274,13 +274,21 @@ pub(super) fn pretty_rest_splice(rest_json: &str) -> Option<(String, String)> {
 /// leaves the complete line or a torn tail that recovery skips.
 pub(super) fn append_delta(path: &Path, delta: &DeltaPayload) -> std::io::Result<u64> {
     let mut options = OpenOptions::new();
-    options.create(true).append(true);
+    options.create(true).read(true).append(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
+    // A crash can leave half a line; the next delta must not be glued onto it.
+    let mut last = [0_u8];
+    let torn = file.seek(SeekFrom::End(-1)).is_ok()
+        && file.read_exact(&mut last).is_ok()
+        && last != *b"\n";
+    if torn {
+        file.write_all(b"\n")?;
+    }
     let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
     let bytes = delta.write_to(&mut out)?;
     out.flush()?;
@@ -288,7 +296,7 @@ pub(super) fn append_delta(path: &Path, delta: &DeltaPayload) -> std::io::Result
         .into_inner()
         .map_err(std::io::IntoInnerError::into_error)?;
     file.sync_data()?;
-    Ok(bytes)
+    Ok(bytes + u64::from(torn))
 }
 
 /// Replace the journal with a new header, checkpoint and optional small delta. The previous
@@ -329,5 +337,25 @@ pub(super) fn write_compacted(
             }
             Err(err)
         }
+    }
+}
+
+#[cfg(test)]
+mod torn_tail_tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn a_delta_after_a_torn_line_starts_on_its_own_line() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-journal", "torn");
+        let path = dir.join("sessions.log.jsonl");
+        fs::write(&path, "{\"half").expect("torn");
+        let delta = delta_payload(&[], |_| None, |_| None, &[], "{}").expect("delta");
+        append_delta(&path, &delta).expect("append");
+        let text = fs::read_to_string(&path).expect("journal");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(serde_json::from_str::<serde_json::Value>(lines[1]).is_ok());
     }
 }

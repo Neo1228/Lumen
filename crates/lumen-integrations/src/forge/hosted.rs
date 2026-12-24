@@ -351,13 +351,14 @@ pub(super) struct HostedForge {
 }
 
 fn parse_number(selector: &str) -> Result<u64, String> {
-    selector
-        .trim()
-        .trim_start_matches('#')
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .parse()
+    let trimmed = selector.trim();
+    // Only a web address ends in the number: `feature/12` is a branch.
+    let tail = if trimmed.contains("://") {
+        trimmed.rsplit('/').next().unwrap_or_default()
+    } else {
+        trimmed.trim_start_matches('#')
+    };
+    tail.parse()
         .map_err(|_| format!("'{selector}' is not a pull request number"))
 }
 
@@ -785,5 +786,6 @@ mod tests {
         assert_eq!(parse_number("#12").unwrap(), 12);
         assert_eq!(parse_number("https://git.test/o/r/pulls/7").unwrap(), 7);
         assert!(parse_number("feature/x").is_err());
+        assert!(parse_number("feature/12").is_err());
     }
 }

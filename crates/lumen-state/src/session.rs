@@ -379,6 +379,7 @@ impl State {
             }
         };
         let target = target.as_str();
+        let unnamed = target.is_empty();
         let path = if target.is_empty() {
             self.data_dir
                 .join(EXPORTS_DIR)
@@ -399,12 +400,21 @@ impl State {
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| lumen_core::fsutil::write_atomic(&path, &out))
+                    .and_then(|()| {
+                        // The default name comes from the title, which chats can share.
+                        let path = if unnamed {
+                            free_export_path(&path, &out)?
+                        } else {
+                            path.clone()
+                        };
+                        lumen_core::fsutil::write_atomic(&path, &out)?;
+                        Ok(path)
+                    })
                     .map_err(|err| err.to_string())
             },
             move |s, written| {
                 match written {
-                    Ok(()) => s.push_system(format!("Exported {shown}")),
+                    Ok(path) => s.push_system(format!("Exported {}", path.display())),
                     Err(err) => s.push_system(format!("Export failed: {err}")),
                 }
                 s.status = StatusMessage::ready();
@@ -732,6 +742,35 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
             self.picker = PickerKind::None;
             self.save();
+        }
+    }
+}
+
+/// `path`, or its next `-2`, `-3`, … sibling that no other export holds. The returned file is
+/// reserved; a sibling already holding `text` is used again.
+fn free_export_path(path: &std::path::Path, text: &str) -> std::io::Result<PathBuf> {
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let mut candidate = path.to_path_buf();
+    let mut number = 1u32;
+    loop {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(_) => return Ok(candidate),
+            Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => return Err(err),
+            Err(_) if fs::read(&candidate).is_ok_and(|held| held == text.as_bytes()) => {
+                return Ok(candidate);
+            }
+            Err(_) => {
+                number = number.saturating_add(1);
+                candidate = path.with_file_name(format!("{stem}-{number}.md"));
+            }
         }
     }
 }

@@ -17,7 +17,7 @@ use alacritty_terminal::term::{Config, Osc52, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as VteCursorShape, Processor};
 
 use super::cells::{Highlight, RenderOptions, TerminalCell, terminal_cell_from};
-use super::images::{ImageScanner, InlineImage};
+use super::images::{ImageScanner, InlineImage, MAX_RETAINED_BYTES};
 use super::input::InputModes;
 use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
 use super::palette::TerminalColors;
@@ -339,8 +339,16 @@ impl Emulator {
                 .column
                 .0
                 .min(u16::MAX as usize) as u16;
-            if self.inline_images.len() >= 128 {
-                self.inline_images.remove(0);
+            let mut held: usize = self
+                .inline_images
+                .iter()
+                .map(|(_, _, image)| image.data.len())
+                .sum();
+            held += image.data.len();
+            while !self.inline_images.is_empty()
+                && (self.inline_images.len() >= 128 || held > MAX_RETAINED_BYTES)
+            {
+                held -= self.inline_images.remove(0).2.data.len();
             }
             let (_, rows) = image.cell_span(self.cell_px.0, self.cell_px.1);
             self.inline_images.push((anchor_line, anchor_col, image));

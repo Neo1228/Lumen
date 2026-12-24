@@ -82,12 +82,29 @@ impl State {
         }
         self.term.group = group;
         self.term_panes = panes;
+        self.adopt_orphan_terminal_panes();
         if self.term.session.is_none()
             && self.term.tabs.is_empty()
             && (self.center_tab() == crate::types::CenterTab::Terminal
                 || self.terminal_split_active())
         {
             self.spawn_terminal_session();
+        }
+    }
+
+    /// Move the tabs of panes this layout does not show (a background launch, a split that is
+    /// gone) into the shown pane, so their shells stay reachable.
+    pub(super) fn adopt_orphan_terminal_panes(&mut self) {
+        let orphans: Vec<u32> = self
+            .term_panes
+            .keys()
+            .copied()
+            .filter(|group| !self.group_has_terminal_tab(*group))
+            .collect();
+        for group in orphans {
+            if let Some(pane) = self.term_panes.remove(&group) {
+                self.term.absorb(pane);
+            }
         }
     }
 
