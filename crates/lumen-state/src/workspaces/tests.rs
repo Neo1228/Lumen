@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_input::KeyInput;
@@ -12,7 +11,6 @@ use super::create::WorkspaceAgent;
 use super::*;
 use crate::State;
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
 const CEILING: Duration = Duration::from_secs(60);
 
 /// Tick until `done`; a hang fails the test instead of passing silently.
@@ -28,15 +26,11 @@ fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
     }
 }
 
-struct Scratch(PathBuf);
+struct Scratch(lumen_core::testutil::TestDir);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("lumen-nav-{tag}-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::create_dir_all(&dir);
-        Self(lumen_common::paths::canonicalize(&dir).unwrap_or(dir))
+        Self(lumen_core::testutil::TestDir::with_prefix("lumen-nav", tag).canonical())
     }
 
     fn path(&self) -> &Path {
@@ -44,36 +38,9 @@ impl Scratch {
     }
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"])
-        .args([
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "init.defaultBranch=main",
-        ])
-        .args(args)
-        .output();
-    match out {
-        Ok(out) => {
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8_lossy(&out.stdout).into_owned()
-        }
-        Err(err) => panic!("cannot run git: {err}"),
-    }
+    let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"];
+    lumen_core::testutil::git(dir, &[&identity[..], args].concat())
 }
 
 /// A repository `<scratch>/repo` on `main` with one commit.

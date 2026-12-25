@@ -1167,17 +1167,8 @@ pub fn user_home() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    fn tempdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-hooks-install-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn tempdir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-hooks-install", tag)
     }
 
     #[test]
@@ -1217,7 +1208,6 @@ mod tests {
             std::fs::read_to_string(&config).expect("restored"),
             original
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1233,7 +1223,6 @@ mod tests {
         assert_eq!(result.state, InstallState::Error);
         assert_eq!(std::fs::read_to_string(&config).expect("read"), broken);
         assert_eq!(std::fs::read_to_string(config).expect("read"), broken);
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1277,7 +1266,6 @@ mod tests {
                 .expect("restored")
                 .contains("[[hooks]]")
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1301,7 +1289,6 @@ mod tests {
                 .iter()
                 .all(|status| status.state == InstallState::NotInstalled)
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1321,7 +1308,6 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
         assert_eq!(after["theme"], "light");
         assert!(after.get("hooks").is_none());
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1345,7 +1331,6 @@ mod tests {
             left.contains("light") && !left.contains("lumen-claude-hook"),
             "{left}"
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1367,7 +1352,6 @@ mod tests {
             left.contains("my-notifier") && left.contains("trust_level"),
             "{left}"
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]
@@ -1399,6 +1383,5 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(std::fs::read_to_string(&target).expect("read"), "{}\n");
-        let _ = std::fs::remove_dir_all(root);
     }
 }

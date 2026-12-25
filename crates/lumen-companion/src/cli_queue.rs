@@ -148,49 +148,29 @@ pub fn take_all(data_dir: &Path) -> Vec<CliRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(tag: &str) -> Result<Self, String> {
-            let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "lumen-cli-queue-{tag}-{}-{counter}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-            Ok(Self(path))
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_dir::TestDir as TempDir;
 
     #[test]
     fn enqueue_take_roundtrip() -> Result<(), String> {
         let dir = TempDir::new("roundtrip")?;
         let file = enqueue(
-            &dir.0,
+            &dir,
             CliRequest::OpenFile {
                 path: "/tmp/a.rs".into(),
             },
         )?;
-        if file != queue_path(&dir.0) {
+        if file != queue_path(&dir) {
             return Err("queue path mismatch".into());
         }
         enqueue(
-            &dir.0,
+            &dir,
             CliRequest::SendPrompt {
                 text: "hi".into(),
                 workspace: Some("/tmp".into()),
                 session: Some("s1".into()),
             },
         )?;
-        let taken = take_all(&dir.0);
+        let taken = take_all(&dir);
         if taken.len() != 2 {
             return Err(format!("expected 2 requests, got {}", taken.len()));
         }
@@ -203,7 +183,7 @@ mod tests {
         {
             return Err("second request mismatch".into());
         }
-        if !take_all(&dir.0).is_empty() {
+        if !take_all(&dir).is_empty() {
             return Err("queue not cleared".into());
         }
         Ok(())
@@ -214,13 +194,13 @@ mod tests {
         let dir = TempDir::new("cap")?;
         for index in 0..40 {
             enqueue(
-                &dir.0,
+                &dir,
                 CliRequest::OpenFile {
                     path: format!("/tmp/{index}.rs"),
                 },
             )?;
         }
-        let taken = take_all(&dir.0);
+        let taken = take_all(&dir);
         if taken.len() != 32 {
             return Err(format!("expected 32, got {}", taken.len()));
         }
@@ -237,7 +217,7 @@ mod tests {
     #[test]
     fn concurrent_enqueue_loses_no_requests() -> Result<(), String> {
         let dir = TempDir::new("concurrent")?;
-        let root = &dir.0;
+        let root = &dir;
         std::thread::scope(|scope| -> Result<(), String> {
             let handles: Vec<_> = (0..4)
                 .map(|thread_index| {
@@ -261,7 +241,7 @@ mod tests {
             }
             Ok(())
         })?;
-        let taken = take_all(&dir.0);
+        let taken = take_all(&dir);
         if taken.len() != 24 {
             return Err(format!("expected 24 requests, got {}", taken.len()));
         }

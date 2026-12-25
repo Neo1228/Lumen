@@ -98,6 +98,13 @@ fn temp_dir(name: &str) -> TempDir {
     TempDir::with_prefix("lumen-view", name)
 }
 
+/// A new `State` over its own data directory.
+fn fresh(name: &str) -> (TempDir, State) {
+    let dir = temp_dir(name);
+    let state = State::new_with_data_dir(dir.to_path_buf());
+    (dir, state)
+}
+
 /// Wait out the background work a test's `State` started. Windows hands every child process the
 /// test's own stdout and stderr, so a `git` or PowerShell child still running when the test
 /// returns is reported as a leak.

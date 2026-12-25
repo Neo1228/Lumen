@@ -478,17 +478,17 @@ impl TerminalSession {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
 
     use super::*;
 
     fn settle(session: &mut TerminalSession, done: impl Fn(&TerminalSession) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !done(session) && Instant::now() < deadline {
+        lumen_core::testutil::wait_for("the session to settle", || {
+            if done(session) {
+                return true;
+            }
             session.poll();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(done(session), "the session did not settle");
+            false
+        });
     }
 
     fn open(dir: &Path, run: Option<DeferredRun>) -> TerminalSession {

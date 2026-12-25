@@ -21,6 +21,8 @@ pub mod paths;
 pub mod proc;
 pub mod secret_paths;
 pub mod secrets;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testutil;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;

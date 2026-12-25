@@ -1,5 +1,3 @@
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use crate::*;
 
@@ -14,21 +12,13 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
     ChatRequest {
         provider: provider.to_string(),
         model: model.to_string(),
-        effort: Effort::High,
-        mode: HarnessMode::Plan,
-        cwd: std::env::temp_dir(),
         system: "You are a test.".to_string(),
         messages: vec![ChatMessage {
             role: Role::User,
             content: "Say OK".to_string(),
             images: Vec::new(),
         }],
-        cancel: Arc::new(AtomicBool::new(false)),
-        approval: None,
-        mcp_servers: Vec::new(),
-        budget: Default::default(),
-        agent_session: None,
-        side: false,
+        ..ChatRequest::for_test()
     }
 }
 

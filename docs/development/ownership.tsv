@@ -604,7 +604,6 @@ PlatformCli	crates/lumen-integrations/src/keepawake.rs
 PlatformCli	crates/lumen-integrations/src/lib.rs
 PlatformCli	crates/lumen-integrations/src/oauth.rs
 PlatformCli	crates/lumen-integrations/src/rest.rs
-PlatformCli	crates/lumen-integrations/src/testserver.rs
 PlatformCli	.github/*
 PlatformCli	scripts/package_linux.sh
 PlatformCli	scripts/package_macos.sh

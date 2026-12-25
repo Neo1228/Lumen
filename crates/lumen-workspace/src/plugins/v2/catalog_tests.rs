@@ -47,11 +47,7 @@ impl Server {
                     continue;
                 };
                 let _ = stream.set_nonblocking(false);
-                let mut head = Vec::new();
-                let mut byte = [0u8; 1];
-                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
-                    head.push(byte[0]);
-                }
+                let head = lumen_core::testutil::read_http_request(&mut stream);
                 let text = String::from_utf8_lossy(&head).into_owned();
                 let path = text
                     .lines()

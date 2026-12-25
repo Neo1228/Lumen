@@ -13,19 +13,12 @@ use std::time::{Duration, Instant};
 const STUB: &str = include_str!("stub_server.py");
 
 struct Fixture {
-    dir: PathBuf,
+    dir: lumen_core::testutil::TestDir,
 }
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-mcp-stub-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        assert!(fs::create_dir_all(&dir).is_ok());
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp-stub", tag);
         assert!(fs::write(dir.join("stub.py"), STUB).is_ok());
         Self { dir }
     }

@@ -264,47 +264,6 @@ fn validate_base(base: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Split a comma-separated list, keeping commas inside `{a,b}` groups together.
-fn split_globs(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut brace = 0usize;
-    let mut class = false;
-    for ch in raw.chars() {
-        match ch {
-            '{' if !class => {
-                brace += 1;
-                current.push(ch);
-            }
-            '}' if !class => {
-                brace = brace.saturating_sub(1);
-                current.push(ch);
-            }
-            '[' if !class => {
-                class = true;
-                current.push(ch);
-            }
-            ']' if class => {
-                class = false;
-                current.push(ch);
-            }
-            ',' if !class && brace == 0 => {
-                let trimmed = current.trim();
-                if !trimmed.is_empty() {
-                    out.push(trimmed.to_owned());
-                }
-                current.clear();
-            }
-            _ => current.push(ch),
-        }
-    }
-    let trimmed = current.trim();
-    if !trimmed.is_empty() {
-        out.push(trimmed.to_owned());
-    }
-    out
-}
-
 fn validate_timeout(raw: &str) -> Result<u32, CliError> {
     let seconds: u32 = raw
         .trim()
@@ -916,7 +875,7 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
         changed = true;
     }
     if let Some(globs) = parsed.value("--include-globs") {
-        settings.include_globs = split_globs(globs);
+        settings.include_globs = lumen_workspace::repo_config::split_globs(globs);
         changed = true;
     }
     if changed {
@@ -1094,15 +1053,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn include_glob_splitting_keeps_brace_groups() {
-        assert_eq!(
-            split_globs("*.env, config/{a,b}.toml ,[xy].md,"),
-            ["*.env", "config/{a,b}.toml", "[xy].md"]
-        );
-        assert!(split_globs(" ").is_empty());
     }
 
     #[test]

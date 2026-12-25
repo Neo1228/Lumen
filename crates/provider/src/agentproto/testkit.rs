@@ -1,7 +1,6 @@
 //! In-process fake agents for hermetic protocol tests.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -135,19 +134,13 @@ pub(crate) fn request(mode: HarnessMode, approval: Option<ApprovalHook>) -> Chat
         model: "default".to_string(),
         effort: Effort::Medium,
         mode,
-        cwd: std::env::temp_dir(),
-        system: String::new(),
         messages: vec![ChatMessage {
             role: Role::User,
             content: "hello agent".to_string(),
             images: Vec::new(),
         }],
-        cancel: Arc::new(AtomicBool::new(false)),
         approval,
-        agent_session: None,
-        mcp_servers: Vec::new(),
-        budget: Default::default(),
-        side: false,
+        ..ChatRequest::for_test()
     }
 }
 

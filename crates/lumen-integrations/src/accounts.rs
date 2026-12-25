@@ -561,10 +561,8 @@ mod tests {
         }
     }
 
-    fn dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-acct-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+    fn dir(name: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-acct", name)
     }
 
     #[test]

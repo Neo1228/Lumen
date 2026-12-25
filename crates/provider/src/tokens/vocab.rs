@@ -238,48 +238,20 @@ fn install_bytes(dest: &Path, bytes: &[u8], expected_sha256: &str) -> Result<(),
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-tokenizer-{tag}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = fs::create_dir_all(&dir);
-        dir
-    }
-
-    fn b64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let a = chunk[0];
-            let b = *chunk.get(1).unwrap_or(&0);
-            let c = *chunk.get(2).unwrap_or(&0);
-            out.push(ALPHABET[(a >> 2) as usize] as char);
-            out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                ALPHABET[(c & 0x3f) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
+    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-tokenizer", tag)
     }
 
     fn fixture_vocab() -> Vec<u8> {
         let mut text = String::new();
         for b in 0..=255u16 {
-            text.push_str(&format!("{} {}\n", b64(&[b as u8]), b));
+            text.push_str(&format!(
+                "{} {}\n",
+                lumen_core::testutil::base64(&[b as u8]),
+                b
+            ));
         }
-        text.push_str(&format!("{} 256\n", b64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
         text.into_bytes()
     }
 
@@ -346,7 +318,6 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(first.count(TokenEncoding::O200k, "hi"), 1);
         assert!(load_local(TokenEncoding::Cl100k, &dir).is_none());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -366,6 +337,5 @@ mod tests {
                 .count(TokenEncoding::Cl100k, "hi"),
             1
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

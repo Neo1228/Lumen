@@ -22,13 +22,6 @@ fn pend(state: &mut State, id: u64, owner: Owner, detail: &str) {
     }
 }
 
-fn active_id(state: &State) -> String {
-    state
-        .active_session()
-        .map(|session| session.id.clone())
-        .unwrap_or_default()
-}
-
 fn index_of(state: &State, id: &str) -> usize {
     state
         .sessions

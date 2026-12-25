@@ -198,15 +198,8 @@ mod tests {
     use super::*;
     use lumen_input::{ChordKey, ChordMods};
 
-    fn temp(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-keymap-file-{tag}-{}-{}",
-            std::process::id(),
-            lumen_core::timeutil::now_secs()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        let _ = fs::create_dir_all(&dir);
-        dir
+    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-keymap-file", tag)
     }
 
     #[test]
@@ -217,7 +210,6 @@ mod tests {
         fs::write(&path, huge).expect("write");
         let err = read(&path).err().unwrap_or_default();
         assert!(err.contains("larger than"), "{err}");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -245,6 +237,5 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["keybindings.json"], "{names:?}");
-        let _ = fs::remove_dir_all(&dir);
     }
 }

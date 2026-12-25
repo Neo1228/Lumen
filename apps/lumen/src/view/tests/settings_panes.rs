@@ -4,12 +4,6 @@ use super::*;
 use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane, settings_row_shown};
 use crate::view::settings::i18n::ko;
 
-fn fresh(name: &str) -> (TempDir, State) {
-    let dir = temp_dir(name);
-    let state = State::new_with_data_dir(dir.to_path_buf());
-    (dir, state)
-}
-
 fn runtime_at(state: State, width: f32, height: f32) -> Runtime<State> {
     runtime_for(state, (width, height))
 }

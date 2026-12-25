@@ -113,7 +113,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn detection_finds_scripts_on_path_and_reads_their_version() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = lumen_core::testutil::temp_dir("lumen-agent-detect");
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).expect("temp bin");
@@ -123,10 +122,7 @@ mod tests {
             ("aider", "#!/bin/sh\nexit 2\n"),
         ] {
             let path = bin.join(name);
-            std::fs::write(&path, body).expect("write script");
-            let mut perms = std::fs::metadata(&path).expect("meta").permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&path, perms).expect("chmod");
+            lumen_core::testutil::write_script(&path, body);
         }
         let found = detect_clis_in(&bin.to_string_lossy(), &[], Duration::from_secs(60));
         assert_eq!(

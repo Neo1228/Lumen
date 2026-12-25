@@ -9,9 +9,8 @@
 )]
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+use lumen_common::testutil::TestDir;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use lumen_orchestration::Orchestrator;
@@ -19,35 +18,9 @@ use lumen_orchestration::model::{
     AgentConfig, GateSpec, MessageKind, OrchestrationConfig, TaskSpec, TaskState,
 };
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "lumen-orch-rt-{tag}-{}-{counter}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write script");
-    let mut perms = std::fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&path, perms).expect("chmod");
+    lumen_common::testutil::write_script(&path, &format!("#!/bin/sh\n{body}\n"));
     path
 }
 
@@ -79,19 +52,19 @@ fn config(worker: &Path) -> OrchestrationConfig {
 
 #[test]
 fn dispatches_tasks_in_dependency_order_and_collects_results() {
-    let dir = TempDir::new("dispatch");
-    let log = dir.0.join("agent.log");
+    let dir = TestDir::new("dispatch");
+    let log = dir.join("agent.log");
     let worker = script(
-        &dir.0,
+        &dir,
         "fake-worker",
         &format!(
             "echo \"$LUMEN_ORCHESTRATION_TASK_ID|$LUMEN_ORCHESTRATION_ROLE|$LUMEN_ORCHESTRATION_WORKTREE\" >> \"{}\"\necho '{{\"status\":\"ok\",\"summary\":\"finished '\"$LUMEN_ORCHESTRATION_TASK_ID\"'\"}}'",
             log.display()
         ),
     );
-    let mut orch = Orchestrator::open(&dir.0);
+    let mut orch = Orchestrator::open(&dir);
     orch.save_config(config(&worker)).expect("save config");
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).expect("workspace");
     let run = orch
         .start_with_specs(
@@ -125,13 +98,13 @@ fn dispatches_tasks_in_dependency_order_and_collects_results() {
 
 #[test]
 fn tests_gate_command_failure_retries_then_fails() {
-    let dir = TempDir::new("gate-tests");
+    let dir = TestDir::new("gate-tests");
     let worker = script(
-        &dir.0,
+        &dir,
         "fake-worker",
         "echo '{\"status\":\"ok\",\"summary\":\"ok\"}'",
     );
-    let mut orch = Orchestrator::open(&dir.0);
+    let mut orch = Orchestrator::open(&dir);
     let mut cfg = config(&worker);
     cfg.max_retries = 1;
     orch.save_config(cfg).expect("config");
@@ -140,7 +113,7 @@ fn tests_gate_command_failure_retries_then_fails() {
         command: vec!["false".to_owned()],
     }];
     let run = orch
-        .start_with_specs("goal", None, None, vec![task], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![task], dir.to_path_buf())
         .expect("run");
     let run_id = run.meta.id.clone();
     let done = orch.drive(&run_id, 15, 20, false).expect("drive");
@@ -159,7 +132,7 @@ fn tests_gate_command_failure_retries_then_fails() {
         command: vec!["true".to_owned()],
     }];
     let run = orch
-        .start_with_specs("goal", None, None, vec![passing], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![passing], dir.to_path_buf())
         .expect("run");
     let done = orch
         .drive(&run.meta.id, 15, 20, false)
@@ -174,31 +147,20 @@ fn tests_gate_command_failure_retries_then_fails() {
 fn each_task_runs_in_its_own_git_worktree() {
     let probe = std::process::Command::new("git").arg("--version").output();
     assert!(probe.is_ok(), "git must be installed to run this test");
-    let dir = TempDir::new("worktree");
-    let repo = dir.0.join("repo");
+    let dir = TestDir::new("worktree");
+    let repo = dir.join("repo");
     std::fs::create_dir_all(&repo).expect("repo");
     std::fs::write(repo.join("README.md"), "hello\n").expect("readme");
-    for args in [
-        vec!["init", "-q"],
-        vec!["config", "user.email", "test@lumen.local"],
-        vec!["config", "user.name", "Test"],
-        vec!["add", "README.md"],
-        vec!["commit", "-q", "-m", "init"],
-    ] {
-        let status = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&repo)
-            .args(&args)
-            .status()
-            .expect("git");
-        assert!(status.success(), "git {args:?}");
+    lumen_common::testutil::init_repo(&repo);
+    for args in [&["add", "README.md"][..], &["commit", "-q", "-m", "init"]] {
+        lumen_common::testutil::git(&repo, args);
     }
     let worker = script(
-        &dir.0,
+        &dir,
         "fake-worker",
         "printf '%s' \"$LUMEN_ORCHESTRATION_TASK_ID\" > \"task-$LUMEN_ORCHESTRATION_TASK_ID.txt\"\necho '{\"status\":\"ok\",\"summary\":\"wrote file\"}'",
     );
-    let mut orch = Orchestrator::open(&dir.0);
+    let mut orch = Orchestrator::open(&dir);
     let mut cfg = config(&worker);
     cfg.max_concurrent = 2;
     orch.save_config(cfg).expect("config");
@@ -238,11 +200,11 @@ fn each_task_runs_in_its_own_git_worktree() {
 
 #[test]
 fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
-    let dir = TempDir::new("mail");
-    let log = dir.0.join("agent.log");
-    let gate = dir.0.join("release");
+    let dir = TestDir::new("mail");
+    let log = dir.join("agent.log");
+    let gate = dir.join("release");
     let worker = script(
-        &dir.0,
+        &dir,
         "fake-worker",
         &format!(
             "printf 'RUN\\n%s\\n' \"$LUMEN_PROMPT\" >> \"{}\"\nwhile [ ! -f \"{}\" ]; do sleep 0.05; done\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'",
@@ -250,10 +212,16 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
             gate.display()
         ),
     );
-    let mut orch = Orchestrator::open(&dir.0);
+    let mut orch = Orchestrator::open(&dir);
     orch.save_config(config(&worker)).expect("config");
     let run = orch
-        .start_with_specs("goal", None, None, vec![spec("first", &[])], dir.0.clone())
+        .start_with_specs(
+            "goal",
+            None,
+            None,
+            vec![spec("first", &[])],
+            dir.to_path_buf(),
+        )
         .expect("run");
     let run_id = run.meta.id.clone();
     let send = |orch: &mut Orchestrator, body: &str| {
@@ -288,13 +256,13 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
 
 #[test]
 fn a_failed_run_still_collects_its_other_agents() {
-    let dir = TempDir::new("collect");
+    let dir = TestDir::new("collect");
     let worker = script(
-        &dir.0,
+        &dir,
         "fake-worker",
         "if [ \"$LUMEN_ORCHESTRATION_TASK_ID\" = bad ]; then exit 1; fi\nsleep 1",
     );
-    let mut orch = Orchestrator::open(&dir.0);
+    let mut orch = Orchestrator::open(&dir);
     orch.save_config(config(&worker)).expect("save config");
     let run = orch
         .start_with_specs(
@@ -302,7 +270,7 @@ fn a_failed_run_still_collects_its_other_agents() {
             None,
             None,
             vec![spec("bad", &[]), spec("slow", &[])],
-            dir.0.clone(),
+            dir.to_path_buf(),
         )
         .expect("run");
     let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");

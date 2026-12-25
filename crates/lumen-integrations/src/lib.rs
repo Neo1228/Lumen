@@ -18,7 +18,7 @@ pub mod keepawake;
 pub mod oauth;
 pub mod rest;
 #[cfg(test)]
-mod testserver;
+use lumen_core::testutil::http as testserver;
 
 pub use http::{PinnedResponse, fetch_once_pinned, fetch_with_limits};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};

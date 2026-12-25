@@ -8,7 +8,7 @@
 )]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,17 +29,14 @@ fn registry(version: &'static str) -> (Endpoints, Arc<AtomicUsize>) {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             counter.fetch_add(1, Ordering::SeqCst);
-            let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok() && !line.trim().is_empty() {
-                line.clear();
-            }
+            let mut stream = stream;
+            let _ = lumen_core::testutil::read_http_request(&mut stream);
             let body = format!("{{\"version\":\"{version}\",\"tag_name\":\"{version}\"}}");
             let reply = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            let _ = reader.get_mut().write_all(reply.as_bytes());
+            let _ = stream.write_all(reply.as_bytes());
         }
     });
     let base = format!("http://127.0.0.1:{port}");
@@ -59,12 +56,8 @@ fn settle_detection(state: &mut State) {
 
 #[cfg(unix)]
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    fs::write(&path, body).expect("write script");
-    let mut perms = fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).expect("chmod");
+    lumen_core::testutil::write_script(&path, body);
     path
 }
 

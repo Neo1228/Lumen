@@ -344,12 +344,8 @@ impl Drop for Terminals {
 mod tests {
     use super::*;
 
-    fn temp_root(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("lumen-acp-host-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_root(name: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-acp-host", name)
     }
 
     #[test]
@@ -361,7 +357,6 @@ mod tests {
         let escape = format!("{}/../outside.txt", root.display());
         assert!(resolve_in_root(&root, &escape).is_err());
         assert!(resolve_in_root(&root, "relative/path").is_err());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -372,8 +367,6 @@ mod tests {
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         let target = root.join("link/secret.txt");
         assert!(resolve_in_root(&root, target.to_str().unwrap()).is_err());
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[cfg(unix)]
@@ -386,8 +379,6 @@ mod tests {
         assert!(resolve_in_root(&root, target.to_str().unwrap()).is_err());
         assert!(write_text(&target, "x").is_err());
         assert!(!outside.join("not-yet").exists());
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[test]
@@ -405,7 +396,6 @@ mod tests {
             &root.join(".git/hooks/pre-commit")
         ));
         assert!(!is_protected_write(&root, &file));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -431,6 +421,5 @@ mod tests {
         assert_eq!(out["exitStatus"]["exitCode"], 0);
         terminals.release(&id).unwrap();
         assert!(terminals.output(&id).is_err());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

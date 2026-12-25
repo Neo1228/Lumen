@@ -4,25 +4,12 @@ use crate::State;
 use crate::types::CenterTab;
 
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn temp_state(tag: &str) -> (State, PathBuf) {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-forge-pages-{tag}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&dir);
+fn temp_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
+    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-forge-pages", tag);
     let workspace = dir.join("workspace");
     let _ = fs::create_dir_all(&workspace);
-    let _ = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&workspace)
-        .status();
+    lumen_core::testutil::init_repo(&workspace);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&dir.join("workspace"));
     state.provider = "missing-provider".into();
@@ -31,20 +18,15 @@ fn temp_state(tag: &str) -> (State, PathBuf) {
 }
 
 fn settle(state: &mut State) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    lumen_core::testutil::wait_for("forge tasks to settle", || {
         state.tick();
-        if !state.has_running_tasks() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out settling forge tasks");
-        std::thread::sleep(Duration::from_millis(4));
-    }
+        !state.has_running_tasks()
+    });
 }
 
 #[test]
 fn open_tasks_shows_page_and_loads_with_honest_missing_config_errors() {
-    let (mut state, dir) = temp_state("tasks-open");
+    let (mut state, _dir) = temp_state("tasks-open");
     state.open_tasks();
     assert_eq!(state.center_tab(), CenterTab::Tasks);
     assert!(state.forge_tasks().loaded_once);
@@ -59,12 +41,11 @@ fn open_tasks_shows_page_and_loads_with_honest_missing_config_errors() {
         errors.iter().any(|line| line.starts_with("Jira:")),
         "{errors:?}"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn merge_requires_a_second_confirmation_and_reports_failure() {
-    let (mut state, dir) = temp_state("pr-merge");
+    let (mut state, _dir) = temp_state("pr-merge");
     state.forge.pr.selector = "7".into();
     state.forge.pr.detail = Some(PrDetail {
         pr: lumen_integrations::forge::PrStatus {
@@ -99,7 +80,6 @@ fn merge_requires_a_second_confirmation_and_reports_failure() {
         "{:?}",
         state.forge_pr().action_error
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 fn editable(state: &mut State) {
@@ -133,7 +113,7 @@ fn editable(state: &mut State) {
 #[test]
 fn saving_an_untouched_editor_says_nothing_changed_and_runs_no_command() {
     use super::PrEditScope;
-    let (mut state, dir) = temp_state("edit-nothing");
+    let (mut state, _dir) = temp_state("edit-nothing");
     editable(&mut state);
     state.pr_edit_open(PrEditScope::Labels);
     assert!(state.forge_pr_editor().is_some());
@@ -146,14 +126,13 @@ fn saving_an_untouched_editor_says_nothing_changed_and_runs_no_command() {
     // A second press on the pencil closes the editor.
     state.pr_edit_open(PrEditScope::Labels);
     assert!(state.forge_pr_editor().is_none());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn typing_in_the_editor_changes_the_field_and_escape_closes_it() {
     use super::{PrEditField, PrEditScope};
     use lumen_input::KeyInput;
-    let (mut state, dir) = temp_state("edit-keys");
+    let (mut state, _dir) = temp_state("edit-keys");
     editable(&mut state);
     state.pr_edit_open(PrEditScope::Description);
     assert!(state.pr_edit_key(&KeyInput::Text(" 2".into())));
@@ -174,13 +153,12 @@ fn typing_in_the_editor_changes_the_field_and_escape_closes_it() {
     );
     assert!(state.pr_edit_key(&KeyInput::Escape));
     assert!(state.forge_pr_editor().is_none());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn trackers_and_unknown_hosts_cannot_be_edited() {
     use super::PrEditScope;
-    let (mut state, dir) = temp_state("edit-unsupported");
+    let (mut state, _dir) = temp_state("edit-unsupported");
     editable(&mut state);
     state.forge.pr.source = "linear".into();
     state.pr_edit_open(PrEditScope::Description);
@@ -191,27 +169,25 @@ fn trackers_and_unknown_hosts_cannot_be_edited() {
     }
     state.pr_edit_open(PrEditScope::Description);
     assert!(state.forge_pr_editor().is_none());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn reviewers_cannot_be_edited_on_an_issue() {
     use super::PrEditScope;
     use lumen_integrations::forge::TaskKind;
-    let (mut state, dir) = temp_state("edit-issue");
+    let (mut state, _dir) = temp_state("edit-issue");
     editable(&mut state);
     state.forge.pr.kind = TaskKind::Issue;
     state.pr_edit_open(PrEditScope::Reviewers);
     assert!(state.forge_pr_editor().is_none());
     state.pr_edit_open(PrEditScope::Assignees);
     assert!(state.forge_pr_editor().is_some());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn the_reaction_picker_opens_per_spot_and_closes_on_a_second_press() {
     use super::ReactSpot;
-    let (mut state, dir) = temp_state("react-picker");
+    let (mut state, _dir) = temp_state("react-picker");
     editable(&mut state);
     state.pr_toggle_react_picker(ReactSpot::Body);
     assert_eq!(state.forge_pr().react_picker, Some(ReactSpot::Body));
@@ -219,13 +195,12 @@ fn the_reaction_picker_opens_per_spot_and_closes_on_a_second_press() {
     assert_eq!(state.forge_pr().react_picker, Some(ReactSpot::Comment(0)));
     state.pr_toggle_react_picker(ReactSpot::Comment(0));
     assert!(state.forge_pr().react_picker.is_none());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn host_reactions_land_on_the_description_comments_and_thread_comments() {
     use lumen_integrations::forge::{Reaction, ReviewThread, ThreadComment};
-    let (mut state, dir) = temp_state("react-merge");
+    let (mut state, _dir) = temp_state("react-merge");
     editable(&mut state);
     let heart = |count| {
         vec![Reaction {
@@ -261,5 +236,4 @@ fn host_reactions_land_on_the_description_comments_and_thread_comments() {
     let detail = state.forge_pr().detail.as_ref().expect("detail");
     assert_eq!(detail.comments[0].reactions, heart(1));
     assert_eq!(state.forge_pr().threads[0].comments[0].reactions, heart(3));
-    let _ = fs::remove_dir_all(&dir);
 }

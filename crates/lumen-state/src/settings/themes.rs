@@ -1426,16 +1426,8 @@ fn parse_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
 mod tests {
     use super::*;
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-theme-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp(name: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-theme", name)
     }
 
     const ITERM: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -1595,7 +1587,7 @@ color15 #fbf1c7
         let dir = temp("state");
         let themes = dir.join(THEMES_DIR);
         std::fs::create_dir_all(&themes).unwrap();
-        let mut state = State::new_with_data_dir(dir.clone());
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         assert!(state.custom_themes().is_empty());
 
         let theme = ThemeFile {
@@ -1612,7 +1604,7 @@ color15 #fbf1c7
 
         state.set_theme_id("moss");
         assert_eq!(state.active_theme().map(|t| t.name.as_str()), Some("Moss"));
-        let reloaded = State::new_with_data_dir(dir.clone());
+        let reloaded = State::new_with_data_dir(dir.to_path_buf());
         assert_eq!(reloaded.settings_ui().prefs().theme_id.as_str(), "moss");
 
         // Editing the file reloads the new name on the next scan.
@@ -1631,6 +1623,5 @@ color15 #fbf1c7
         // Cycling returns to the built-in theme.
         state.step_colour_theme(1);
         assert_eq!(state.settings_ui().prefs().theme_id, "");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

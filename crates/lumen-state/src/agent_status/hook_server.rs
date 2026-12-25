@@ -436,17 +436,8 @@ mod tests {
     use super::*;
     use std::net::TcpStream as ClientStream;
 
-    fn tempdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-hook-server-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn tempdir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-hook-server", tag)
     }
 
     fn post(port: u16, path: &str, token: Option<&str>, pane: &str, body: &str) -> (u16, String) {
@@ -489,7 +480,6 @@ mod tests {
         assert_eq!(events[0].body["prompt"], "hi");
         let text = std::fs::read_to_string(endpoint_path(&dir)).expect("endpoint");
         assert!(text.contains(&format!("LUMEN_AGENT_HOOK_PORT={}", server.port())));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -514,7 +504,6 @@ mod tests {
             started.elapsed()
         );
         drop(slow);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -549,6 +538,5 @@ mod tests {
         let mut response = String::new();
         let _ = stream.read_to_string(&mut response);
         assert!(response.starts_with("HTTP/1.1 413"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

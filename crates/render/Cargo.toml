@@ -31,3 +31,6 @@ roxmltree.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
 unicode-segmentation.workspace = true
+
+[dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }

@@ -761,19 +761,9 @@ mod tests {
 
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    fn temp(label: &str) -> PathBuf {
-        static N: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-agent-tools-{label}-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn temp(label: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-agent-tools", label)
     }
 
     #[test]
@@ -885,7 +875,6 @@ mod tests {
             execute_at(&root, &data, "other_tool", &json!({})),
             ToolOutcome::Error(_)
         ));
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -948,7 +937,6 @@ mod tests {
             panic!("expected already allowed");
         };
         assert!(again.contains("already allowed"), "{again}");
-        let _ = fs::remove_dir_all(&dir);
     }
 }
 

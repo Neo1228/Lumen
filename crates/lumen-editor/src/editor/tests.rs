@@ -1,23 +1,8 @@
 //! Editor buffer, path sandboxing and atomic save tests.
 
 use super::*;
-
+use lumen_core::testutil::TestDir;
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir(lumen_core::testutil::TestDir);
-
-impl TempDir {
-    fn new() -> Result<Self, String> {
-        Ok(Self(lumen_core::testutil::TestDir::with_prefix(
-            "lumen-editor",
-            "test",
-        )))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
 
 fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
     fs::write(path, content).map_err(|err| err.to_string())
@@ -29,7 +14,7 @@ fn read_file(path: &Path) -> Result<String, String> {
 
 #[test]
 fn load_insert_save_persists_and_clears_dirty() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("notes.txt"), b"hello")?;
     let mut editor = load(dir.path(), "notes.txt", 1024)?;
     assert_eq!(editor.path, "notes.txt");
@@ -55,7 +40,7 @@ fn load_insert_save_persists_and_clears_dirty() -> Result<(), String> {
 
 #[test]
 fn save_detects_external_change_then_force_save_overwrites() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     let disk = dir.path().join("file.txt");
     write_file(&disk, b"base")?;
     let mut editor = load(dir.path(), "file.txt", 1024)?;
@@ -78,7 +63,7 @@ fn save_detects_external_change_then_force_save_overwrites() -> Result<(), Strin
 
 #[test]
 fn reload_reads_disk_and_resets_state() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     let disk = dir.path().join("reload.txt");
     write_file(&disk, b"old text")?;
     let mut editor = load(dir.path(), "reload.txt", 1024)?;
@@ -101,7 +86,7 @@ fn reload_reads_disk_and_resets_state() -> Result<(), String> {
 
 #[test]
 fn traversal_and_outside_absolute_paths_are_rejected() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("inside.txt"), b"ok")?;
     let parent_traversal = load(dir.path(), "../outside.txt", 1024);
     assert!(parent_traversal.is_err());
@@ -137,7 +122,7 @@ fn traversal_and_outside_absolute_paths_are_rejected() -> Result<(), String> {
 fn symlink_outside_cwd_is_rejected() -> Result<(), String> {
     use std::os::unix::fs::symlink;
 
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     let outside_name = format!(
         "lumen-editor-link-target-{}-{}.txt",
         std::process::id(),
@@ -156,7 +141,7 @@ fn symlink_outside_cwd_is_rejected() -> Result<(), String> {
 
 #[test]
 fn binary_nul_and_oversized_files_are_rejected() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("binary.dat"), b"abc\0def")?;
     assert!(load(dir.path(), "binary.dat", 1024).is_err());
 
@@ -169,7 +154,7 @@ fn binary_nul_and_oversized_files_are_rejected() -> Result<(), String> {
 
 #[test]
 fn crlf_bom_and_utf16_files_are_written_back_the_way_they_were_read() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     let cases: [(&str, &[u8], &str, &[u8]); 3] = [
         ("crlf.txt", b"a\r\nb\r\n", "a\nb\nc\n", b"a\r\nb\r\nc\r\n"),
         (
@@ -200,7 +185,7 @@ fn crlf_bom_and_utf16_files_are_written_back_the_way_they_were_read() -> Result<
 
 #[test]
 fn a_save_leaves_no_temporary_file_and_keeps_symlink_targets() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("real.txt"), b"one\n")?;
     #[cfg(unix)]
     std::os::unix::fs::symlink("real.txt", dir.path().join("link.txt"))
@@ -231,7 +216,7 @@ fn a_save_leaves_no_temporary_file_and_keeps_symlink_targets() -> Result<(), Str
 
 #[test]
 fn a_detached_save_keeps_text_typed_after_the_snapshot_dirty() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("a.txt"), b"one")?;
     let mut editor = load(dir.path(), "a.txt", 1024)?;
     editor.insert_str("x");
@@ -250,7 +235,7 @@ fn a_detached_save_keeps_text_typed_after_the_snapshot_dirty() -> Result<(), Str
 
 #[test]
 fn a_detached_save_refuses_a_file_that_changed_since_the_read() -> Result<(), String> {
-    let dir = TempDir::new()?;
+    let dir = TestDir::new("editor");
     write_file(&dir.path().join("a.txt"), b"one")?;
     let mut editor = load(dir.path(), "a.txt", 1024)?;
     editor.insert_str("x");

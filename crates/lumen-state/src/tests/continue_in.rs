@@ -1,20 +1,13 @@
 //! A chat goes on in an agent terminal and back by the agent's session id, and selections in the
 //! editor or a Markdown preview are quoted into the composer.
 
+use super::support::open_in;
 use std::fs;
 
 use lumen_core::tabs::TabKind;
 
 use super::support::*;
 use crate::*;
-
-fn open_in(state: &mut State, path: &str) {
-    state.open_file(path);
-    let want = path.to_owned();
-    wait_for(state, move |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == want)
-    });
-}
 
 fn menu_labels(state: &State, key: &str) -> Vec<String> {
     state

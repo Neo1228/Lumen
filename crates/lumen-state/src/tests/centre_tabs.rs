@@ -1,6 +1,7 @@
 //! Files, diffs and the browser as tabs of the centre pane: one strip per workspace, preview
 //! tabs, pinning, closing, persistence, keyboard navigation, and the side-panel option.
 
+use super::support::open_in;
 use std::fs;
 
 use lumen_core::dock::PRIMARY_GROUP;
@@ -20,14 +21,6 @@ fn strip_editors(state: &State) -> Vec<String> {
         .iter()
         .filter_map(|tab| tab.editor_path().map(str::to_owned))
         .collect()
-}
-
-fn open_in(state: &mut State, path: &str) {
-    state.open_file(path);
-    let want = path.to_owned();
-    wait_for(state, move |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == want)
-    });
 }
 
 fn workspace_with(tag: &str, files: &[&str]) -> (State, TestDir) {

@@ -200,7 +200,7 @@ mod rotation {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::{ChatMessage, HarnessMode, Role};
+    use crate::{ChatMessage, Role};
 
     /// Answers by bearer token: `bad` is rejected (401), `flaky` fails (503), anything else streams `ok`.
     /// Returns the base URL and the tokens in the order they arrived.
@@ -315,22 +315,12 @@ mod rotation {
     fn request() -> ChatRequest {
         ChatRequest {
             provider: "opengateway".into(),
-            model: "m".into(),
-            effort: Effort::High,
-            mode: HarnessMode::Plan,
-            cwd: std::env::temp_dir(),
-            system: String::new(),
             messages: vec![ChatMessage {
                 role: Role::User,
                 content: "hi".into(),
                 images: Vec::new(),
             }],
-            cancel: Arc::new(AtomicBool::new(false)),
-            approval: None,
-            mcp_servers: Vec::new(),
-            budget: Default::default(),
-            agent_session: None,
-            side: false,
+            ..ChatRequest::for_test()
         }
     }
 

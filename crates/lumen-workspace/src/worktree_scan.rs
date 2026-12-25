@@ -944,36 +944,12 @@ mod tests {
     }
 
     fn run_git(dir: &Path, args: &[&str]) {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=Ada", "-c", "user.email=ada@test.local"])
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "init.defaultBranch=main",
-            ])
-            .args(args)
-            .output();
-        let output = output.expect("git runs");
-        assert!(
-            output.status.success(),
-            "git {args:?} in {}: {}",
-            dir.display(),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
+        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn git_out(dir: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .output()
-            .expect("git runs");
-        assert!(output.status.success(), "git {args:?}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
+        lumen_core::testutil::git(dir, args)
     }
 
     fn init_repo(root: &Path) {

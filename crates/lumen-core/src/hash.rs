@@ -10,20 +10,11 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Lowercase hex of `bytes`, two digits per byte, in one allocation.
-pub fn hex_encode(bytes: &[u8]) -> String {
-    lumen_common::hash::hex_encode(bytes)
-}
+pub use lumen_common::hash::hex_encode;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hex_encode_matches_known_vectors() {
-        assert_eq!(hex_encode(&[]), "");
-        assert_eq!(hex_encode(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
-    }
 
     #[test]
     fn fnv1a64_matches_reference_vectors() {

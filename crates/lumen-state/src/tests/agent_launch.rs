@@ -22,14 +22,8 @@ fn installed(path: &Path, version: &str) -> AgentCliStatus {
 
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    fs::write(&path, body).expect("write fake CLI");
-    let mut perms = fs::metadata(&path)
-        .expect("fake CLI metadata")
-        .permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).expect("chmod fake CLI");
+    lumen_core::testutil::write_script(&path, body);
     path
 }
 

@@ -175,10 +175,8 @@ pub fn apply_migration(
 mod tests {
     use super::*;
 
-    fn setup(name: &str, json: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("lumen-mig-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn setup(name: &str, json: &str) -> (crate::testutil::TestDir, std::path::PathBuf) {
+        let dir = crate::testutil::TestDir::with_prefix("lumen-mig", name);
         let cfg = dir.join("provider.json");
         std::fs::write(&cfg, json).unwrap();
         (dir, cfg)

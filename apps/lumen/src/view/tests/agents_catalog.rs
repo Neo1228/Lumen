@@ -103,12 +103,8 @@ fn catalog_lists_installed_agents_install_hints_and_workspace_sessions() {
 
 #[cfg(unix)]
 fn fake_failing_cli(dir: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("fake-claude");
-    fs::write(&path, "#!/bin/sh\necho boom >&2\nexit 3\n").expect("write script");
-    let mut perms = fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).expect("chmod");
+    lumen_core::testutil::write_script(&path, "#!/bin/sh\necho boom >&2\nexit 3\n");
     path.to_string_lossy().into_owned()
 }
 

@@ -787,14 +787,10 @@ mod tests {
 
     #[cfg(unix)]
     fn script(path: &std::path::Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("script dir");
         }
-        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("write script");
-        let mut perms = std::fs::metadata(path).expect("metadata").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(path, perms).expect("chmod");
+        lumen_core::testutil::write_script(path, &format!("#!/bin/sh\n{body}\n"));
     }
 
     #[cfg(unix)]
