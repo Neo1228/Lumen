@@ -133,8 +133,10 @@ pub(crate) struct ExplorerState {
     pub(crate) history: Vec<FileOp>,
     pub(crate) future: Vec<FileOp>,
     pub(crate) git: GitRead,
-    pub(crate) git_job: Option<(u64, Job<GitRead>)>,
-    pub(crate) git_epoch: u64,
+    /// The running read and the folder it reads.
+    pub(crate) git_job: Option<(std::path::PathBuf, Job<GitRead>)>,
+    /// A change arrived while the read ran: one more read follows it.
+    pub(crate) git_dirty: bool,
     pub(crate) suppress_activate: bool,
     pub(crate) press: Option<FilePress>,
     pub(crate) drag: Option<FileDrag>,

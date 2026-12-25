@@ -618,10 +618,10 @@ impl State {
         };
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let turn_id = self.turn.next_id();
-        let approval = self.approval_hook_for(Owner::Turn(turn_id), &provider);
-        // Resume the external agent's own session when the transcript still matches it.
+        let (cancel, turn_id) = (Arc::new(AtomicBool::new(false)), self.turn.next_id());
+        let hook = self.approval_hook_for(Owner::Turn(turn_id), &provider);
+        let approval = self.with_saved_rules(hook, &provider, &cwd);
+        // Resume the external agent's session when the transcript still matches it.
         let agent_session = self.agent_slot(
             &session_id,
             &provider,
@@ -641,6 +641,7 @@ impl State {
             mcp_servers: plugin_mcp_servers(&self.plugins),
             budget: self.turn_token_budget(),
             agent_session,
+            side: false,
         };
         let prep = TurnPrep {
             base_system,
@@ -752,38 +753,23 @@ impl State {
                 // Replace the oldest turns with a pinned placeholder; the worker fills the
                 // summary with the active model and emits `Compacted`.
                 let removed = plan.cut;
-                session.messages.drain(..removed);
+                // The rows stay readable; context is built from the summary on.
+                let replaced = removed - crate::chat_context::live_start(&session.messages);
                 session.messages.insert(
-                    0,
-                    Msg::system(crate::chat_compact::pending_summary(removed)),
+                    removed,
+                    Msg::system(crate::chat_compact::pending_summary(replaced)),
                 );
                 compaction = Some(plan);
             }
-            let (context, offset) = if compaction.is_some() {
-                (
-                    build_context_for_model_with_images(
-                        &session.messages[1..],
-                        history_budget,
-                        provider,
-                        model,
-                        &images_of,
-                    ),
-                    1,
-                )
-            } else {
-                (
-                    build_context_for_model_with_images(
-                        &session.messages,
-                        history_budget,
-                        provider,
-                        model,
-                        &images_of,
-                    ),
-                    0,
-                )
-            };
+            let context = build_context_for_model_with_images(
+                &session.messages,
+                history_budget,
+                provider,
+                model,
+                &images_of,
+            );
             if context.omitted > 0 {
-                let at = (context.first_kept + offset).min(session.messages.len());
+                let at = context.first_kept.min(session.messages.len());
                 session.messages.insert(at, marker_message(context.omitted));
             }
             let placeholder_index = session.messages.len() + 1;

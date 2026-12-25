@@ -345,12 +345,6 @@ pub(crate) struct RefsJob {
     pub(crate) job: Job<Vec<String>>,
 }
 
-/// The turn that is drafting a commit message and the assistant message it lands in.
-pub(crate) struct AiCommitPending {
-    pub(crate) session: String,
-    pub(crate) message: usize,
-}
-
 /// Everything the Source Control panel and the diff viewer keep.
 pub struct ScmState {
     pub(crate) tab: InspectorTab,
@@ -409,7 +403,8 @@ pub struct ScmState {
     /// Rectangle of each text field in the inspector body, reported by the view each frame.
     pub(crate) field_rects: [std::cell::Cell<(f32, f32, f32, f32)>; 3],
     /// A commit-message request is waiting for the active agent's reply.
-    pub(crate) ai_commit: Option<AiCommitPending>,
+    /// A commit message is being drafted.
+    pub(crate) ai_commit: bool,
     /// History, stashes, branches, bulk selection, the pull-request dialog and recovery.
     pub(crate) depth: ScmDepth,
 }
@@ -485,7 +480,7 @@ impl ScmState {
 
     /// A commit message is being drafted by the active agent.
     pub fn ai_commit_pending(&self) -> bool {
-        self.ai_commit.is_some()
+        self.ai_commit
     }
 }
 
@@ -531,7 +526,7 @@ impl Default for ScmState {
             tree_mode: false,
             collapsed_dirs: HashSet::new(),
             field_rects: std::array::from_fn(|_| std::cell::Cell::new((0.0, 0.0, 0.0, 0.0))),
-            ai_commit: None,
+            ai_commit: false,
             depth: ScmDepth::default(),
         }
     }

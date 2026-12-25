@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Directories statted per tick.
@@ -122,40 +123,11 @@ impl PollWatcher {
         self.interval = interval;
     }
 
-    /// Workspace root this watcher covers.
-    #[must_use]
-    pub(crate) fn root(&self) -> &Path {
-        &self.root
-    }
-
     /// Number of directories currently watched.
     #[must_use]
     #[cfg(test)]
     pub(crate) fn watched_dirs(&self) -> usize {
         self.dirs.len()
-    }
-
-    /// Change root and drop all recorded state; the next poll records a fresh baseline.
-    pub(crate) fn set_root(&mut self, root: PathBuf) {
-        if root == self.root {
-            return;
-        }
-        self.root = root;
-        self.reset();
-    }
-
-    /// Forget the baseline; the next poll re-lists everything without emitting events.
-    pub(crate) fn reset(&mut self) {
-        self.dirs.clear();
-        self.dir_order.clear();
-        self.files.clear();
-        self.file_cursor = 0;
-        self.dir_cursor = 0;
-        self.pending_events.clear();
-        self.last_tick = None;
-        self.baseline_queue.clear();
-        self.baseline_active = false;
-        self.baseline_entries = 0;
     }
 
     /// Automatic tick: honour [`Self::interval`], then run a bounded poll step.
@@ -578,6 +550,54 @@ impl PollWatcher {
     }
 }
 
+/// A [`PollWatcher`] on its own thread: the stat walk never runs on the UI thread. Dropping the
+/// handle ends the thread and discards what it had not delivered.
+#[derive(Debug)]
+pub(crate) struct WatchThread {
+    root: PathBuf,
+    events: Receiver<Vec<WatchEvent>>,
+    _stop: Sender<()>,
+}
+
+impl WatchThread {
+    /// Watch `root`; `None` when no thread could be started.
+    pub(crate) fn spawn(root: PathBuf) -> Option<Self> {
+        // One batch of room: the walk waits for the app instead of queueing without bound.
+        let (events_tx, events) = mpsc::sync_channel(1);
+        let (stop, stopped) = mpsc::channel::<()>();
+        let mut watcher = PollWatcher::new(root.clone());
+        std::thread::Builder::new()
+            .name("file-watcher".to_owned())
+            .spawn(move || {
+                loop {
+                    let batch = watcher.poll(Instant::now());
+                    if !batch.is_empty() && events_tx.send(batch).is_err() {
+                        break;
+                    }
+                    if stopped.recv_timeout(POLL_INTERVAL) != Err(RecvTimeoutError::Timeout) {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            root,
+            events,
+            _stop: stop,
+        })
+    }
+
+    /// Workspace root this watcher covers.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The next delivered batch, without waiting.
+    pub(crate) fn poll(&self) -> Vec<WatchEvent> {
+        self.events.try_recv().unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,5 +744,25 @@ mod tests {
             total >= FILE_BUDGET + 50,
             "events drained across ticks: {total}"
         );
+    }
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::*;
+
+    #[test]
+    fn the_watch_thread_delivers_changes() {
+        let dir = lumen_core::testutil::TestDir::new("watch-thread");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let watcher = WatchThread::spawn(root.clone()).expect("thread");
+        let mut round = 0;
+        lumen_core::testutil::wait_for("a watcher event", || {
+            // Keep writing: the first files may be part of the baseline.
+            round += 1;
+            fs::write(root.join(format!("f{round}")), b"x").expect("write");
+            !watcher.poll().is_empty()
+        });
+        assert_eq!(watcher.root(), root.as_path());
     }
 }

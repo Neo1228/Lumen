@@ -12,9 +12,9 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
-use crate::view::theme::{FS_BODY, RADIUS_MD};
-use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
-use crate::view::widgets::{fixed_label, small_button};
+use crate::view::theme::FS_BODY;
+use crate::view::theme::{FS_LABEL, FS_SMALL, dim, fg_body, green};
+use crate::view::widgets::small_button;
 
 const ROW_H: f32 = 48.0;
 
@@ -320,25 +320,9 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         state,
         kp,
         "accounts-host",
-        settings_action_row(
-            cols,
+        settings_info_row(
             "settings_a.accounts.this_device",
-            "settings_a.accounts.this_device_desc",
-            vec![
-                row()
-                    .key(format!("{kp}settings.accounts.host"))
-                    .size(Size::Fixed(96.0), Size::Fixed(28.0))
-                    .radius(RADIUS_MD)
-                    .fill(crate::view::settings::fields::control_fill())
-                    .border(control_border(), 1.0)
-                    .center()
-                    .child(fixed_label(
-                        &tr("settings_a.accounts.this_device"),
-                        FS_SMALL,
-                        fg_body(),
-                        16.0,
-                    )),
-            ],
+            tr("settings_a.accounts.this_device_desc"),
         ),
     ));
     out.push(anchored(

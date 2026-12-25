@@ -201,6 +201,7 @@ struct VocabState {
 pub(crate) struct ContextState {
     pub(crate) compacting: bool,
     usage: RefCell<Option<UsageCache>>,
+    message_counts: RefCell<MessageCounts>,
     memory: RefCell<Option<MemoryCache>>,
     tokens: RefCell<Option<Arc<TokenCounter>>>,
     remote: RefCell<RemoteState>,
@@ -212,6 +213,7 @@ impl Default for ContextState {
         Self {
             compacting: false,
             usage: RefCell::new(None),
+            message_counts: RefCell::default(),
             memory: RefCell::new(None),
             tokens: RefCell::new(None),
             remote: RefCell::new(RemoteState::default()),
@@ -389,7 +391,26 @@ impl State {
 
     /// Estimated context usage for the selected model and the active session.
     pub fn context_usage(&self) -> ContextUsage {
-        self.context_summary().usage
+        // Read every frame by the composer ring: a hit must not clone the whole summary.
+        self.cached_usage()
+            .unwrap_or_else(|| self.context_summary().usage)
+    }
+
+    fn cached_usage(&self) -> Option<ContextUsage> {
+        if self.context.poll_background() {
+            *self.context.usage.borrow_mut() = None;
+        }
+        let session = self.active_session();
+        let cached = self.context.usage.borrow();
+        let cache = cached.as_ref()?;
+        self.context_key_matches(
+            &cache.key,
+            session,
+            session.map_or(0, |s| s.messages.len()),
+            session.map_or(0, |s| s.updated),
+            last_len(session),
+        )
+        .then_some(cache.summary.usage)
     }
 
     /// Open the Context panel (composer footer chip, `/context`).
@@ -538,9 +559,7 @@ impl State {
         let session = self.active_session();
         let message_count = session.map_or(0, |s| s.messages.len());
         let updated = session.map_or(0, |s| s.updated);
-        let last_len = session
-            .and_then(|s| s.messages.last())
-            .map_or(0, |msg| msg.text.len() + msg.tools.len());
+        let last_len = last_len(session);
         if let Some(cache) = self.context.usage.borrow().as_ref()
             && self.context_key_matches(&cache.key, session, message_count, updated, last_len)
         {
@@ -671,20 +690,28 @@ impl State {
             .map(|file| count_tokens(&file.text))
             .sum::<usize>()
             .saturating_add(memory.len() * 12);
+        let mut counts = self.context.message_counts.borrow_mut();
+        let mut scope = DefaultHasher::new();
+        (&self.provider, &self.model, exact_vocab).hash(&mut scope);
+        counts.reset_for(scope.finish());
         let history = session.map_or(0, |session| {
             session
                 .messages
                 .iter()
-                .filter(|msg| !msg.error)
-                .filter(|msg| match msg.role {
+                .enumerate()
+                .filter(|(_, msg)| !msg.error)
+                .filter(|(_, msg)| match msg.role {
                     RoleKind::User => true,
                     RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
                     RoleKind::System => {
                         !msg.text.trim().is_empty() && is_compact_summary(&msg.text)
                     }
                 })
-                .map(|msg| {
-                    count_tokens(&replay_content(msg))
+                .map(|(index, msg)| {
+                    counts
+                        .get_or_count(index, replay_hash(msg), || {
+                            count_tokens(&replay_content(msg))
+                        })
                         .saturating_add(msg.images.len().saturating_mul(IMAGE_TOKENS))
                 })
                 .sum()
@@ -835,9 +862,95 @@ impl State {
             usage.used_tokens,
             measured_input as usize,
         ) {
+            *self.context.message_counts.borrow_mut() = MessageCounts::default();
             *self.context.usage.borrow_mut() = None;
         }
     }
+}
+
+/// Size of the newest message: what a stream grows between two summaries.
+fn last_len(session: Option<&crate::model::Session>) -> usize {
+    session
+        .and_then(|s| s.messages.last())
+        .map_or(0, |msg| msg.text.len() + msg.tools.len())
+}
+
+/// Token counts of the replayed messages, so a stream delta recounts only the message it grew.
+/// Row `i` holds message `i`'s content hash and count for the tokenizer named by `scope`.
+#[derive(Default)]
+pub(crate) struct MessageCounts {
+    scope: u64,
+    rows: Vec<(u64, usize)>,
+}
+
+impl MessageCounts {
+    fn reset_for(&mut self, scope: u64) {
+        if self.scope != scope {
+            self.scope = scope;
+            self.rows.clear();
+        }
+    }
+
+    fn get_or_count(&mut self, index: usize, hash: u64, count: impl FnOnce() -> usize) -> usize {
+        match self.rows.get(index) {
+            Some((known, tokens)) if *known == hash => *tokens,
+            _ => {
+                let tokens = count();
+                if self.rows.len() <= index {
+                    self.rows.resize(index + 1, (0, 0));
+                }
+                if let Some(row) = self.rows.get_mut(index) {
+                    *row = (hash, tokens);
+                }
+                tokens
+            }
+        }
+    }
+}
+
+/// Hash of everything [`replay_content`] reads. Four independent lanes over 32-byte blocks keep
+/// it at memory speed for a transcript of many megabytes.
+fn replay_hash(msg: &crate::model::Msg) -> u64 {
+    let mut hash = hash_bytes(1, msg.text.as_bytes());
+    for tool in &msg.tools {
+        for part in [
+            &tool.name,
+            &tool.detail,
+            &tool.status,
+            &tool.result,
+            &tool.id,
+            &tool.parent,
+        ] {
+            hash = hash_bytes(hash, part.as_bytes());
+        }
+    }
+    hash
+}
+
+fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
+    const MUL: u64 = 0x9e37_79b9_7f4a_7c15;
+    let step = |lane: u64, word: u64| (lane ^ word).wrapping_mul(MUL).rotate_left(29);
+    let mut lanes = [seed, seed ^ MUL, seed.wrapping_add(MUL), !seed];
+    let (blocks, rest) = bytes.as_chunks::<32>();
+    for block in blocks {
+        let (words, _) = block.as_chunks::<8>();
+        for (lane, word) in lanes.iter_mut().zip(words) {
+            *lane = step(*lane, u64::from_le_bytes(*word));
+        }
+    }
+    let mut tail = [0u8; 32];
+    for (to, from) in tail.iter_mut().zip(rest) {
+        *to = *from;
+    }
+    let (words, _) = tail.as_chunks::<8>();
+    for (lane, word) in lanes.iter_mut().zip(words) {
+        *lane = step(*lane, u64::from_le_bytes(*word));
+    }
+    lanes
+        .iter()
+        .fold(step(seed, bytes.len() as u64), |hash, lane| {
+            step(hash, *lane)
+        })
 }
 
 fn push_remote_message(messages: &mut Vec<(Role, String)>, role: Role, content: String) {

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::watcher::{PollWatcher, WatchEvent};
+use super::watcher::{WatchEvent, WatchThread};
 use super::*;
 use crate::State;
 use crate::status::StatusMessage;
@@ -234,7 +234,7 @@ impl State {
         };
         self.tree.epoch = self.tree.epoch.wrapping_add(1);
         // Start (or re-baseline) the polling watcher on the resolved root.
-        self.tree.watcher = Some(PollWatcher::new(root.clone()));
+        self.tree.watcher = WatchThread::spawn(root.clone());
         self.tree.dir_children.clear();
         self.tree.expanded_dirs.clear();
         self.tree.loading_dirs.clear();
@@ -332,10 +332,10 @@ impl State {
         if self.headless {
             return false;
         }
-        let Some(watcher) = self.tree.watcher.as_mut() else {
+        let Some(watcher) = self.tree.watcher.as_ref() else {
             return false;
         };
-        let events = watcher.poll(std::time::Instant::now());
+        let events = watcher.poll();
         if events.is_empty() {
             return false;
         }
@@ -343,7 +343,7 @@ impl State {
             return false;
         };
         if watcher.root() != root.as_path() {
-            watcher.set_root(root);
+            self.tree.watcher = WatchThread::spawn(root);
             return false;
         }
         self.apply_watch_events(&events)

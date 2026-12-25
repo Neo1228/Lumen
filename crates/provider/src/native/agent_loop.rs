@@ -5,6 +5,9 @@ use crate::native::approval::{
     asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
     request_approval, requires_approval,
 };
+use crate::native::context::{
+    Limits, Repeat, RepeatGuard, chars, head_tail, is_context_overflow, trim, trim_after_overflow,
+};
 use crate::native::defs::{approval_detail, arg_str, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
 use crate::native::stream;
@@ -27,17 +30,9 @@ const TASK_RESULT_CHARS: usize = 16_000;
 /// Longest tool result kept in the transcript and replayed on later turns.
 const TOOL_RESULT_KEEP_CHARS: usize = 2_000;
 
-/// Bound a tool result for the persisted transcript, naming what was cut.
+/// Bound a tool result for the persisted transcript; errors usually sit at the end.
 fn bounded_tool_result(text: &str) -> String {
-    let total = text.chars().count();
-    if total <= TOOL_RESULT_KEEP_CHARS {
-        return text.to_owned();
-    }
-    let head: String = text.chars().take(TOOL_RESULT_KEEP_CHARS).collect();
-    format!(
-        "{head} … [{} characters truncated]",
-        total - TOOL_RESULT_KEEP_CHARS
-    )
+    head_tail(text, TOOL_RESULT_KEEP_CHARS)
 }
 
 /// `LUMEN_NATIVE_MAX_TURNS` (1..=200) or the default.
@@ -398,7 +393,7 @@ fn run_call(
     emit: &mut dyn FnMut(ChatEvent),
     prefetched: Option<Traced>,
     announced: bool,
-) {
+) -> bool {
     let PendingCall { id, name, .. } = &call;
     let request = ctx.request;
     let args = match parse_args(&call) {
@@ -414,7 +409,7 @@ fn run_call(
                 result: bounded_tool_result(&detail),
             }));
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return;
+            return true;
         }
     };
     let summary = tool_summary(name, &args);
@@ -429,7 +424,7 @@ fn run_call(
             result: bounded_tool_result(&detail),
         }));
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-        return;
+        return true;
     }
     let preview =
         if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
@@ -445,7 +440,7 @@ fn run_call(
                         result: bounded_tool_result(&message),
                     }));
                     messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
-                    return;
+                    return true;
                 }
             }
         } else {
@@ -470,7 +465,7 @@ fn run_call(
                 result: bounded_tool_result(&detail),
             }));
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return;
+            return true;
         }
     };
     if !announced {
@@ -525,6 +520,7 @@ fn run_call(
         None => json!(result),
     };
     messages.push(json!({"role": "tool", "tool_call_id": id, "content": tool_content}));
+    status == ToolStatus::Error
 }
 
 /// Screenshots the model keeps after a cut; older ones only cost upload and context.
@@ -583,6 +579,20 @@ fn lift_tool_images(messages: &mut Vec<Value>, start: usize) {
     }
 }
 
+/// Stable per conversation: the folder and the first thing the user asked.
+fn cache_key(root: &std::path::Path, request: &ChatRequest) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    root.hash(&mut hasher);
+    request
+        .messages
+        .iter()
+        .find(|message| message.role == Role::User)
+        .map(|message| &message.content)
+        .hash(&mut hasher);
+    format!("lumen-{:016x}", hasher.finish())
+}
+
 pub(crate) fn send_native(
     agent: &ureq::Agent,
     base: &str,
@@ -622,7 +632,7 @@ fn send_native_depth(
     check_cancel(request, emit)?;
 
     // Subagents use the built-in tools only: they must not spawn a second copy of every MCP server.
-    let mut mcp = if depth == 0 {
+    let mut mcp = if depth == 0 && !request.side {
         start_mcp(&root, request, emit)
     } else {
         crate::mcp::McpManager::none()
@@ -639,6 +649,10 @@ fn send_native_depth(
     let mut totals = Totals::default();
     let mut last_content = String::new();
     let mut streamed_text = false;
+    let scope = crate::native::ToolScope::detect(&root, request);
+    let limits = Limits::for_model("lumen-native", &request.model);
+    let mut repeats = RepeatGuard::default();
+    let mut overflowed = false;
 
     let max_turns = max_turns();
     for turn in 0..max_turns {
@@ -659,15 +673,26 @@ fn send_native_depth(
             emit(ChatEvent::Done { text: last_content });
             return Ok(());
         }
-        let mcp_tools = mcp.tool_definitions();
+        let tools = if request.side {
+            Value::Array(Vec::new())
+        } else {
+            tool_definitions_for(&mcp.tool_definitions(), depth == 0, scope)
+        };
+        trim(&mut messages, chars(&tools), limits);
         let mut body = json!({
             "model": request.model,
             "messages": messages,
-            "tools": tool_definitions_for(&mcp_tools, depth == 0),
-            "tool_choice": "auto",
             "stream": true,
             "stream_options": {"include_usage": true},
         });
+        if !request.side {
+            body["tools"] = tools;
+            body["tool_choice"] = json!("auto");
+        }
+        if base.contains("api.openai.com") {
+            // One routing key per conversation keeps its requests on the same cache.
+            body["prompt_cache_key"] = json!(cache_key(&root, request));
+        }
         if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
             body["reasoning_effort"] = json!(effort);
         }
@@ -706,6 +731,14 @@ fn send_native_depth(
             match result {
                 Ok(pair) => pair,
                 Err(ProviderError::Cancelled) => return cancelled(emit),
+                Err(err)
+                    if !overflowed
+                        && is_context_overflow(&err)
+                        && trim_after_overflow(&mut messages) =>
+                {
+                    overflowed = true;
+                    continue;
+                }
                 Err(err) => return fail(emit, err),
             }
         };
@@ -764,11 +797,13 @@ fn send_native_depth(
         }));
         let before = messages.len();
         let mut ready = run_reads_together(&pending, &ctx, emit);
+        let mut stuck = false;
         for (index, call) in pending.into_iter().enumerate() {
             let prefetched = ready.get_mut(index).and_then(Option::take);
             // The first of a parallel batch was already announced.
             let announced = index == 0 && prefetched.is_some();
-            run_call(
+            let (name, args) = (call.name.clone(), call.args_string.clone());
+            let failed = run_call(
                 call,
                 &ctx,
                 &mut mcp,
@@ -776,6 +811,23 @@ fn send_native_depth(
                 emit,
                 prefetched,
                 announced,
+            );
+            if let Some(message) = messages.last_mut() {
+                let result = message["content"].as_str().unwrap_or_default().to_owned();
+                match repeats.note(&name, &args, &result, failed) {
+                    Repeat::No => {}
+                    Repeat::Remind(note) => message["content"] = json!(result + &note),
+                    Repeat::Stop => stuck = true,
+                }
+            }
+        }
+        if stuck {
+            totals.emit(emit);
+            return fail(
+                emit,
+                ProviderError::Api(
+                    "the agent repeated the same failing tool call and was stopped".to_string(),
+                ),
             );
         }
         lift_tool_images(&mut messages, before);

@@ -81,7 +81,7 @@ pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
         let result = if tool.result.trim().is_empty() {
             "(no result recorded)".to_string()
         } else {
-            truncate_with_note(tool.result.trim(), TOOL_REPLAY_RESULT_CHARS)
+            lumen_provider::head_tail(tool.result.trim(), TOOL_REPLAY_RESULT_CHARS)
         };
         let detail = if tool.detail.trim().is_empty() {
             String::new()
@@ -162,6 +162,18 @@ pub(crate) fn build_context_for_model_with_images(
     )
 }
 
+/// Where the part of a transcript that is still sent begins: the newest compaction summary (or
+/// its placeholder). Earlier rows stay in the chat for reading only.
+pub(crate) fn live_start(messages: &[Msg]) -> usize {
+    messages
+        .iter()
+        .rposition(|msg| {
+            msg.role == RoleKind::System
+                && (is_compact_summary(&msg.text) || crate::chat_compact::is_pending_summary(msg))
+        })
+        .unwrap_or(0)
+}
+
 /// The text a non-error transcript message contributes when replayed to the model (tool activity
 /// included). `None` for rows the model never sees.
 pub(crate) fn replay_content(msg: &Msg) -> String {
@@ -176,6 +188,7 @@ pub(crate) fn replay_content(msg: &Msg) -> String {
 pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, model: &str) -> usize {
     messages
         .iter()
+        .skip(live_start(messages))
         .filter(|msg| !msg.error)
         .filter(|msg| match msg.role {
             RoleKind::User => true,
@@ -196,7 +209,7 @@ fn build_context_with(
     images_of: &dyn Fn(&Msg) -> Vec<ImageAttachment>,
 ) -> Context {
     let mut eligible: Vec<(usize, &Msg, Role)> = Vec::new();
-    for (index, msg) in messages.iter().enumerate() {
+    for (index, msg) in messages.iter().enumerate().skip(live_start(messages)) {
         // Failed turns carry UI error copy, not model text; replaying them would feed the error
         // sentence back as if the assistant had said it.
         if msg.error {

@@ -52,6 +52,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `worktree list` | — | --repo PATH --json | List git worktrees |
 | `worktree create` | — | --repo PATH --name NAME --branch B --base REF --fetch --sparse PRESET\|PATHS --link ITEM --prompt TEXT --setup-script CMD --setup-timeout SECONDS --no-setup --json | Create a git worktree next to the repository |
 | `worktree remove` | — | --repo PATH --name NAME --path DIR --delete-branch --force --json | Remove a linked git worktree |
+| `worktree set` | — | --repo PATH --name NAME --path DIR --comment TEXT --status TOKEN --json | Set the comment and status a workspace shows |
 | `worktree sleep` | — | --repo PATH --name NAME --path DIR --wake --json | Sleep a worktree or wake it |
 | `worktree archive` | — | --repo PATH --name NAME --path DIR --restore --json | Archive a worktree or restore it |
 | `worktree settings` | — | --repo PATH --base REF --setup-script CMD --setup-timeout SECONDS --include-globs GLOBS --json | Read or change repository settings in .lumen/repo.json |
@@ -496,6 +497,21 @@ lumen worktree remove [--repo PATH] [--name NAME] [--path DIR] [--delete-branch]
 | `--path` | `DIR` | Worktree directory |
 | `--delete-branch` | `-` | Also delete its branch |
 | `--force` | `-` | Remove even with local changes |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `worktree set`
+
+```text
+lumen worktree set [--repo PATH] [--name NAME] [--path DIR] [--comment TEXT] [--status TOKEN] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--repo` | `PATH` | Repository root |
+| `--name` | `NAME` | Worktree name (with --repo) |
+| `--path` | `DIR` | Worktree directory (default: here) |
+| `--comment` | `TEXT` | One line about the current work |
+| `--status` | `TOKEN` | todo, in-progress, in-review, completed |
 | `--json` | `-` | Machine-readable output on stdout |
 
 ### `worktree sleep`

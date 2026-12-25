@@ -4,6 +4,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
+use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
@@ -204,7 +205,7 @@ fn action_chip(state: &State, label: &str, key: &str, active: bool, width: f32) 
         .fill(if active {
             t().accent
         } else if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_HOVER)
+            fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
@@ -368,7 +369,7 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
 fn artifact_columns(width: f32) -> (f32, f32, f32) {
     let action_w = 72.0;
     let session_w = ((width - 16.0 - action_w) * 0.38).floor().max(60.0);
-    let name_w = (width - action_w - session_w - 16.0 - 24.0 - 8.0 - 32.0).max(40.0);
+    let name_w = (width - action_w - session_w - 16.0 - 24.0 - 24.0).max(40.0);
     (name_w, session_w, action_w)
 }
 
@@ -381,7 +382,6 @@ fn table_header(width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .child(row().size(Size::Fixed(24.0), Size::Fixed(16.0)))
-        .child(row().size(Size::Fixed(8.0), Size::Fixed(16.0)))
         .child(
             fixed_label(
                 &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
@@ -423,10 +423,11 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     .size(Size::Fixed(width), Size::Fixed(ITEM_H))
     .fill(if selected {
         t().accent
+    } else if is_hovered(state, &format!("artifacts.item.{index}")) {
+        fg_u8(ALPHA_HOVER)
     } else {
-        t().panel_surface
+        Color::TRANSPARENT
     })
-    .border(t().panel_border, 1.0)
     .radius(RADIUS_MD)
     .padding(Edges::xy(8.0, 0.0))
     .align(Align::Center)
@@ -472,16 +473,6 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
                 ),
             move |s: &mut State| s.artifacts_toggle_checked(&check_path),
         ),
-    )
-    .child(
-        row()
-            .size(Size::Fixed(8.0), Size::Fixed(8.0))
-            .fill(if artifact.action == "Created" {
-                green()
-            } else {
-                accent()
-            })
-            .radius(RADIUS_XS),
     )
     .child(
         col()

@@ -98,6 +98,7 @@ impl State {
         if self.store.save_requested.is_some() {
             self.save_now_blocking();
         }
+        self.finish_draft_write_blocking();
     }
 
     /// Persist state now. Safe against other Lumen processes sharing the data dir: the write
@@ -119,7 +120,17 @@ impl State {
             .as_ref()
             .is_some_and(|writer| writer.in_flight)
         {
-            return; // coalesced: the request stays pending until the write in flight is done
+            // Coalesced: the request stays pending until the write in flight is done.
+            let now = self.store.clock.now();
+            self.store.save_requested.get_or_insert(now);
+            return;
+        }
+        // One draft write at a time too, so an older draft can never land after a newer one.
+        self.poll_draft_write();
+        if self.store.draft_write.borrow().is_some() {
+            let now = self.store.clock.now();
+            self.store.save_requested.get_or_insert(now);
+            return;
         }
         let Some(parent) = self.store.path.parent().map(Path::to_path_buf) else {
             return;
@@ -370,13 +381,23 @@ impl State {
             base_digest: self.store.saved_digest.get(),
             expect: self.store.session_sync.stamp,
             lock,
+            after: None,
         };
         self.store
             .save_stats
             .calls
             .set(self.store.save_stats.calls.get() + 1);
         if !self.store.session_only_writer {
-            self.save_draft();
+            if asynchronous {
+                // The fsync runs off this thread, and the store write still waits for it: text
+                // that moved from the transcript into the composer is durable before the
+                // transcript without it is.
+                let (done, after) = std::sync::mpsc::channel();
+                self.start_draft_write(Some(done));
+                job.after = Some(after);
+            } else {
+                self.save_draft();
+            }
         }
         self.reconcile_cold();
         let refreshed = self

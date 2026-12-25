@@ -4,7 +4,7 @@
 //! workspace Chrome attached over CDP.
 
 use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_SM, ICON_XL, ICON_XS, RADIUS_LG};
-use crate::view::theme::{ICON_3XL, ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
+use crate::view::theme::{ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use std::cell::RefCell;
@@ -1076,7 +1076,10 @@ fn newtab_section(
                             .gap(12.0),
                     )
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
-                    .child(El::icon(icons::svg(AppIcon::Globe), ICON_3XL, muted()))
+                    .child(favicon_tile(
+                        &state.browser().favicon_letter_for(title, url),
+                        34.0,
+                    ))
                     .child(
                         row()
                             .size(Size::Fixed(label_w), Size::Fixed(20.0))

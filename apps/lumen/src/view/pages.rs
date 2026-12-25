@@ -44,7 +44,12 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
         PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
     };
-    let total_h = content_h.max(body_h);
+    // Bodies that open with a field or a tab need air under the header line.
+    let top = match kind {
+        PageKind::History | PageKind::Artifacts => 12.0,
+        _ => 0.0,
+    };
+    let total_h = (content_h + top).max(body_h);
     state.report_page_extent(total_h, body_h);
     let max_scroll = (total_h - body_h).max(0.0);
     let offset = state.page_scroll().clamp(0.0, max_scroll);
@@ -72,7 +77,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let mut viewport = col()
         .size(Size::Fixed(page_w), Size::Fixed(body_h))
         .clip()
-        .child(inner.absolute(0.0, -offset));
+        .child(inner.absolute(0.0, top - offset));
     if max_scroll > 0.0 {
         let thumb_h = thumb_len(body_h, body_h, total_h);
         let thumb_y = (body_h - thumb_h) * (offset / max_scroll);
