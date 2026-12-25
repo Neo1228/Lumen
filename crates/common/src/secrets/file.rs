@@ -109,10 +109,8 @@ impl SecretBackend for FileBackend {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-secrets-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+    fn dir(name: &str) -> crate::testutil::TestDir {
+        crate::testutil::TestDir::with_prefix("lumen-secrets", name)
     }
 
     #[test]

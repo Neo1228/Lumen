@@ -179,15 +179,10 @@ pub(crate) fn encode_pcm16_wav(rate_hz: u32, channels: u16, pcm: &[i16]) -> Vec<
 mod tests {
     use super::*;
 
-    fn temp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-dictation-wav-{tag}-{}-{}",
-            std::process::id(),
-            lumen_core::timeutil::now_secs()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::create_dir_all(&dir);
-        dir.join("clip.wav")
+    fn temp(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dictation-wav", tag);
+        let clip = dir.join("clip.wav");
+        (dir, clip)
     }
 
     #[test]
@@ -209,7 +204,7 @@ mod tests {
 
     #[test]
     fn tail_reads_only_appended_pcm_and_holds_odd_bytes() {
-        let path = temp("tail");
+        let (_dir, path) = temp("tail");
         let first = encode_pcm16_wav(16_000, 1, &[100, -100, 200]);
         std::fs::write(&path, &first).expect("write");
         let mut tail = WavTail::new(&path);
@@ -230,7 +225,7 @@ mod tests {
 
     #[test]
     fn growing_header_is_retried_until_complete() {
-        let path = temp("header");
+        let (_dir, path) = temp("header");
         let full = encode_pcm16_wav(16_000, 1, &[7, 8]);
         std::fs::write(&path, &full[..16]).expect("partial");
         let mut tail = WavTail::new(&path);

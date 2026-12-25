@@ -22,3 +22,6 @@ serde_json.workspace = true
 rusqlite.workspace = true
 ureq.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }

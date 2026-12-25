@@ -2684,16 +2684,8 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
 mod tests {
     use super::*;
 
-    fn temp_state(label: &str) -> (State, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-browser-view-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_nanos())
-                .unwrap_or(0)
-        ));
-        let _ = std::fs::create_dir_all(&dir);
+    fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-browser-view", label);
         (State::new_with_data_dir(dir.join("data")), dir)
     }
 

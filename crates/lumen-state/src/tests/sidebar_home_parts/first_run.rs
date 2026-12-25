@@ -1,17 +1,15 @@
 //! Fresh home, the first-run checklist and the dashboard lane menu.
 
-use std::time::{Duration, Instant};
 
 use super::super::support::*;
 use crate::workspaces::SetupMilestone;
 use crate::{DashboardLane, State};
 
 fn poll_until_listed(state: &mut State) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while state.workspace_list_view().groups.is_empty() && Instant::now() < deadline {
+    lumen_core::testutil::wait_for("the workspace list", || {
         state.poll_nav();
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        !state.workspace_list_view().groups.is_empty()
+    });
 }
 
 #[test]

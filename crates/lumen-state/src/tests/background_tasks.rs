@@ -110,13 +110,6 @@ fn texts_of(state: &State, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn active_id(state: &State) -> String {
-    state
-        .active_session()
-        .map(|s| s.id.clone())
-        .unwrap_or_default()
-}
-
 #[test]
 fn task_whose_session_was_deleted_posts_to_the_active_session() {
     let (mut state, dir) = fresh_state("task-origin-gone");

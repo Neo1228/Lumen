@@ -1,12 +1,11 @@
 //! Settings > Integrations against loopback stubs: saving and testing accounts, the secret store,
 //! scopes and rate limits, device and browser sign-in, and the Privacy migration.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::io::{Read, Write};
+use std::sync::Arc;
 
 use lumen_common::secrets::SecretStore;
+use lumen_core::testutil::http::{self, Fake, Resp};
 use lumen_integrations::accounts::{AccountBook, Provider, secret_account};
 use lumen_integrations::oauth::CodeFlow;
 
@@ -25,85 +24,35 @@ type Route = (
 
 struct Stub {
     base: String,
-    seen: Arc<Mutex<Vec<(String, String)>>>,
-    stop: Arc<AtomicBool>,
+    fake: Fake,
 }
 
 impl Stub {
     fn start(routes: Vec<Route>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let base = format!("http://{}", listener.local_addr().expect("addr"));
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (seen2, stop2) = (Arc::clone(&seen), Arc::clone(&stop));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                if stop2.load(Ordering::SeqCst) {
-                    break;
-                }
-                let Ok(stream) = stream else { continue };
-                let mut reader = BufReader::new(stream);
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    continue;
-                }
-                let mut parts = line.split_whitespace();
-                let method = parts.next().unwrap_or_default().to_owned();
-                let target = parts.next().unwrap_or_default().to_owned();
-                let mut length = 0usize;
-                loop {
-                    line.clear();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                        break;
-                    }
-                    if let Some((name, value)) = line.split_once(':')
-                        && name.eq_ignore_ascii_case("content-length")
-                    {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0u8; length];
-                let _ = reader.read_exact(&mut body);
-                if let Ok(mut seen) = seen2.lock() {
-                    seen.push((
-                        format!("{method} {target}"),
-                        String::from_utf8_lossy(&body).into_owned(),
-                    ));
-                }
-                let route = routes
+        let routes = routes
+            .into_iter()
+            .map(|(method, needle, status, headers, body)| {
+                let reply = headers
                     .iter()
-                    .find(|(m, needle, ..)| *m == method && target.contains(needle));
-                let (status, headers, body) = route
-                    .map_or((599, Vec::new(), "{}".to_owned()), |r| {
-                        (r.2, r.3.clone(), r.4.clone())
+                    .fold(Resp::json(status, &body), |reply, (name, value)| {
+                        reply.with(name, value)
                     });
-                let mut out = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n");
-                for (k, v) in headers {
-                    out.push_str(&format!("{k}: {v}\r\n"));
-                }
-                out.push_str(&format!(
-                    "Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                ));
-                let mut stream = reader.into_inner();
-                let _ = stream.write_all(out.as_bytes());
-            }
-        });
-        Self { base, seen, stop }
+                http::Route::new(method, needle, vec![reply])
+            })
+            .collect();
+        let fake = Fake::start(routes);
+        Self {
+            base: fake.base.clone(),
+            fake,
+        }
     }
 
     fn requests(&self) -> Vec<String> {
-        self.seen
-            .lock()
-            .map(|s| s.iter().map(|(r, _)| r.clone()).collect())
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for Stub {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let _ = std::net::TcpStream::connect(self.base.trim_start_matches("http://"));
+        self.fake
+            .seen()
+            .iter()
+            .map(|seen| format!("{} {}", seen.method, seen.target))
+            .collect()
     }
 }
 
@@ -305,17 +254,15 @@ fn linear_browser_sign_in_exchanges_the_code_and_keeps_the_refresh_token() {
         Some("lin_refresh")
     );
     let exchange = stub
-        .seen
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(r, _)| r.contains("/oauth/token"))
-        .cloned()
+        .fake
+        .seen()
+        .into_iter()
+        .find(|seen| seen.target.contains("/oauth/token"))
         .unwrap();
     assert!(
-        exchange.1.contains("code=auth-code") && exchange.1.contains("code_verifier="),
+        exchange.body.contains("code=auth-code") && exchange.body.contains("code_verifier="),
         "{}",
-        exchange.1
+        exchange.body
     );
 }
 

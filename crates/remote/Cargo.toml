@@ -19,3 +19,6 @@ russh.workspace = true
 rand.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }

@@ -1,17 +1,10 @@
 //! Round 25 editor features: JPEG/GIF preview decode, brace folds, sticky symbol header, column
 //! selection, find/replace at multiple cursors and split scroll sync.
 
-use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
+use lumen_input::{ChordKey, KeyInput};
 
 use super::support::*;
 use crate::*;
-
-fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
-    Chord {
-        key,
-        mods: ChordMods { shift, alt, cmd },
-    }
-}
 
 #[test]
 fn column_selection_replaces_every_line_in_the_rectangle() {

@@ -3,54 +3,13 @@
 
 use std::path::PathBuf;
 
-use lumen_workspace::repo_config::{self, RepoSettings, TrustState};
+use lumen_workspace::repo_config::{self, RepoSettings, TrustState, split_globs};
 use lumen_workspace::worktree_env;
 
 use super::system::RepoEnvRow;
 use super::{SettingsField, WorkspaceMcpTrust};
 use crate::State;
 use crate::status::StatusMessage;
-
-/// Split an include-glob field into patterns; commas inside `{a,b}` stay in one pattern.
-fn split_globs(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut brace = 0usize;
-    let mut class = false;
-    for ch in raw.chars() {
-        match ch {
-            '{' if !class => {
-                brace += 1;
-                current.push(ch);
-            }
-            '}' if !class => {
-                brace = brace.saturating_sub(1);
-                current.push(ch);
-            }
-            '[' if !class => {
-                class = true;
-                current.push(ch);
-            }
-            ']' if class => {
-                class = false;
-                current.push(ch);
-            }
-            ',' if !class && brace == 0 => {
-                let trimmed = current.trim();
-                if !trimmed.is_empty() {
-                    out.push(trimmed.to_owned());
-                }
-                current.clear();
-            }
-            _ => current.push(ch),
-        }
-    }
-    let trimmed = current.trim();
-    if !trimmed.is_empty() {
-        out.push(trimmed.to_owned());
-    }
-    out
-}
 
 impl State {
     /// Repository root whose `.lumen/repo.json` the Repository pane shows.
@@ -293,19 +252,5 @@ impl State {
                 ));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::split_globs;
-
-    #[test]
-    fn include_globs_keep_brace_groups_together() {
-        assert_eq!(
-            split_globs("*.env, config/{a,b}.toml , [xy].md,"),
-            ["*.env", "config/{a,b}.toml", "[xy].md"]
-        );
-        assert!(split_globs("  ").is_empty());
     }
 }

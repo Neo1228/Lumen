@@ -1,9 +1,8 @@
 //! Dictation pipeline tests with fake recorder and transcriber scripts (Unix only).
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -15,10 +14,7 @@ use crate::*;
 use std::sync::Arc;
 
 fn write_script(path: &Path, body: &str) {
-    fs::write(path, body).expect("write script");
-    let mut perms = fs::metadata(path).expect("metadata").permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(path, perms).expect("chmod");
+    lumen_core::testutil::write_script(path, body);
 }
 
 fn recorder_script(dir: &Path, sidecar: &Path) -> PathBuf {
@@ -148,32 +144,7 @@ fn spawn_endpoint_server(
             Err(_) => return,
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 4096];
-        let mut content_length: Option<usize> = None;
-        loop {
-            let n = match stream.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            buf.extend_from_slice(&chunk[..n]);
-            let Some(head_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
-                continue;
-            };
-            if content_length.is_none() {
-                let head = String::from_utf8_lossy(&buf[..head_end]).to_ascii_lowercase();
-                for line in head.lines() {
-                    if let Some(value) = line.strip_prefix("content-length:") {
-                        content_length = value.trim().parse::<usize>().ok();
-                    }
-                }
-            }
-            if let Some(len) = content_length
-                && buf.len() >= head_end + 4 + len
-            {
-                break;
-            }
-        }
+        let buf = lumen_core::testutil::read_http_request(&mut stream);
         let _ = tx.send(buf);
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",

@@ -1,10 +1,7 @@
 use super::*;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lumen-fjobs-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn scratch(tag: &str) -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::with_prefix("lumen-fjobs", tag)
 }
 
 fn tree(root: &Path, files: usize) {
@@ -32,7 +29,6 @@ fn remove_tree_counts_every_entry_and_leaves_links_targets_alone() {
         done.load(Ordering::Relaxed) >= 25,
         "files, folders and the link are counted"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -61,7 +57,6 @@ fn dropping_the_state_cancels_a_running_file_job() {
         cancelled,
         "worker was not cancelled when the state was dropped"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -80,5 +75,4 @@ fn a_cancelled_delete_stops_and_a_cancelled_copy_cleans_up_after_itself() {
     let copied = dir.join("copied");
     copy_tree(&src, &copied, &AtomicBool::new(false), &AtomicU64::new(0)).unwrap();
     assert_eq!(fs::read_to_string(copied.join("d1/f1.txt")).unwrap(), "x");
-    let _ = fs::remove_dir_all(&dir);
 }

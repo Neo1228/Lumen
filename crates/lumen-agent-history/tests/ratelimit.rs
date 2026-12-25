@@ -2,7 +2,6 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
 
 use common::{fixture_home, golden_dir};
 use lumen_agent_history::ratelimit::{
@@ -59,31 +58,13 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse, String> {
 }
 
 fn serve_once(status: &'static str, headers: &'static str, body: String) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr").to_string();
-    std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0_u8; 4096];
-            let mut raw = Vec::new();
-            loop {
-                match stream.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => {
-                        raw.extend_from_slice(&buf[..read]);
-                        if raw.windows(4).any(|window| window == b"\r\n\r\n") {
-                            break;
-                        }
-                    }
-                }
-            }
-            let response = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}Connection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-        }
-    });
-    addr
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    lumen_core::testutil::http::serve_replies(vec![response], |_| {})
+        .trim_start_matches("http://")
+        .to_owned()
 }
 
 #[test]

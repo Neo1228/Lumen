@@ -207,8 +207,6 @@ fn percent_encode_path(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read as _, Write as _};
-    use std::net::TcpListener;
     use std::sync::mpsc;
 
     struct Captured {
@@ -217,57 +215,15 @@ mod tests {
     }
 
     fn serve_once(status: &str, payload: String) -> (String, mpsc::Receiver<Captured>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
         let (tx, rx) = mpsc::channel();
-        let status = status.to_string();
-        std::thread::spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-            let mut raw = Vec::new();
-            let mut chunk = [0u8; 4096];
-            let header_end = loop {
-                match stream.read(&mut chunk) {
-                    Ok(0) | Err(_) => break None,
-                    Ok(n) => {
-                        raw.extend_from_slice(&chunk[..n]);
-                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-                            break Some(pos + 4);
-                        }
-                    }
-                }
-            };
-            let Some(header_end) = header_end else {
-                return;
-            };
-            let head = String::from_utf8_lossy(&raw[..header_end]).into_owned();
-            let len = head
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .and_then(|value| value.trim().parse::<usize>().ok())
-                })
-                .unwrap_or(0);
-            while raw.len() < header_end + len {
-                match stream.read(&mut chunk) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => raw.extend_from_slice(&chunk[..n]),
-                }
-            }
-            let body = serde_json::from_slice(raw.get(header_end..header_end + len).unwrap_or(&[]))
-                .unwrap_or(Value::Null);
+        let reply =
+            lumen_core::testutil::http::http_reply(status, "application/json", &[], &payload);
+        let base = lumen_core::testutil::http::serve_replies(vec![reply], move |request| {
+            let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+            let body = serde_json::from_slice(body).unwrap_or(Value::Null);
             let _ = tx.send(Captured { head, body });
-            let response = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-                payload.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.flush();
         });
-        (format!("http://127.0.0.1:{port}"), rx)
+        (base, rx)
     }
 
     fn agent() -> ureq::Agent {

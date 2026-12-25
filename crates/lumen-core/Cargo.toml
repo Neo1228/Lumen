@@ -21,9 +21,10 @@ signal-hook = "0.4"
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 
 [features]
 # Exposes inspection helpers (`SplitDock::layout/groups/secondary/root_axis`)
 # to other crates' tests. Additive; never enable in release builds.
-test-support = []
+test-support = ["lumen-common/test-support"]

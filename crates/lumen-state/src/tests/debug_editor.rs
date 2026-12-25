@@ -12,18 +12,6 @@ const ADAPTER: &str = concat!(
 );
 const PROGRAM: &str = "def main():\n    x = 1\n    x += 1\n    print(x)\n\nmain()\n";
 
-fn has_python() -> bool {
-    let available = std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    assert!(
-        available,
-        "python3 is required for the stub language-server tests"
-    );
-    true
-}
-
 fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(30);
     loop {

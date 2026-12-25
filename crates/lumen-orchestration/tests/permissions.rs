@@ -7,35 +7,13 @@
     reason = "test assertions and fixtures"
 )]
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use lumen_common::testutil::TestDir;
 
 use lumen_orchestration::model::{Decider, OrchestrationConfig, PermissionStatus, TaskSpec};
 use lumen_orchestration::{Orchestrator, Store};
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("lumen-orch-perm-{}-{counter}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn open_run(dir: &TempDir, approvals: bool) -> (Orchestrator, String) {
-    let mut orch = Orchestrator::open(&dir.0);
+fn open_run(dir: &TestDir, approvals: bool) -> (Orchestrator, String) {
+    let mut orch = Orchestrator::open(dir);
     orch.save_config(OrchestrationConfig {
         coordinator_approvals: approvals,
         ..OrchestrationConfig::default()
@@ -51,7 +29,7 @@ fn open_run(dir: &TempDir, approvals: bool) -> (Orchestrator, String) {
         max_retries: None,
         timeout_secs: None,
     };
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).expect("workspace");
     let run = orch
         .start_with_specs("goal", None, None, vec![spec], workspace)
@@ -61,7 +39,7 @@ fn open_run(dir: &TempDir, approvals: bool) -> (Orchestrator, String) {
 
 #[test]
 fn coordinator_answer_is_refused_while_the_setting_is_off() {
-    let dir = TempDir::new();
+    let dir = TestDir::new("perm");
     let (mut orch, run) = open_run(&dir, false);
     let request = orch
         .request_permission(&run, "t1", "rm -rf build", "clean the build dir")
@@ -88,7 +66,7 @@ fn coordinator_answer_is_refused_while_the_setting_is_off() {
 
 #[test]
 fn coordinator_answer_needs_a_reason_and_first_answer_counts() {
-    let dir = TempDir::new();
+    let dir = TestDir::new("perm");
     let (mut orch, run) = open_run(&dir, true);
     let request = orch
         .request_permission(&run, "t1", "curl host.test", "fetch fixtures")
@@ -115,14 +93,14 @@ fn coordinator_answer_needs_a_reason_and_first_answer_counts() {
         .expect_err("second answer");
     assert!(late.contains("already denied by coordinator"), "{late}");
     // Replay from the log keeps the first answer only.
-    let reloaded = Store::new(&dir.0).load_run(&run).expect("reload");
+    let reloaded = Store::new(&dir).load_run(&run).expect("reload");
     assert_eq!(reloaded.permissions.len(), 1);
     assert_eq!(reloaded.permissions[0].status, PermissionStatus::Denied);
 }
 
 #[test]
 fn unknown_task_and_empty_action_are_rejected() {
-    let dir = TempDir::new();
+    let dir = TestDir::new("perm");
     let (mut orch, run) = open_run(&dir, false);
     assert!(orch.request_permission(&run, "nope", "ls", "").is_err());
     assert!(orch.request_permission(&run, "t1", "   ", "").is_err());

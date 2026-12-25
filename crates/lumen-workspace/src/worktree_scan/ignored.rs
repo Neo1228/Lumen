@@ -194,20 +194,8 @@ mod tests {
     use super::*;
 
     fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=Ada", "-c", "user.email=ada@test.local"])
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "init.defaultBranch=main",
-            ])
-            .args(args)
-            .output()
-            .expect("git runs");
-        assert!(status.status.success(), "git {args:?}");
+        let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
+        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn put(root: &Path, name: &str, body: &str) {

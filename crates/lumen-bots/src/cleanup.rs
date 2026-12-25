@@ -175,24 +175,12 @@ pub fn sweep(bots: &[Bot], _store: &BotStore, now: u64, idle_days: u32) -> Sweep
 mod tests {
     use super::*;
     use crate::model::BotScope;
-    use lumen_core::testutil::TestDir;
-
-    fn run_git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .status()
-            .expect("run git");
-        assert!(status.success(), "git {args:?} failed");
-    }
+    use lumen_core::testutil::{TestDir, git as run_git, init_repo};
 
     fn repo_with_worktree(dir: &TestDir) -> (PathBuf, Bot) {
         let root = dir.join("repo");
         std::fs::create_dir_all(&root).expect("repo dir");
-        run_git(&root, &["init"]);
-        run_git(&root, &["config", "user.email", "bot@lumen.local"]);
-        run_git(&root, &["config", "user.name", "Lumen"]);
+        init_repo(&root);
         std::fs::write(root.join("README.md"), "repo\n").expect("write");
         run_git(&root, &["add", "."]);
         run_git(&root, &["commit", "-m", "init"]);

@@ -132,16 +132,9 @@ mod tests {
     #[test]
     fn panicking_worker_reports_lost() {
         let job: Job<u8> = Job::spawn(|| std::panic::panic_any("boom"));
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let mut lost = false;
-        while Instant::now() < deadline {
-            if matches!(job.poll(), JobPoll::Lost) {
-                lost = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        assert!(lost);
+        crate::testutil::wait_for("the job to be reported lost", || {
+            matches!(job.poll(), JobPoll::Lost)
+        });
     }
 
     #[test]

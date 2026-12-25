@@ -4,12 +4,6 @@ use super::*;
 use crate::state::{CenterTab, ForgeTask, TaskKind, TaskKindFilter, TaskSourceFilter};
 use lumen_integrations::forge::{CheckItem, CommentItem, PrDetail, PrStatus};
 
-fn fresh(name: &str) -> (TempDir, State) {
-    let dir = temp_dir(name);
-    let state = State::new_with_data_dir(dir.to_path_buf());
-    (dir, state)
-}
-
 fn task(id: &str, title: &str, kind: TaskKind) -> ForgeTask {
     ForgeTask {
         id: id.to_owned(),

@@ -155,50 +155,21 @@ fn hash_text(text: &str) -> u64 {
 mod tests {
     use super::*;
     use std::fs;
-    use std::time::SystemTime;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-counter-{tag}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = fs::create_dir_all(&dir);
-        dir
-    }
-
-    fn b64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let a = chunk[0];
-            let b = *chunk.get(1).unwrap_or(&0);
-            let c = *chunk.get(2).unwrap_or(&0);
-            out.push(ALPHABET[(a >> 2) as usize] as char);
-            out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                ALPHABET[(c & 0x3f) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
+    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-counter", tag)
     }
 
     fn plant_vocab(dir: &std::path::Path, encoding: TokenEncoding) {
         let mut text = String::new();
         for b in 0..=255u16 {
-            text.push_str(&format!("{} {}\n", b64(&[b as u8]), b));
+            text.push_str(&format!(
+                "{} {}\n",
+                lumen_core::testutil::base64(&[b as u8]),
+                b
+            ));
         }
-        text.push_str(&format!("{} 256\n", b64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
         let path = vocab::vocab_path(encoding, dir);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -207,7 +178,7 @@ mod tests {
     #[test]
     fn exact_when_vocab_is_present_and_estimated_without_it() {
         let dir = temp_dir("exact");
-        let counter = TokenCounter::new(dir.clone());
+        let counter = TokenCounter::new(dir.to_path_buf());
         assert!(!counter.vocab_ready(TokenEncoding::O200k));
         let estimated = counter.count_text("openai", "gpt-5", "hello world");
         assert_eq!(estimated.kind, CountKind::Estimated);
@@ -233,13 +204,12 @@ mod tests {
                 kind: CountKind::Exact
             }
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn calibration_changes_estimated_counts_and_persists() {
         let dir = temp_dir("calibration");
-        let counter = TokenCounter::new(dir.clone());
+        let counter = TokenCounter::new(dir.to_path_buf());
         let text = "word ".repeat(200);
         let base = counter.count_text("opengateway", "deepseek/deepseek-v4.1-flash-eco", &text);
         assert_eq!(base.kind, CountKind::Estimated);
@@ -259,13 +229,12 @@ mod tests {
             base.tokens
         );
 
-        let reopened = TokenCounter::new(dir.clone());
+        let reopened = TokenCounter::new(dir.to_path_buf());
         assert_eq!(
             reopened
                 .count_text("opengateway", "deepseek/deepseek-v4.1-flash-eco", &text)
                 .tokens,
             calibrated.tokens
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

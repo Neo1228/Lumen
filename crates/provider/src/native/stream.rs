@@ -211,7 +211,7 @@ pub(super) fn post_chat_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::time::Duration;
@@ -294,31 +294,8 @@ mod tests {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
-            let mut seen = [0u8; 8192];
-            let mut head = Vec::new();
-            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
-                match stream.read(&mut seen) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => head.extend_from_slice(&seen[..n]),
-                }
-            }
-            // Drain the request body (Content-Length) so the client is not blocked writing it.
-            let text = String::from_utf8_lossy(&head).to_string();
-            let length = text
-                .lines()
-                .find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .and_then(|v| v.trim().parse::<usize>().ok())
-                })
-                .unwrap_or(0);
-            let have = head.len() - text.find("\r\n\r\n").map_or(0, |i| i + 4);
-            let mut left = length.saturating_sub(have);
-            while left > 0 {
-                match stream.read(&mut seen) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => left = left.saturating_sub(n),
-                }
+            if lumen_core::testutil::read_http_request(&mut stream).is_empty() {
+                return;
             }
             let _ = stream.write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",

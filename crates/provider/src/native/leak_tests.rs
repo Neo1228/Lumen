@@ -5,22 +5,11 @@ use super::fs_tools::ToolOutcome;
 use crate::types::HarnessMode;
 use serde_json::json;
 use std::fs;
-use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-fn temp_root(tag: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!(
-        "lumen-native-leak-{tag}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    let _ = fs::create_dir_all(&base);
-    lumen_common::paths::canonicalize(&base).unwrap_or(base)
+fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::with_prefix("lumen-native-leak", tag).canonical()
 }
 
 #[cfg(unix)]
@@ -68,7 +57,6 @@ fn bounded_shell_kills_background_jobs_and_leaves_no_readers() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(super::shell::active_readers(), 0);
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -89,5 +77,4 @@ fn hash_anchor_refuses_to_buffer_a_huge_existing_file() {
     };
     assert_eq!(status, "error");
     assert!(text.contains("exceeds"), "{text}");
-    let _ = fs::remove_dir_all(&root);
 }

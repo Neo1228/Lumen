@@ -18,18 +18,6 @@ const STUB: &str = concat!(
     "/../lumen-editor/tests/lsp/stub_server.py"
 );
 
-fn has_python() -> bool {
-    let available = std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    assert!(
-        available,
-        "python3 is required for the stub language-server tests"
-    );
-    true
-}
-
 pub(super) fn alt(ch: char) -> Chord {
     Chord {
         key: ChordKey::Char(ch),

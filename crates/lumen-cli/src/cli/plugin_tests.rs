@@ -1,32 +1,9 @@
 //! `lumen plugin ...` end to end through the real dispatcher, in temporary folders.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use lumen_core::testutil::TestDir;
+use std::path::Path;
 
 use super::run_with_data_dir;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct Dir(PathBuf);
-
-impl Dir {
-    fn new(tag: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "lumen-cli-plugin-{tag}-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        assert!(std::fs::create_dir_all(&path).is_ok());
-        Self(path)
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn run(args: &[&str], data: &Path) -> Result<i32, String> {
     let args: Vec<String> = args.iter().map(|part| (*part).to_owned()).collect();
@@ -35,8 +12,8 @@ fn run(args: &[&str], data: &Path) -> Result<i32, String> {
 
 #[test]
 fn new_validate_pack_install_trust_and_remove() {
-    let root = Dir::new("flow");
-    let (data, work) = (root.0.join("data"), root.0.join("work"));
+    let root = TestDir::new("flow");
+    let (data, work) = (root.join("data"), root.join("work"));
     assert!(std::fs::create_dir_all(&work).is_ok());
     let w = work.display().to_string();
     assert_eq!(
@@ -116,9 +93,9 @@ fn new_validate_pack_install_trust_and_remove() {
 
 #[test]
 fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
-    let root = Dir::new("catalog");
-    let data = root.0.join("data");
-    let index = root.0.join("index.json");
+    let root = TestDir::new("catalog");
+    let data = root.join("data");
+    let index = root.join("index.json");
     let body = serde_json::json!({"catalogVersion": 1, "id": "c", "name": "Cat", "plugins": [{
         "id": "hello", "version": "1.0.0", "description": "Says hi",
         "source": {"kind": "git", "url": "https://git.acme.dev/hello", "commit": "0123456789abcdef"}

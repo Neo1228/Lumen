@@ -2,33 +2,12 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::pwa::{CompanionConfig, CompanionServer, start};
 
-static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-pub(crate) struct TempDir(pub(crate) PathBuf);
-
-impl TempDir {
-    pub(crate) fn new(tag: &str) -> Result<Self, String> {
-        let counter = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("lumen-pwa-{tag}-{}-{counter}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).map_err(|err| err.to_string())?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+pub(crate) use crate::test_dir::TestDir as TempDir;
 
 pub(crate) struct TestResponse {
     pub(crate) status: u16,
@@ -118,11 +97,11 @@ pub(crate) fn send(
 pub(crate) static TEST_GUARD: Mutex<()> = Mutex::new(());
 
 pub(crate) fn new_server(dir: &TempDir) -> Result<CompanionServer, String> {
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
     start(CompanionConfig {
         bind: "127.0.0.1:0".to_string(),
-        data_dir: dir.0.clone(),
+        data_dir: dir.to_path_buf(),
         workspace,
         insecure_http: false,
         tls_proxy: false,
@@ -133,8 +112,8 @@ pub(crate) fn start_test_server(tag: &str) -> Result<(TempDir, CompanionServer),
     let dir = TempDir::new(tag)?;
     let server = start(CompanionConfig {
         bind: "127.0.0.1:0".to_string(),
-        data_dir: dir.0.join("data"),
-        workspace: dir.0.clone(),
+        data_dir: dir.join("data"),
+        workspace: dir.to_path_buf(),
         insecure_http: false,
         tls_proxy: false,
     })?;

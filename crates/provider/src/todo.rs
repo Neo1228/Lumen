@@ -190,17 +190,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn temp_root(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-todo-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let _ = fs::create_dir_all(&dir);
-        dir
+    fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-todo", tag)
     }
 
     #[test]
@@ -222,7 +213,6 @@ mod tests {
         assert_eq!(items.len(), 3);
         assert_eq!(items[1].status, TodoStatus::InProgress);
         assert_eq!(items[2].content, "Document keys");
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -242,7 +232,6 @@ mod tests {
         let saved = read_todos(&root);
         assert_eq!(saved.len(), MAX_TODO_ITEMS);
         assert!(saved[0].content.chars().count() <= MAX_TODO_CHARS);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -268,8 +257,6 @@ mod tests {
         symlink(&outside, root.join(".lumen")).expect("link");
         assert!(save_todos(&root, &item).is_err());
         assert!(!outside.join("todos.json").exists());
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]
@@ -284,6 +271,5 @@ mod tests {
             serde_json::json!({"todos": [{"content": "", "status": "pending"}]}).to_string(),
         );
         assert!(read_todos(&root).is_empty());
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -19,18 +19,11 @@ fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
 fn request_with(cwd: &std::path::Path, approval: Option<ApprovalHook>) -> ChatRequest {
     ChatRequest {
         provider: "lumen-native".into(),
-        model: "m".into(),
         effort: Effort::Medium,
         mode: HarnessMode::Build,
         cwd: cwd.to_path_buf(),
-        system: String::new(),
-        messages: Vec::new(),
-        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval,
-        mcp_servers: Vec::new(),
-        budget: Default::default(),
-        agent_session: None,
-        side: false,
+        ..ChatRequest::for_test()
     }
 }
 
