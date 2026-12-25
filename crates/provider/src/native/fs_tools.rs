@@ -1071,6 +1071,8 @@ mod paging_tests {
     fn a_long_file_is_returned_one_page_at_a_time() {
         let dir = std::env::temp_dir().join(format!("lumen-paging-{}", std::process::id()));
         fs::create_dir_all(&dir).ok();
+        // Tools take the canonical root; the temporary folder can sit behind a link.
+        let dir = lumen_common::paths::canonicalize(&dir).expect("canonical folder");
         let body: String = (1..=1200).map(|n| format!("line {n}\n")).collect();
         fs::write(dir.join("long.txt"), body).ok();
         let read = |args| match tool_read_file(&dir, &args, false) {
