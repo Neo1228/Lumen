@@ -62,7 +62,8 @@ fn message_tokens(msg: &Msg, estimate: &dyn Fn(&str) -> usize) -> usize {
 /// Plan a manual `/compact`: keep the newest four messages (aligned to a user turn when
 /// possible) and summarize the rest. `None` when the session has too little to compact.
 pub(crate) fn manual_plan(messages: &[Msg]) -> Option<CompactionPlan> {
-    if messages.len() <= 6 {
+    let start = crate::chat_context::live_start(messages);
+    if messages.len() - start <= 6 {
         return None;
     }
     let mut cut = messages.len().saturating_sub(4);
@@ -73,7 +74,7 @@ pub(crate) fn manual_plan(messages: &[Msg]) -> Option<CompactionPlan> {
     if cut == 0 || cut >= messages.len() {
         return None;
     }
-    let old: Vec<Msg> = messages[..cut]
+    let old: Vec<Msg> = messages[start..cut]
         .iter()
         .filter(|msg| summarizable(msg))
         .cloned()
@@ -92,10 +93,11 @@ pub(crate) fn auto_plan(
     budget_tokens: usize,
     estimate: &dyn Fn(&str) -> usize,
 ) -> Option<CompactionPlan> {
-    if messages.len() <= 2 || budget_tokens == 0 {
+    let start = crate::chat_context::live_start(messages);
+    if messages.len() - start <= 2 || budget_tokens == 0 {
         return None;
     }
-    let total: usize = messages
+    let total: usize = messages[start..]
         .iter()
         .map(|msg| message_tokens(msg, estimate))
         .sum();
@@ -108,7 +110,7 @@ pub(crate) fn auto_plan(
     let candidates: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter(|(index, msg)| *index > 0 && msg.role == RoleKind::User && summarizable(msg))
+        .filter(|(index, msg)| *index > start && msg.role == RoleKind::User && summarizable(msg))
         .map(|(index, _)| index)
         .collect();
     let mut chosen = candidates.last().copied();
@@ -126,7 +128,7 @@ pub(crate) fn auto_plan(
     if cut == 0 || cut >= messages.len() {
         return None;
     }
-    let old: Vec<Msg> = messages[..cut]
+    let old: Vec<Msg> = messages[start..cut]
         .iter()
         .filter(|msg| summarizable(msg))
         .cloned()
@@ -260,6 +262,7 @@ pub(crate) fn summary_request(
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        side: true,
     }
 }
 

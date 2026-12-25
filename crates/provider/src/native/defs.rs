@@ -251,7 +251,11 @@ fn native_tool_definitions() -> Value {
 }
 
 /// Tool list for one model turn. Subagent loops (`include_task == false`) cannot delegate again.
-pub(crate) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> Value {
+pub(crate) fn tool_definitions_for(
+    mcp_tools: &[Value],
+    include_task: bool,
+    scope: super::agent_tools::ToolScope,
+) -> Value {
     let mut defs = match native_tool_definitions() {
         Value::Array(items) => items,
         _ => Vec::new(),
@@ -260,7 +264,15 @@ pub(crate) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> V
         defs.push(task_tool_definition());
     }
     defs.extend(super::agent_tools::definitions());
-    defs.extend(mcp_tools.iter().cloned());
+    defs.retain(|def| scope.allows(def["function"]["name"].as_str().unwrap_or_default()));
+    // A fixed order keeps the request prefix, and so the provider's cache, stable.
+    let mut mcp_tools = mcp_tools.to_vec();
+    mcp_tools.sort_by(|a, b| {
+        a["function"]["name"]
+            .as_str()
+            .cmp(&b["function"]["name"].as_str())
+    });
+    defs.extend(mcp_tools);
     Value::Array(defs)
 }
 

@@ -697,12 +697,13 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
         (chat_w * 0.5).max(80.0),
         false,
     );
-    let title_text = fit_text(
-        &kind.title(&tool_name),
-        FS_BODY,
-        (chat_w - 80.0).max(80.0),
-        true,
-    );
+    // A patch is a thing to apply, so its question does not read "Allow Apply patch?".
+    let title = if kind == ApprovalKind::Tool && item.tool == "apply_patch" {
+        tr("chat.approval.apply_patch_title")
+    } else {
+        kind.title(&tool_name)
+    };
+    let title_text = fit_text(&title, FS_BODY, (chat_w - 80.0).max(80.0), true);
     let spec = footer_spec(state, id, kind, item.preview.as_ref());
     let footer = reply_footer(
         state,
@@ -899,7 +900,9 @@ fn approval_card_preview(
                 // Path budget: what the status, counts and file buttons leave of the row; a long
                 // path keeps its tail (the file name) and the full path stays in the tooltip.
                 let compact_file = inner_w < 360.0;
-                let has_file_buttons = editable && !hunk_ids.is_empty();
+                // With one file the footer already answers for it; a second pair would only
+                // repeat those buttons.
+                let has_file_buttons = editable && !hunk_ids.is_empty() && preview.files.len() > 1;
                 let buttons_sum = if has_file_buttons {
                     deny_w + allow_w
                 } else {
@@ -942,7 +945,7 @@ fn approval_card_preview(
                             Size::Fixed(16.0),
                         ));
                 }
-                if editable && !hunk_ids.is_empty() {
+                if has_file_buttons {
                     let deny_key = format!("approval.file.{id}.{index}.deny");
                     let allow_key = format!("approval.file.{id}.{index}.allow");
                     let deny_ids = hunk_ids.clone();

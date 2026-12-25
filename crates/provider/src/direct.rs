@@ -9,9 +9,10 @@ use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
 use crate::native::{
-    ToolOutcome, approval_detail, asks_first, cancel_scope, execute_tool_traced,
-    parse_tool_arguments, plan_denial_detail, plan_denied, preview_for_call, request_approval,
-    requires_approval, split_image_result, start_mcp, tool_definitions_for, tool_summary,
+    Repeat, RepeatGuard, ToolOutcome, ToolScope, approval_detail, asks_first, cancel_scope,
+    execute_tool_traced, parse_tool_arguments, plan_denial_detail, plan_denied, preview_for_call,
+    request_approval, requires_approval, split_image_result, start_mcp, tool_definitions_for,
+    tool_summary,
 };
 use crate::types::{ChatEvent, ChatRequest, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
@@ -23,6 +24,10 @@ const ARGS_PREVIEW_CHARS: usize = 160;
 pub(crate) struct ToolRuntime {
     root: PathBuf,
     mcp: McpManager,
+    scope: ToolScope,
+    repeats: RepeatGuard,
+    /// The model kept repeating a failing call.
+    pub(crate) stuck: bool,
 }
 
 impl ToolRuntime {
@@ -42,13 +47,20 @@ impl ToolRuntime {
                 source: err,
             })?;
         let mcp = start_mcp(&root, request, emit);
-        Ok(Self { root, mcp })
+        let scope = ToolScope::detect(&root, request);
+        Ok(Self {
+            root,
+            mcp,
+            scope,
+            repeats: RepeatGuard::default(),
+            stuck: false,
+        })
     }
 
     /// OpenAI-shaped function definitions for the built-in tools and every MCP tool.
     pub(crate) fn definitions(&mut self) -> Vec<Value> {
         let mcp_tools = self.mcp.tool_definitions();
-        match tool_definitions_for(&mcp_tools, false) {
+        match tool_definitions_for(&mcp_tools, false, self.scope) {
             Value::Array(items) => items,
             _ => Vec::new(),
         }
@@ -183,7 +195,15 @@ impl ToolRuntime {
             status,
             result: truncate_chars(split_image_result(&result).0, 2_000),
         }));
-        result
+        let failed = status == ToolStatus::Error;
+        match self.repeats.note(name, &args.to_string(), &result, failed) {
+            Repeat::No => result,
+            Repeat::Remind(note) => result + &note,
+            Repeat::Stop => {
+                self.stuck = true;
+                result
+            }
+        }
     }
 }
 

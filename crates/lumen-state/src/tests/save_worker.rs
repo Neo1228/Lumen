@@ -98,3 +98,43 @@ fn a_store_another_process_wrote_first_is_merged_not_overwritten() {
     assert!(titles.contains(&"FromOther".to_owned()), "{titles:?}");
     assert!(titles.contains(&"FromDesktop".to_owned()), "{titles:?}");
 }
+
+fn draft_on_disk(dir: &Path) -> String {
+    let text = fs::read_to_string(dir.join("data/draft.json")).unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    json["draft"].as_str().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_deferred_save_writes_the_draft_off_thread_and_loses_nothing() {
+    let (mut state, dir) = desktop_state("sw-draft");
+    // With the store already written, a draft-only save queues no store write, so only the
+    // draft write itself can hold the next save back.
+    state.save_now();
+    assert!(settle(&mut state));
+    lumen_core::jobs::set_worker_start_delay(Duration::from_millis(200));
+    state.insert_draft("first");
+    state.save_now();
+    // A newer draft while the first write is still in flight: it must not be dropped, and the
+    // older one must not land after it.
+    state.insert_draft(" second");
+    state.save_now();
+    lumen_core::jobs::set_worker_start_delay(Duration::ZERO);
+    assert!(wait_until(|| {
+        state.tick();
+        !state.save_pending() && state.store.draft_write.borrow().is_none()
+    }));
+    assert_eq!(draft_on_disk(&dir), "first second");
+}
+
+#[test]
+fn exit_waits_for_the_draft_write_of_a_deferred_save() {
+    let (mut state, dir) = desktop_state("sw-draft-exit");
+    state.insert_draft("kept");
+    state.save_now();
+    state.flush_saves();
+    assert_eq!(draft_on_disk(&dir), "kept");
+    state.insert_draft(" and more");
+    drop(state);
+    assert_eq!(draft_on_disk(&dir), "kept and more");
+}

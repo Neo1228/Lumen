@@ -247,6 +247,8 @@ pub struct WorkspaceRowView {
     pub behind: usize,
     /// The workspace checkpoint status (`todo`, `in-progress`, ...); empty when none is set.
     pub status: String,
+    /// What the workspace is doing, in a line (`lumen worktree set`); empty when none is set.
+    pub comment: String,
     /// Subagents running in this worktree.
     pub agents: usize,
     /// The main chat is mid-turn in this worktree.
@@ -840,11 +842,7 @@ impl State {
             .filter(|title| !title.is_empty())
             .cloned()
             .unwrap_or_else(|| dir_name(path));
-        let status = self
-            .workspace_meta
-            .get(&key)
-            .map(|meta| meta.status.clone())
-            .unwrap_or_default();
+        let meta = self.workspace_meta.get(&key).cloned().unwrap_or_default();
         let approvals = self.pending_approvals();
         let turn_here = self.turn_shown_on(path, is_active);
         let main_waiting = self.turn_asks_on(&approvals, path, is_active);
@@ -897,7 +895,8 @@ impl State {
             dirty: item.evidence.dirty,
             ahead: item.evidence.ahead.unwrap_or(0),
             behind: item.evidence.behind.unwrap_or(0),
-            status,
+            status: meta.status,
+            comment: meta.comment,
             agents: self.running_agents_in(path),
             busy,
             last_commit: item.evidence.last_commit,
@@ -1481,7 +1480,9 @@ impl State {
         let sleeping = sibling("old-experiment").to_string_lossy().into_owned();
         self.nav.list.prefs.sleeping.insert(sleeping);
         let status_key = sibling("feature-login").to_string_lossy().into_owned();
-        self.workspace_meta.entry(status_key).or_default().status = "in-progress".to_owned();
+        let meta = self.workspace_meta.entry(status_key).or_default();
+        meta.status = "in-progress".to_owned();
+        meta.comment = crate::i18n::tr("state.scene.checkpoint_comment");
         let working = sibling("fix-sidebar");
         let running: Vec<u32> = self
             .agents

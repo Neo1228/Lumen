@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Largest read_file response (bytes) before truncation.
 const FILE_READ_LIMIT: usize = 65_536;
+/// Lines and bytes `read_file` returns when the model names no range.
+const READ_PAGE_LINES: usize = 500;
+const READ_PAGE_BYTES: usize = 16 * 1024;
 /// Most directory entries list_dir reports before truncating.
 const MAX_LIST_ENTRIES: usize = 1_000;
 /// Largest file read_file accepts for a full rewrite or write_file content, in bytes.
@@ -240,16 +243,17 @@ fn tool_read_file_range(
         if number < offset {
             continue;
         }
-        if kept >= limit {
+        if truncated || kept >= limit {
+            // Keep counting, so the footer can name the file's length.
             truncated = true;
-            break;
+            continue;
         }
         let text = String::from_utf8_lossy(&line);
         let text = text.trim_end_matches(['\n', '\r']);
         let row = format!("{number:>5}| {text}\n");
         if out.len().saturating_add(row.len()) > FILE_READ_LIMIT {
             truncated = true;
-            break;
+            continue;
         }
         out.push_str(&row);
         kept = kept.saturating_add(1);
@@ -258,7 +262,8 @@ fn tool_read_file_range(
         return ToolOutcome::Done(format!("(no content from line {offset} in {path})"));
     }
     if truncated {
-        out.push_str("… [truncated]\n");
+        out.push_str(&page_footer(offset, kept, number));
+        out.push('\n');
     }
     ToolOutcome::Done(out)
 }
@@ -277,7 +282,11 @@ pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> 
     };
     let target = match resolve_tool_path(root, path, allow_outside) {
         Ok(p) => p,
-        Err(err) => return ToolOutcome::Error(err.to_string()),
+        // The full output of a command this process ran may always be read back.
+        Err(err) => match super::shell::saved_output(path) {
+            Some(saved) => saved,
+            None => return ToolOutcome::Error(err.to_string()),
+        },
     };
     if !allow_outside && is_secret_path(&target) {
         return ToolOutcome::Denied(secret_refusal("read_file", path));
@@ -289,20 +298,63 @@ pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> 
         Ok(file) => file,
         Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
     };
-    let mut limited = file.take((FILE_READ_LIMIT as u64) + 1);
+    let mut limited = file.take((READ_PAGE_BYTES as u64) + 1);
     let mut bytes = Vec::new();
     if let Err(err) = limited.read_to_end(&mut bytes) {
         return ToolOutcome::Error(format!("read_file failed: {err}"));
     }
-    let truncated = bytes.len() > FILE_READ_LIMIT;
-    if truncated {
-        bytes.truncate(FILE_READ_LIMIT);
+    let fits = bytes.len() <= READ_PAGE_BYTES
+        && bytes.iter().filter(|byte| **byte == b'\n').count() <= READ_PAGE_LINES;
+    if fits {
+        return ToolOutcome::Done(String::from_utf8_lossy(&bytes).into_owned());
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut out = text.into_owned();
-    if truncated {
-        out.push_str("\n… [truncated]");
+    read_first_page(&target, path)
+}
+
+fn page_footer(first: usize, kept: usize, total: usize) -> String {
+    let last = first + kept.saturating_sub(1);
+    format!(
+        "… [truncated] lines {first}-{last} of {total}; continue with offset={}",
+        last + 1
+    )
+}
+
+/// The start of a file too long for one reply: whole lines, then the file's length and where
+/// to continue.
+fn read_first_page(target: &Path, path: &str) -> ToolOutcome {
+    let file = match fs::File::open(target) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut out = String::new();
+    let (mut total, mut kept) = (0usize, 0usize);
+    loop {
+        match read_bounded_line(&mut reader, &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
+        }
+        total += 1;
+        if kept + 1 < total || kept >= READ_PAGE_LINES {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&line);
+        if out.len() + text.len() <= READ_PAGE_BYTES {
+            out.push_str(&text);
+            kept += 1;
+        }
     }
+    if kept == 0 {
+        return ToolOutcome::Done(format!(
+            "(line 1 of {path} is longer than {READ_PAGE_BYTES} bytes; read it with offset=1)"
+        ));
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&page_footer(1, kept, total));
     ToolOutcome::Done(out)
 }
 
@@ -1007,5 +1059,33 @@ mod tests {
             assert!(MAX_LIST_ENTRIES > 0);
             assert!(MAX_SEARCH_RESULTS <= MAX_LIST_ENTRIES);
         }
+    }
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_long_file_is_returned_one_page_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("lumen-paging-{}", std::process::id()));
+        fs::create_dir_all(&dir).ok();
+        let body: String = (1..=1200).map(|n| format!("line {n}\n")).collect();
+        fs::write(dir.join("long.txt"), body).ok();
+        let read = |args| match tool_read_file(&dir, &args, false) {
+            ToolOutcome::Done(text) => text,
+            ToolOutcome::Denied(text) | ToolOutcome::Error(text) => text,
+        };
+        let first = read(json!({"path": "long.txt"}));
+        assert!(first.starts_with("line 1\n"));
+        assert!(
+            first.ends_with("lines 1-500 of 1200; continue with offset=501"),
+            "{first}"
+        );
+        let next = read(json!({"path": "long.txt", "offset": 501, "limit": 2}));
+        assert!(next.contains("501| line 501"));
+        assert!(next.contains("lines 501-502 of 1200"), "{next}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

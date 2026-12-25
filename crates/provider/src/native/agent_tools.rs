@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use super::defs::arg_str;
 use super::fs_tools::ToolOutcome;
+use crate::types::{ChatRequest, HarnessMode, Role};
 
 /// Tool names that mutate a page or the desktop and therefore need approval.
 pub(super) const APPROVAL_TOOLS: [&str; 10] = [
@@ -58,7 +59,7 @@ pub(super) const ALL_TOOLS: [&str; 18] = [
 ];
 
 /// Marker appended to a tool result carrying a base64 image for the model.
-pub(super) const IMAGE_MARKER: &str = "\n[LUMEN_IMAGE:";
+pub(crate) const IMAGE_MARKER: &str = "\n[LUMEN_IMAGE:";
 
 /// True when `name` is one of the browser/computer tools.
 pub(super) fn is_agent_tool(name: &str) -> bool {
@@ -127,6 +128,44 @@ fn store_snapshot(key: &str, cache: SnapshotCache) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(key.to_owned(), cache);
+}
+
+/// Which tools a turn is offered. Decided once per turn so the request prefix stays stable.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ToolScope {
+    pub(crate) plan: bool,
+    pub(crate) browser: bool,
+    pub(crate) computer: bool,
+}
+
+/// Older edit tools: `edit` accepts their input, so only it is offered. Calls still run.
+const UNLISTED_TOOLS: [&str; 2] = ["apply_patch", "replace_in_file"];
+
+impl ToolScope {
+    /// Browser tools need a running workspace browser or a user who speaks of one; computer
+    /// tools need computer use to be on.
+    pub(crate) fn detect(root: &Path, request: &ChatRequest) -> Self {
+        let data_dir = crate::config::lumen_data_dir();
+        let settings = ToolSettings::load(&data_dir);
+        let asked = request.messages.iter().any(|message| {
+            message.role == Role::User
+                && (message.content.to_ascii_lowercase().contains("browser")
+                    || message.content.contains("브라우저"))
+        });
+        let running = || discover_port(&profile_dir_for(root, &data_dir)).is_ok_and(endpoint_alive);
+        Self {
+            plan: request.mode == HarnessMode::Plan,
+            browser: settings.browser_use && (asked || running()),
+            computer: settings.computer_use,
+        }
+    }
+
+    pub(super) fn allows(self, name: &str) -> bool {
+        !UNLISTED_TOOLS.contains(&name)
+            && (self.browser || !name.starts_with("browser_"))
+            && (self.computer || !name.starts_with("computer_"))
+            && !(self.plan && super::approval::plan_denied(HarnessMode::Plan, name))
+    }
 }
 
 /// Tool definitions appended to the native tool list.
@@ -910,5 +949,42 @@ mod tests {
         };
         assert!(again.contains("already allowed"), "{again}");
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    fn offered(plan: bool, browser: bool, computer: bool) -> Vec<String> {
+        let scope = ToolScope {
+            plan,
+            browser,
+            computer,
+        };
+        let defs = super::super::defs::tool_definitions_for(&[], true, scope);
+        defs.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|def| def["function"]["name"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn a_turn_is_offered_only_the_tools_it_can_use() {
+        let bare = offered(false, false, false);
+        assert!(bare.iter().all(|name| !name.starts_with("browser_")));
+        assert!(bare.iter().all(|name| !name.starts_with("computer_")));
+        assert!(bare.iter().any(|name| name == "edit"));
+        assert!(
+            !bare
+                .iter()
+                .any(|name| UNLISTED_TOOLS.contains(&name.as_str()))
+        );
+        let plan = offered(true, true, true);
+        for name in ["write_file", "edit", "run_command", "browser_click"] {
+            assert!(!plan.iter().any(|offered| offered == name), "{name}");
+        }
+        assert!(plan.iter().any(|name| name == "browser_snapshot"));
     }
 }

@@ -24,6 +24,17 @@ impl State {
 
     pub(crate) fn apply_cli_request(&mut self, request: CliRequest) {
         match request {
+            CliRequest::SetCheckpoint {
+                workspace,
+                comment,
+                status,
+            } => {
+                let path = PathBuf::from(workspace);
+                if path.is_dir() {
+                    self.set_checkpoint(&path, comment, status);
+                    self.request_workspace_scan();
+                }
+            }
             CliRequest::OpenFile { path } => {
                 self.open_file(&path);
                 self.reveal_inspector();

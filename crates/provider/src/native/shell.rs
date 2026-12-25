@@ -1,4 +1,3 @@
-use crate::config::truncate_bytes;
 use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
 use serde_json::Value;
@@ -16,6 +15,12 @@ const COMMAND_OUTPUT_LIMIT: usize = 8192;
 /// Most bytes read per stream from a command the user's own tools run (git reads for the
 /// panels); long histories and diffs must not be cut at the model-facing limit.
 const USER_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
+/// Most bytes per stream kept of a model's command, for the saved full output.
+const SAVED_OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
+/// Most characters of stderr shown when stdout also has much to say.
+const STDERR_SHARE: usize = COMMAND_OUTPUT_LIMIT / 2;
+/// Saved outputs one process keeps; older ones are removed.
+const SAVED_OUTPUTS: usize = 20;
 /// Wall-clock limit for one run_command call without its own `timeout_secs`.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 /// Longest limit a model may ask for.
@@ -63,6 +68,58 @@ pub(crate) fn active_readers() -> usize {
     ACTIVE_READERS.load(Ordering::SeqCst)
 }
 
+/// Where this process saves the full output of long commands.
+fn saved_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("lumen-command-output-{}", std::process::id()))
+}
+
+/// `path` when it names a saved command output of this process.
+pub(super) fn saved_output(path: &str) -> Option<PathBuf> {
+    let dir = lumen_common::paths::canonicalize(saved_dir()).ok()?;
+    let target = lumen_common::paths::canonicalize(Path::new(path)).ok()?;
+    (target.parent() == Some(dir.as_path())).then_some(target)
+}
+
+fn save_output(stdout: &str, stderr: &str) -> Option<PathBuf> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = saved_dir();
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir).ok()?;
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    if let Some(old) = number.checked_sub(SAVED_OUTPUTS) {
+        let _ = fs::remove_file(dir.join(format!("{old}.log")));
+    }
+    let path = dir.join(format!("{number}.log"));
+    fs::write(&path, format!("{stdout}\n--- stderr ---\n{stderr}")).ok()?;
+    Some(path)
+}
+
+/// Head and tail of each stream, so a large stdout cannot hide the errors. Longer output is
+/// saved whole and its path named.
+fn bounded_output(stdout: &str, stderr: &str) -> String {
+    let (out_len, err_len) = (stdout.chars().count(), stderr.chars().count());
+    let err_share = err_len.min(STDERR_SHARE.max(COMMAND_OUTPUT_LIMIT.saturating_sub(out_len)));
+    let mut body = super::context::head_tail(stdout, COMMAND_OUTPUT_LIMIT - err_share);
+    if !stderr.is_empty() {
+        if !body.is_empty() && !body.ends_with('\n') {
+            body.push('\n');
+        }
+        body.push_str(&super::context::head_tail(stderr, err_share));
+    }
+    if out_len + err_len > COMMAND_OUTPUT_LIMIT
+        && let Some(path) = save_output(stdout, stderr)
+    {
+        body.push_str(&format!("\n[full output: read_file {}]", path.display()));
+    }
+    body
+}
+
 pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
     let Some(command) = arg_str(args, "command").filter(|c| !c.trim().is_empty()) else {
         return ToolOutcome::Error("run_command requires a non-empty command".to_string());
@@ -74,22 +131,12 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         .map_or(COMMAND_TIMEOUT, |secs| {
             Duration::from_secs(secs.clamp(1, COMMAND_TIMEOUT_MAX_SECS))
         });
-    match run_command_bounded(&mut cmd, root, timeout) {
+    match run_command_bounded(&mut cmd, root, timeout, SAVED_OUTPUT_LIMIT) {
         Ok((code, stdout, stderr)) => {
-            let mut combined = String::new();
-            if !stdout.is_empty() {
-                combined.push_str(&stdout);
-            }
-            if !stderr.is_empty() {
-                if !combined.is_empty() && !combined.ends_with('\n') {
-                    combined.push('\n');
-                }
-                combined.push_str(&stderr);
-            }
+            let body = bounded_output(&stdout, &stderr);
             let code_label = code
                 .map(|c| c.to_string())
                 .unwrap_or_else(|| "signal/timeout".to_string());
-            let body = truncate_bytes(&combined, COMMAND_OUTPUT_LIMIT);
             let text = format!("exit code: {code_label}\n{body}");
             if code == Some(0) {
                 ToolOutcome::Done(text)
@@ -112,7 +159,12 @@ pub fn run_shell_bounded(
     let root = lumen_common::paths::canonicalize(root)
         .map_err(|err| format!("could not resolve cwd: {err}"))?;
     let mut cmd = lumen_common::proc::script_command("-c", command);
-    run_command_bounded(&mut cmd, &root, timeout)
+    run_command_bounded(
+        &mut cmd,
+        &root,
+        timeout,
+        COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
+    )
 }
 
 /// Run an explicit user-requested command with inherited environment (needed
@@ -162,6 +214,7 @@ fn run_command_bounded(
     cmd: &mut Command,
     root: &Path,
     timeout: Duration,
+    read_limit: usize,
 ) -> Result<(Option<i32>, String, String), String> {
     cmd.current_dir(root)
         .stdin(Stdio::null())
@@ -201,7 +254,7 @@ fn run_command_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(cmd, timeout, COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK)
+    spawn_and_wait_command(cmd, timeout, read_limit)
 }
 
 fn spawn_and_wait_command(
@@ -228,10 +281,10 @@ fn spawn_and_wait_command(
     let (out_tx, out_rx) = mpsc::channel();
     let (err_tx, err_rx) = mpsc::channel();
     let out_handle = spawn_reader(move || {
-        let _ = out_tx.send(crate::process::read_capped(stdout, read_limit));
+        let _ = out_tx.send(crate::process::read_ends(stdout, read_limit));
     });
     let err_handle = spawn_reader(move || {
-        let _ = err_tx.send(crate::process::read_capped(stderr, read_limit));
+        let _ = err_tx.send(crate::process::read_ends(stderr, read_limit));
     });
     let deadline = Instant::now() + timeout;
     let cancel = super::cancel::current();

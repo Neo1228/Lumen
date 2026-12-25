@@ -336,6 +336,8 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             rows.push(settings_bare_group_marker_desc("", ""));
         }
     }
+    // The installed list ends flush; the catalog heading must not read as its last row.
+    rows.push(row().size(Size::Grow(1.0), Size::Fixed(24.0)));
     rows.extend(crate::view::settings::plugin_detail::gallery_rows(
         state, cols, kp, &search,
     ));

@@ -1,9 +1,15 @@
 //! AI commit message: the staged diff goes to the active agent as a prompt and the reply fills
 //! the commit box when the turn ends.
 
-use super::{AiCommitPending, NoticeKind, ScmArea, ScmNotice};
+use super::{NoticeKind, ScmArea, ScmNotice};
 use crate::State;
+use crate::chat_compact::SummaryOutcome;
 use crate::status::StatusMessage;
+use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+const COMMIT_SYSTEM_PROMPT: &str = "You write git commit messages. Reply with the message only.";
 
 /// Staged diff bytes included in the prompt.
 const MAX_DIFF_BYTES: usize = 60_000;
@@ -128,7 +134,7 @@ impl State {
             );
             return;
         }
-        if self.scm.ai_commit.is_some() {
+        if self.scm.ai_commit {
             notice(
                 self,
                 NoticeKind::Error,
@@ -203,10 +209,6 @@ impl State {
                     );
                     return;
                 }
-                if s.sessions.is_empty() {
-                    s.new_session();
-                }
-                let index = s.active_index();
                 let prompt = {
                     let prefs = s.settings_ui().workflow();
                     commit_message_prompt_full(
@@ -216,7 +218,7 @@ impl State {
                         &prefs.commit_prompt,
                     )
                 };
-                if !s.start_chat(index, prompt) {
+                if !s.start_commit_draft(prompt) {
                     notice(
                         s,
                         NoticeKind::Error,
@@ -226,77 +228,88 @@ impl State {
                     );
                     return;
                 }
-                let message = s
-                    .sessions
-                    .get(index)
-                    .map_or(0, |session| session.messages.len().saturating_sub(1));
-                s.scm.ai_commit = Some(AiCommitPending {
-                    session: s.active_session_id(),
-                    message,
-                });
                 notice(s, NoticeKind::Info, crate::i18n::tr("scm.drafting"));
             },
         );
     }
 
-    /// When the drafting turn ended well, fill the commit box with its reply. `true` when the
-    /// pending request was handled this tick.
-    pub(crate) fn scm_poll_ai_commit(&mut self) -> bool {
-        if self
-            .scm
-            .ai_commit
-            .as_ref()
-            .is_none_or(|pending| self.turn.busy_in(&pending.session))
-        {
-            return false;
-        }
-        let Some(pending) = self.scm.ai_commit.take() else {
+    /// Ask the active model for a message on the side: no chat history, no tools and nothing
+    /// added to the transcript. `false` when no model can be asked.
+    pub(crate) fn start_commit_draft(&mut self, prompt: String) -> bool {
+        let Some(spec) = self
+            .providers
+            .find(&self.provider, &self.model)
+            .filter(|spec| spec.available)
+            .cloned()
+        else {
             return false;
         };
-        let reply = self
-            .sessions
-            .iter()
-            .find(|session| session.id == pending.session)
-            .and_then(|session| session.messages.get(pending.message));
-        let Some(msg) = reply else {
-            notice(
-                self,
-                NoticeKind::Error,
-                crate::i18n::tr("state.msg.the_agent_reply_is_no_longer_available"),
-            );
-            return true;
+        let request = ChatRequest {
+            provider: spec.provider,
+            model: spec.id,
+            effort: self.effort,
+            mode: HarnessMode::Plan,
+            cwd: self.cwd.clone(),
+            system: COMMIT_SYSTEM_PROMPT.to_owned(),
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: prompt,
+                images: Vec::new(),
+            }],
+            cancel: Arc::new(AtomicBool::new(false)),
+            approval: None,
+            mcp_servers: Vec::new(),
+            budget: Default::default(),
+            agent_session: None,
+            side: true,
         };
-        if msg.error || msg.text.trim().is_empty() {
-            let fallback = crate::i18n::tr("state.msg.no_reply");
-            let detail = msg
-                .text
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or(&fallback)
-                .trim();
-            notice(
-                self,
-                NoticeKind::Error,
-                crate::i18n::tr_args(
-                    "state.msg.commit_message_request_failed_detail",
-                    &[(
-                        "detail",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(lumen_core::textutil::head(detail, 120)),
-                        )),
-                    )],
-                ),
-            );
-            return true;
+        let providers = Arc::clone(&self.providers);
+        self.scm.ai_commit = true;
+        self.spawn_task(
+            crate::i18n::tr("scm.drafting"),
+            move || crate::chat_compact::summarize(&providers, &request, None),
+            |state, result| state.finish_commit_draft(result),
+        );
+        true
+    }
+
+    /// Fill the commit box with the drafted message.
+    fn finish_commit_draft(&mut self, result: Result<SummaryOutcome, String>) {
+        if !std::mem::take(&mut self.scm.ai_commit) {
+            return;
         }
-        let clean = commit_message_from_reply(&msg.text);
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(detail) => {
+                let line = detail.lines().next().unwrap_or_default();
+                notice(
+                    self,
+                    NoticeKind::Error,
+                    crate::i18n::tr_args(
+                        "state.msg.commit_message_request_failed_detail",
+                        &[(
+                            "detail",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(lumen_core::textutil::head(line, 120)),
+                            )),
+                        )],
+                    ),
+                );
+                return;
+            }
+        };
+        self.total_tokens = self
+            .total_tokens
+            .saturating_add(outcome.input_tokens.saturating_add(outcome.output_tokens));
+        self.total_cost += outcome.cost_usd;
+        let clean = commit_message_from_reply(&outcome.text);
         if clean.is_empty() {
             notice(
                 self,
                 NoticeKind::Error,
                 crate::i18n::tr("state.msg.the_agent_returned_no_commit_message"),
             );
-            return true;
+            return;
         }
         self.scm.message.set_text(&clean);
         notice(
@@ -305,7 +318,6 @@ impl State {
             crate::i18n::tr("state.msg.drafted_a_commit_message"),
         );
         self.save();
-        true
     }
 }
 

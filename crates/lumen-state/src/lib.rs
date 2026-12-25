@@ -35,6 +35,7 @@ mod app_menu;
 mod app_menu_native;
 mod approval_reply;
 pub mod approval_risk;
+mod approval_rules;
 mod approvals;
 mod artifacts;
 mod attach_picker;

@@ -5,6 +5,9 @@ Runs against a built binary (BIN, default target/debug/lumen) in an isolated LUM
 Budgets are generous defaults for a debug build and can be overridden per environment
 (LUMEN_PERF_MAX_* variables) for release CI or local tuning. Exits 1 when a budget fails so
 regressions in startup, idle CPU or memory are caught before a release.
+
+With LUMEN_PERF_INTERACTIVE=1 it also runs the in-process window budgets (streaming frame,
+context recount, tick and save cost), which need a release build of the tests.
 """
 
 from __future__ import annotations
@@ -195,6 +198,15 @@ def measure_large_repo(env: dict, files: int = 1500) -> float:
         shutil.rmtree(repo, ignore_errors=True)
 
 
+def measure_interactive() -> bool:
+    """Run the ignored `perf_budget` tests of the app; False when a budget fails."""
+    command = [
+        "cargo", "test", "--release", "--locked", "-p", "lumen", "perf_budget",
+        "--", "--ignored", "--test-threads=1", "--nocapture",
+    ]
+    return subprocess.run(command, check=False).returncode == 0
+
+
 def main() -> int:
     if not os.path.exists(BIN):
         print(f"perf_budget: binary not found: {BIN}", file=sys.stderr)
@@ -235,6 +247,9 @@ def main() -> int:
         {"name": name, "value": round(value, 2), "unit": unit, "limit": limit, "ok": ok}
         for name, value, unit, limit, ok in results
     ]}))
+    if os.environ.get("LUMEN_PERF_INTERACTIVE") == "1" and not measure_interactive():
+        print("perf_budget: interactive budgets failed", file=sys.stderr)
+        return 1
     return 1 if failures else 0
 
 

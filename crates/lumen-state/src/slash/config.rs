@@ -30,8 +30,33 @@ impl State {
                 )],
             ));
             self.save();
+        } else if rest.trim() == "rules" {
+            let rules = crate::approval_rules::list(&self.data_dir, &self.cwd);
+            if rules.is_empty() {
+                self.push_system(crate::i18n::tr("chat_agents.approval.no_rules"));
+            } else {
+                let lines: Vec<String> = rules
+                    .iter()
+                    .enumerate()
+                    .map(|(index, command)| format!("{}. `{command}`", index + 1))
+                    .collect();
+                self.push_system(format!(
+                    "{}\n{}",
+                    crate::i18n::tr("chat_agents.approval.rules"),
+                    lines.join("\n")
+                ));
+            }
+        } else if let Some(number) = rest.trim().strip_prefix("forget ") {
+            let removed = number.trim().parse::<usize>().ok().is_some_and(|n| {
+                n > 0 && crate::approval_rules::forget(&self.data_dir, &self.cwd, n - 1)
+            });
+            self.status = if removed {
+                StatusMessage::success(crate::i18n::tr("chat_agents.approval.forgot"))
+            } else {
+                StatusMessage::info(crate::i18n::tr("chat_agents.approval.no_such_rule"))
+            };
         } else {
-            self.push_system("Usage: /approvals <auto|ask|deny>");
+            self.push_system("Usage: /approvals <auto|ask|deny|rules|forget N>");
         }
     }
 

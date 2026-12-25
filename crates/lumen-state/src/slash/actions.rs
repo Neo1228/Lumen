@@ -138,14 +138,14 @@ impl State {
         };
         let removed = plan.cut;
         let old = plan.old;
-        // Replace the old turns immediately with the pinned marker/placeholder so the transcript
-        // shrinks at once; the worker fills in the model summary when it lands.
+        // Mark where the summary takes over at once; the worker fills it in when it lands. The
+        // earlier rows stay readable.
         if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
             let session = &mut self.sessions[index];
-            session.messages.drain(..removed);
+            let replaced = removed - crate::chat_context::live_start(&session.messages);
             session.messages.insert(
-                0,
-                crate::model::Msg::system(crate::chat_compact::pending_summary(removed)),
+                removed,
+                crate::model::Msg::system(crate::chat_compact::pending_summary(replaced)),
             );
             session.updated = now_secs();
         }
@@ -333,16 +333,16 @@ fn apply_compaction_result(
         ));
         return;
     };
-    if !state.sessions[index]
+    let Some(at) = state.sessions[index]
         .messages
-        .first()
-        .is_some_and(crate::chat_compact::is_pending_summary)
-    {
+        .iter()
+        .position(crate::chat_compact::is_pending_summary)
+    else {
         state.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.session_changed_while_compacting_compaction_skipped",
         ));
         return;
-    }
+    };
     let (text, outcome, local) = match result {
         Ok(outcome) => (
             crate::chat_compact::pinned_summary(&outcome.text),
@@ -375,7 +375,7 @@ fn apply_compaction_result(
     pinned.tokens = tokens;
     pinned.cached_tokens = outcome.cached_input_tokens;
     pinned.cost_usd = cost;
-    session.messages[0] = pinned;
+    session.messages[at] = pinned;
     session.updated = now_secs();
     let after = session.messages.len();
     state.context.invalidate();

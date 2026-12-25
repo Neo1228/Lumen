@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::config::{self, truncate_chars};
 use crate::direct::{ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{emit_response_headers, is_success, read_body_text, send_json, status_error};
+use crate::http::{emit_response_headers, is_success, read_body_text, status_error};
 use crate::sse::SseReader;
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
@@ -180,13 +180,31 @@ fn run_loop(
     let mut total_cached: u64 = 0;
     let mut last_text = String::new();
     let max_turns = crate::native::max_turns();
+    let limits = crate::native::Limits::for_model(PROVIDER_ID, &request.model);
+    let mut overflowed = false;
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
         }
-        let tools = runtime.definitions();
+        let tools = if request.side {
+            Vec::new()
+        } else {
+            runtime.definitions()
+        };
+        let fixed = tools.iter().map(crate::native::chars).sum::<usize>() + request.system.len();
+        crate::native::trim(&mut contents, fixed, limits);
         let body = request_body(request, &contents, &tools);
-        let outcome = stream_turn(agent, base, key, &body, request, emit)?;
+        let outcome = match stream_turn(agent, base, key, &body, request, emit) {
+            Err(err)
+                if !overflowed
+                    && crate::native::is_context_overflow(&err)
+                    && crate::native::trim_after_overflow(&mut contents) =>
+            {
+                overflowed = true;
+                continue;
+            }
+            other => other?,
+        };
         total_input = total_input.saturating_add(outcome.input_tokens);
         total_output = total_output.saturating_add(outcome.output_tokens);
         total_cached = total_cached.saturating_add(outcome.cached_tokens);
@@ -222,6 +240,11 @@ fn run_loop(
         response_parts.extend(images);
         contents.push(json!({"role": "user", "parts": response_parts}));
         prune_tool_images(&mut contents);
+        if runtime.stuck {
+            return Err(ProviderError::Api(
+                "the agent repeated the same failing tool call and was stopped".to_string(),
+            ));
+        }
         if turn + 1 == max_turns {
             break;
         }
@@ -276,12 +299,13 @@ fn stream_turn(
         base.trim_end_matches('/'),
         percent_encode_path(&request.model)
     );
-    let builder = agent
-        .post(&url)
-        .header("x-goog-api-key", key)
-        .header("Content-Type", "application/json")
-        .header("Accept", "text/event-stream");
-    let mut resp = send_json(builder, body)?;
+    let mut resp = crate::native::send_with_retry(&request.cancel, body, || {
+        agent
+            .post(&url)
+            .header("x-goog-api-key", key)
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+    })?;
     emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {

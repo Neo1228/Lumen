@@ -5,7 +5,6 @@
 //! the automation/project stores, the pointer handlers, a real PTY) so a view golden recorded
 //! through a hook keeps meaning something after `State` internals move.
 
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use lumen_core::tabs::{TabKind, TabModel};
@@ -182,6 +181,27 @@ impl State {
 }
 
 impl State {
+    /// Save the way the desktop does (debounced, written on the writer thread).
+    pub fn defer_saves(&mut self) {
+        self.store.save_debounce = crate::persist::SAVE_DEBOUNCE;
+    }
+
+    /// Type into the composer.
+    pub fn type_draft(&mut self, text: &str) {
+        self.insert_draft(text);
+    }
+
+    /// Wait for the write in flight, then time what a due save costs the calling thread.
+    pub fn time_deferred_save(&mut self) -> Duration {
+        while self.save_worker_pending() {
+            self.poll_save_worker();
+            std::thread::yield_now();
+        }
+        let start = Instant::now();
+        self.save_now();
+        start.elapsed()
+    }
+
     /// List `model` of `provider` as one that cannot be used (no key, not installed).
     pub fn add_unavailable_model(&mut self, provider: &str, model: &str) -> bool {
         if !self.add_fake_model(provider, model, |_, _| {}) {
