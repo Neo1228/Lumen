@@ -9,11 +9,11 @@ use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
 use crate::native::{
-    ToolOutcome, approval_detail, cancel_scope, execute_tool_traced, parse_tool_arguments,
-    plan_denial_detail, plan_denied, preview_for_call, request_approval, requires_approval,
-    split_image_result, start_mcp, tool_definitions_for, tool_summary,
+    ToolOutcome, approval_detail, asks_first, cancel_scope, execute_tool_traced,
+    parse_tool_arguments, plan_denial_detail, plan_denied, preview_for_call, request_approval,
+    requires_approval, split_image_result, start_mcp, tool_definitions_for, tool_summary,
 };
-use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, ToolActivity};
+use crate::types::{ChatEvent, ChatRequest, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
 
 /// Longest malformed-argument summary shown for a failed call.
@@ -97,27 +97,25 @@ impl ToolRuntime {
             }));
             return detail;
         }
-        let preview = if request.mode == HarnessMode::Build
-            && requires_approval(name)
-            && request.approval.is_some()
-        {
-            match preview_for_call(&self.root, request.mode, name, &args) {
-                Ok(preview) => preview,
-                Err(message) => {
-                    emit(ChatEvent::Tool(ToolActivity {
-                        id: String::new(),
-                        parent: String::new(),
-                        name: name.to_string(),
-                        detail: summary,
-                        status: ToolStatus::Error,
-                        result: truncate_chars(&message, 2_000),
-                    }));
-                    return message;
+        let preview =
+            if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
+                match preview_for_call(&self.root, request.mode, name, &args) {
+                    Ok(preview) => preview,
+                    Err(message) => {
+                        emit(ChatEvent::Tool(ToolActivity {
+                            id: String::new(),
+                            parent: String::new(),
+                            name: name.to_string(),
+                            detail: summary,
+                            status: ToolStatus::Error,
+                            result: truncate_chars(&message, 2_000),
+                        }));
+                        return message;
+                    }
                 }
-            }
-        } else {
-            None
-        };
+            } else {
+                None
+            };
         let selection = match request_approval(
             request.mode,
             name,

@@ -48,6 +48,11 @@ pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String
         match lumen_common::paths::canonicalize(&probe) {
             Ok(real) => break real,
             Err(_) => {
+                // A link that does not resolve would be followed by the write, wherever it
+                // points.
+                if std::fs::symlink_metadata(&probe).is_ok_and(|meta| meta.is_symlink()) {
+                    return Err(format!("path goes through a broken link: {path}"));
+                }
                 let Some(name) = probe.file_name().map(ToOwned::to_owned) else {
                     return Err(format!("path does not resolve: {path}"));
                 };
@@ -74,7 +79,9 @@ pub(crate) fn is_protected_write(root: &Path, full: &Path) -> bool {
         .ok()
         .and_then(|root| full.strip_prefix(root).ok().map(Path::to_path_buf))
         .unwrap_or_else(|| full.to_path_buf());
-    relative.components().any(|part| part.as_os_str() == ".git")
+    relative
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
 /// Read `path` as text with optional 1-based `line` and `limit` (lines).
@@ -107,6 +114,10 @@ pub(crate) fn write_text(full: &Path, content: &str) -> Result<(), String> {
     }
     if let Some(parent) = full.parent() {
         std::fs::create_dir_all(parent).map_err(|err| format!("cannot create directory: {err}"))?;
+    }
+    // `full` was resolved, so a link here appeared after the check.
+    if std::fs::symlink_metadata(full).is_ok_and(|meta| meta.is_symlink()) {
+        return Err("cannot write through a link".to_string());
     }
     std::fs::write(full, content).map_err(|err| format!("cannot write file: {err}"))
 }
@@ -361,6 +372,20 @@ mod tests {
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         let target = root.join("link/secret.txt");
         assert!(resolve_in_root(&root, target.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_dangling_link_that_would_be_written_through() {
+        let root = temp_root("dangling");
+        let outside = temp_root("dangling-out");
+        std::os::unix::fs::symlink(outside.join("not-yet"), root.join("notes.txt")).unwrap();
+        let target = root.join("notes.txt");
+        assert!(resolve_in_root(&root, target.to_str().unwrap()).is_err());
+        assert!(write_text(&target, "x").is_err());
+        assert!(!outside.join("not-yet").exists());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }

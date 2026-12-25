@@ -170,6 +170,16 @@ fn validate_ref(reference: &str) -> Res<()> {
 pub trait GitRunner {
     /// Clone `url` (optionally at `reference`) into the empty directory `dest`; returns the commit.
     fn clone_shallow(&self, url: &str, reference: Option<&str>, dest: &Path) -> Res<String>;
+    /// Clone `url` into `dest` at exactly `commit`, which the branch may have moved past.
+    fn clone_commit(
+        &self,
+        url: &str,
+        reference: Option<&str>,
+        _commit: &str,
+        dest: &Path,
+    ) -> Res<String> {
+        self.clone_shallow(url, reference, dest)
+    }
     /// The commit `reference` (or `HEAD`) points to on the remote.
     fn remote_commit(&self, url: &str, reference: Option<&str>) -> Res<String>;
 }
@@ -254,19 +264,58 @@ impl GitRunner for SystemGit {
         Ok(head.trim().to_owned())
     }
 
+    fn clone_commit(
+        &self,
+        url: &str,
+        reference: Option<&str>,
+        commit: &str,
+        dest: &Path,
+    ) -> Res<String> {
+        // A full history of the branch holds any commit it has moved past; a commit on no
+        // branch or tag cannot be installed.
+        let mut args = clone_args(url, reference, dest);
+        if let Some(depth) = args.iter().position(|arg| arg == "--depth") {
+            args.drain(depth..=depth + 1);
+        }
+        git(&args, None)?;
+        validate_ref(commit)?;
+        git(
+            &[
+                "-c".to_owned(),
+                "core.symlinks=false".to_owned(),
+                "checkout".to_owned(),
+                "--detach".to_owned(),
+                commit.to_owned(),
+            ],
+            Some(dest),
+        )?;
+        let head = git(&["rev-parse".to_owned(), "HEAD".to_owned()], Some(dest))?;
+        Ok(head.trim().to_owned())
+    }
+
     fn remote_commit(&self, url: &str, reference: Option<&str>) -> Res<String> {
+        let reference = reference.unwrap_or("HEAD");
         let args = vec![
             "ls-remote".to_owned(),
             "--".to_owned(),
             url.to_owned(),
-            reference.unwrap_or("HEAD").to_owned(),
+            reference.to_owned(),
+            format!("{reference}^{{}}"),
         ];
-        let out = git(&args, None)?;
-        out.split_whitespace()
-            .next()
-            .map(str::to_owned)
+        peeled_commit(&git(&args, None)?)
             .ok_or_else(|| "the remote has no such branch or tag".to_owned())
     }
+}
+
+/// The commit in `ls-remote` output: the `^{}` line of an annotated tag names the commit, the
+/// other line only the tag object.
+pub(super) fn peeled_commit(listing: &str) -> Option<String> {
+    listing
+        .lines()
+        .find(|line| line.ends_with("^{}"))
+        .or_else(|| listing.lines().next())
+        .and_then(|line| line.split_whitespace().next())
+        .map(str::to_owned)
 }
 
 /// What an install did.
@@ -450,7 +499,11 @@ fn install_staged(
             commit: pinned,
         } => {
             validate_git_url(url)?;
-            let head = git.clone_shallow(url, reference.as_deref(), &unpacked)?;
+            let reference = reference.as_deref();
+            let head = match pinned {
+                Some(pinned) => git.clone_commit(url, reference, pinned, &unpacked)?,
+                None => git.clone_shallow(url, reference, &unpacked)?,
+            };
             if let Some(pinned) = pinned
                 && !head.starts_with(pinned.as_str())
             {
@@ -643,12 +696,12 @@ pub fn update(data_dir: &Path, id: &str, git: &dyn GitRunner, lumen: &Version) -
         SourceKind::Local => Source::Path(PathBuf::from(&provenance.origin)),
         SourceKind::Archive => Source::Archive(PathBuf::from(&provenance.origin)),
     };
-    let installed = install(data_dir, &source, git, lumen)?;
-    if installed.id != id {
-        return Err(format!(
-            "the source now provides \"{}\" instead of \"{id}\"; the old plugin was left in place",
-            installed.id
-        ));
-    }
-    Ok(installed)
+    // Checked before anything is moved: a source that renamed itself must not replace another
+    // installed plugin.
+    let options = InstallOptions {
+        expect_id: Some(id.to_owned()),
+        catalog: provenance.catalog.clone(),
+        ..InstallOptions::default()
+    };
+    install_with(data_dir, &source, git, lumen, &options)
 }

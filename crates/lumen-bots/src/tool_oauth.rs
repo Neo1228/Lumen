@@ -574,6 +574,14 @@ pub fn refresh_record(
     now: u64,
     force: bool,
 ) -> Result<ToolOAuthRecord, String> {
+    // Two processes must not spend one rotating refresh token: the second waits here and then
+    // reads what the first saved.
+    std::fs::create_dir_all(home).map_err(|err| err.to_string())?;
+    let _refreshing = lumen_core::fsutil::FileLock::acquire(
+        &home.join("tool-oauth.refresh.lock"),
+        Duration::from_secs(30),
+    )
+    .ok_or("another sign-in update is in progress")?;
     let record = load_records(home)
         .remove(server)
         .ok_or("no stored sign-in for this server")?;

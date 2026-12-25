@@ -218,7 +218,7 @@ fn unset_fields_are_left_to_ssh_and_set_ones_are_passed() {
     for args in [
         stdio_args(&full, control),
         terminal_args(&full, control, None, None),
-        forward_args(&full, control, 41000, 7341),
+        forward_args(&full, 41000, 7341),
     ] {
         let joined = args.join(" ");
         assert!(
@@ -283,7 +283,7 @@ fn a_saved_host_can_carry_its_own_login() {
         terminal.contains("-tt -p 22 -- deploy@build.internal"),
         "{terminal}"
     );
-    let forward = forward_args(&host("deploy@build.internal", 22), control, 41000, 7341).join(" ");
+    let forward = forward_args(&host("deploy@build.internal", 22), 41000, 7341).join(" ");
     assert!(
         forward.contains("-p 22 -- deploy@build.internal"),
         "{forward}"
@@ -358,13 +358,8 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     );
     assert!(!terminal.contains("StrictHostKeyChecking"), "{terminal}");
 
-    let forward = forward_args(
-        &host("build.internal", 2222),
-        control,
-        41000,
-        REMOTE_COMPANION_PORT,
-    )
-    .join(" ");
+    let forward =
+        forward_args(&host("build.internal", 2222), 41000, REMOTE_COMPANION_PORT).join(" ");
     assert!(forward.contains("-N"), "{forward}");
     assert!(forward.contains("ExitOnForwardFailure=yes"), "{forward}");
     assert!(
@@ -894,4 +889,12 @@ fn restarting_a_remote_terminal_never_starts_a_local_shell() {
     state.terminal_restart();
     assert_eq!(state.terminal_tab_count(), tabs);
     assert!(state.terminal_remote().is_some());
+}
+
+#[test]
+fn a_port_forward_never_shares_a_control_master() {
+    let forward = forward_args(&host("build.internal", 22), 41000, 7341).join(" ");
+    assert!(forward.contains("ControlMaster=no"), "{forward}");
+    assert!(forward.contains("ControlPath=none"), "{forward}");
+    assert!(!forward.contains("ControlPersist"), "{forward}");
 }

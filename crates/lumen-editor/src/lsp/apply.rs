@@ -260,7 +260,8 @@ impl Planner {
                 if !self.exists(&from) {
                     return Err(format!("{} does not exist", from.display()));
                 }
-                if self.exists(&to) {
+                // A case-only rename on a case-insensitive disk "finds" the source itself.
+                if self.exists(&to) && !same_entry(&from, &to) {
                     if *ignore_if_exists && !overwrite {
                         return Ok(());
                     }
@@ -330,6 +331,22 @@ impl Planner {
         }
         Ok(())
     }
+}
+
+/// Whether `to` names the same directory entry as `from`: the same path, or one differing only
+/// in letter case where the folder holds no entry spelled like `to` (so removing `to` would
+/// remove the source).
+fn same_entry(from: &Path, to: &Path) -> bool {
+    if from == to {
+        return true;
+    }
+    let (Some(dir), Some(a), Some(b)) = (to.parent(), from.file_name(), to.file_name()) else {
+        return false;
+    };
+    from.parent() == Some(dir)
+        && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        && std::fs::read_dir(dir)
+            .is_ok_and(|mut entries| !entries.any(|entry| entry.is_ok_and(|e| e.file_name() == b)))
 }
 
 /// Check every step of `ops` against the files as they are (and as the earlier steps leave
@@ -409,7 +426,7 @@ impl Plan {
                     overwrite,
                 } => {
                     ensure_parent(to)?;
-                    if *overwrite && to.exists() {
+                    if *overwrite && to.exists() && !same_entry(from, to) {
                         remove(to, true)?;
                     }
                     std::fs::rename(from, to)
@@ -741,5 +758,22 @@ mod tests {
 
     fn plan_for(ops: &[FileOp], dir: &Dir, open: OpenBuffer<'_>) -> Result<Plan, String> {
         plan(ops, &dir.0, ENC, Some(open))
+    }
+
+    #[test]
+    fn a_case_only_rename_with_overwrite_keeps_the_file() {
+        let dir = Dir::new("case-rename");
+        dir.file("Name.rs", "body");
+        let ops = vec![FileOp::Rename {
+            from: dir.0.join("Name.rs"),
+            to: dir.0.join("name.rs"),
+            overwrite: true,
+            ignore_if_exists: false,
+        }];
+        plan(&ops, &dir.0, ENC, None)
+            .expect("plan")
+            .commit()
+            .expect("commit");
+        assert_eq!(dir.read("name.rs").as_deref(), Some("body"));
     }
 }

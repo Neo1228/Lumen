@@ -250,6 +250,8 @@ pub fn macos_profile(plan: &SandboxPlan, program: &Path) -> String {
         text.push_str(&format!("  (subpath {})\n", sbpl_quote(path)));
     }
     text.push_str(")\n");
+    // Later rules win: a hook written there would run outside the sandbox.
+    text.push_str("(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))\n");
     text
 }
 
@@ -307,6 +309,9 @@ pub fn bwrap_args(
             path.display().to_string(),
             path.display().to_string(),
         ]);
+        // Over the writable bind: a hook written there would run outside the sandbox.
+        let git = path.join(".git").display().to_string();
+        args.extend(["--ro-bind-try".into(), git.clone(), git]);
     }
     if !plan
         .read
@@ -558,5 +563,48 @@ mod tests {
                 "the sandboxed child reached a local socket"
             );
         }
+    }
+
+    #[test]
+    fn bwrap_keeps_git_folders_read_only() {
+        let plan = SandboxPlan {
+            read: Vec::new(),
+            write: vec![PathBuf::from("/w")],
+        };
+        let args = bwrap_args(&plan, Path::new("/usr/bin/true"), |_| true);
+        let git = PathBuf::from("/w").join(".git").display().to_string();
+        let ro = args
+            .windows(3)
+            .position(|w| w[0] == "--ro-bind-try" && w[1] == git);
+        let rw = args
+            .windows(3)
+            .position(|w| w[0] == "--bind" && w[1] == "/w");
+        assert!(rw.zip(ro).is_some_and(|(rw, ro)| rw < ro), "{args:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    use std::process::Command;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_macos_sandbox_refuses_writes_into_git() {
+        let dir = crate::test_dir::TestDir::new("sandbox-git");
+        let ws = canon(&dir);
+        std::fs::create_dir_all(ws.join(".git/hooks")).unwrap();
+        let plan = SandboxPlan {
+            read: vec![ws.clone()],
+            write: vec![ws.clone()],
+        };
+        let shell = Path::new("/bin/sh");
+        let write = |name: &str| {
+            Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", &macos_profile(&plan, shell), "/bin/sh", "-c"])
+                .arg(format!("echo x > '{}'", ws.join(name).display()))
+                .status()
+                .is_ok_and(|status| status.success())
+        };
+        assert!(write("notes.txt"));
+        assert!(!write(".git/hooks/pre-commit"));
+        assert!(!write(".GIT/hooks/post-commit"));
     }
 }

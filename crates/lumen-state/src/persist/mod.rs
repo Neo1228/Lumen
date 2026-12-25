@@ -6,7 +6,7 @@
 //! - `log`: checkpoint + delta recovery log records.
 //! - this file: `State`'s load/save/sync behaviour.
 
-mod cold;
+pub(crate) mod cold;
 mod journal;
 mod log;
 mod read;

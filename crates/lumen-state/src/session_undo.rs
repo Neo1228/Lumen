@@ -113,12 +113,21 @@ impl State {
         true
     }
 
+    /// Sessions that can still be brought back.
+    pub(crate) fn deleted_transcripts(&self) -> impl Iterator<Item = &Session> {
+        self.deleted_sessions
+            .iter()
+            .flat_map(|kept| kept.removed.iter().map(|(_, session)| session))
+    }
+
     /// Delete the session at `index` even when it is answering (already confirmed).
     pub(crate) fn delete_session_now(&mut self, index: usize, batch: bool) {
         if index >= self.sessions.len() {
             return;
         }
         let id = self.sessions[index].id.clone();
+        // Undo must get the transcript back: the save below removes the spill file.
+        self.hydrate_session(&id);
         if self.turn.busy_in(&id) {
             self.stop_chat_turn(&id);
         }

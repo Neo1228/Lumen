@@ -149,6 +149,9 @@ impl Drop for FakeHttp {
 }
 
 fn serve(mut stream: TcpStream, handler: &Handler, log: &Mutex<Vec<HttpRequest>>) {
+    // Windows and BSD accepted sockets inherit the listener's non-blocking mode: a request that
+    // arrives a moment late would be dropped unread.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut data = Vec::new();
     let mut chunk = [0u8; 4096];

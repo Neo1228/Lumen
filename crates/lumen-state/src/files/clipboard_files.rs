@@ -87,13 +87,18 @@ pub(super) fn file_clipboard_command(
             })
         }
         ClipboardPlatform::Windows => {
-            let mut args = vec![
+            // `-Command` joins the remaining arguments into the script, so each path is a
+            // quoted literal inside it and never a separate argument.
+            let literals: Vec<String> = paths
+                .iter()
+                .map(|path| powershell_literal(&path.to_string_lossy()))
+                .collect();
+            let args = vec![
                 "-NoProfile".to_owned(),
                 "-NonInteractive".to_owned(),
                 "-Command".to_owned(),
-                "Set-Clipboard -LiteralPath $args".to_owned(),
+                format!("Set-Clipboard -LiteralPath {}", literals.join(",")),
             ];
-            args.extend(paths.iter().map(|path| path.to_string_lossy().into_owned()));
             Some(FileClipboardCommand {
                 program: "powershell".to_owned(),
                 args,
@@ -101,6 +106,19 @@ pub(super) fn file_clipboard_command(
             })
         }
     }
+}
+
+/// A single-quoted PowerShell string; typographic quotes end such a string too.
+fn powershell_literal(text: &str) -> String {
+    let mut out = String::from("'");
+    for ch in text.chars() {
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(ch);
+        }
+        out.push(ch);
+    }
+    out.push('\'');
+    out
 }
 
 /// Run `command` with a bounded wait; returns whether the clipboard tool succeeded.
@@ -168,16 +186,14 @@ mod tests {
 
     #[test]
     fn windows_uses_literal_paths_and_no_stdin() {
-        let paths = [Path::new(r"C:\w\one.txt")];
+        let paths = [Path::new(r"C:\w\one.txt"), Path::new(r"C:\w\a;calc's.exe")];
         let command = file_clipboard_command(&paths, ClipboardPlatform::Windows).expect("command");
         assert_eq!(command.program, "powershell");
-        assert!(
-            command
-                .args
-                .iter()
-                .any(|arg| arg == "Set-Clipboard -LiteralPath $args")
+        assert_eq!(
+            command.args.last().map(String::as_str),
+            Some(r"Set-Clipboard -LiteralPath 'C:\w\one.txt','C:\w\a;calc''s.exe'")
         );
-        assert!(command.args.iter().any(|arg| arg == r"C:\w\one.txt"));
+        assert_eq!(command.args.len(), 4, "no path is a separate argument");
         assert!(command.stdin.is_none());
     }
 

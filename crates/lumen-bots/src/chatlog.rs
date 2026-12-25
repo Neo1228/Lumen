@@ -1,6 +1,5 @@
 //! Per-conversation history kept in the bot's home folder (`chats/<conversation>.jsonl`).
 
-use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -66,9 +65,7 @@ pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) {
     let skip = all.len().saturating_sub(FILE_MAX_LINES);
     let mut out = all[skip..].join("\n");
     out.push('\n');
-    if let Ok(mut file) = std::fs::File::create(path) {
-        let _ = file.write_all(out.as_bytes());
-    }
+    let _ = lumen_core::fsutil::write_atomic(path, out);
 }
 
 /// What a conversation log says at a glance.
@@ -172,5 +169,18 @@ mod tests {
         let path = dir.join("c.jsonl");
         append(&path, "hi", "  ", 1);
         assert_eq!(load(&path).len(), 1);
+    }
+
+    #[test]
+    fn a_log_is_replaced_whole_and_never_rewritten_in_place() {
+        let dir = TestDir::new("chatlog-atomic");
+        let path = dir.join("c.jsonl");
+        append(&path, "one", "two", 1);
+        let before = std::fs::read_to_string(&path).expect("log");
+        let witness = dir.join("witness");
+        std::fs::hard_link(&path, &witness).expect("link");
+        append(&path, "three", "four", 2);
+        assert_eq!(std::fs::read_to_string(&witness).expect("old"), before);
+        assert_eq!(load(&path).len(), 4);
     }
 }

@@ -19,6 +19,7 @@ mod chat_mention;
 mod chat_options;
 #[cfg(unix)]
 mod cli_accounts;
+mod cold_readers;
 mod commands;
 mod concurrent_turns;
 mod context_management;

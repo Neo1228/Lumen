@@ -31,6 +31,16 @@ struct ServerChoice {
     tailscale_serve: bool,
 }
 
+/// What a Tailscale button asks for after the status probe.
+#[derive(Clone, Copy)]
+enum TailscaleTask {
+    Probe,
+    Serve,
+    FetchCert,
+}
+
+type TailscaleDone = (TailscaleTask, TailscaleStatus, Result<(), String>);
+
 /// Whether `url` names this computer only, so no other device can open it.
 pub(crate) fn is_loopback_url(url: &str) -> bool {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
@@ -80,6 +90,8 @@ pub struct MobileUi {
     restore_pending: bool,
     /// A Tailscale probe on a worker thread.
     tailscale_rx: Option<mpsc::Receiver<TailscaleStatus>>,
+    /// The Tailscale button press whose CLI calls are still running on a worker.
+    tailscale_job: Option<mpsc::Receiver<TailscaleDone>>,
     /// Folder each session last ran in (session id to path), loaded from the phone mirror.
     pub(crate) session_homes: OnceCell<BTreeMap<String, String>>,
     /// What became of the latest phone requests, published to phones.
@@ -107,6 +119,7 @@ impl Default for MobileUi {
             page_step: 0,
             restore_pending: false,
             tailscale_rx: None,
+            tailscale_job: None,
             session_homes: OnceCell::new(),
             remote_results: VecDeque::new(),
         }
@@ -441,6 +454,7 @@ impl State {
     }
 
     pub fn mobile_stop(&mut self) {
+        self.settings_ui.mobile.tailscale_job = None;
         self.settings_ui.mobile.mdns = None;
         if let Some(server) = self.settings_ui.mobile.server.take() {
             server.stop();
@@ -456,18 +470,85 @@ impl State {
     /// Turn off `tailscale serve` if this app turned it on.
     fn stop_tailscale_serve(&mut self) {
         if let Some(bin) = self.tailscale_bin() {
-            let _ = tailscale::run(&bin, &tailscale::serve_off_args());
+            let _ = tailscale::serve_off(&bin, self.settings_ui.mobile.port);
         }
         self.settings_ui.mobile.tailscale_serving = false;
     }
 
     /// Probe the Tailscale CLI (`tailscale status --json`) and remember the result.
     pub fn mobile_tailscale_probe(&mut self) {
-        let status = match self.tailscale_bin() {
-            Some(bin) => tailscale::probe_with(&bin),
-            None => TailscaleStatus::missing(),
-        };
+        self.mobile_tailscale_run(TailscaleTask::Probe);
+    }
+
+    /// Probe and then run `task` on a worker: the CLI may take as long as a certificate
+    /// authority does. [`State::poll_settings_mobile`] applies the result.
+    fn mobile_tailscale_run(&mut self, task: TailscaleTask) {
+        if self.settings_ui.mobile.tailscale_job.is_some() {
+            return;
+        }
+        let bin = self.settings_ui.mobile.tailscale_bin.clone();
+        let port = self.settings_ui.mobile.port;
+        let data_dir = self.data_dir.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(crate::i18n::inherit(move || {
+            let bin = bin.or_else(tailscale::find_bin);
+            let status = bin
+                .as_deref()
+                .map_or_else(TailscaleStatus::missing, tailscale::probe_with);
+            let name = status
+                .magic_dns_name()
+                .filter(|_| status.installed && status.running);
+            let outcome = match (bin.as_deref(), name, task) {
+                (Some(bin), Some(_), TailscaleTask::Serve) => {
+                    tailscale::run(bin, &tailscale::serve_args(port)).map(drop)
+                }
+                (Some(bin), Some(name), TailscaleTask::FetchCert) => {
+                    tailscale::fetch_cert(bin, &data_dir, name)
+                }
+                _ => Ok(()),
+            };
+            let served = matches!(task, TailscaleTask::Serve) && name.is_some() && outcome.is_ok();
+            // Nobody waits any more (the companion was stopped): take the serve down again.
+            if tx.send((task, status, outcome)).is_err()
+                && served
+                && let Some(bin) = bin
+            {
+                let _ = tailscale::serve_off(&bin, port);
+            }
+        }));
+        self.settings_ui.mobile.tailscale_job = Some(rx);
+    }
+
+    fn mobile_tailscale_finish(&mut self, (task, status, outcome): TailscaleDone) {
         self.settings_ui.mobile.tailscale = Some(status);
+        if matches!(task, TailscaleTask::Probe) {
+            return;
+        }
+        if let Some(reason) = self.tailscale_blocker() {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
+        if let Err(err) = outcome {
+            let key = if matches!(task, TailscaleTask::Serve) {
+                "state.msg.tailscale_serve_failed"
+            } else {
+                "state.msg.tailscale_cert_failed"
+            };
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                key,
+                &[("err", crate::i18n::Arg::Str(&err))],
+            ));
+            return;
+        }
+        let serving = matches!(task, TailscaleTask::Serve);
+        self.settings_ui.mobile.tailscale_serving = serving;
+        self.settings_ui.mobile.tailscale_cert = !serving;
+        self.mobile_start(!serving);
+        self.settings_note(crate::i18n::tr(if serving {
+            "korean.msg.serving_the_companion_on_the_tailnet"
+        } else {
+            "korean.msg.tailscale_certificate_fetched_serving_ht"
+        }));
     }
 
     /// Why the tailnet flows cannot run right now, if they cannot.
@@ -506,29 +587,7 @@ impl State {
     /// publicly trusted certificate, so phones need no CA profile. The listener moves to
     /// loopback behind tailscaled.
     pub fn mobile_tailscale_serve(&mut self) {
-        self.mobile_tailscale_probe();
-        if let Some(reason) = self.tailscale_blocker() {
-            self.status = StatusMessage::error(reason);
-            return;
-        }
-        let Some(bin) = self.tailscale_bin() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.tailscale_missing"));
-            return;
-        };
-        let port = self.settings_ui.mobile.port;
-        if let Err(err) = tailscale::run(&bin, &tailscale::serve_args(port)) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.tailscale_serve_failed",
-                &[("err", crate::i18n::Arg::Str(&err.to_string()))],
-            ));
-            return;
-        }
-        self.settings_ui.mobile.tailscale_serving = true;
-        self.settings_ui.mobile.tailscale_cert = false;
-        self.mobile_start(false);
-        self.settings_note(crate::i18n::tr(
-            "korean.msg.serving_the_companion_on_the_tailnet",
-        ));
+        self.mobile_tailscale_run(TailscaleTask::Serve);
     }
 
     /// Remove the `tailscale serve` configuration and return to the previous listener.
@@ -544,39 +603,7 @@ impl State {
     /// Fetch a certificate with `tailscale cert` into the data dir and serve it directly on a
     /// tailnet-reachable listener (no `tailscale serve` proxy).
     pub fn mobile_tailscale_fetch_cert(&mut self) {
-        self.mobile_tailscale_probe();
-        if let Some(reason) = self.tailscale_blocker() {
-            self.status = StatusMessage::error(reason);
-            return;
-        }
-        let Some(bin) = self.tailscale_bin() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.tailscale_missing"));
-            return;
-        };
-        let Some(name) = self
-            .settings_ui
-            .mobile
-            .tailscale
-            .as_ref()
-            .and_then(|status| status.magic_dns_name())
-            .map(str::to_owned)
-        else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.tailscale_no_magicdns"));
-            return;
-        };
-        if let Err(err) = tailscale::fetch_cert(&bin, &self.data_dir, &name) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.tailscale_cert_failed",
-                &[("err", crate::i18n::Arg::Str(&err.to_string()))],
-            ));
-            return;
-        }
-        self.settings_ui.mobile.tailscale_cert = true;
-        self.settings_ui.mobile.tailscale_serving = false;
-        self.mobile_start(true);
-        self.settings_note(crate::i18n::tr(
-            "korean.msg.tailscale_certificate_fetched_serving_ht",
-        ));
+        self.mobile_tailscale_run(TailscaleTask::FetchCert);
     }
 
     /// Remove the certificate fetched with `tailscale cert` (returns to the local CA / plain HTTP).
@@ -684,6 +711,7 @@ impl State {
     /// A Tailscale probe is still running on its worker.
     pub(crate) fn mobile_probe_pending(&self) -> bool {
         self.settings_ui.mobile.tailscale_rx.is_some()
+            || self.settings_ui.mobile.tailscale_job.is_some()
     }
 
     /// Keep the pairing countdown and the device list current while a server runs.
@@ -701,6 +729,19 @@ impl State {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.settings_ui.mobile.tailscale_rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.settings_ui.mobile.tailscale_job {
+            match rx.try_recv() {
+                Ok(done) => {
+                    self.settings_ui.mobile.tailscale_job = None;
+                    self.mobile_tailscale_finish(done);
+                    return true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.settings_ui.mobile.tailscale_job = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -804,6 +845,14 @@ esac"#,
         state
     }
 
+    #[cfg(unix)]
+    fn settle(state: &mut State) {
+        while state.mobile_probe_pending() {
+            state.poll_settings_mobile();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn loopback_addresses_are_recognised() {
         for local in [
@@ -874,11 +923,13 @@ esac"#,
         state.settings_ui.mobile.port = free_port();
         let port = state.settings_ui.mobile.port;
         state.mobile_tailscale_probe();
+        settle(&mut state);
         let status = state.settings_ui().mobile().tailscale().expect("probed");
         assert!(status.https_ready(), "{status:?}");
         assert_eq!(status.magic_dns_name(), Some("box.tailnet.test"));
 
         state.mobile_tailscale_serve();
+        settle(&mut state);
         let mobile = state.settings_ui().mobile();
         assert!(mobile.running(), "{:?}", mobile.error());
         assert!(mobile.tailscale_serving());

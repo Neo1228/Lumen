@@ -108,14 +108,18 @@ fn file(dir: &Path) -> PathBuf {
 /// The saved preferences; defaults when there is no file or it cannot be read.
 pub(crate) fn load(dir: &Path) -> Prefs {
     let path = file(dir);
-    let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES);
-    if !small {
+    let Ok(meta) = std::fs::metadata(&path) else {
         return Prefs::default();
-    }
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    };
+    let parsed = (meta.len() <= MAX_BYTES)
+        .then(|| std::fs::read_to_string(&path).ok())
+        .flatten()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    parsed.unwrap_or_else(|| {
+        // The next save replaces the file; keep what was there.
+        lumen_core::fsutil::preserve_corrupt(&path);
+        Prefs::default()
+    })
 }
 
 /// Write the preferences; the error is the message to show.
@@ -204,5 +208,15 @@ mod tests {
         assert!(std::fs::write(file(&dir), "{not json").is_ok());
         assert_eq!(load(&dir), Prefs::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_preferences_are_kept_aside() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-prefs", "corrupt");
+        let path = file(&dir);
+        let _ = std::fs::write(&path, "not json");
+        let _ = load(&dir);
+        let kept = std::fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&path));
+        assert_eq!(kept.ok().as_deref(), Some("not json"));
     }
 }

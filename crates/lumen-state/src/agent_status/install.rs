@@ -382,6 +382,7 @@ fn write_sidecar(
     had_file: bool,
     original: Option<&str>,
     installed_text: &str,
+    previous_notify: Option<&str>,
 ) -> Result<(), String> {
     let path = sidecar_path(data_dir, agent);
     let parent = path
@@ -391,7 +392,8 @@ fn write_sidecar(
     let value = json!({
         "config_path": config.to_string_lossy(),
         "had_file": had_file,
-        "original": original,
+        "original": original.filter(|text| !text.contains(&format!("lumen-{agent}-hook"))),
+        "previous_notify": previous_notify,
         "installed_text": installed_text,
     });
     let text = serde_json::to_string_pretty(&value).map_err(|err| err.to_string())?;
@@ -661,6 +663,7 @@ fn install_json(
         had_file,
         original.as_deref(),
         &text,
+        None,
     )
 }
 
@@ -727,6 +730,7 @@ fn install_cursor_json(
         had_file,
         original.as_deref(),
         &text,
+        None,
     )
 }
 
@@ -749,6 +753,12 @@ fn install_codex_toml(
     let command = hook_command(script);
     let mut array = toml_edit::Array::new();
     array.push(TomlValue::from(command));
+    // The user's own notifier, which ours replaces while installed.
+    let previous_notify = match doc.get("notify").and_then(Item::as_value) {
+        Some(notify) if !is_owned_notify(notify, spec.id) => Some(notify.to_string()),
+        _ => read_sidecar(data_dir, spec.id)
+            .and_then(|sidecar| sidecar.get("previous_notify")?.as_str().map(str::to_owned)),
+    };
     doc["notify"] = value(array);
     let text = doc.to_string();
     write_config(config, &text)?;
@@ -759,6 +769,7 @@ fn install_codex_toml(
         had_file,
         original.as_deref(),
         &text,
+        previous_notify.as_deref(),
     )
 }
 
@@ -818,6 +829,7 @@ fn install_kimi_toml(
         had_file,
         original.as_deref(),
         &text,
+        None,
     )
 }
 
@@ -825,7 +837,14 @@ fn write_config(config: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = config.parent() {
         std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
-    lumen_core::fsutil::write_atomic(config, text).map_err(|err| err.to_string())
+    // A symlinked config (dotfiles) is written where it points, so it stays a link.
+    let target = match std::fs::symlink_metadata(config) {
+        Ok(meta) if meta.is_symlink() => {
+            std::fs::canonicalize(config).map_err(|err| err.to_string())?
+        }
+        _ => config.to_path_buf(),
+    };
+    lumen_core::fsutil::write_atomic(&target, text).map_err(|err| err.to_string())
 }
 
 /// Remove the managed hook for `agent`, restoring the original file when it was not edited.
@@ -856,8 +875,21 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let original = sidecar.get("original").and_then(Value::as_str);
-        if had_file && let Some(original) = original {
-            if write_config(&config, original).is_err() {
+        let restored = match original {
+            _ if !had_file => {
+                let _ = std::fs::remove_file(&config);
+                Some(Ok(()))
+            }
+            Some(original) => Some(write_config(&config, original)),
+            // No clean original: strip our entries below.
+            None => None,
+        };
+        match restored {
+            Some(Ok(())) => {
+                remove_sidecar(data_dir, spec.id);
+                return status(agent, home, data_dir);
+            }
+            Some(Err(_)) => {
                 return status_from_counts(
                     spec,
                     &config,
@@ -868,11 +900,8 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     )),
                 );
             }
-        } else {
-            let _ = std::fs::remove_file(&config);
+            None => {}
         }
-        remove_sidecar(data_dir, spec.id);
-        return status(agent, home, data_dir);
     }
     // The user or another tool edited the config after install: strip only our entries.
     let result = match spec.style {
@@ -880,7 +909,13 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             strip_json(spec, &config)
         }
         ConfigStyle::CursorJson => strip_json(spec, &config),
-        ConfigStyle::CodexNotifyToml => strip_codex_toml(spec, &config),
+        ConfigStyle::CodexNotifyToml => strip_codex_toml(
+            spec,
+            &config,
+            sidecar
+                .as_ref()
+                .and_then(|sidecar| sidecar.get("previous_notify")?.as_str()),
+        ),
         ConfigStyle::KimiToml => strip_kimi_toml(spec, &config),
     };
     match result {
@@ -929,7 +964,21 @@ fn strip_json(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     write_config(config, &text)
 }
 
-fn strip_codex_toml(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
+fn is_owned_notify(notify: &TomlValue, agent: &str) -> bool {
+    notify.as_array().is_some_and(|array| {
+        array.iter().any(|value| {
+            value
+                .as_str()
+                .is_some_and(|text| is_owned_command(text, agent))
+        })
+    })
+}
+
+fn strip_codex_toml(
+    spec: &InstallerSpec,
+    config: &Path,
+    previous_notify: Option<&str>,
+) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok(());
     };
@@ -942,16 +991,14 @@ fn strip_codex_toml(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     let owned = doc
         .get("notify")
         .and_then(Item::as_value)
-        .and_then(TomlValue::as_array)
-        .is_some_and(|array| {
-            array.iter().any(|value| {
-                value
-                    .as_str()
-                    .is_some_and(|text| is_owned_command(text, spec.id))
-            })
-        });
+        .is_some_and(|notify| is_owned_notify(notify, spec.id));
     if owned {
-        doc.remove("notify");
+        match previous_notify.and_then(|text| text.trim().parse::<TomlValue>().ok()) {
+            Some(previous) => doc["notify"] = value(previous),
+            None => {
+                doc.remove("notify");
+            }
+        }
     }
     let text = doc.to_string();
     write_config(config, &text)
@@ -1274,6 +1321,84 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
         assert_eq!(after["theme"], "light");
         assert!(after.get("hooks").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reinstall_after_an_edit_still_removes_the_hooks() {
+        let root = tempdir("reinstall");
+        let home = root.join("home");
+        let data = root.join("data");
+        let config = home.join(".claude/settings.json");
+        std::fs::create_dir_all(config.parent().expect("parent")).expect("dir");
+        std::fs::write(&config, "{}\n").expect("write");
+        install("claude", &home, &data);
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
+        value["theme"] = json!("light");
+        std::fs::write(&config, value.to_string()).expect("edit");
+        install("claude", &home, &data);
+        let removed = remove("claude", &home, &data);
+        assert_eq!(removed.state, InstallState::NotInstalled, "{removed:?}");
+        let left = std::fs::read_to_string(&config).expect("kept");
+        assert!(
+            left.contains("light") && !left.contains("lumen-claude-hook"),
+            "{left}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_users_codex_notifier_comes_back_after_codex_edits_the_config() {
+        let root = tempdir("notify");
+        let home = root.join("home");
+        let data = root.join("data");
+        let config = home.join(".codex/config.toml");
+        std::fs::create_dir_all(config.parent().expect("parent")).expect("dir");
+        std::fs::write(&config, "notify = [\"my-notifier\"]\n").expect("write");
+        install("codex", &home, &data);
+        install("codex", &home, &data);
+        let mut text = std::fs::read_to_string(&config).expect("read");
+        text.push_str("\n[projects.work]\ntrust_level = \"trusted\"\n");
+        std::fs::write(&config, text).expect("edit");
+        remove("codex", &home, &data);
+        let left = std::fs::read_to_string(&config).expect("kept");
+        assert!(
+            left.contains("my-notifier") && left.contains("trust_level"),
+            "{left}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_config_stays_a_link() {
+        let root = tempdir("link");
+        let home = root.join("home");
+        let data = root.join("data");
+        let config = home.join(".claude/settings.json");
+        std::fs::create_dir_all(config.parent().expect("parent")).expect("dir");
+        let target = root.join("dotfiles.json");
+        std::fs::write(&target, "{}\n").expect("write");
+        std::os::unix::fs::symlink(&target, &config).expect("link");
+        install("claude", &home, &data);
+        assert!(
+            std::fs::symlink_metadata(&config)
+                .expect("meta")
+                .is_symlink()
+        );
+        assert!(
+            std::fs::read_to_string(&target)
+                .expect("read")
+                .contains("lumen-claude-hook")
+        );
+        remove("claude", &home, &data);
+        assert!(
+            std::fs::symlink_metadata(&config)
+                .expect("meta")
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_to_string(&target).expect("read"), "{}\n");
         let _ = std::fs::remove_dir_all(root);
     }
 }

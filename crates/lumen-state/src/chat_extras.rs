@@ -783,8 +783,10 @@ impl State {
             return false;
         };
         let raw = prompt.text.clone();
+        // The prompt's own images go again; what is staged in the composer stays there.
+        let images = crate::attachments::load_message_images(&self.data_dir, prompt);
         let removed = session.messages.split_off(prompt_at);
-        if !self.start_chat(index, raw) {
+        if !self.start_chat_with_images(index, raw, images) {
             if let Some(session) = self.sessions.get_mut(index) {
                 session.messages.truncate(prompt_at);
                 session.messages.extend(removed);

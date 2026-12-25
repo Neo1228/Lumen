@@ -730,7 +730,7 @@ impl State {
     }
 
     /// Rescan user and workspace roots for skills and commands.
-    pub(crate) fn skills_refresh(&mut self) {
+    pub fn skills_refresh(&mut self) {
         self.skills_ensure_disabled();
         let home = if self.pages.skills.ignore_user {
             None
@@ -1338,10 +1338,16 @@ impl State {
             cleanup();
             return false;
         };
-        let _ = fs::remove_dir_all(&dest);
-        let copied = fs::create_dir_all(&dest)
-            .map_err(|err| err.to_string())
-            .and_then(|()| copy_skill_dir(&skill_dir, &dest));
+        // A SKILL.md that no longer matches what was installed was edited here: keep that copy.
+        let edited =
+            !meta.hash.is_empty() && skill_fingerprint(&dest.join("SKILL.md")) != meta.hash;
+        let backup = edited.then(|| {
+            let name = dest.file_name().unwrap_or_default().to_string_lossy();
+            self.data_dir
+                .join("skill-backups")
+                .join(format!("{name}-{}", lumen_core::timeutil::now_secs()))
+        });
+        let copied = replace_skill_dir(&skill_dir, &dest, backup.as_deref());
         let commit = if fetch.staging.is_some() {
             fetch.commit
         } else {
@@ -1370,7 +1376,13 @@ impl State {
             .insert(path.to_owned(), SkillFreshness::UpToDate);
         self.skills_save_disabled();
         self.skills_refresh();
-        self.status = StatusMessage::success(crate::i18n::tr("state.msg.skill_updated"));
+        self.status = StatusMessage::success(match &backup {
+            Some(kept) => crate::i18n::tr_with(
+                "state_fix.skill.updated_backup",
+                &[("path", &kept.display())],
+            ),
+            None => crate::i18n::tr("state.msg.skill_updated"),
+        });
         self.save();
         true
     }
@@ -1681,6 +1693,37 @@ fn unique_install_destination(base: &Path, name: &str) -> (String, PathBuf) {
     (slug.clone(), base.join(slug))
 }
 
+/// Replace the folder `dest` with a copy of `src`. The new copy is complete before the old folder
+/// moves, so a failure leaves the installed skill as it was. The old folder is copied to `backup`
+/// when one is given.
+fn replace_skill_dir(src: &Path, dest: &Path, backup: Option<&Path>) -> Result<(), String> {
+    let name = dest.file_name().unwrap_or_default().to_string_lossy();
+    let next = dest.with_file_name(format!(".{name}.update"));
+    let old = dest.with_file_name(format!(".{name}.previous"));
+    let _ = fs::remove_dir_all(&next);
+    let _ = fs::remove_dir_all(&old);
+    let result = (|| {
+        fs::create_dir_all(&next).map_err(|err| err.to_string())?;
+        copy_skill_dir(src, &next)?;
+        if dest.exists() {
+            if let Some(backup) = backup {
+                fs::create_dir_all(backup).map_err(|err| err.to_string())?;
+                copy_skill_dir(dest, backup)?;
+            }
+            fs::rename(dest, &old).map_err(|err| err.to_string())?;
+        }
+        fs::rename(&next, dest).map_err(|err| {
+            let _ = fs::rename(&old, dest);
+            err.to_string()
+        })
+    })();
+    let _ = fs::remove_dir_all(&next);
+    if dest.exists() {
+        let _ = fs::remove_dir_all(&old);
+    }
+    result
+}
+
 fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
     fn walk(src: &Path, dst: &Path, copied: &mut usize, depth: usize) -> Result<(), String> {
         if *copied >= 200 || depth > 12 {
@@ -1867,5 +1910,26 @@ mod tests {
             state.skills_freshness_for(&key),
             SkillFreshness::UpdateAvailable
         );
+    }
+
+    #[test]
+    fn a_failed_skill_copy_keeps_the_installed_folder() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "replace");
+        let dest = dir.join("skill");
+        let _ = fs::create_dir_all(&dest);
+        let _ = fs::write(dest.join("SKILL.md"), "installed");
+        assert!(replace_skill_dir(&dir.join("gone"), &dest, None).is_err());
+        let kept = fs::read_to_string(dest.join("SKILL.md")).unwrap_or_default();
+        assert_eq!(kept, "installed");
+
+        let source = dir.join("new");
+        let _ = fs::create_dir_all(&source);
+        let _ = fs::write(source.join("SKILL.md"), "updated");
+        let backup = dir.join("backup");
+        assert!(replace_skill_dir(&source, &dest, Some(&backup)).is_ok());
+        let now = fs::read_to_string(dest.join("SKILL.md")).unwrap_or_default();
+        assert_eq!(now, "updated");
+        let saved = fs::read_to_string(backup.join("SKILL.md")).unwrap_or_default();
+        assert_eq!(saved, "installed");
     }
 }

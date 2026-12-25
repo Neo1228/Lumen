@@ -364,15 +364,19 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
     let start = messages.len().saturating_sub(limit);
     let mut body = Vec::new();
     let mut kept_bytes = 0usize;
-    for message in &messages[start..] {
-        let text = message
+    let mut cut = false;
+    // Newest first, so the budget drops the oldest messages and never the latest reply.
+    for message in messages[start..].iter().rev() {
+        let mut text = message
             .get("text")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("");
-        if text.len() > MAX_TRANSCRIPT_BYTES
-            || kept_bytes.saturating_add(text.len()) > MAX_TRANSCRIPT_BYTES
-        {
-            break;
+        if kept_bytes.saturating_add(text.len()) > MAX_TRANSCRIPT_BYTES {
+            cut = true;
+            if !body.is_empty() {
+                break;
+            }
+            text = &text[..text.floor_char_boundary(MAX_TRANSCRIPT_BYTES)];
         }
         kept_bytes += text.len();
         let tools = tool_rows(message, &mut kept_bytes);
@@ -393,12 +397,13 @@ pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
             "worked_secs": number("worked_secs").unwrap_or(0),
         }));
     }
+    body.reverse();
     let body = serde_json::to_vec(&serde_json::json!({
         "session": session,
         "title": value.get("title").cloned().unwrap_or(serde_json::Value::Null),
         "messages": body,
         "total": messages.len(),
-        "truncated": start > 0,
+        "truncated": cut || start > 0,
     }))
     .map_err(|err| HttpError::internal(format!("encode transcript: {err}")))?;
     Ok(with_etag(req, body))
@@ -723,7 +728,7 @@ mod tests {
     fn transcript_total_text_is_bounded_not_just_each_message() -> Result<(), String> {
         let dir = crate::test_dir::TestDir::new("transcript-cap")?;
         let messages: Vec<serde_json::Value> = (0..8)
-            .map(|_| serde_json::json!({"role": "assistant", "text": "x".repeat(MAX_TRANSCRIPT_BYTES / 4)}))
+            .map(|at| serde_json::json!({"role": "assistant", "text": format!("m{at}{}", "x".repeat(MAX_TRANSCRIPT_BYTES / 4))}))
             .collect();
         let sessions =
             serde_json::json!({"sessions": [{"id": "s", "title": "t", "messages": messages}]});
@@ -767,6 +772,15 @@ mod tests {
             .unwrap_or(0);
         assert!(kept <= MAX_TRANSCRIPT_BYTES, "kept {kept} bytes");
         assert!(kept > 0);
+        // What the budget drops is the oldest; the latest reply is always there, in order.
+        let firsts: Vec<&str> = body["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item["text"].as_str()?.get(..2))
+            .collect();
+        assert_eq!(firsts, ["m5", "m6", "m7"]);
+        assert_eq!(body["truncated"], true);
         Ok(())
     }
 }

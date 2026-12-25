@@ -52,6 +52,37 @@ fn git_ok(dir: &Path, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether work was ever committed on `branch`, and when the branch last moved.
+fn branch_history(root: &Path, branch: &str) -> (bool, u64) {
+    let reference = format!("refs/heads/{branch}");
+    let log = git(
+        root,
+        &[
+            "reflog",
+            "show",
+            "--date=unix",
+            "--format=%gd %gs",
+            &reference,
+        ],
+    )
+    .unwrap_or_default();
+    let mut worked = false;
+    let mut touched = 0;
+    for line in log.lines() {
+        let Some((entry, subject)) = line.split_once(' ') else {
+            continue;
+        };
+        worked |= ["commit", "cherry-pick", "revert"]
+            .iter()
+            .any(|verb| subject.starts_with(verb));
+        let at = entry
+            .rsplit_once("@{")
+            .and_then(|(_, rest)| rest.trim_end_matches('}').parse::<u64>().ok());
+        touched = touched.max(at.unwrap_or(0));
+    }
+    (worked, touched)
+}
+
 /// The worktree folder a bot with worktree scope uses (`<repo>-bot-<folder>`).
 #[must_use]
 pub fn bot_worktree(bot: &Bot) -> Option<(PathBuf, PathBuf, String, String)> {
@@ -109,10 +140,13 @@ pub fn sweep(bots: &[Bot], _store: &BotStore, now: u64, idle_days: u32) -> Sweep
         } else {
             base.trim().to_owned()
         };
-        let merged = git_ok(&root, &["merge-base", "--is-ancestor", &branch, &base_ref]);
+        // A branch nothing was committed to is an ancestor of its base without being finished.
+        let (worked, touched) = branch_history(&root, &branch);
+        let merged = worked && git_ok(&root, &["merge-base", "--is-ancestor", &branch, &base_ref]);
         let last = git(&dest, &["log", "-1", "--format=%ct"])
             .and_then(|text| text.trim().parse::<u64>().ok())
-            .unwrap_or(now);
+            .unwrap_or(now)
+            .max(touched);
         let idle = idle_limit > 0 && now.saturating_sub(last) >= idle_limit;
         if !merged && !idle {
             report.kept_other += 1;
@@ -224,5 +258,24 @@ mod tests {
         });
         let branches = git(&root, &["branch", "--list", "bot/ada"]).unwrap_or_default();
         assert!(branches.contains("bot/ada"));
+    }
+
+    #[test]
+    fn a_new_worktree_without_commits_is_not_merged_work() {
+        let dir = TestDir::new("bot-cleanup-new");
+        let (_, mut bot) = repo_with_worktree(&dir);
+        bot.folder = "new".into();
+        let (root, dest, branch, _) = bot_worktree(&bot).expect("spec");
+        let spec = lumen_workspace::worktree_scan::CreateSpec {
+            name: "bot-new".into(),
+            branch,
+            ..Default::default()
+        };
+        lumen_workspace::worktree_scan::create(&root, &spec).expect("worktree");
+        let store = BotStore::new(dir.join("bots"));
+        let now = lumen_core::timeutil::now_secs();
+        let report = sweep(std::slice::from_ref(&bot), &store, now, IDLE_DAYS);
+        assert!(report.removed.is_empty(), "{report:?}");
+        assert!(dest.is_dir());
     }
 }

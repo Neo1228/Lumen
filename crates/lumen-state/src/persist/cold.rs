@@ -8,10 +8,13 @@
 //! change to its stub, an external store merge or a missing spill file loads it back.
 //!
 //! What a stub changes for readers: `Session::messages` is empty and `State::cold_message_count`
-//! has the real count. Quick-open shows `State::cold_preview`; the sidebar search matches a cold
-//! session by its title only. The 24-message model context never reads a cold session: only the
-//! active one is sent.
+//! has the real count. Export, fork, search and `sessions.read` use `State::transcript`, which
+//! reads the spill file without loading the session back. Quick-open shows `State::cold_preview`.
+//! The 24-message model context never reads a cold session: only the active one is sent.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,7 +22,7 @@ use std::sync::Arc;
 
 use lumen_core::fsutil::ensure_private_dir;
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_core::session::{Msg, Session, ToolNote, session_fingerprint};
+use lumen_core::session::{Msg, RoleKind, Session, ToolNote, session_fingerprint};
 use lumen_core::textutil::fnv1a64;
 use lumen_core::timeutil::now_secs;
 
@@ -36,6 +39,79 @@ pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
 /// A session whose messages hold this many bytes may leave memory whatever its message count
 /// (a few huge tool outputs weigh more than two thousand short chat lines).
 pub(crate) const COLD_MIN_BYTES: usize = 8 * 1024 * 1024;
+
+/// Queries remembered per cold transcript before the answers are dropped.
+const MATCH_CACHE: usize = 64;
+
+/// What readers need from a transcript that is not in memory.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ColdSummary {
+    tokens: u64,
+    cost: f64,
+    errors: usize,
+    /// Role and first line of the last non-empty message.
+    last_line: Option<(RoleKind, String)>,
+    /// Hashes of the attached images, so pruning keeps their files.
+    images: Vec<String>,
+    /// Text search answers; the spill file never changes, so they stay valid with the entry.
+    matches: RefCell<HashMap<String, bool>>,
+}
+
+impl ColdSummary {
+    fn of(messages: &[Msg]) -> Self {
+        let (tokens, cost, errors) = totals_of(messages);
+        Self {
+            tokens,
+            cost,
+            errors,
+            last_line: last_line(messages),
+            images: image_hashes(messages).map(str::to_owned).collect(),
+            matches: RefCell::default(),
+        }
+    }
+}
+
+fn totals_of(messages: &[Msg]) -> (u64, f64, usize) {
+    messages
+        .iter()
+        .fold((0, 0.0, 0), |(tokens, cost, errors), msg| {
+            (
+                tokens.saturating_add(msg.tokens),
+                cost + msg.cost_usd,
+                errors + usize::from(msg.error),
+            )
+        })
+}
+
+fn last_line(messages: &[Msg]) -> Option<(RoleKind, String)> {
+    let msg = messages
+        .iter()
+        .rev()
+        .find(|msg| !msg.text.trim().is_empty())?;
+    let line = msg.text.lines().next().unwrap_or_default().trim();
+    Some((msg.role, shorten(line, 200)))
+}
+
+fn image_hashes(messages: &[Msg]) -> impl Iterator<Item = &str> {
+    messages
+        .iter()
+        .flat_map(|msg| msg.images.iter().map(|image| image.sha256.as_str()))
+}
+
+fn contains_text(messages: &[Msg], query: &str) -> bool {
+    messages
+        .iter()
+        .any(|msg| msg.text.to_lowercase().contains(query))
+}
+
+/// The messages in a spill file, when it is still the one that was written.
+fn read_spill(path: &Path, len: usize) -> Option<(Vec<Msg>, String)> {
+    let text = fs::read_to_string(path)
+        .ok()
+        .filter(|text| text.len() == len)?;
+    let loaded = serde_json::from_str::<Session>(&text).ok()?;
+    Some((loaded.messages, text))
+}
 
 /// The transcript a spill file is being written for.
 struct SpillPlan {
@@ -58,7 +134,7 @@ pub(crate) const COLD_IDLE_SECS: u64 = 120;
 pub(super) const COLD_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Directory of the spill files of every process using this data folder.
-const SPILL_DIR: &str = "transcripts";
+pub(crate) const SPILL_DIR: &str = "transcripts";
 
 /// Spill folders of other processes this old (seconds) are removed: their process is long gone.
 const STALE_SPILL_SECS: u64 = 24 * 60 * 60;
@@ -80,6 +156,91 @@ impl State {
             .borrow()
             .spill_of(id)
             .map(|spill| spill.preview.clone())
+    }
+
+    /// The whole transcript of `session`, read from disk when it is cold and leaving it cold.
+    /// `None` when a cold transcript cannot be read back.
+    pub(crate) fn transcript<'a>(&self, session: &'a Session) -> Option<Cow<'a, [Msg]>> {
+        let spill = self
+            .store
+            .sessions_cache
+            .borrow()
+            .spill_of(&session.id)
+            .cloned();
+        let Some(spill) = spill else {
+            return Some(Cow::Borrowed(&session.messages));
+        };
+        let mut messages = match read_spill(&spill.path, spill.len) {
+            Some((messages, _)) => messages,
+            None => messages_from_store(self, &session.id)?,
+        };
+        messages.extend_from_slice(&session.messages);
+        Some(Cow::Owned(messages))
+    }
+
+    /// Whether any message of `session` contains `query` (already lowercased).
+    pub(crate) fn transcript_contains(&self, session: &Session, query: &str) -> bool {
+        if contains_text(&session.messages, query) {
+            return true;
+        }
+        let known = {
+            let cache = self.store.sessions_cache.borrow();
+            let Some(spill) = cache.spill_of(&session.id) else {
+                return false;
+            };
+            spill.summary.matches.borrow().get(query).copied()
+        };
+        if let Some(hit) = known {
+            return hit;
+        }
+        let hit = self
+            .transcript(session)
+            .is_some_and(|messages| contains_text(&messages, query));
+        if let Some(spill) = self.store.sessions_cache.borrow().spill_of(&session.id) {
+            let mut matches = spill.summary.matches.borrow_mut();
+            if matches.len() >= MATCH_CACHE {
+                matches.clear();
+            }
+            matches.insert(query.to_owned(), hit);
+        }
+        hit
+    }
+
+    /// Tokens, cost and failed messages of `session`, cold or not.
+    pub(crate) fn transcript_totals(&self, session: &Session) -> (u64, f64, usize) {
+        let (mut tokens, mut cost, mut errors) = totals_of(&session.messages);
+        if let Some(spill) = self.store.sessions_cache.borrow().spill_of(&session.id) {
+            tokens = tokens.saturating_add(spill.summary.tokens);
+            cost += spill.summary.cost;
+            errors += spill.summary.errors;
+        }
+        (tokens, cost, errors)
+    }
+
+    /// Message count of `session`, cold or not.
+    pub(crate) fn transcript_len(&self, session: &Session) -> usize {
+        self.cold_message_count(&session.id).unwrap_or(0) + session.messages.len()
+    }
+
+    /// Role and first line of the last non-empty message, cold or not.
+    pub(crate) fn transcript_last_line(&self, session: &Session) -> Option<(RoleKind, String)> {
+        last_line(&session.messages).or_else(|| {
+            let cache = self.store.sessions_cache.borrow();
+            cache.spill_of(&session.id)?.summary.last_line.clone()
+        })
+    }
+
+    /// Image hashes any transcript refers to, cold and undoable ones included.
+    pub(crate) fn referenced_images(&self) -> HashSet<String> {
+        let mut hashes = HashSet::new();
+        let cache = self.store.sessions_cache.borrow();
+        for session in self.sessions.iter().chain(self.deleted_transcripts()) {
+            hashes.extend(image_hashes(&session.messages).map(str::to_owned));
+            if let Some(spill) = cache.spill_of(&session.id) {
+                hashes.extend(spill.summary.images.iter().cloned());
+            }
+        }
+        hashes
     }
 
     /// True when the session's messages are not in memory.
@@ -266,6 +427,7 @@ impl State {
             .map(|message| shorten(&message.text.replace('\n', " "), 64))
             .unwrap_or_default();
         let messages = session.messages.len();
+        let summary = Box::new(ColdSummary::of(&session.messages));
         session.messages = Vec::new();
         let stub = session_fingerprint(session);
         self.store.sessions_cache.borrow_mut().mark_spilled(
@@ -276,6 +438,7 @@ impl State {
                 stub,
                 messages,
                 preview,
+                summary,
             },
         );
         true
@@ -367,13 +530,7 @@ impl State {
             return true;
         };
         let untouched = session_fingerprint(&self.sessions[index]) == spill.stub;
-        let from_spill = fs::read_to_string(&spill.path)
-            .ok()
-            .filter(|text| text.len() == spill.len)
-            .and_then(|text| {
-                let loaded = serde_json::from_str::<Session>(&text).ok()?;
-                Some((loaded.messages, text))
-            });
+        let from_spill = read_spill(&spill.path, spill.len);
         let (mut loaded, text) = match from_spill {
             Some((messages, text)) => (messages, Some(text)),
             None => match messages_from_store(self, id) {

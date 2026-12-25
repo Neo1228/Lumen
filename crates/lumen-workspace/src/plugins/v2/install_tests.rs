@@ -1,9 +1,7 @@
 //! Install, update, uninstall and provenance with a fake git and real folders and archives.
 
-#[cfg(unix)]
-use super::install::update;
 use super::install::{
-    GitRunner, Source, UpdateStatus, check_update, clone_args, install, validate_git_url,
+    GitRunner, Source, UpdateStatus, check_update, clone_args, install, update, validate_git_url,
 };
 use super::lock;
 use super::semver::Version;
@@ -225,5 +223,67 @@ fn git_urls_are_validated_and_clone_flags_are_pinned() {
     assert!(
         dashes.zip(url).is_some_and(|(d, u)| d < u),
         "the URL comes after `--`: {args:?}"
+    );
+}
+
+/// A source whose branch moved past the pinned commit, and which renames its plugin on request.
+struct MovedGit {
+    id: RefCell<String>,
+}
+
+impl GitRunner for MovedGit {
+    fn clone_shallow(&self, _: &str, _: Option<&str>, dest: &Path) -> Result<String, String> {
+        write_plugin(dest, &self.id.borrow(), "1.0.0", "declarative");
+        Ok("tip222".into())
+    }
+
+    fn clone_commit(
+        &self,
+        url: &str,
+        reference: Option<&str>,
+        commit: &str,
+        dest: &Path,
+    ) -> Result<String, String> {
+        self.clone_shallow(url, reference, dest)?;
+        Ok(commit.to_owned())
+    }
+
+    fn remote_commit(&self, _: &str, _: Option<&str>) -> Result<String, String> {
+        Ok("tip222".into())
+    }
+}
+
+#[test]
+fn a_pinned_commit_installs_after_the_branch_moved_and_update_keeps_other_plugins() {
+    let root = TestDir::new("inst-moved");
+    let data = root.join("data");
+    let git = MovedGit {
+        id: RefCell::new("alpha".into()),
+    };
+    let pinned = Source::Git {
+        url: "https://git.acme.dev/acme/alpha".into(),
+        reference: None,
+        commit: Some("abc111".into()),
+    };
+    assert!(install(&data, &pinned, &git, &lumen()).is_ok());
+    let other = root.join("beta-src");
+    write_plugin(&other, "beta", "1.0.0", "declarative");
+    assert!(install(&data, &Source::Path(other), &git, &lumen()).is_ok());
+    let before = lock::load(&data).get("beta").cloned();
+    *git.id.borrow_mut() = "beta".into();
+    assert!(update(&data, "alpha", &git, &lumen()).is_err());
+    assert_eq!(lock::load(&data).get("beta").cloned(), before);
+}
+
+#[test]
+fn an_annotated_tag_is_compared_by_its_commit() {
+    let listing = "aaa\trefs/tags/v1\nccc\trefs/tags/v1^{}\n";
+    assert_eq!(
+        super::install::peeled_commit(listing).as_deref(),
+        Some("ccc")
+    );
+    assert_eq!(
+        super::install::peeled_commit("bbb\trefs/heads/main\n").as_deref(),
+        Some("bbb")
     );
 }

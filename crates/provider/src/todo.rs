@@ -5,6 +5,7 @@
 //! second channel between the provider thread and the UI.
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -105,13 +106,32 @@ fn parse_items(value: &Value) -> Option<Vec<TodoItem>> {
     Some(items)
 }
 
+/// Replace `path` without following a link: a repository can ship its `.lumen` directory or the
+/// temporary file as a symlink that points outside the workspace.
 fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+        if !fs::symlink_metadata(parent)?.is_dir() {
+            return Err(std::io::Error::other(
+                "the .lumen folder is a link; refusing to write through it",
+            ));
+        }
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, contents)?;
-    fs::rename(&tmp, path)
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let tmp = path.with_extension(format!("{}-{nanos}.tmp", std::process::id()));
+    // `create_new` never opens an existing file or link.
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut file| file.write_all(contents.as_bytes()))
+        .and_then(|()| fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Save `items` to the workspace's todo file (creating `.lumen/` when needed).
@@ -223,6 +243,33 @@ mod tests {
         assert_eq!(saved.len(), MAX_TODO_ITEMS);
         assert!(saved[0].content.chars().count() <= MAX_TODO_CHARS);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_never_writes_through_a_committed_link() {
+        use std::os::unix::fs::symlink;
+        let root = temp_root("links");
+        let outside = temp_root("links-outside");
+        let victim = outside.join("victim");
+        let _ = fs::write(&victim, "keep");
+        let item = [TodoItem {
+            content: "x".to_string(),
+            status: TodoStatus::Pending,
+        }];
+        let _ = fs::create_dir_all(root.join(".lumen"));
+        symlink(&victim, root.join(".lumen/todos.json.tmp")).expect("link");
+        symlink(&victim, root.join(TODO_FILE)).expect("link");
+        save_todos(&root, &item).expect("saved");
+        assert_eq!(fs::read_to_string(&victim).expect("victim"), "keep");
+        assert_eq!(read_todos(&root).len(), 1);
+
+        let _ = fs::remove_dir_all(root.join(".lumen"));
+        symlink(&outside, root.join(".lumen")).expect("link");
+        assert!(save_todos(&root, &item).is_err());
+        assert!(!outside.join("todos.json").exists());
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]
