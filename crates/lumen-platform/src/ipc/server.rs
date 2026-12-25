@@ -21,7 +21,7 @@ use super::token::{Principal, TokenStore};
 use crate::error::{PlatformError, Result};
 
 /// How long a connection waits for the app to answer a forwarded call.
-const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 /// An idle connection is closed after this long.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Failed authentications tolerated on one connection.

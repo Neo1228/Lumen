@@ -171,6 +171,7 @@ fn tailscale_ready(bin: Option<PathBuf>) -> Result<(PathBuf, TailscaleStatus), S
 pub struct TailnetServe {
     bin: PathBuf,
     status: TailscaleStatus,
+    port: u16,
 }
 
 impl TailnetServe {
@@ -182,7 +183,7 @@ impl TailnetServe {
         let (bin, status) = tailscale_ready(None)?;
         tailscale::run(&bin, &tailscale::serve_args(port))
             .map_err(|err| format!("tailscale serve failed: {err}"))?;
-        Ok(Self { bin, status })
+        Ok(Self { bin, status, port })
     }
 
     /// The pairing address on the tailnet (`tailscale serve` publishes HTTPS on 443).
@@ -194,7 +195,7 @@ impl TailnetServe {
 
 impl Drop for TailnetServe {
     fn drop(&mut self) {
-        let _ = tailscale::run(&self.bin, &tailscale::serve_off_args());
+        let _ = tailscale::serve_off(&self.bin, self.port);
     }
 }
 
@@ -271,7 +272,7 @@ pub fn run(
         };
         if let Err(err) = tailscale::fetch_cert(bin, data_dir, name) {
             if want_tailscale {
-                let _ = tailscale::run(bin, &tailscale::serve_off_args());
+                let _ = tailscale::serve_off(bin, port);
             }
             return Err(format!("tailscale cert failed: {err}"));
         }
@@ -288,7 +289,7 @@ pub fn run(
         Ok(server) => server,
         Err(err) => {
             if want_tailscale && let Some((bin, _)) = tailnet.as_ref() {
-                let _ = tailscale::run(bin, &tailscale::serve_off_args());
+                let _ = tailscale::serve_off(bin, port);
             }
             return Err(err);
         }
@@ -307,14 +308,14 @@ pub fn run(
     );
     if let Err(err) = out.write_all(banner.as_bytes()).and_then(|()| out.flush()) {
         drop(advertiser);
-        finish_tailscale(&tailnet, want_tailscale);
+        finish_tailscale(&tailnet, want_tailscale, port);
         server.stop();
         return Err(write_failed(err));
     }
     wait_for_stop();
     drop(advertiser);
     server.stop();
-    finish_tailscale(&tailnet, want_tailscale);
+    finish_tailscale(&tailnet, want_tailscale, port);
     Ok(())
 }
 
@@ -334,9 +335,9 @@ fn wait_for_stop() {
     }
 }
 
-fn finish_tailscale(bin: &Option<(PathBuf, TailscaleStatus)>, serve: bool) {
+fn finish_tailscale(bin: &Option<(PathBuf, TailscaleStatus)>, serve: bool, port: u16) {
     if serve && let Some((bin, _)) = bin.as_ref() {
-        let _ = tailscale::run(bin, &tailscale::serve_off_args());
+        let _ = tailscale::serve_off(bin, port);
     }
 }
 

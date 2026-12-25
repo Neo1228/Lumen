@@ -40,10 +40,7 @@ impl State {
             .enumerate()
             .filter(|(_, session)| {
                 session.title.to_lowercase().contains(&query)
-                    || session
-                        .messages
-                        .iter()
-                        .any(|m| m.text.to_lowercase().contains(&query))
+                    || self.transcript_contains(session, &query)
             })
             .map(|(index, _)| index)
             .collect();

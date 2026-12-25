@@ -50,11 +50,19 @@ pub fn hook_command(script: &Path) -> String {
     let text = script.to_string_lossy();
     if cfg!(windows) {
         format!("\"{text}\"")
-    } else if text
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '~'))
+    } else {
+        sh_quote(&text)
+    }
+}
+
+/// `text` as one `sh` word, quoted only when it needs it.
+fn sh_quote(text: &str) -> String {
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '~'))
     {
-        text.into_owned()
+        text.to_owned()
     } else {
         format!("'{}'", text.replace('\'', "'\\''"))
     }
@@ -92,9 +100,21 @@ pub fn write_endpoint_file(
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
     let path = dir.join(ENDPOINT_FILE);
+    // Events spooled while no server ran are stale and nothing reads them.
+    let _ = std::fs::remove_dir_all(spool_dir(data_dir));
+    // `sh` sources this file; `cmd` reads each value up to the end of its line.
+    let word = |value: &str| {
+        if cfg!(windows) {
+            value.to_owned()
+        } else {
+            sh_quote(value)
+        }
+    };
     let content = format!(
-        "LUMEN_AGENT_HOOK_PORT={port}\nLUMEN_AGENT_HOOK_TOKEN={token}\nLUMEN_AGENT_HOOK_ENV={env_label}\nLUMEN_AGENT_HOOK_VERSION={STATUS_HOOK_PROTOCOL_VERSION}\nLUMEN_AGENT_HOOK_TRANSPORT=raw-json\nLUMEN_AGENT_HOOK_ENDPOINT={}\n",
-        path.display()
+        "LUMEN_AGENT_HOOK_PORT={port}\nLUMEN_AGENT_HOOK_TOKEN={}\nLUMEN_AGENT_HOOK_ENV={}\nLUMEN_AGENT_HOOK_VERSION={STATUS_HOOK_PROTOCOL_VERSION}\nLUMEN_AGENT_HOOK_TRANSPORT=raw-json\nLUMEN_AGENT_HOOK_ENDPOINT={}\n",
+        word(token),
+        word(env_label),
+        word(&path.to_string_lossy()),
     );
     write_private(&dir, &path, &content)?;
     Ok(path)
@@ -115,6 +135,8 @@ fi
 spool_dir="${{LUMEN_AGENT_HOOK_ENDPOINT%/*}}/spool"
 spool_hook() {{
   [ -n "$spool_dir" ] || return 0
+  set -- "$spool_dir"/*.json
+  [ "$#" -lt 100 ] || return 0
   mkdir -p "$spool_dir" 2>/dev/null || return 0
   umask 077
   printf '%s' "$payload" > "{spool_name}" 2>/dev/null || :
@@ -188,6 +210,29 @@ mod tests {
         let cmd = windows_script("gemini");
         assert!(cmd.contains("echo {}"));
         assert!(cmd.contains("/hook/gemini"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_data_dir_with_spaces_is_sourced_as_one_value() {
+        let root = tempdir("spaces");
+        let dir = root.join("My Data's");
+        let path = write_endpoint_file(&dir, 1, "tok", "dev").expect("endpoint");
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(". \"$1\" && printf %s \"$LUMEN_AGENT_HOOK_ENDPOINT\"")
+            .arg("sh")
+            .arg(&path)
+            .current_dir(&root)
+            .output()
+            .expect("sh");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), path.to_string_lossy());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

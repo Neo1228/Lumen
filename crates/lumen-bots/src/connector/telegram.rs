@@ -339,11 +339,34 @@ impl Poster for TelegramPoster {
     }
 }
 
+/// Downloaded attachments kept for a bot; older ones are removed.
+const MEDIA_FILE_CAP: usize = 200;
+
+/// Remove the oldest downloads until at most `keep` remain.
+fn prune_media(dir: &std::path::Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            Some((meta.modified().ok()?, entry.path()))
+        })
+        .collect();
+    files.sort();
+    let excess = files.len().saturating_sub(keep);
+    for (_, path) in files.into_iter().take(excess) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Download the attachments of a message the bot is going to act on.
 fn attach_media(dir: &std::path::Path, api: &Api, message: &mut Inbound) {
     if message.media.is_empty() || std::fs::create_dir_all(dir).is_err() {
         return;
     }
+    prune_media(dir, MEDIA_FILE_CAP.saturating_sub(message.media.len()));
     let stamp = lumen_core::timeutil::now_secs();
     // Chat and message keep two attachments of one second apart.
     let origin = format!("{}-{}", message.chat, message.message_id);
@@ -526,6 +549,16 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_downloads_are_pruned() {
+        let dir = lumen_core::testutil::TestDir::new("telegram-media");
+        for n in 0..5 {
+            std::fs::write(dir.join(format!("{n}.bin")), "x").expect("write");
+        }
+        prune_media(&dir, 2);
+        assert_eq!(std::fs::read_dir(&*dir).expect("dir").count(), 2);
+    }
 
     fn message(extra: Value) -> Value {
         let mut base = json!({

@@ -421,21 +421,21 @@ impl ShareDestination for S3Destination {
                 error_detail(&body)
             )));
         }
-        let public_url = if let Some(base) = self
+        let (public_url, expires_at) = if let Some(base) = self
             .config
             .public_base
             .as_deref()
             .filter(|b| !b.trim().is_empty())
         {
             validate_base_url(base, false)?;
-            format!("{}/{}", base.trim_end_matches('/'), key)
+            (format!("{}/{}", base.trim_end_matches('/'), key), None)
         } else {
             let expires = self
                 .config
                 .expiry_secs
                 .unwrap_or(7 * 86_400)
                 .clamp(1, 604_800);
-            presign_url(&PresignRequest {
+            let url = presign_url(&PresignRequest {
                 method: "GET",
                 scheme: endpoint.scheme(),
                 host: &host,
@@ -446,7 +446,8 @@ impl ShareDestination for S3Destination {
                 service: "s3",
                 credentials: &self.credentials(),
                 extra_headers: Vec::new(),
-            })
+            });
+            (url, Some(now.saturating_add(expires)))
         };
         Ok(Published {
             id: random_hex(8),
@@ -454,7 +455,7 @@ impl ShareDestination for S3Destination {
             local_path: None,
             remote_id: key,
             token: String::new(),
-            expires_at: None,
+            expires_at,
             destination: DestinationKind::S3,
         })
     }
@@ -1010,6 +1011,7 @@ mod tests {
         let link = publish_and_record(&dest, &store, &bundle(), 1_700_000_000).expect("publish");
         assert!(link.url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"));
         assert!(link.url.contains("X-Amz-Expires=3600"));
+        assert_eq!(link.expires_at, Some(1_700_003_600));
         assert!(link.url.contains("X-Amz-Signature="));
         assert!(link.remote_id.starts_with("skills/"));
         dest.revoke(&link, 1_700_000_100).expect("revoke");

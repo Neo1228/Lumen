@@ -47,14 +47,6 @@ pub(crate) fn resolve_target(
     anthropic_keys: &[String],
     gemini_keys: &[String],
 ) -> Result<TranscriptionTarget, String> {
-    let openai_keys = crate::config::openai_keys();
-    let keys = pick_keys(
-        provider,
-        opengateway_keys,
-        anthropic_keys,
-        gemini_keys,
-        &openai_keys,
-    );
     let override_url = endpoint_override.trim().trim_end_matches('/');
     let endpoint = if !override_url.is_empty() {
         override_url.to_owned()
@@ -66,34 +58,58 @@ pub(crate) fn resolve_target(
     {
         return Err(problem);
     }
+    let (chat_base, custom_base) = crate::config::openai_base();
+    let env_base = std::env::var(OPENAI_BASE_ENV).unwrap_or_default();
+    let openai = [OPENAI_DEFAULT_BASE, env_base.trim()];
+    let keys = if openai.iter().any(|base| same_origin(&endpoint, base)) {
+        crate::config::openai_keys()
+    } else if custom_base && same_origin(&endpoint, &chat_base) {
+        crate::config::openai_chat_keys(true)
+    } else {
+        let owners = [
+            (opengateway_bases.to_vec(), opengateway_keys),
+            (
+                vec![crate::config::direct_api_base("anthropic")],
+                anthropic_keys,
+            ),
+            (vec![crate::config::direct_api_base("gemini")], gemini_keys),
+        ];
+        owners
+            .iter()
+            .find(|(bases, _)| bases.iter().any(|base| same_origin(&endpoint, base)))
+            // A host no provider owns gets no key: one blank entry sends the upload without
+            // an `Authorization` header.
+            .map_or_else(|| vec![String::new()], |(_, keys)| keys.to_vec())
+    };
     Ok(TranscriptionTarget { endpoint, keys })
 }
 
-fn pick_keys(
-    provider: &str,
-    opengateway_keys: &[String],
-    anthropic_keys: &[String],
-    gemini_keys: &[String],
-    openai_keys: &[String],
-) -> Vec<String> {
-    let primary: &[String] = match provider {
-        "anthropic" => anthropic_keys,
-        "gemini" => gemini_keys,
-        "openai" => openai_keys,
-        _ => opengateway_keys,
+/// `(scheme, host, port)` of an http(s) URL, lower-cased with the default port filled in.
+fn origin(url: &str) -> Option<(String, String)> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let port = match scheme.as_str() {
+        "https" => "443",
+        "http" => "80",
+        _ => return None,
     };
-    if !primary.is_empty() {
-        return primary.to_vec();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // Userinfo or a backslash makes the real host ambiguous: match nothing.
+    if authority.is_empty() || authority.contains(['@', '\\']) {
+        return None;
     }
-    let mut out: Vec<String> = Vec::new();
-    for source in [openai_keys, opengateway_keys, anthropic_keys, gemini_keys] {
-        for key in source {
-            if !key.trim().is_empty() && !out.iter().any(|existing| existing == key) {
-                out.push(key.clone());
-            }
-        }
+    let mut host = authority.to_ascii_lowercase();
+    let has_port = host
+        .rsplit_once(':')
+        .is_some_and(|(_, tail)| !tail.contains(']'));
+    if !has_port {
+        host = format!("{host}:{port}");
     }
-    out
+    Some((scheme, host))
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    origin(a).is_some_and(|a| origin(b) == Some(a))
 }
 
 fn default_endpoint(
@@ -165,7 +181,13 @@ pub fn transcribe_audio_with_prompt(
             wav.len()
         ));
     }
-    let keys: Vec<&String> = keys.iter().filter(|key| !key.trim().is_empty()).collect();
+    // Blank entries only (see `resolve_target`) mean one upload without a credential.
+    let unauthenticated = !keys.is_empty() && keys.iter().all(|key| key.trim().is_empty());
+    let mut keys: Vec<&String> = keys.iter().filter(|key| !key.trim().is_empty()).collect();
+    let blank = String::new();
+    if unauthenticated {
+        keys.push(&blank);
+    }
     if keys.is_empty() {
         return Err(
             "No provider API key is configured for transcription. Set OPENGATEWAY_API_KEY or OPENAI_API_KEY, or switch dictation to local Whisper."
@@ -201,14 +223,16 @@ pub fn transcribe_audio_with_prompt(
     });
     let mut last_error = String::from("Transcription failed.");
     for (index, key) in keys.iter().enumerate() {
-        let builder = agent
+        let mut builder = agent
             .post(endpoint)
             .header(
                 "Content-Type",
                 &format!("multipart/form-data; boundary={boundary}"),
             )
-            .header("Accept", "application/json")
-            .header("Authorization", &format!("Bearer {}", key.trim()));
+            .header("Accept", "application/json");
+        if !key.trim().is_empty() {
+            builder = builder.header("Authorization", &format!("Bearer {}", key.trim()));
+        }
         let mut resp = match builder.send(body.bytes.as_slice()) {
             Ok(resp) => resp,
             Err(err) => {
@@ -307,6 +331,30 @@ mod tests {
         );
         assert!(parse_transcript("{\"other\":1}").is_err());
         assert!(parse_transcript("not json").is_err());
+    }
+
+    #[test]
+    fn each_endpoint_only_ever_gets_its_own_providers_key() {
+        let gateway = ["https://gateway.test/v1".to_owned()];
+        let key = |name: &str| vec![name.to_owned()];
+        let (gw, an, ge) = (key("gw-key"), key("an-key"), key("ge-key"));
+        let target = |provider: &str, url: &str, gw: &[String]| {
+            resolve_target(provider, url, &gateway, gw, &an, &ge).expect("target")
+        };
+        for provider in ["anthropic", "gemini", "claude-cli"] {
+            assert_eq!(target(provider, "", &gw).keys, gw, "{provider}");
+        }
+        // No gateway key: nothing else may stand in for it.
+        assert!(target("claude-cli", "", &[]).keys.is_empty());
+        for url in [
+            "https://other.test/v1/audio/transcriptions",
+            "https://gateway.test.other.test/v1",
+            "https://gateway.test@other.test/v1",
+            "https://gateway.test:8443/v1",
+        ] {
+            assert_eq!(target("anthropic", url, &gw).keys, [String::new()], "{url}");
+        }
+        assert_eq!(target("openai", "https://GATEWAY.test:443/x", &gw).keys, gw);
     }
 
     #[test]

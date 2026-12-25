@@ -263,8 +263,8 @@ fn fs_methods_are_confined_and_writes_ask_first() {
         std::fs::read_to_string(root.join("c.txt")).unwrap(),
         "again\n"
     );
-    // Approving the first write marks edits allowed for the turn, so the next write is not asked.
-    assert_eq!(seen.lock().unwrap().len(), 1);
+    // "Approve" covers the change shown, not the writes that follow it.
+    assert_eq!(seen.lock().unwrap().len(), 2);
     assert!(
         events.iter().any(
             |e| matches!(e, ChatEvent::FileChange(c) if c.path == "new/b.txt" && c.added == 1)
@@ -436,4 +436,35 @@ fn subagent_updates_are_grouped_under_their_call() {
         (spawn.name.as_str(), spawn.detail.as_str()),
         ("Agent", "write tests")
     );
+}
+
+#[test]
+fn one_approval_covers_one_command_only() {
+    let root = std::env::temp_dir().join(format!("lumen-acp-once-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let wire = connect(move |mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        for (id, command) in [(70, "first"), (71, "second")] {
+            agent.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": "terminal/create",
+                "params": {"sessionId": session, "command": command}}),
+            );
+            while agent.read().unwrap().get("id") != Some(&json!(id)) {}
+        }
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let (hook, seen) = recording_hook(|request| {
+        if request.detail == "first" {
+            ApprovalDecision::Approve
+        } else {
+            ApprovalDecision::Deny
+        }
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = root.clone();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&root);
 }

@@ -141,6 +141,16 @@ pub(crate) fn control_options(control_dir: &Path) -> Vec<String> {
     options
 }
 
+/// Options of a port forward. It never shares a connection: with a ControlMaster the listener
+/// belongs to the background master and stays open after the forward is removed.
+#[must_use]
+pub(crate) fn forward_options() -> Vec<String> {
+    ["ControlMaster=no", "ControlPath=none", "ConnectTimeout=10"]
+        .iter()
+        .flat_map(|option| ["-o".to_owned(), (*option).to_owned()])
+        .collect()
+}
+
 /// Whether `ssh` can share a connection through a socket in `control_dir`. Windows OpenSSH has no
 /// multiplexing, and a socket path longer than the system allows makes `ssh` refuse to connect.
 fn can_multiplex(control_dir: &Path) -> bool {
@@ -274,13 +284,8 @@ pub(crate) fn terminal_args(
 /// `ssh` arguments for `-N -L 127.0.0.1:<local>:127.0.0.1:<remote_port>`: reach a service on the
 /// remote loopback (such as the companion web app) through a local port.
 #[must_use]
-pub(crate) fn forward_args(
-    host: &RemoteHost,
-    control_dir: &Path,
-    local_port: u16,
-    remote_port: u16,
-) -> Vec<String> {
-    let mut args = control_options(control_dir);
+pub(crate) fn forward_args(host: &RemoteHost, local_port: u16, remote_port: u16) -> Vec<String> {
+    let mut args = forward_options();
     args.extend([
         "-N".to_owned(),
         "-o".to_owned(),
@@ -1593,7 +1598,6 @@ impl State {
         let Some(host) = self.remote_target(index) else {
             return;
         };
-        let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
         let env = self.askpass_env();
         let _ = self.settings_ui.remote.slot(index, &host, &program);
@@ -1601,7 +1605,7 @@ impl State {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
             return;
         };
-        let args = forward_args(&host, &control_dir, local_port, REMOTE_COMPANION_PORT);
+        let args = forward_args(&host, local_port, REMOTE_COMPANION_PORT);
         let child = match Command::new(&program)
             .args(&args)
             .envs(env)

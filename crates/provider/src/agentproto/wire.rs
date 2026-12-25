@@ -18,6 +18,8 @@ use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, ProviderErro
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Stderr kept for crash reports.
 const STDERR_KEEP: usize = 8 * 1024;
+/// How long a crash report waits for the rest of stderr.
+const STDERR_WAIT: Duration = Duration::from_millis(500);
 
 /// One item a protocol driver waits for.
 #[derive(Debug)]
@@ -280,7 +282,14 @@ impl Wire {
             }
         }
         if let Some(handle) = self.stderr_thread.take() {
-            let _ = handle.join();
+            // A process the agent left behind can hold stderr open: do not wait for it.
+            let deadline = std::time::Instant::now() + STDERR_WAIT;
+            while !handle.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
         }
         let tail = self
             .stderr
@@ -295,5 +304,26 @@ impl Wire {
                 crate::config::truncate_bytes(&tail, 1_200)
             )
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crash_report_does_not_wait_for_a_stderr_a_descendant_holds_open() {
+        let mut cmd = Command::new("/bin/sh");
+        // The descendant leaves the group's shell but keeps the pipe for a while.
+        cmd.args([
+            "-c",
+            "sleep 20 >/dev/null </dev/null & echo boom >&2; exit 3",
+        ]);
+        let mut wire = Wire::spawn(cmd).expect("spawn");
+        while !matches!(wire.recv(Duration::from_secs(5)), Some(Inbox::Eof)) {}
+        let started = std::time::Instant::now();
+        let summary = wire.exit_summary("agent");
+        assert!(started.elapsed() < Duration::from_secs(10), "{summary}");
+        assert!(summary.contains("boom"), "{summary}");
     }
 }

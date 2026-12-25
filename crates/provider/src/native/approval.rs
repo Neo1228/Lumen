@@ -20,6 +20,12 @@ pub(crate) fn requires_approval(name: &str) -> bool {
         || super::agent_tools::needs_approval(name)
 }
 
+/// Modes in which mutating calls go to the approval hook. In Accept edits the caller's hook
+/// approves ordinary edits itself and asks about everything else.
+pub(crate) fn asks_first(mode: HarnessMode) -> bool {
+    matches!(mode, HarnessMode::Build | HarnessMode::AcceptEdits)
+}
+
 pub(crate) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
     mode == HarnessMode::Plan
         && (crate::mcp::is_mcp_tool_name(name)
@@ -81,7 +87,7 @@ pub(crate) fn request_approval(
     preview: Option<ApprovalPreview>,
     hook: Option<&ApprovalHook>,
 ) -> Result<Option<Vec<String>>, ToolError> {
-    if mode != HarnessMode::Build || !requires_approval(name) {
+    if !asks_first(mode) || !requires_approval(name) {
         return Ok(None);
     }
     if name.starts_with("computer_")
@@ -118,6 +124,23 @@ pub(crate) fn request_approval(
             } else {
                 Ok(Some(ids))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod accept_edits_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn accept_edits_still_asks_the_hook_about_commands_and_mcp_tools() {
+        let hook: ApprovalHook = Arc::new(|_| ApprovalDecision::Deny);
+        for name in ["run_command", "mcp__x__y", "write_file"] {
+            assert!(
+                check_tool_approval(HarnessMode::AcceptEdits, name, "d", Some(&hook)).is_err(),
+                "{name}"
+            );
         }
     }
 }

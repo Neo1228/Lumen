@@ -8,6 +8,8 @@
 //! is stored under `crashes/dumps/` beside a `source: "signal"` report with the exception type,
 //! signal name and the faulting frame. Everything is plain `std` file I/O (no unsafe code).
 
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -28,10 +30,12 @@ struct Marker {
     version: String,
 }
 
-/// Holds the session marker; dropping it is the clean-exit signal.
+/// Holds the session marker; dropping it is the clean-exit signal. The marker stays locked
+/// while the process lives, which is how another window tells it from a crashed run.
 #[derive(Debug)]
 pub struct SessionGuard {
     path: PathBuf,
+    _lock: Option<File>,
 }
 
 impl std::fmt::Debug for Marker {
@@ -54,8 +58,27 @@ fn crashes_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("crashes")
 }
 
+/// One marker per process: several windows run at once.
 fn marker_path(data_dir: &Path) -> PathBuf {
-    crashes_dir(data_dir).join(SESSION_FILE)
+    crashes_dir(data_dir).join(format!("session-{}.json", std::process::id()))
+}
+
+fn is_marker(name: &str) -> bool {
+    name == SESSION_FILE || (name.starts_with("session-") && name.ends_with(".json"))
+}
+
+/// Create the marker already locked, so no other window ever sees it unlocked while we live.
+fn write_marker(path: &Path, json: &[u8]) -> std::io::Result<File> {
+    let tmp = path.with_extension("tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&tmp)?;
+    file.try_lock()?;
+    file.write_all(json)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(file)
 }
 
 /// Write the session marker for this process.
@@ -70,20 +93,44 @@ pub fn begin_session(data_dir: &Path) -> SessionGuard {
     if let Some(dir) = path.parent() {
         let _ = lumen_core::fsutil::ensure_private_dir(dir);
     }
-    if let Ok(json) = serde_json::to_vec(&marker) {
-        let _ = lumen_core::fsutil::write_private(&path, json);
-    }
-    SessionGuard { path }
+    let lock = serde_json::to_vec(&marker)
+        .ok()
+        .and_then(|json| write_marker(&path, &json).ok());
+    SessionGuard { path, _lock: lock }
 }
 
-/// Inspect the previous session marker and record a report when the previous run ended
-/// abnormally. Idempotent: the marker is removed before returning.
+/// Inspect the markers of earlier runs and record a report for each run that ended abnormally;
+/// a marker whose process still holds it is left alone. Idempotent: a marker is removed before
+/// its report is written.
 pub fn recover_previous(data_dir: &Path) {
-    let path = marker_path(data_dir);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    let Ok(entries) = std::fs::read_dir(crashes_dir(data_dir)) else {
         return;
     };
-    let _ = std::fs::remove_file(&path);
+    for entry in entries.filter_map(Result::ok) {
+        if entry.file_name().to_str().is_some_and(is_marker) {
+            recover_marker(data_dir, &entry.path());
+        }
+    }
+}
+
+fn recover_marker(data_dir: &Path, path: &Path) {
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+    else {
+        return;
+    };
+    if file.try_lock().is_err() {
+        return;
+    }
+    let Ok(text) = std::io::read_to_string(&file) else {
+        return;
+    };
+    // Another window that started at the same moment may have taken it first.
+    if std::fs::remove_file(path).is_err() {
+        return;
+    }
     let Ok(marker) = serde_json::from_str::<Marker>(&text) else {
         return;
     };
@@ -439,22 +486,18 @@ mod windows {
 mod tests {
     use super::*;
 
+    /// A marker as a killed process leaves it: on disk, with no lock held.
+    fn leftover(data_dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(crashes_dir(data_dir)).expect("crash dir");
+        let path = crashes_dir(data_dir).join("session-999999.json");
+        std::fs::write(&path, r#"{"pid":999999,"started":100,"version":"0"}"#).expect("marker");
+        path
+    }
+
     #[test]
-    #[allow(
-        clippy::mem_forget,
-        reason = "simulates a process killed before Drop runs"
-    )]
     fn a_leftover_session_marker_becomes_a_signal_report_and_is_cleared() {
         let dir = lumen_core::testutil::short_temp_dir();
-        let guard = begin_session(&dir);
-        let marker = marker_path(&dir);
-        assert!(marker.is_file());
-        // Simulate a crash in an earlier process: forget the guard without dropping it, and
-        // change the recorded pid so this process is not mistaken for a duplicate recovery.
-        std::mem::forget(guard);
-        let text = std::fs::read_to_string(&marker).expect("marker");
-        let edited = text.replace(&format!("\"pid\":{}", std::process::id()), "\"pid\":999999");
-        std::fs::write(&marker, edited).expect("rewrite marker");
+        let marker = leftover(&dir);
         recover_previous(&dir);
         assert!(!marker.exists());
         let reports = Store::new(&dir).all();
@@ -463,6 +506,23 @@ mod tests {
         assert!(reports[0].message.contains("previous session"));
         // A second recovery with no marker does nothing.
         recover_previous(&dir);
+        assert_eq!(Store::new(&dir).all().len(), 1);
+    }
+
+    #[test]
+    fn a_running_window_is_not_reported_as_crashed() {
+        let dir = lumen_core::testutil::short_temp_dir();
+        // Held by a live guard, under a name and pid that are not this call's own.
+        let other = crashes_dir(&dir).join("session-1.json");
+        std::fs::create_dir_all(crashes_dir(&dir)).expect("crash dir");
+        let held = write_marker(&other, br#"{"pid":1,"started":100,"version":"0"}"#)
+            .expect("locked marker");
+        recover_previous(&dir);
+        assert!(other.exists());
+        assert!(Store::new(&dir).all().is_empty());
+        drop(held);
+        recover_previous(&dir);
+        assert!(!other.exists());
         assert_eq!(Store::new(&dir).all().len(), 1);
     }
 

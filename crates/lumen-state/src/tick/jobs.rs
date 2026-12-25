@@ -483,6 +483,7 @@ const BASE_JOBS: &[JobSlot] = &[
         &[
             "EmulatorUi.pending",
             "MobileUi.tailscale_rx",
+            "MobileUi.tailscale_job",
             "EmulatorStream.messages",
         ],
         &[

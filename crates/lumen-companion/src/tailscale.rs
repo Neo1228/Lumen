@@ -14,6 +14,9 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +32,10 @@ pub const KEY_FILE_NAME: &str = "key.pem";
 const MAX_NAME_LEN: usize = 253;
 /// The error text of [`TailscaleStatus::missing`], for logs and the CLI.
 const CLI_MISSING: &str = "tailscale CLI not found";
+/// Deadlines for the CLI: a wedged daemon or a slow certificate authority must not hang the app.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+const RUN_TIMEOUT: Duration = Duration::from_secs(15);
+const CERT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What `tailscale status --json` says about this machine, reduced to what the companion uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,15 +230,16 @@ fn which(program: &str) -> Option<PathBuf> {
 /// Run `tailscale status --json` with `bin` and parse it. Never blocks on stdin.
 #[must_use]
 pub fn probe_with(bin: &Path) -> TailscaleStatus {
-    let output = Command::new(bin)
-        .args(["status", "--json"])
-        .stdin(Stdio::null())
-        .output();
+    let output = invoke(
+        bin,
+        &["status".to_owned(), "--json".to_owned()],
+        STATUS_TIMEOUT,
+    );
     let output = match output {
         Ok(output) => output,
         Err(err) => {
             return TailscaleStatus {
-                error: Some(format!("could not run {}: {err}", bin.display())),
+                error: Some(err),
                 ..TailscaleStatus::default()
             };
         }
@@ -240,8 +248,8 @@ pub fn probe_with(bin: &Path) -> TailscaleStatus {
     let stderr = String::from_utf8_lossy(&output.stderr);
     match parse_status_json(&stdout) {
         Ok(mut status) => {
-            if !output.status.success() {
-                status.error = Some(trim_error(&stderr, output.status.code()));
+            if !output.success {
+                status.error = Some(trim_error(&stderr, output.code));
             }
             status
         }
@@ -250,7 +258,7 @@ pub fn probe_with(bin: &Path) -> TailscaleStatus {
             error: Some(if stderr.trim().is_empty() {
                 err
             } else {
-                trim_error(&stderr, output.status.code())
+                trim_error(&stderr, output.code)
             }),
             ..TailscaleStatus::default()
         },
@@ -312,19 +320,111 @@ pub fn cert_args(dns_name: &str, cert_path: &Path, key_path: &Path) -> Vec<Strin
     ]
 }
 
-/// Run `bin` with `args`, returning trimmed stdout on success and a one-line error otherwise.
-pub fn run(bin: &Path, args: &[String]) -> Result<String, String> {
-    let output = Command::new(bin)
+struct Finished {
+    success: bool,
+    code: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Run `bin` with `args`, killing it after `limit`.
+fn invoke(bin: &Path, args: &[String], limit: Duration) -> Result<Finished, String> {
+    let mut command = Command::new(bin);
+    command
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = spawn_group(&mut command)
         .map_err(|err| format!("could not run {}: {err}", bin.display()))?;
-    if output.status.success() {
+    let captured = capture(
+        &mut child,
+        CaptureLimits {
+            timeout: limit,
+            max_bytes: 1024 * 1024,
+            grace: Duration::from_secs(1),
+            timeout_grace: Duration::from_millis(100),
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) => Ok(Finished {
+            success: status.success(),
+            code: status.code(),
+            stdout: captured.stdout,
+            stderr: captured.stderr,
+        }),
+        WaitOutcome::TimedOut => Err(format!(
+            "tailscale did not answer within {} seconds",
+            limit.as_secs()
+        )),
+        WaitOutcome::Failed(err) => Err(format!("could not run {}: {err}", bin.display())),
+    }
+}
+
+/// Run `bin` with `args`, returning trimmed stdout on success and a one-line error otherwise.
+pub fn run(bin: &Path, args: &[String]) -> Result<String, String> {
+    let limit = if args.first().is_some_and(|arg| arg == "cert") {
+        CERT_TIMEOUT
+    } else {
+        RUN_TIMEOUT
+    };
+    run_within(bin, args, limit)
+}
+
+fn run_within(bin: &Path, args: &[String], limit: Duration) -> Result<String, String> {
+    let output = invoke(bin, args, limit)?;
+    if output.success {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(trim_error(&stderr, output.status.code()))
+        Err(trim_error(&stderr, output.code))
     }
+}
+
+/// Whether HTTPS 443, as `tailscale serve status --json` describes it, holds nothing but the
+/// proxy to `port`. Output that cannot be read counts as ours.
+fn serve_is_ours(status: &str, port: u16) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(status) else {
+        return true;
+    };
+    let web: Vec<&serde_json::Value> = value
+        .get("Web")
+        .and_then(serde_json::Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(host, _)| host.ends_with(":443"))
+        .map(|(_, site)| site)
+        .collect();
+    if web.is_empty() {
+        return value.pointer("/TCP/443").is_none();
+    }
+    let ours = [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ];
+    web.iter().all(|site| {
+        site.get("Handlers")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|handlers| {
+                handlers.values().all(|handler| {
+                    handler
+                        .get("Proxy")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|proxy| {
+                            ours.iter().any(|our| our == proxy.trim_end_matches('/'))
+                        })
+                })
+            })
+    })
+}
+
+/// Turn off the HTTPS 443 serve that publishes `port`; a serve the user set up is left alone.
+pub fn serve_off(bin: &Path, port: u16) -> Result<(), String> {
+    let query = ["serve", "status", "--json"].map(str::to_owned);
+    if run_within(bin, &query, STATUS_TIMEOUT).is_ok_and(|status| !serve_is_ours(&status, port)) {
+        return Ok(());
+    }
+    run(bin, &serve_off_args()).map(drop)
 }
 
 /// Directory holding the certificate fetched with `tailscale cert`.
@@ -464,5 +564,35 @@ mod tests {
             assert!(valid_dns_name(good), "{good}");
         }
         assert!(parse_status_json("not json").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_cli_is_killed_at_the_deadline() {
+        let started = std::time::Instant::now();
+        let args = ["-c".to_owned(), "sleep 600".to_owned()];
+        let err = run_within(Path::new("/bin/sh"), &args, Duration::from_millis(100))
+            .expect_err("timed out");
+        assert!(err.contains("did not answer"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(300));
+    }
+
+    #[test]
+    fn a_serve_the_user_set_up_is_not_ours_to_remove() {
+        let web = |proxy: &str| {
+            serde_json::json!({
+                "TCP": {"443": {"HTTPS": true}},
+                "Web": {"box.tailnet.test:443": {"Handlers": {"/": {"Proxy": proxy}}}}
+            })
+            .to_string()
+        };
+        assert!(serve_is_ours(&web("http://127.0.0.1:7341"), 7341));
+        assert!(!serve_is_ours(&web("http://127.0.0.1:3000"), 7341));
+        assert!(!serve_is_ours(
+            r#"{"TCP":{"443":{"TCPForward":"127.0.0.1:22"}}}"#,
+            7341
+        ));
+        assert!(serve_is_ours("{}", 7341));
+        assert!(serve_is_ours("", 7341));
     }
 }

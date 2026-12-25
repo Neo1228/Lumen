@@ -167,3 +167,30 @@ fn edit_and_resend_moves_the_user_message_back_to_the_composer() {
         .collect();
     assert_eq!(texts, vec!["first", "answer one"]);
 }
+
+#[test]
+fn retry_sends_the_prompts_images_and_keeps_the_staged_ones() {
+    let (mut state, _dir) = fresh_state("retry-images");
+    assert!(state.add_fake_model("fake", "fake-model", |_, emit| {
+        emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
+    }));
+    state.provider = "fake".into();
+    state.model = "fake-model".into();
+    let image =
+        |name: &str, body: &[u8]| lumen_provider::attachment_from_bytes(name, body).expect("png");
+    let original = state.persist_turn_images(&[image("old.png", b"\x89PNG\r\n\x1a\nold")]);
+    if state.sessions.is_empty() {
+        state.new_session();
+    }
+    let index = state.active_index();
+    let mut prompt = Msg::user("look");
+    prompt.images = original.clone();
+    state.sessions[index].messages = vec![prompt, Msg::assistant("seen")];
+    state
+        .pending_images
+        .push(image("staged.png", b"\x89PNG\r\n\x1a\nstaged"));
+    assert!(state.retry_message(1));
+    assert_eq!(state.sessions[index].messages[0].images, original);
+    assert_eq!(state.pending_images().len(), 1);
+    assert_eq!(state.pending_images()[0].name, "staged.png");
+}
