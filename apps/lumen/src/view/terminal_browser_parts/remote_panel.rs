@@ -1,17 +1,22 @@
 //! The remote host dialog: find files and text, stage, commit and switch branches, open and
 //! create worktrees, choose a remote chat's model, and test or set up the host.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{RemoteChange, RemotePanel, RemoteTab, State};
+use crate::state::{RemoteChange, RemotePanel, RemoteTab, ScmKind, State};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::terminal_browser_parts::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_MD, FS_SMALL, FS_TINY, fg_text, muted, red};
-use crate::view::widgets::{fixed_label, fixed_label_medium, spacer};
+use crate::view::widgets::controls::{IconButtonSpec, icon_button};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
+};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
@@ -20,6 +25,8 @@ const ROW_H: f32 = 38.0;
 /// A single line of text in the body.
 const LINE_H: f32 = 18.0;
 const GAP: f32 = 8.0;
+/// A changed-file row and its group heading.
+const CHANGE_H: f32 = 28.0;
 
 /// What pressing a row does, and the name it is read as.
 type Press = (String, Box<dyn Fn(&mut State)>);
@@ -129,7 +136,7 @@ fn button_row(width: f32, buttons: Vec<El>) -> El {
     line
 }
 
-fn tabs(state: &State, panel: &RemotePanel, width: f32) -> El {
+fn tabs(state: &State, panel: &RemotePanel, width: f32) -> (El, f32) {
     let connected = !panel.workspace.is_empty();
     let mut pages = Vec::new();
     if connected {
@@ -145,20 +152,23 @@ fn tabs(state: &State, panel: &RemotePanel, width: f32) -> El {
         pages.push((RemoteTab::Model, "model", "tab_model"));
     }
     pages.push((RemoteTab::Setup, "setup", "tab_setup"));
-    let buttons = pages
-        .into_iter()
-        .map(|(tab, key, id)| {
-            button(
-                state,
-                &format!("remote.panel.tab.{key}"),
-                &label(id),
-                panel.tab == tab,
-                true,
-                move |s: &mut State| s.remote_panel_select(tab),
-            )
-        })
+    let names: Vec<String> = pages.iter().map(|(_, _, id)| label(id)).collect();
+    let options: Vec<(&str, &str, bool, RemoteTab)> = pages
+        .iter()
+        .zip(&names)
+        .map(|(&(tab, key, _), name)| (name.as_str(), key, panel.tab == tab, tab))
         .collect();
-    button_row(width, buttons)
+    let height = segment_group_height(&options, width, false);
+    let group = segment_group(
+        state,
+        &panel.label,
+        &options,
+        width,
+        "remote.panel.tab.",
+        false,
+        State::remote_panel_select,
+    );
+    (group, height)
 }
 
 /// The fields and buttons above the list of one page, with their height.
@@ -232,22 +242,6 @@ fn controls(state: &State, panel: &RemotePanel, width: f32) -> Vec<(El, f32)> {
                     true,
                     idle && staged && !panel.message.trim().is_empty(),
                     |s: &mut State| s.remote_panel_commit(),
-                ),
-                button(
-                    state,
-                    "remote.panel.stage_all",
-                    &label("stage_all"),
-                    false,
-                    idle,
-                    |s: &mut State| s.remote_panel_stage(None, false),
-                ),
-                button(
-                    state,
-                    "remote.panel.unstage_all",
-                    &label("unstage_all"),
-                    false,
-                    idle && staged,
-                    |s: &mut State| s.remote_panel_stage(None, true),
                 ),
                 button(
                     state,
@@ -394,9 +388,9 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
             width,
         ));
     }
-    for (staged, heading_id, key) in [
-        (true, "group_staged", "unstage"),
-        (false, "group_changes", "stage"),
+    for (staged, heading_id, key, all_id) in [
+        (true, "group_staged", "unstage", "unstage_all"),
+        (false, "group_changes", "stage", "stage_all"),
     ] {
         let group = |file: &RemoteChange| {
             if staged {
@@ -405,40 +399,38 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
                 file.unstaged()
             }
         };
-        if !repo.files.iter().any(group) {
+        let count = repo.files.iter().filter(|file| group(file)).count();
+        if count == 0 {
             continue;
         }
-        rows.push(heading(&label(heading_id), width));
+        let glyph = icons::svg(if staged {
+            AppIcon::Minus
+        } else {
+            AppIcon::Plus
+        });
+        let all_key = format!("remote.panel.{all_id}");
+        let all_name = label(all_id);
+        let all = icon_button(
+            state,
+            IconButtonSpec::new(&all_key, &all_name, glyph).enabled(idle),
+            move |s: &mut State| s.remote_panel_stage(None, staged),
+        );
+        let title = format!("{}  {count}", label(heading_id)); // i18n-ignore
+        rows.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(CHANGE_H))
+                .align(Align::Center)
+                .child(heading(&title, width - 32.0))
+                .child(spacer())
+                .child(all),
+        );
         for (at, file) in repo
             .files
             .iter()
             .enumerate()
             .filter(|(_, file)| group(file))
         {
-            let letter = file
-                .code
-                .chars()
-                .nth(usize::from(!staged))
-                // Untracked reads `U`, as in Source Control; git's porcelain prints `?`.
-                .map(|code| if code == '?' { 'U' } else { code }.to_string())
-                .unwrap_or_default();
-            rows.push(item(
-                &format!("remote.panel.change.{key}.{at}"),
-                &file.path,
-                &letter,
-                width,
-                vec![action(
-                    state,
-                    format!("remote.panel.{key}.{at}"),
-                    &label(key),
-                    idle,
-                    move |s| s.remote_panel_stage(Some(at), staged),
-                )],
-                Some((
-                    file.path.clone(),
-                    Box::new(move |s: &mut State| s.remote_panel_open_change(at)),
-                )),
-            ));
+            rows.push(change_row(state, file, at, (staged, key), width, glyph));
         }
     }
     if repo.truncated {
@@ -499,6 +491,85 @@ fn change_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El
     ));
 }
 
+/// One changed file: status letter, name, folder, and its stage or unstage button. Pressing the
+/// name opens the file.
+fn change_row(
+    state: &State,
+    file: &RemoteChange,
+    at: usize,
+    (staged, key): (bool, &str),
+    width: f32,
+    glyph: &'static str,
+) -> El {
+    let code = file.code.chars().nth(usize::from(!staged)).unwrap_or(' ');
+    let kind = match code {
+        'A' => ScmKind::Added,
+        'D' => ScmKind::Deleted,
+        'R' => ScmKind::Renamed,
+        'C' => ScmKind::Copied,
+        'T' => ScmKind::TypeChanged,
+        // Git's porcelain prints `?` for untracked; Source Control reads `U`.
+        '?' => ScmKind::Untracked,
+        'U' => ScmKind::Conflict,
+        _ => ScmKind::Modified,
+    };
+    let (folder, name) = file
+        .path
+        .rsplit_once('/')
+        .unwrap_or(("", file.path.as_str()));
+    let text_w = (width - 16.0 - 24.0 - 3.0 * GAP).max(40.0);
+    let name = fit_text(name, FS_SMALL, text_w, false);
+    let folder_w = text_w - text_width_px(&name, FS_SMALL, false) - GAP;
+    let mut text = row()
+        .size(Size::Fixed(text_w), Size::Fixed(24.0))
+        .align(Align::Center)
+        .gap(GAP)
+        .child(fixed_label(&name, FS_SMALL, fg_text(), LINE_H));
+    if !folder.is_empty() && folder_w > 24.0 {
+        text = text.child(fixed_label(
+            &fit_text(folder, FS_TINY, folder_w, false),
+            FS_TINY,
+            muted(),
+            15.0,
+        ));
+    }
+    let open = crate::view::widgets::press::Pressable::new(
+        format!("remote.panel.change.{key}.{at}.open"),
+        format!("{} {}", kind.letter(), file.path),
+    )
+    .build(text, move |s: &mut State| s.remote_panel_open_change(at));
+    let button_key = format!("remote.panel.{key}.{at}");
+    let button_name = format!("{} {}", label(key), file.path); // i18n-ignore
+    let button = icon_button(
+        state,
+        IconButtonSpec::new(&button_key, &button_name, glyph).enabled(!panel_busy(state)),
+        move |s: &mut State| s.remote_panel_stage(Some(at), staged),
+    );
+    row()
+        .key(format!("remote.panel.change.{key}.{at}"))
+        .size(Size::Fixed(width), Size::Fixed(CHANGE_H))
+        .align(Align::Center)
+        .gap(GAP)
+        .child(
+            row()
+                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .center()
+                .child(fixed_label_medium(
+                    &kind.letter().to_string(),
+                    FS_SMALL,
+                    git_color(kind),
+                    16.0,
+                )),
+        )
+        .child(open)
+        .child(spacer())
+        .child(button)
+}
+
+fn panel_busy(state: &State) -> bool {
+    state.remote_panel().is_some_and(|panel| panel.busy)
+}
+
 fn folder_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>) {
     let Some(folders) = &panel.folders else {
         return;
@@ -544,9 +615,7 @@ fn worktree_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<
         };
         let trailing = if worktree.active {
             fixed_label(&label("open_now"), FS_TINY, muted(), 16.0).size(
-                Size::Fixed(
-                    crate::view::text::text_width_px(&label("open_now"), FS_TINY, false) + 2.0,
-                ),
+                Size::Fixed(text_width_px(&label("open_now"), FS_TINY, false) + 2.0),
                 Size::Fixed(16.0),
             )
         } else {
@@ -774,7 +843,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
             ),
             20.0,
         ),
-        (tabs(state, panel, inner), BUTTON_H),
+        tabs(state, panel, inner),
     ];
     blocks.extend(controls(state, panel, inner));
     let status = if let Some(error) = &panel.error {

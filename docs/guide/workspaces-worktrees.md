@@ -129,7 +129,8 @@ config/secrets.toml
 - **Clean up workspaces** opens a cleanup dialog that shows evidence for each worktree: merged into base, clean working tree, ahead/behind upstream, last commit age, and locked state. Unsafe rows carry warnings; deletion requires a second confirmation.
 - The ports panel scans listening TCP ports owned by processes in app workspaces every 6 seconds and summarizes them in the status bar.
 - Sleeping a workspace dims it and moves it out of the Active view until opened or woken; archiving moves it to the Archived view. Scheduled automations whose workspace is sleeping or archived are skipped and record `skipped_sleeping` or `skipped_archived` instead of waking it.
-- CLI worktree management: `lumen worktree list|create|remove|sleep|archive|settings|trust` with `--repo`, `--name`, `--path`, `--branch`, `--base`, `--fetch`, `--sparse`, `--link`, repeatable `--prompt`, `--setup-script`, `--setup-timeout`, `--no-setup`, `--delete-branch`, `--force`, `--wake`, `--restore`, `--hooks`, `--untrust`, and `--json`.
+- `lumen worktree set --comment <text> [--status in-review]` records what a workspace is doing; the board shows the comment beside its name. An agent working in a checkout can run it without further flags.
+- CLI worktree management: `lumen worktree list|create|set|remove|sleep|archive|settings|trust` with `--repo`, `--name`, `--path`, `--branch`, `--base`, `--fetch`, `--sparse`, `--link`, repeatable `--prompt`, `--setup-script`, `--setup-timeout`, `--no-setup`, `--delete-branch`, `--force`, `--wake`, `--restore`, `--hooks`, `--untrust`, and `--json`.
 
 ## Workspace board
 

@@ -653,3 +653,41 @@ fn parser_rejects_unknown_flags_and_worktree_remove_guards_checkouts() -> Result
     assert!(!dirty.exists());
     Ok(())
 }
+
+#[test]
+fn worktree_set_queues_the_comment_for_the_app() -> Result<(), String> {
+    let repo = init_repo("wt-set")?;
+    let data = TestDir::with_prefix("lumen-cli", "wt-set-data");
+    std::fs::create_dir_all(repo.join("sub")).map_err(|e| e.to_string())?;
+    let inside = repo.join("sub").to_string_lossy().into_owned();
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "set",
+            "--path",
+            &inside,
+            "--comment",
+            "fixing the redirect",
+            "--status",
+            "in-review",
+        ]),
+        Some(&data),
+    )?;
+    let root = lumen_core::paths::canonicalize(&repo).map_err(|e| e.to_string())?;
+    assert_eq!(
+        cli_queue::take_all(&data),
+        vec![CliRequest::SetCheckpoint {
+            workspace: root.to_string_lossy().into_owned(),
+            comment: Some("fixing the redirect".to_owned()),
+            status: Some("in-review".to_owned()),
+        }]
+    );
+    for bad in [&["--status", "no spaces"][..], &[]] {
+        let mut args = vec!["worktree", "set", "--path", &inside];
+        args.extend_from_slice(bad);
+        let err = run_with_data_dir(&strings(&args), Some(&data)).unwrap_err();
+        assert!(err.starts_with("error: invalid_argument:"), "{err}");
+    }
+    assert!(cli_queue::take_all(&data).is_empty());
+    Ok(())
+}

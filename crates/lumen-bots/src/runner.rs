@@ -167,6 +167,7 @@ impl AgentRunner for ProviderRunner {
             mcp_servers: request.mcp_servers.clone(),
             budget: Default::default(),
             agent_session: None,
+            side: false,
         };
         let mut streamed = String::new();
         let mut done: Option<String> = None;

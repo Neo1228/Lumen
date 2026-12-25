@@ -438,7 +438,7 @@ fn worktree(
     json_out: bool,
 ) -> Result<i32, CliError> {
     match sub {
-        "rm" | "create" | "remove" | "sleep" | "archive" | "settings" | "trust" => {
+        "rm" | "create" | "set" | "remove" | "sleep" | "archive" | "settings" | "trust" => {
             let mut forwarded = args.get(1..).unwrap_or(&[]).to_vec();
             if sub == "rm" {
                 forwarded[0] = "remove".to_owned();

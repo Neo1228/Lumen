@@ -285,6 +285,7 @@ mod send_native_loop {
             mcp_servers: Vec::new(),
             budget: Default::default(),
             agent_session: None,
+            side: false,
         }
     }
 

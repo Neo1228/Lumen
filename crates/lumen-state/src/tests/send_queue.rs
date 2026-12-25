@@ -129,3 +129,23 @@ fn pending_prompt_backlog_is_bounded_while_busy() {
     // Dropping the state flushes its saves: it must happen before the directory guard removes `dir`.
     drop(state);
 }
+
+#[test]
+fn queued_checkpoint_sets_the_workspace_comment_and_status() {
+    let dir = fresh_dir("queued-checkpoint");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let workspace = dir.join("checkout");
+    fs::create_dir_all(&workspace).unwrap();
+    let key = workspace.to_string_lossy().into_owned();
+    for path in [key.clone(), dir.join("gone").to_string_lossy().into_owned()] {
+        state.apply_cli_request(CliRequest::SetCheckpoint {
+            workspace: path,
+            comment: Some("fixing the redirect".to_owned()),
+            status: Some(" In-Review! ".to_owned()),
+        });
+    }
+    assert_eq!(state.workspace_meta.len(), 1, "a missing folder is ignored");
+    let meta = &state.workspace_meta[&key];
+    assert_eq!(meta.comment, "fixing the redirect");
+    assert_eq!(meta.status, "in-review");
+}

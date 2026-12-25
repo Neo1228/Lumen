@@ -56,6 +56,7 @@ mod motion_parts;
 mod notes_onboarding;
 mod overlays;
 mod overlays_dialogs;
+mod perf_budget;
 mod pixel_parts;
 mod platform_cli_parts;
 mod pressables;

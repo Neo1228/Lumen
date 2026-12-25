@@ -713,6 +713,12 @@ impl State {
     /// a draft that changes meanwhile is written by the next autosave. False when it is still
     /// waiting for the write in flight.
     pub(super) fn save_draft_in_background(&mut self) -> bool {
+        self.start_draft_write(None)
+    }
+
+    /// [`State::save_draft_in_background`]; `done` closes once the write is on disk (or failed,
+    /// or there was nothing to write), which is what a store write queued behind it waits for.
+    pub(super) fn start_draft_write(&mut self, done: Option<std::sync::mpsc::Sender<()>>) -> bool {
         if self.store.draft_write.borrow().is_some() {
             return false;
         }
@@ -726,8 +732,10 @@ impl State {
         }
         let parent = parent.to_path_buf();
         let job = Job::spawn(move || {
-            ensure_private_dir(&parent).is_ok()
-                && write_private(&parent.join(DRAFT_FILE), &text).is_ok()
+            let written = ensure_private_dir(&parent).is_ok()
+                && write_private(&parent.join(DRAFT_FILE), &text).is_ok();
+            drop(done);
+            written
         });
         *self.store.draft_write.borrow_mut() = Some((job, digest));
         true
@@ -756,7 +764,7 @@ impl State {
     }
 
     /// Wait (bounded) for the background draft write, then record it.
-    fn finish_draft_write_blocking(&self) {
+    pub(super) fn finish_draft_write_blocking(&self) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let state = match self.store.draft_write.borrow().as_ref() {

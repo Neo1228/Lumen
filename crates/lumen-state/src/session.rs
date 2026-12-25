@@ -250,17 +250,14 @@ impl State {
         let Some(session) = self.active_session_mut() else {
             return false;
         };
+        let start = crate::chat_context::live_start(&session.messages);
         let total = session.messages.len();
-        if total <= 6 {
+        if total - start <= 6 {
             return false;
         }
-        let keep = 4;
-        let cut = total - keep;
-        let summary = crate::chat_compact::local_summary(&session.messages[..cut], focus);
-        let mut next = Vec::with_capacity(keep + 1);
-        next.push(Msg::system(summary));
-        next.extend(session.messages[cut..].iter().cloned());
-        session.messages = next;
+        let cut = total - 4;
+        let summary = crate::chat_compact::local_summary(&session.messages[start..cut], focus);
+        session.messages.insert(cut, Msg::system(summary));
         session.updated = now_secs();
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);

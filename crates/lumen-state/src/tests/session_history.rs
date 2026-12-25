@@ -41,13 +41,10 @@ fn session_fork_compact_tree_and_log_recovery_work() {
     let Some(active) = state.active_session() else {
         panic!("no active session");
     };
-    assert!(active.messages.len() < base_len + 18);
-    assert!(
-        active.messages[0]
-            .text
-            .contains("Compacted earlier session context")
-    );
-    assert!(active.messages[0].text.contains("keep decisions"));
+    assert_eq!(active.messages.len(), base_len + 19, "no row is dropped");
+    let summary = &active.messages[active.messages.len() - 5];
+    assert!(summary.text.contains("Compacted earlier session context"));
+    assert!(summary.text.contains("keep decisions"));
     state.save();
     let log_path = dir.join("sessions.log.jsonl");
     assert!(fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0) > 0);

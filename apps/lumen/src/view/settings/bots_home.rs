@@ -23,8 +23,8 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
     rows.insert(
         0,
         row()
-            .size(Size::Fixed(cols.content_w), Size::Fixed(36.0))
-            .align(Align::Center)
+            .size(Size::Fixed(cols.content_w), Size::Fixed(52.0))
+            .align(Align::Start)
             .child(action_button(state, kp, "bots.back", "Back to bots", |s| {
                 s.bots_open(None)
             }))

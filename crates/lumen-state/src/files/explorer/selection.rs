@@ -54,38 +54,47 @@ impl State {
 
     // ---- git status job ---------------------------------------------------------------------
 
+    /// Read git status for the tree. One read at a time per folder: requests that arrive while
+    /// it runs collapse into one follow-up, so a busy agent cannot pile up `git` processes.
     pub(crate) fn start_file_git_job(&mut self) {
-        self.tree.explorer.git_epoch = self.tree.explorer.git_epoch.wrapping_add(1);
-        let epoch = self.tree.explorer.git_epoch;
+        if let Some((cwd, _)) = self.tree.explorer.git_job.as_ref()
+            && *cwd == self.cwd
+        {
+            self.tree.explorer.git_dirty = true;
+            return;
+        }
+        self.tree.explorer.git_dirty = false;
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
+        let dir = cwd.clone();
         self.tree.explorer.git_job =
-            Some((epoch, Job::spawn(move || read_git_status(&cwd, timeout))));
+            Some((cwd, Job::spawn(move || read_git_status(&dir, timeout))));
     }
 
     pub(crate) fn poll_file_git_status(&mut self) -> bool {
-        let Some((epoch, job)) = self.tree.explorer.git_job.as_ref() else {
+        let Some((cwd, job)) = self.tree.explorer.git_job.as_ref() else {
             return false;
         };
-        let epoch = *epoch;
-        match job.poll() {
-            JobPoll::Pending => false,
-            JobPoll::Done(read) => {
-                self.tree.explorer.git_job = None;
-                if epoch == self.tree.explorer.git_epoch {
-                    self.tree.explorer.git = read;
-                    self.bump_file_tree();
-                    self.file_rows_changed();
-                    true
-                } else {
-                    false
-                }
+        let current = *cwd == self.cwd;
+        let read = match job.poll() {
+            JobPoll::Pending => return false,
+            JobPoll::Done(read) => Some(read),
+            JobPoll::Lost => None,
+        };
+        self.tree.explorer.git_job = None;
+        let changed = match read {
+            Some(read) if current => {
+                self.tree.explorer.git = read;
+                self.bump_file_tree();
+                self.file_rows_changed();
+                true
             }
-            JobPoll::Lost => {
-                self.tree.explorer.git_job = None;
-                false
-            }
+            _ => false,
+        };
+        if self.tree.explorer.git_dirty {
+            self.start_file_git_job();
         }
+        changed
     }
 
     // ---- selection --------------------------------------------------------------------------
@@ -579,5 +588,28 @@ impl State {
             .as_ref()
             .map(|filter| filter.field.text().trim().to_lowercase())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod git_job_tests {
+    use crate::State;
+
+    #[test]
+    fn git_status_reads_do_not_overlap_and_a_late_request_gets_one_follow_up() {
+        let dir = lumen_core::testutil::TestDir::new("git-single-flight");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        // Opening the folder may have started a read already.
+        state.tree.explorer.git_job = None;
+        state.start_file_git_job();
+        assert!(!state.tree.explorer.git_dirty);
+        state.start_file_git_job();
+        state.start_file_git_job();
+        assert!(state.tree.explorer.git_dirty);
+        lumen_core::testutil::wait_for("both reads", || {
+            state.poll_file_git_status();
+            state.tree.explorer.git_job.is_none()
+        });
+        assert!(!state.tree.explorer.git_dirty);
     }
 }

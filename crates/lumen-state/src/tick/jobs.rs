@@ -366,6 +366,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "FileTreeState.scan_rx",
             "FileTreeState.open_rx",
             "ExplorerState.git_job",
+            "WatchThread.events",
             "DiagState.rx",
         ],
         &[
@@ -546,7 +547,7 @@ const BASE_JOBS: &[JobSlot] = &[
     slot("themes", &[], &["poll_themes"], None, poll_themes, false),
     slot(
         "autosave_draft",
-        &["PersistState.draft_write"],
+        &["PersistState.draft_write", "WriteJob.after"],
         &["poll_draft_write"],
         Some(draft_pending),
         autosave_draft,

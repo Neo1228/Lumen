@@ -3,6 +3,7 @@
 //! ssh_config untouched): workspaces, a new chat or terminal there, the repository's changes and
 //! an optional `-L` port forward to the remote companion. The remote file tree is in the sidebar.
 
+use crate::icons::{self, AppIcon};
 use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button, text_field};
@@ -12,36 +13,17 @@ use crate::view::settings::rows::{
     settings_info_row,
 };
 use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL};
+use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
 /// Most remote folders listed for one host; the rest are counted.
 const WORKSPACE_ROWS: usize = 40;
 
 pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let hosts = state.remote_hosts();
-    let mut rows = vec![
-        settings_group_marker_desc(
-            "settings_a.remote.account_title",
-            "visual_fix.remote.account_desc",
-        ),
-        anchored(
-            state,
-            kp,
-            "remote-account",
-            settings_action_row(
-                cols,
-                "settings_a.bot_new.host_this",
-                "",
-                vec![action_button(
-                    state,
-                    kp,
-                    "remote.add.host",
-                    "settings_a.remote.add_host",
-                    |s: &mut State| s.settings_remote_focus_add(),
-                )],
-            ),
-        ),
-        settings_group_marker_desc("Saved hosts", "terminal_browser.ssh.hosts_desc"),
-    ];
+    let mut rows = vec![settings_group_marker_desc(
+        "Saved hosts",
+        "terminal_browser.ssh.hosts_desc",
+    )];
     if hosts.is_empty() {
         rows.push(anchored(
             state,
@@ -61,6 +43,15 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         } else {
             format!("{} \u{b7} {}", host.ssh_command(), tr("Not connected"))
         };
+        let icon = |action: &str, verb: &str, icon: AppIcon, press: fn(&mut State, usize)| {
+            let key = format!("{kp}remote.{action}.{index}");
+            let name = format!("{} {}", tr(verb), host.label);
+            icon_button(
+                state,
+                IconButtonSpec::new(&key, &name, icons::svg(icon)),
+                move |s| press(s, index),
+            )
+        };
         let row = settings_action_row(
             cols,
             &host.label,
@@ -69,35 +60,30 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 named_button(
                     state,
                     kp,
-                    &format!("remote.edit.{index}"),
-                    "terminal_browser.ssh.edit",
-                    format!("{} {}", tr("terminal_browser.ssh.edit"), host.label),
-                    move |s| s.settings_remote_edit(index),
-                ),
-                named_button(
-                    state,
-                    kp,
                     &format!("remote.connect.{index}"),
                     "Connect",
                     format!("{} {}", tr("Connect"), host.label),
                     move |s| s.settings_remote_connect(index),
                 ),
-                named_button(
-                    state,
-                    kp,
-                    &format!("remote.test.{index}"),
+                icon(
+                    "test",
                     "terminal_browser.remote.test",
-                    format!("{} {}", tr("terminal_browser.remote.test"), host.label),
-                    move |s| s.remote_panel_open(index, RemoteTab::Setup),
+                    AppIcon::Plug,
+                    |s, at| {
+                        s.remote_panel_open(at, RemoteTab::Setup);
+                    },
                 ),
-                named_button(
-                    state,
-                    kp,
-                    &format!("remote.remove.{index}"),
-                    "Remove",
-                    format!("{} {}", tr("Remove"), host.label),
-                    move |s| s.settings_remote_remove(index),
+                icon(
+                    "edit",
+                    "terminal_browser.ssh.edit",
+                    AppIcon::Pencil,
+                    |s, at| {
+                        s.settings_remote_edit(at);
+                    },
                 ),
+                icon("remove", "Remove", AppIcon::Trash, |s, at| {
+                    s.settings_remote_remove(at);
+                }),
             ],
         );
         rows.push(if index == 0 {
@@ -112,6 +98,23 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     rows.push(anchored(
         state,
         kp,
+        "remote-add",
+        settings_action_row(
+            cols,
+            "settings_a.remote.add_host",
+            "",
+            vec![action_button(
+                state,
+                kp,
+                "remote.add.host",
+                "settings_a.remote.add_host",
+                |s: &mut State| s.settings_remote_focus_add(),
+            )],
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
         "remote-ssh-config",
         settings_action_row(
             cols,
@@ -122,7 +125,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
-    rows.push(settings_group_marker("settings_a.remote.ssh_hosts"));
     rows.push(anchored(
         state,
         kp,
@@ -132,31 +134,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             tr("settings_a.remote.ssh_keys_desc"),
         ),
     ));
-    rows.push(anchored(
-        state,
-        kp,
-        "remote-add",
-        settings_action_row(
-            cols,
-            "settings_a.remote.add_ssh_host",
-            "",
-            vec![action_button(
-                state,
-                kp,
-                "remote.ssh.add",
-                "settings_a.remote.add_ssh_host",
-                |s| {
-                    s.settings_remote_focus_add();
-                },
-            )],
-        ),
-    ));
-    if hosts.is_empty() {
-        rows.push(settings_info_row(
-            "settings_a.remote.ssh_hosts",
-            tr("settings_a.remote.no_ssh"),
-        ));
-    }
     rows
 }
 

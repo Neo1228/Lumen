@@ -1,5 +1,6 @@
 //! Worktree creation and `/worktree` commands.
 
+use crate::WorkspaceMeta;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -486,6 +487,34 @@ impl State {
         );
     }
 
+    /// Record the comment and status of `workspace`, run its checkpoint hook and save.
+    pub(crate) fn set_checkpoint(
+        &mut self,
+        workspace: &Path,
+        comment: Option<String>,
+        status: Option<String>,
+    ) -> WorkspaceMeta {
+        let key = workspace.to_string_lossy().into_owned();
+        let meta = self.workspace_meta.entry(key.clone()).or_default();
+        if let Some(text) = comment {
+            meta.comment = shorten(&text, 500);
+        }
+        if let Some(value) = status {
+            meta.status = clean_status(&value);
+        }
+        let meta = meta.clone();
+        let payload = serde_json::json!({
+            "event": "on_worktree_checkpoint",
+            "workspace": key,
+            "status": meta.status,
+            "comment": meta.comment,
+        })
+        .to_string();
+        self.run_event_hooks(workspace, "on_worktree_checkpoint", payload);
+        self.save();
+        meta
+    }
+
     pub(crate) fn handle_worktree_set(&mut self, rest: &str) {
         let tokens = split_tokens(rest);
         let mut comment: Option<String> = None;
@@ -507,13 +536,7 @@ impl State {
                 }
                 "--workspace-status" | "--status" | "-s" => {
                     if let Some(value) = tokens.get(index + 1) {
-                        let clean: String = value
-                            .trim()
-                            .to_ascii_lowercase()
-                            .chars()
-                            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-                            .take(MAX_WORKSPACE_STATUS_CHARS)
-                            .collect();
+                        let clean = clean_status(value);
                         if clean.is_empty() {
                             self.push_system(crate::i18n::tr(
                                 "korean.msg.workspace_status_must_be_letters_digits",
@@ -544,15 +567,8 @@ impl State {
             ));
             return;
         }
-        let key = self.cwd.to_string_lossy().into_owned();
-        let meta = self.workspace_meta.entry(key.clone()).or_default();
-        if let Some(text) = comment {
-            meta.comment = shorten(&text, 500);
-        }
-        if let Some(value) = status {
-            meta.status = value;
-        }
-        let meta = meta.clone();
+        let current = self.cwd.clone();
+        let meta = self.set_checkpoint(&current, comment, status);
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "state.msg.checkpoint_arg0_arg1",
             &[
@@ -572,15 +588,6 @@ impl State {
                 ),
             ],
         ));
-        let current = self.cwd.clone();
-        let payload = serde_json::json!({
-            "event": "on_worktree_checkpoint",
-            "workspace": key,
-            "status": meta.status,
-            "comment": meta.comment,
-        })
-        .to_string();
-        self.run_event_hooks(&current, "on_worktree_checkpoint", payload);
         self.push_system(crate::i18n::tr_with(
             "korean.msg.checkpoint_saved",
             &[
@@ -595,8 +602,18 @@ impl State {
                 ("a2", &meta.comment),
             ],
         ));
-        self.save();
     }
+}
+
+/// A status token: lower-case letters, digits, `-` and `_`.
+fn clean_status(value: &str) -> String {
+    value
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(MAX_WORKSPACE_STATUS_CHARS)
+        .collect()
 }
 
 /// The folder and the flags of `/worktree remove`. The folder may hold spaces, so flags are

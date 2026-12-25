@@ -21,6 +21,12 @@ use crate::status::{StatusKind, StatusMessage};
 
 use self::jobs::{JOBS, PendingJob};
 
+/// A tick step slower than this drops a frame.
+const SLOW_TICK_STEP: Duration = Duration::from_millis(16);
+/// Set `LUMEN_LOG_SLOW_TICKS` to name the steps behind a hitch on stderr.
+static LOG_SLOW_TICKS: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var_os("LUMEN_LOG_SLOW_TICKS").is_some());
+
 impl State {
     /// Block until every settled background job finishes or `max` elapses. For scenes,
     /// scripts and tests; the UI polls the jobs from `tick` instead. Long-lived streams and
@@ -84,7 +90,11 @@ impl State {
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
         for slot in JOBS.iter() {
+            let start = Instant::now();
             changed |= slot.poll(self);
+            if *LOG_SLOW_TICKS && start.elapsed() > SLOW_TICK_STEP {
+                eprintln!("lumen: slow tick step {}: {:?}", slot.name, start.elapsed());
+            }
         }
         changed |= self.sync_todos();
         changed |= self.sync_os_accessibility();

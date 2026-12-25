@@ -147,6 +147,7 @@ pub(crate) fn request(mode: HarnessMode, approval: Option<ApprovalHook>) -> Chat
         agent_session: None,
         mcp_servers: Vec::new(),
         budget: Default::default(),
+        side: false,
     }
 }
 

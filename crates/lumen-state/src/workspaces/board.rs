@@ -30,6 +30,9 @@ pub struct BoardRowView {
     /// `2 agents`, `Agent working`, `Idle` or the hidden state.
     pub agent_state: String,
     pub agent_busy: bool,
+    /// The checkpoint status and comment of the workspace; empty when none is set.
+    pub status: String,
+    pub comment: String,
     pub pr: Option<WorkspacePr>,
     /// CI summary (`CI passing`, ...); empty when the forge has no check status.
     pub ci: String,
@@ -132,6 +135,8 @@ impl State {
                     archived: row.archived,
                     agent_state,
                     agent_busy,
+                    status: row.status,
+                    comment: row.comment,
                     pr,
                     ci,
                     last_activity: row.last_commit,

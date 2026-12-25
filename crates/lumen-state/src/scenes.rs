@@ -1732,54 +1732,84 @@ impl State {
             ApprovalPreview, ChangeKind, ChangeKindLine, PreviewFile, PreviewHunk, PreviewLine,
         };
         let preview = ApprovalPreview {
-            files: vec![PreviewFile {
-                path: "crates/provider/src/native/fs_tools.rs".into(),
-                kind: ChangeKind::Modified,
-                base_hash: Some("0f1e2d3c4b5a69788796a5b4c3d2e1f0".into()),
-                added: 2,
-                removed: 1,
-                hunks: vec![PreviewHunk {
-                    id: "f0.h0".into(),
-                    header: "@@ -412,7 +412,8 @@ fn write_file(".into(),
-                    old_start: 412,
-                    old_count: 5,
-                    new_start: 412,
-                    new_count: 6,
-                    lines: vec![
-                        PreviewLine {
-                            kind: ChangeKindLine::Context,
-                            old: Some(412),
-                            new: Some(412),
-                            text: "let target = resolve_tool_path(root, path, allow_outside)?;"
-                                .into(),
-                        },
-                        PreviewLine {
-                            kind: ChangeKindLine::Removed,
-                            old: Some(413),
-                            new: None,
-                            text: "let bytes = content.as_bytes();".into(),
-                        },
-                        PreviewLine {
+            files: vec![
+                PreviewFile {
+                    path: "crates/provider/src/native/fs_tools.rs".into(),
+                    kind: ChangeKind::Modified,
+                    base_hash: Some("0f1e2d3c4b5a69788796a5b4c3d2e1f0".into()),
+                    added: 2,
+                    removed: 1,
+                    hunks: vec![PreviewHunk {
+                        id: "f0.h0".into(),
+                        header: "@@ -412,7 +412,8 @@ fn write_file(".into(),
+                        old_start: 412,
+                        old_count: 5,
+                        new_start: 412,
+                        new_count: 6,
+                        lines: vec![
+                            PreviewLine {
+                                kind: ChangeKindLine::Context,
+                                old: Some(412),
+                                new: Some(412),
+                                text: "let target = resolve_tool_path(root, path, allow_outside)?;"
+                                    .into(),
+                            },
+                            PreviewLine {
+                                kind: ChangeKindLine::Removed,
+                                old: Some(413),
+                                new: None,
+                                text: "let bytes = content.as_bytes();".into(),
+                            },
+                            PreviewLine {
+                                kind: ChangeKindLine::Added,
+                                old: None,
+                                new: Some(413),
+                                text: "let bytes = keep_line_endings(&target, content);".into(),
+                            },
+                            PreviewLine {
+                                kind: ChangeKindLine::Added,
+                                old: None,
+                                new: Some(414),
+                                text: "let hash = content_hash(&bytes);".into(),
+                            },
+                            PreviewLine {
+                                kind: ChangeKindLine::Context,
+                                old: Some(414),
+                                new: Some(415),
+                                text: "match write_atomic(&target, &bytes) {".into(),
+                            },
+                        ],
+                    }],
+                },
+                PreviewFile {
+                    path: "crates/provider/src/native/line_endings.rs".into(),
+                    kind: ChangeKind::Added,
+                    base_hash: None,
+                    added: 2,
+                    removed: 0,
+                    hunks: vec![PreviewHunk {
+                        id: "f1.h0".into(),
+                        header: "@@ -0,0 +1,2 @@".into(),
+                        old_start: 0,
+                        old_count: 0,
+                        new_start: 1,
+                        new_count: 2,
+                        lines: [
+                            "/// Text written with the line endings the file already has.",
+                            "pub fn keep_line_endings(path: &Path, text: &str) -> Vec<u8> {",
+                        ]
+                        .into_iter()
+                        .zip(1..)
+                        .map(|(text, at)| PreviewLine {
                             kind: ChangeKindLine::Added,
                             old: None,
-                            new: Some(413),
-                            text: "let bytes = content.as_bytes();".into(),
-                        },
-                        PreviewLine {
-                            kind: ChangeKindLine::Added,
-                            old: None,
-                            new: Some(414),
-                            text: "let hash = content_hash(bytes);".into(),
-                        },
-                        PreviewLine {
-                            kind: ChangeKindLine::Context,
-                            old: Some(414),
-                            new: Some(415),
-                            text: "match write_atomic(&target, bytes) {".into(),
-                        },
-                    ],
-                }],
-            }],
+                            new: Some(at),
+                            text: text.into(),
+                        })
+                        .collect(),
+                    }],
+                },
+            ],
             truncated: false,
         };
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
@@ -1788,7 +1818,7 @@ impl State {
                 id,
                 tool: "apply_patch".into(),
                 preview: Some(preview),
-                detail: "apply_patch 1 file section(s)".into(),
+                detail: "apply_patch 2 file section(s)".into(),
                 owner: MAIN_TURN_OWNER,
             });
         }

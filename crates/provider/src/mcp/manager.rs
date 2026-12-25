@@ -417,6 +417,16 @@ pub(crate) struct McpManager {
     pooled: bool,
 }
 
+/// Cut the text of a tool result, never the picture that follows it.
+fn bounded_result(result: String) -> String {
+    let (text, image) = crate::native::split_image_result(&result);
+    let mut text = truncate_bytes(text, MAX_TOOL_OUTPUT_BYTES);
+    if let Some((mime, data)) = image {
+        text.push_str(&format!("{}{mime};{data}]", crate::native::IMAGE_MARKER));
+    }
+    text
+}
+
 impl McpManager {
     /// Start every configured server, reusing a live one from an earlier turn when the same workspace
     /// and configuration started it. Servers are returned to the pool when the manager is dropped.
@@ -567,9 +577,7 @@ impl McpManager {
         let Some(client) = server.client.as_mut() else {
             return Err(format!("MCP server for {exposed_name} is not running").into());
         };
-        let result = client
-            .call_tool(&tool_name, arguments)
-            .map(|text| truncate_bytes(&text, MAX_TOOL_OUTPUT_BYTES));
+        let result = client.call_tool(&tool_name, arguments).map(bounded_result);
         if !server.client.as_mut().is_some_and(Transport::is_alive) {
             server.client = None;
             server.record_failure();

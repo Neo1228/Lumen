@@ -7,6 +7,8 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("chat.approval.apply_patch_title",
+        en: "Apply this patch?", ko: "이 패치를 적용할까요?", zh: "应用此补丁？", zh_hant: "要套用此修補嗎？", ja: "このパッチを適用しますか？", es: "¿Aplicar este parche?", fr: "Appliquer ce correctif ?", pt: "Aplicar este patch?", ru: "Применить этот патч?", tr: "Bu yama uygulansın mı?", de: "Diesen Patch anwenden?"),
     msg!(
         "permission.approval.ask",
         en: "Ask first",
@@ -160,6 +162,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "Terminal not started.", ko: "터미널이 시작되지 않았습니다.", zh: "终端尚未启动。", zh_hant: "終端機尚未啟動。", ja: "ターミナルは起動していません。", es: "El terminal no se ha iniciado.", fr: "Le terminal n’est pas démarré.", pt: "O terminal não foi iniciado.", ru: "Терминал не запущен.", tr: "Terminal başlatılmadı.", de: "Terminal nicht gestartet."),
     msg!("shell_ux.terminal.start",
         en: "Start", ko: "시작", zh: "启动", zh_hant: "啟動", ja: "開始", es: "Iniciar", fr: "Démarrer", pt: "Iniciar", ru: "Запустить", tr: "Başlat", de: "Starten"),
+    msg!("state.scene.checkpoint_comment",
+        en: "Fixing the redirect loop after sign-in", ko: "로그인 뒤 리디렉션 반복 수정 중", zh: "正在修复登录后的重定向循环", zh_hant: "正在修復登入後的重新導向迴圈", ja: "サインイン後のリダイレクトループを修正中", es: "Corrigiendo el bucle de redirección tras iniciar sesión", fr: "Correction de la boucle de redirection après la connexion", pt: "Corrigindo o loop de redirecionamento após o login", ru: "Исправляю цикл перенаправления после входа", tr: "Oturum açma sonrası yönlendirme döngüsü düzeltiliyor", de: "Weiterleitungsschleife nach der Anmeldung wird behoben"),
     msg!(
         "tool.name.apply_patch",
         en: "Apply patch",

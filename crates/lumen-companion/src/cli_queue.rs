@@ -22,6 +22,14 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CliRequest {
+    /// Record what a workspace is doing: the comment and status its cards show.
+    SetCheckpoint {
+        workspace: String,
+        #[serde(default)]
+        comment: Option<String>,
+        #[serde(default)]
+        status: Option<String>,
+    },
     OpenFile {
         path: String,
     },

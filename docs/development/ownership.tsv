@@ -52,6 +52,7 @@ SidebarHome	apps/lumen/src/view/pages.rs
 SidebarHome	apps/lumen/src/view/plugin_page.rs
 SidebarHome	apps/lumen/src/view/about_dialog.rs
 SidebarHome	apps/lumen/src/view/worker.rs
+Fixup	apps/lumen/src/view/tests/perf_budget.rs
 SidebarHome	apps/lumen/src/view/tests/shell.rs
 SidebarHome	apps/lumen/src/view/tests/shell_features.rs
 SidebarHome	apps/lumen/src/view/tests/app_menu.rs
@@ -75,6 +76,7 @@ SidebarHome	crates/lumen-state/src/sidebar_plan.rs
 SidebarHome	crates/lumen-state/src/pages.rs
 SidebarHome	crates/lumen-state/src/history.rs
 ChatAgents	crates/lumen-state/src/approval_risk.rs
+ChatAgents	crates/lumen-state/src/approval_rules.rs
 ChatAgents	crates/lumen-state/src/attention.rs
 ChatAgents	crates/lumen-state/src/history_cli.rs
 ChatAgents	crates/lumen-state/src/dictation/models.rs

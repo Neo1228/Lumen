@@ -16,6 +16,9 @@ use super::StoreStamp;
 use super::journal::{self, DeltaPayload};
 use super::stream::{MainPayload, RecordPayload};
 
+/// Longest a store write waits for the writes it depends on.
+const AFTER_WAIT: Duration = Duration::from_secs(30);
+
 /// What the UI shows about persistence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveStatus {
@@ -69,6 +72,8 @@ pub(super) struct WriteJob {
         reason = "held for its Drop: it releases the store lock when the job ends"
     )]
     pub(super) lock: Option<FileLock>,
+    /// Writes that must be durable before this one starts: closed by their writer.
+    pub(super) after: Option<Receiver<()>>,
 }
 
 /// How a write ended.
@@ -104,6 +109,13 @@ fn store_stamp(store: &std::path::Path, log: &std::path::Path) -> StoreStamp {
 
 /// Run one job on the calling thread (synchronous saves and the worker thread).
 pub(super) fn run(job: WriteJob) -> WriteDone {
+    // Nothing is ever sent: the channel closes when the writer it waits for drops its end. One
+    // that never does fails this write, which is retried, instead of wedging the writer thread.
+    if let Some(after) = &job.after
+        && after.recv_timeout(AFTER_WAIT) == Err(mpsc::RecvTimeoutError::Timeout)
+    {
+        return WriteDone::Failed(std::io::Error::from(std::io::ErrorKind::TimedOut).to_string());
+    }
     if store_stamp(&job.store, &job.log) != job.expect {
         return WriteDone::Stale;
     }
@@ -229,5 +241,34 @@ impl SaveWorker {
             }
             Err(_) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_store_write_starts_only_after_the_writes_it_depends_on() {
+        let dir = lumen_core::testutil::TestDir::new("writer-after");
+        let (store, log) = (dir.join("sessions.json"), dir.join("sessions.log"));
+        let (done, after) = mpsc::channel::<()>();
+        let job = WriteJob {
+            expect: store_stamp(&store, &log),
+            store,
+            log,
+            main: None,
+            companion: None,
+            delta: None,
+            compact: None,
+            base_digest: 0,
+            lock: None,
+            after: Some(after),
+        };
+        let writing = std::thread::spawn(move || matches!(run(job), WriteDone::Written { .. }));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!writing.is_finished());
+        drop(done);
+        assert!(writing.join().is_ok_and(|written| written));
     }
 }

@@ -15,9 +15,20 @@ use crate::{
     anthropic, claude, codex, config, discovery, gemini, native, ollama, openai, openai_compat,
 };
 
+pub(crate) use self::retry::{delay_before_retry, random_unit as retry_jitter, sleep_with_cancel};
+
+/// First retry delay, from `LUMEN_PROVIDER_RETRY_BASE_MS` or the default.
+pub(crate) fn retry_base_ms() -> u64 {
+    parse_retry_base_ms(
+        std::env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
 use self::retry::{
-    DEFAULT_MAX_ATTEMPTS_PER_PAIR, FailureKind, RetryPlan, classify_error, delay_before_retry,
-    is_auth_message, parse_retry_base_ms, random_unit, sleep_with_cancel,
+    DEFAULT_MAX_ATTEMPTS_PER_PAIR, FailureKind, RetryPlan, classify_error, is_auth_message,
+    parse_retry_base_ms, random_unit,
 };
 
 struct EmitState<'a> {

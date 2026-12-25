@@ -30,6 +30,7 @@ fn request_with(cwd: &std::path::Path, approval: Option<ApprovalHook>) -> ChatRe
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        side: false,
     }
 }
 

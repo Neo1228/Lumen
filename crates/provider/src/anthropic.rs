@@ -1,7 +1,10 @@
 //! Direct Anthropic Messages API provider: streaming SSE, tool use, images, prompt caching
 //! (`cache_control`) and extended thinking.
 
-use crate::native::{images_to_drop, split_image_result};
+use crate::native::{
+    Limits, chars, images_to_drop, is_context_overflow, send_with_retry, split_image_result, trim,
+    trim_after_overflow,
+};
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -9,7 +12,7 @@ use serde_json::{Value, json};
 use crate::config::{self, truncate_chars};
 use crate::direct::{ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{emit_response_headers, is_success, read_body_text, send_json, status_error};
+use crate::http::{emit_response_headers, is_success, read_body_text, status_error};
 use crate::sse::SseReader;
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
@@ -176,15 +179,31 @@ fn history_messages(request: &ChatRequest) -> Vec<Value> {
     {
         out.remove(0);
     }
-    // Prompt cache breakpoint on the final block of the conversation when it is a user turn.
-    if let Some(last) = out.last_mut()
-        && last.get("role").and_then(Value::as_str) == Some("user")
-        && let Some(blocks) = last.get_mut("content").and_then(Value::as_array_mut)
-        && let Some(block) = blocks.last_mut()
-    {
-        block["cache_control"] = json!({"type": "ephemeral"});
-    }
+    mark_cache(&mut out);
     out
+}
+
+/// Keep the message cache breakpoints on the last block of the newest user message and of the
+/// one before it. With the system and tool marks that is the four the API allows, and the older
+/// mark lets the next request find what the previous one cached.
+fn mark_cache(messages: &mut [Value]) {
+    for message in messages.iter_mut() {
+        if let Some(blocks) = message["content"].as_array_mut() {
+            for block in blocks.iter_mut().filter_map(Value::as_object_mut) {
+                block.remove("cache_control");
+            }
+        }
+    }
+    for message in messages
+        .iter_mut()
+        .rev()
+        .filter(|message| message["role"] == "user")
+        .take(2)
+    {
+        if let Some(block) = message["content"].as_array_mut().and_then(|b| b.last_mut()) {
+            block["cache_control"] = json!({"type": "ephemeral"});
+        }
+    }
 }
 
 fn normalize_system(system: &str, messages: &[ChatMessage]) -> String {
@@ -258,15 +277,36 @@ fn run_loop(
     let mut total_cached: u64 = 0;
     let mut last_text = String::new();
     let max_turns = crate::native::max_turns();
+    let limits = Limits::for_model(PROVIDER_ID, &request.model);
+    let mut overflowed = false;
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
         }
-        let tools = runtime.definitions();
-        let mut body = request_body(request, &messages, &tools);
-        body["messages"] = Value::Array(messages.clone());
+        let tools = if request.side {
+            Vec::new()
+        } else {
+            runtime.definitions()
+        };
+        let fixed = tools.iter().map(chars).sum::<usize>() + request.system.len();
+        if trim(&mut messages, fixed, limits) > 0 {
+            mark_cache(&mut messages);
+        }
+        let body = request_body(request, &messages, &tools);
         let mut first_piece = true;
-        let turn_result = stream_turn(agent, base, key, &body, request, emit, &mut first_piece)?;
+        let turn_result =
+            match stream_turn(agent, base, key, &body, request, emit, &mut first_piece) {
+                Err(err)
+                    if !overflowed
+                        && is_context_overflow(&err)
+                        && trim_after_overflow(&mut messages) =>
+                {
+                    overflowed = true;
+                    mark_cache(&mut messages);
+                    continue;
+                }
+                other => other?,
+            };
         let TurnResult {
             text,
             tool_calls,
@@ -309,6 +349,12 @@ fn run_loop(
         }
         messages.push(json!({"role": "user", "content": results}));
         prune_tool_images(&mut messages);
+        mark_cache(&mut messages);
+        if runtime.stuck {
+            return Err(ProviderError::Api(
+                "the agent repeated the same failing tool call and was stopped".to_string(),
+            ));
+        }
         if turn + 1 == max_turns {
             break;
         }
@@ -373,13 +419,14 @@ fn stream_turn(
     first_piece: &mut bool,
 ) -> Result<TurnResult, ProviderError> {
     let url = format!("{}/v1/messages", base.trim_end_matches('/'));
-    let builder = agent
-        .post(&url)
-        .header("x-api-key", key)
-        .header("anthropic-version", ANTHROPIC_VERSION)
-        .header("Content-Type", "application/json")
-        .header("Accept", "text/event-stream");
-    let mut resp = send_json(builder, body)?;
+    let mut resp = send_with_retry(&request.cancel, body, || {
+        agent
+            .post(&url)
+            .header("x-api-key", key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+    })?;
     emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
@@ -777,5 +824,29 @@ fn prune_tool_images(messages: &mut [Value]) {
     let drop = images_to_drop(images.len());
     for part in images.iter_mut().take(drop) {
         **part = json!({"type": "text", "text": "[older screenshot removed]"});
+    }
+}
+
+#[cfg(test)]
+mod cache_mark_tests {
+    use super::*;
+
+    #[test]
+    fn the_marks_follow_the_newest_two_user_messages() {
+        let user =
+            |text: &str| json!({"role": "user", "content": [{"type": "text", "text": text}]});
+        let reply = json!({"role": "assistant", "content": [{"type": "text", "text": "a"}]});
+        let mut messages = vec![user("1"), reply.clone()];
+        for turn in ["2", "3", "4"] {
+            messages.push(user(turn));
+            mark_cache(&mut messages);
+            messages.push(reply.clone());
+        }
+        let marked: Vec<&str> = messages
+            .iter()
+            .filter(|message| !message["content"][0]["cache_control"].is_null())
+            .filter_map(|message| message["content"][0]["text"].as_str())
+            .collect();
+        assert_eq!(marked, ["3", "4"]);
     }
 }

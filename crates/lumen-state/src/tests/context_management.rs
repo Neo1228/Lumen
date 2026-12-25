@@ -102,19 +102,28 @@ fn auto_compaction_summarizes_old_turns_with_the_active_model_and_pins_the_summa
             .contains("Summary: earlier work on the parser.")
     );
     let session = state.active_session().expect("session");
-    assert!(session.messages[0].text.starts_with(COMPACT_MARKER));
     assert!(
-        session.messages[0]
-            .text
-            .contains("Summary: earlier work on the parser.")
+        session.messages[0].text.contains("message 0"),
+        "old turns stay readable"
     );
+    let pinned = session
+        .messages
+        .iter()
+        .find(|msg| msg.text.starts_with(COMPACT_MARKER))
+        .expect("summary pinned in the transcript");
+    assert!(pinned.text.contains("Summary: earlier work on the parser."));
     assert!(
         session
             .messages
             .iter()
             .all(|msg| !msg.text.contains("Compacting "))
     );
-    assert!(session.messages.len() < 30, "old turns were collapsed");
+    assert!(
+        main.messages
+            .iter()
+            .all(|message| !message.content.contains("message 0 ")),
+        "summarized turns are no longer sent"
+    );
     assert!(
         session
             .messages
@@ -228,4 +237,24 @@ fn parent_memory_files_are_bounded_and_symlinks_are_ignored() {
     let files = chat_context::load_memory_files(&lonely);
     assert_eq!(files.len(), 1);
     assert!(files[0].text.contains("LOCAL-ONLY"));
+}
+
+#[test]
+fn a_commit_draft_is_asked_on_the_side_of_the_chat() {
+    let (mut state, _dir, seen) = capture_state("commit-draft", "fake-draft", |_, emit| {
+        completed(emit, "fix: keep the tail");
+    });
+    state.new_session();
+    if let Some(session) = state.active_session_mut() {
+        session.messages.push(Msg::user("earlier"));
+    }
+    assert!(state.start_commit_draft("Staged diff: +x".into()));
+    wait_for(&mut state, |s| !s.scm.ai_commit);
+    let requests = seen.lock().map(|list| list.clone()).unwrap_or_default();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].side, "no tools");
+    assert_eq!(requests[0].messages.len(), 1, "no chat history");
+    let session = state.active_session().expect("session");
+    assert_eq!(session.messages.len(), 1, "nothing added to the chat");
+    assert_eq!(state.scm.message.text(), "fix: keep the tail");
 }
