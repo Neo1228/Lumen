@@ -74,43 +74,9 @@ pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::ops::Deref;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use lumen_core::testutil::TestDir;
 
-    /// Directory removed when the guard drops (also when a test panics).
-    pub(super) struct TestDir(PathBuf);
-
-    impl Deref for TestDir {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for TestDir {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// Fresh empty directory under the system temp dir, removed on drop.
     pub(super) fn temp_dir(label: &str) -> Result<TestDir, String> {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-browser-test-{label}-{}-{sequence}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).map_err(|err| format!("temp dir create failed: {err}"))?;
-        Ok(TestDir(dir))
+        Ok(TestDir::with_prefix("lumen-browser-test", label))
     }
 }

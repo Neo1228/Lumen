@@ -1,13 +1,14 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod common;
 
-use common::{TempDir, write_file};
+use common::write_file;
 use lumen_agent_history::{PREFS_FILE, load_prefs, prefs_path, save_prefs};
 use lumen_agent_history::{Source, SourcePrefs};
+use lumen_core::testutil::TestDir;
 
 #[test]
 fn missing_or_damaged_prefs_mean_every_source_off() {
-    let temp = TempDir::new("prefs");
+    let temp = TestDir::new("prefs");
     let prefs = load_prefs(temp.path());
     assert!(prefs.enabled.is_empty());
     assert!(!prefs.rate_limit_polling);
@@ -19,7 +20,7 @@ fn missing_or_damaged_prefs_mean_every_source_off() {
 
 #[test]
 fn prefs_round_trip_and_owner_only_mode() {
-    let temp = TempDir::new("prefs-save");
+    let temp = TestDir::new("prefs-save");
     let mut prefs = SourcePrefs::default();
     prefs.set_enabled(Source::Claude, true);
     prefs.set_enabled(Source::Gemini, true);

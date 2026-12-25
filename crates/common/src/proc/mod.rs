@@ -483,13 +483,10 @@ mod tests {
 
     #[cfg(unix)]
     fn assert_all_die(pids: &[i32]) {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while pids.iter().any(|&pid| alive(pid)) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(20));
-        }
-        for &pid in pids {
-            assert!(!alive(pid), "process {pid} survived kill_tree");
-        }
+        crate::testutil::wait_for(
+            &format!("processes {pids:?} to die after kill_tree"),
+            || !pids.iter().any(|&pid| alive(pid)),
+        );
     }
 
     #[cfg(unix)]

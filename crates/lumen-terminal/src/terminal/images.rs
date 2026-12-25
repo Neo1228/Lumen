@@ -538,39 +538,13 @@ mod tests {
         b"\x89PNG\r\n\x1a\nfake-png-data".to_vec()
     }
 
-    fn b64(data: &[u8]) -> String {
-        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in data.chunks(3) {
-            let b = [
-                chunk[0],
-                *chunk.get(1).unwrap_or(&0),
-                *chunk.get(2).unwrap_or(&0),
-            ];
-            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-            out.push(TABLE[((n >> 18) & 63) as usize] as char);
-            out.push(TABLE[((n >> 12) & 63) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                TABLE[((n >> 6) & 63) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                TABLE[(n & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
-    }
-
     fn iterm_sequence(data: &[u8], width: u32, height: u32) -> Vec<u8> {
         format!(
             "\x1b]1337;File=name=dGVzdA==;size={};inline=1;width={};height={}:{}\x07",
             data.len(),
             width,
             height,
-            b64(data)
+            lumen_core::testutil::base64(data)
         )
         .into_bytes()
     }
@@ -590,7 +564,12 @@ mod tests {
     }
 
     fn kitty(controls: &str, data: &[u8]) -> Vec<u8> {
-        format!("\x1b_G{}:{}\x1b\\", controls, b64(data)).into_bytes()
+        format!(
+            "\x1b_G{}:{}\x1b\\",
+            controls,
+            lumen_core::testutil::base64(data)
+        )
+        .into_bytes()
     }
 
     #[test]

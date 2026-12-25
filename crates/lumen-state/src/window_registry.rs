@@ -799,30 +799,17 @@ mod tests {
         Ok(4242)
     }
 
-    struct Scratch(PathBuf);
+    struct Scratch(lumen_core::testutil::TestDir);
 
     impl Scratch {
         fn new(tag: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "lumen-windows-{tag}-{}-{}",
-                std::process::id(),
-                WINDOW_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            let _ = std::fs::create_dir_all(&path);
-            Self(lumen_common::paths::canonicalize(&path).unwrap_or(path))
+            Self(lumen_core::testutil::TestDir::with_prefix("lumen-windows", tag).canonical())
         }
 
         fn dir(&self, name: &str) -> PathBuf {
             let path = self.0.join(name);
             let _ = std::fs::create_dir_all(&path);
             path
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 

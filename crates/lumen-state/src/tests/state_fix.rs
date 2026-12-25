@@ -8,13 +8,6 @@ use crate::session_nav::Place;
 use crate::*;
 use lumen_core::tabs::TabKind;
 
-fn active_id(state: &State) -> String {
-    state
-        .active_session()
-        .map(|session| session.id.clone())
-        .unwrap_or_default()
-}
-
 #[test]
 fn an_older_workspace_snapshot_restores_no_destination_tabs() {
     let (mut state, _dir) = fresh_state("ghost-tabs");

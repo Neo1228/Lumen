@@ -3,10 +3,8 @@
 //! pins that the painted grid matches what it reports).
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_core::tabs::TabKind;
@@ -24,23 +22,8 @@ const ORIGIN: (f32, f32) = (100.0, 200.0);
 const CELL_W: f32 = 8.0;
 const ROW_H: f32 = 19.0;
 
-pub(super) struct Dir(pub(super) PathBuf);
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(super) fn fresh_dir() -> Dir {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-terminal-state-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::create_dir_all(&dir);
-    Dir(dir)
+pub(super) fn fresh_dir() -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::new("terminal-state")
 }
 
 #[derive(Clone, Default)]
@@ -91,14 +74,14 @@ pub(super) fn at(row: u16, col: u16) -> (f32, f32) {
 pub(super) struct Harness {
     pub(super) state: State,
     pub(super) clipboard: Recorder,
-    _dir: Dir,
+    _dir: lumen_core::testutil::TestDir,
 }
 
 impl Harness {
     /// A state whose terminal runs `script` under `/bin/sh -c` in a `ROWS` x `COLS` grid.
     pub(super) fn run(script: &str) -> Self {
         let dir = fresh_dir();
-        let mut state = State::new_with_data_dir(dir.0.clone());
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         let clipboard = Recorder::default();
         state.set_clipboard_backend(Box::new(clipboard.clone()));
         state.term.link_opener = record_open;

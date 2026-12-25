@@ -149,9 +149,8 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-rules-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn scratch(name: &str) -> lumen_core::testutil::TestDir {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-rules", name);
         std::fs::create_dir_all(dir.join("project")).unwrap();
         dir
     }
@@ -193,7 +192,6 @@ mod tests {
         assert!(forget(&dir, &project, 0));
         run(&approve, "cargo test");
         assert_eq!(asked.load(Ordering::SeqCst), 3);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -214,6 +212,5 @@ mod tests {
         }
         assert_eq!(asked.load(Ordering::SeqCst), 12);
         assert!(list(&dir, &dir.join("project")).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

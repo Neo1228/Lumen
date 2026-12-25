@@ -1,16 +1,17 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod common;
 
-use common::{TempDir, all_prefs, fixture_home, limits};
+use common::{all_prefs, fixture_home, limits};
 use lumen_agent_history::{
     ScanLimits, Source, SourcePrefs, build_index, load_index, save_index, scan_source,
 };
 use lumen_core::session::{Msg, RoleKind};
+use lumen_core::testutil::TestDir;
 
 #[test]
 fn index_searches_titles_and_message_text() {
     let home = fixture_home();
-    let temp = TempDir::new("index");
+    let temp = TestDir::new("index");
     let index = build_index(&home, temp.path(), &all_prefs(), &limits());
     assert_eq!(index.doc_count(), 7);
     let hits = index.search("eviction", 10);
@@ -32,7 +33,7 @@ fn index_searches_titles_and_message_text() {
 #[test]
 fn index_round_trips_and_is_private() {
     let home = fixture_home();
-    let temp = TempDir::new("index-roundtrip");
+    let temp = TestDir::new("index-roundtrip");
     let index = build_index(&home, temp.path(), &all_prefs(), &limits());
     save_index(temp.path(), &index).expect("index saves");
     let loaded = load_index(temp.path());
@@ -52,7 +53,7 @@ fn index_round_trips_and_is_private() {
 #[test]
 fn index_respects_opt_in_and_bounds_tokens() {
     let home = fixture_home();
-    let temp = TempDir::new("index-prefs");
+    let temp = TestDir::new("index-prefs");
     let mut prefs = SourcePrefs::default();
     prefs.set_enabled(Source::Claude, true);
     let index = build_index(&home, temp.path(), &prefs, &limits());
@@ -71,8 +72,8 @@ fn index_respects_opt_in_and_bounds_tokens() {
 
 #[test]
 fn search_hit_ordering_prefers_higher_hits_then_newer() {
-    let temp = TempDir::new("index-order");
-    let home = TempDir::new("index-order-home");
+    let temp = TestDir::new("index-order");
+    let home = TestDir::new("index-order-home");
     std::fs::create_dir_all(home.path().join(".claude/projects/p")).expect("dir");
     let older = r#"{"type":"user","sessionId":"old","cwd":"/w","timestamp":"2026-12-18T10:00:00Z","message":{"role":"user","content":"cache cache old"}}"#;
     let newer = r#"{"type":"user","sessionId":"new","cwd":"/w","timestamp":"2026-12-19T10:00:00Z","message":{"role":"user","content":"cache new"}}"#;

@@ -21,5 +21,9 @@ thiserror.workspace = true
 sha2.workspace = true
 ureq.workspace = true
 
+[features]
+# Exposes `testutil` to other crates' tests. Additive; never enable in release builds.
+test-support = []
+
 [target.'cfg(windows)'.dependencies]
 dunce.workspace = true

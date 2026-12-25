@@ -1041,48 +1041,20 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-context-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = std::fs::create_dir_all(&dir);
-        dir
-    }
-
-    fn b64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let a = chunk[0];
-            let b = *chunk.get(1).unwrap_or(&0);
-            let c = *chunk.get(2).unwrap_or(&0);
-            out.push(ALPHABET[(a >> 2) as usize] as char);
-            out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                ALPHABET[(c & 0x3f) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
+    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-context", tag)
     }
 
     fn plant_o200k(dir: &Path) {
         let mut text = String::new();
         for b in 0..=255u16 {
-            text.push_str(&format!("{} {}\n", b64(&[b as u8]), b));
+            text.push_str(&format!(
+                "{} {}\n",
+                lumen_core::testutil::base64(&[b as u8]),
+                b
+            ));
         }
-        text.push_str(&format!("{} 256\n", b64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
         let path = lumen_provider::vocab_path(TokenEncoding::O200k, dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -1092,7 +1064,7 @@ mod tests {
     fn indicator_is_exact_when_the_vocabulary_is_installed_and_estimated_otherwise() {
         let dir = temp_dir("indicator-exact");
         plant_o200k(&dir);
-        let mut state = State::new_with_data_dir(dir.clone());
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.provider = "opengateway".into();
         state.model = "gpt-5".into();
         state.draft = "hi there".into();
@@ -1114,7 +1086,7 @@ mod tests {
         assert!(used.value.contains("exact"), "{}", used.value);
 
         let other = temp_dir("indicator-estimated");
-        let mut state = State::new_with_data_dir(other.clone());
+        let mut state = State::new_with_data_dir(other.to_path_buf());
         state.provider = "opengateway".into();
         state.model = "gpt-5".into();
         state.draft = "hi there".into();
@@ -1128,8 +1100,6 @@ mod tests {
             "{}",
             summary.usage.label()
         );
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&other);
     }
 
     #[test]
@@ -1157,7 +1127,7 @@ mod tests {
     #[test]
     fn measured_usage_calibrates_the_heuristic_and_stays_estimated() {
         let dir = temp_dir("calibrate");
-        let mut state = State::new_with_data_dir(dir.clone());
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.provider = "opengateway".into();
         state.model = "deepseek/deepseek-v4.1-flash-eco".into();
         state.draft = "word ".repeat(300);
@@ -1170,6 +1140,5 @@ mod tests {
         assert!(!after.usage.exact);
         assert!(after.usage.used_tokens > before.usage.used_tokens);
         assert!(lumen_provider::TokenCalibration::path(&dir).exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -148,44 +148,24 @@ fn hash_anchored_edits_and_approval_hook_enforce_optimistic_concurrency() {
 
 /// Serve `replies` (status, JSON body) one per connection on a loopback port.
 pub(crate) fn stub_server(replies: Vec<(u16, String)>) -> Option<String> {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
-    std::thread::spawn(move || {
-        for (status, body) in replies {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let mut seen = Vec::new();
-            let mut chunk = [0u8; 4096];
-            while let Ok(read) = stream.read(&mut chunk) {
-                if read == 0 {
-                    break;
-                }
-                seen.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&seen);
-                if let Some(split) = text.find("\r\n\r\n") {
-                    let length = text[..split]
-                        .lines()
-                        .find_map(|line| {
-                            line.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .and_then(|v| v.trim().parse::<usize>().ok())
-                        })
-                        .unwrap_or(0);
-                    if seen.len() >= split + 4 + length {
-                        break;
-                    }
-                }
-            }
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(reply.as_bytes());
-        }
-    });
-    Some(format!("http://127.0.0.1:{port}"))
+    Some(lumen_core::testutil::http::serve_replies(
+        json_replies(replies),
+        |_| {},
+    ))
+}
+
+fn json_replies(replies: Vec<(u16, String)>) -> Vec<String> {
+    replies
+        .into_iter()
+        .map(|(status, body)| {
+            lumen_core::testutil::http::http_reply(
+                &format!("{status} X"),
+                "application/json",
+                &[],
+                &body,
+            )
+        })
+        .collect()
 }
 
 /// Loopback server that records every request body (as JSON) and answers one reply per connection.
@@ -194,57 +174,14 @@ pub(crate) fn stub_server(replies: Vec<(u16, String)>) -> Option<String> {
 pub(crate) fn recording_stub_server(
     replies: Vec<(u16, String)>,
 ) -> Option<(String, std::sync::mpsc::Receiver<serde_json::Value>)> {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for (status, body) in replies {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let mut seen = Vec::new();
-            let mut chunk = [0u8; 4096];
-            let mut body_start = None;
-            let mut length = 0usize;
-            while let Ok(read) = stream.read(&mut chunk) {
-                if read == 0 {
-                    break;
-                }
-                seen.extend_from_slice(&chunk[..read]);
-                if body_start.is_none()
-                    && let Some(split) = seen.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    let head = String::from_utf8_lossy(&seen[..split]).to_string();
-                    length = head
-                        .lines()
-                        .find_map(|line| {
-                            line.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .and_then(|v| v.trim().parse::<usize>().ok())
-                        })
-                        .unwrap_or(0);
-                    body_start = Some(split + 4);
-                }
-                if let Some(start) = body_start
-                    && seen.len() >= start + length
-                {
-                    break;
-                }
-            }
-            if let Some(start) = body_start
-                && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&seen[start..])
-            {
-                let _ = tx.send(value);
-            }
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(reply.as_bytes());
+    let base = lumen_core::testutil::http::serve_replies(json_replies(replies), move |request| {
+        let (_, body) = lumen_core::testutil::http::split_http_request(&request);
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
+            let _ = tx.send(value);
         }
     });
-    Some((format!("http://127.0.0.1:{port}"), rx))
+    Some((base, rx))
 }
 
 #[cfg(unix)]
@@ -274,18 +211,10 @@ mod send_native_loop {
     fn request(cwd: PathBuf, mode: HarnessMode) -> ChatRequest {
         ChatRequest {
             provider: "lumen-native".into(),
-            model: "m".into(),
             effort: Effort::Medium,
             mode,
             cwd,
-            system: String::new(),
-            messages: Vec::new(),
-            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            approval: None,
-            mcp_servers: Vec::new(),
-            budget: Default::default(),
-            agent_session: None,
-            side: false,
+            ..ChatRequest::for_test()
         }
     }
 

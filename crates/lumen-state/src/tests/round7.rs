@@ -1,27 +1,13 @@
 //! Round 7 live-QA regressions (state side).
 
+use super::support::streaming_state;
 use std::fs;
-use std::sync::mpsc;
 
 use lumen_provider::ChatEvent;
 
 use super::support::*;
 use crate::model::{Msg, RoleKind};
 use crate::*;
-
-fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
-    let (mut state, dir) = fresh_state(tag);
-    state.new_session();
-    let index = state.active_index();
-    if let Some(session) = state.sessions.get_mut(index) {
-        session.messages.push(Msg::user("hello"));
-        session.messages.push(Msg::assistant(""));
-    }
-    let msg_index = state.sessions[index].messages.len() - 1;
-    let (tx, rx) = mpsc::channel::<ChatEvent>();
-    state.script_turn((index, msg_index), rx);
-    (state, dir, tx)
-}
 
 fn last_msg(state: &State) -> Msg {
     state

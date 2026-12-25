@@ -603,6 +603,48 @@ pub fn run_archive(data_dir: &Path, root: &Path, worktree: &Path) -> Result<(), 
         .to_owned())
 }
 
+/// Split a comma-separated include-glob list; commas inside `{a,b}` groups stay in one pattern.
+#[must_use]
+pub fn split_globs(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut brace = 0usize;
+    let mut class = false;
+    for ch in raw.chars() {
+        match ch {
+            '{' if !class => {
+                brace += 1;
+                current.push(ch);
+            }
+            '}' if !class => {
+                brace = brace.saturating_sub(1);
+                current.push(ch);
+            }
+            '[' if !class => {
+                class = true;
+                current.push(ch);
+            }
+            ']' if class => {
+                class = false;
+                current.push(ch);
+            }
+            ',' if !class && brace == 0 => {
+                let trimmed = current.trim();
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_owned());
+                }
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        out.push(trimmed.to_owned());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -806,5 +848,14 @@ mod tests {
         let failed = run_archive(&data, &root, &root).expect_err("the script fails");
         assert!(failed.ends_with("nope"), "{failed}");
         assert!(root.join("archived").exists());
+    }
+
+    #[test]
+    fn include_glob_splitting_keeps_brace_groups() {
+        assert_eq!(
+            split_globs("*.env, config/{a,b}.toml ,[xy].md,"),
+            ["*.env", "config/{a,b}.toml", "[xy].md"]
+        );
+        assert!(split_globs(" ").is_empty());
     }
 }

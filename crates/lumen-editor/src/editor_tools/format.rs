@@ -448,28 +448,6 @@ mod tests {
         }
     }
 
-    /// Scratch directory removed on drop.
-    struct Scratch(std::path::PathBuf);
-
-    impl Scratch {
-        fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "lumen-editor-format-{tag}-{}-{:?}",
-                std::process::id(),
-                thread::current().id()
-            ));
-            let _ = std::fs::remove_dir_all(&dir);
-            assert!(std::fs::create_dir_all(&dir).is_ok());
-            Self(dir)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     fn edition_arg(path: &Path) -> Option<String> {
         let (_, args) = formatter_for_path(path)?;
         let at = args.iter().position(|arg| arg == "--edition")?;
@@ -478,8 +456,8 @@ mod tests {
 
     #[test]
     fn rustfmt_edition_follows_the_package_not_a_hard_coded_2024() {
-        let scratch = Scratch::new("edition");
-        let pkg = scratch.0.join("pkg");
+        let scratch = lumen_core::testutil::TestDir::new("edition");
+        let pkg = scratch.join("pkg");
         assert!(std::fs::create_dir_all(pkg.join("src")).is_ok());
         assert!(
             std::fs::write(
@@ -525,8 +503,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn formatter_kills_a_background_child_holding_its_pipe_and_joins_helpers() {
-        let scratch = Scratch::new("bg");
-        let pidfile = scratch.0.join("bg.pid");
+        let scratch = lumen_core::testutil::TestDir::new("bg");
+        let pidfile = scratch.join("bg.pid");
         let script = format!("sleep 600 & echo $! > '{}'; echo done", pidfile.display());
         let out = run_formatter_command(
             "/bin/sh",

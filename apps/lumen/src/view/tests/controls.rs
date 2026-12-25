@@ -3,12 +3,6 @@
 
 use super::*;
 
-fn fresh(name: &str) -> (TempDir, State) {
-    let dir = temp_dir(name);
-    let state = State::new_with_data_dir(dir.to_path_buf());
-    (dir, state)
-}
-
 #[test]
 fn history_buttons_walk_between_visited_sessions() {
     let (_dir, mut state) = fresh("history");

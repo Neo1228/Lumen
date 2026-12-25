@@ -1,9 +1,9 @@
 //! Restores, deletions and queued prompts never destroy or redirect another chat's work.
 
+use lumen_core::testutil::git;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -362,18 +362,6 @@ fn quitting_warns_that_queued_messages_are_discarded() {
     let warning = i18n::tr_args("checkpoint.quit.queued", &[("n", i18n::Arg::Usize(1))]);
     assert!(body.contains(&warning), "{body}");
     release(&gates, "one");
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.email=t@localhost", "-c", "user.name=t"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "{args:?}");
 }
 
 #[test]

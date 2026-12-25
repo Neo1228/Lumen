@@ -1711,15 +1711,9 @@ fn workspace_history_env(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    fn fresh(name: &str) -> (std::path::PathBuf, State) {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-prefs-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let state = State::new_with_data_dir(dir.clone());
+    fn fresh(name: &str) -> (lumen_core::testutil::TestDir, State) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-prefs", name);
+        let state = State::new_with_data_dir(dir.to_path_buf());
         (dir, state)
     }
 

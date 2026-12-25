@@ -48,9 +48,8 @@ mod tests {
     use super::*;
     use crate::InspectorTab;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-probe-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn scratch(name: &str) -> lumen_core::testutil::TestDir {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-probe", name);
         std::fs::create_dir_all(dir.join("work")).expect("scratch folder is writable");
         dir
     }
@@ -68,7 +67,6 @@ mod tests {
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::Files);
         assert_eq!(state.status.text(), crate::i18n::tr("scm.not_repo"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -80,6 +78,5 @@ mod tests {
         assert!(state.workspace_has_repo());
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::SourceControl);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

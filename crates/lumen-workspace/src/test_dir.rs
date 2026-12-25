@@ -1,30 +1,3 @@
-//! Test-only temp directory guard shared by the crate's unit tests.
+//! The shared scratch directory guard for this crate's tests.
 
-use std::ops::Deref;
-use std::path::Path;
-
-/// A directory under the system temp dir, removed when the guard drops (also when a test panics).
-pub(crate) struct TestDir(lumen_core::testutil::TestDir);
-
-impl TestDir {
-    /// Fresh empty directory named after `label`, the pid and a counter.
-    pub(crate) fn new(label: &str) -> Self {
-        Self(lumen_core::testutil::TestDir::with_prefix(
-            "lumen-workspace",
-            label,
-        ))
-    }
-}
-
-impl Deref for TestDir {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl AsRef<Path> for TestDir {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
+pub(crate) use lumen_core::testutil::TestDir;

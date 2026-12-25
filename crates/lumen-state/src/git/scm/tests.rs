@@ -2,6 +2,7 @@
 //! remote commands and review notes. Waits tick the state until a condition holds; none sleep a
 //! fixed time.
 
+use lumen_core::testutil::{git, init_repo};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,34 +55,6 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap_or_else(|e| panic!("git {args:?} cannot run: {e}"));
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn init_repo(dir: &Path) {
-    git(dir, &["init", "-q", "-b", "main"]);
-    git(dir, &["config", "user.email", "t@host.invalid"]);
-    git(dir, &["config", "user.name", "Test"]);
-    git(dir, &["config", "commit.gpgsign", "false"]);
-    // The panel's own git calls read the user's global config; keep its daemons and signing off.
-    git(dir, &["config", "tag.gpgsign", "false"]);
-    git(dir, &["config", "core.fsmonitor", "false"]);
-    // Git for Windows checks out CRLF by default; the tests compare the bytes they wrote.
-    git(dir, &["config", "core.autocrlf", "false"]);
 }
 
 fn write(dir: &Path, name: &str, text: &str) {

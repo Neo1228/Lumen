@@ -1,6 +1,7 @@
 //! Files, the diff and the browser split beside a chat or a terminal: which pane takes the keys,
 //! closing, and the layout coming back after a restart.
 
+use super::support::open_in;
 use std::fs;
 
 use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
@@ -13,14 +14,6 @@ use crate::*;
 
 fn editor(path: &str) -> TabKind {
     TabKind::Editor(path.to_owned())
-}
-
-fn open_in(state: &mut State, path: &str) {
-    state.open_file(path);
-    let want = path.to_owned();
-    wait_for(state, move |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == want)
-    });
 }
 
 fn workspace_with(tag: &str, files: &[&str]) -> (State, TestDir) {

@@ -11,12 +11,12 @@ fn basic_auth_is_limited_to_loopback_or_explicit_insecure_http() -> Result<(), S
 
     let dir = TempDir::new("basic-auth")?;
     let make = |bind: &str, insecure_http, tag: &str| {
-        let data_dir = dir.0.join(tag);
+        let data_dir = dir.join(tag);
         std::fs::create_dir_all(&data_dir).map_err(|err| err.to_string())?;
         let config = CompanionConfig {
             bind: bind.to_owned(),
             data_dir,
-            workspace: dir.0.clone(),
+            workspace: dir.to_path_buf(),
             insecure_http,
             tls_proxy: false,
         };
@@ -55,8 +55,8 @@ fn basic_auth_is_limited_to_loopback_or_explicit_insecure_http() -> Result<(), S
     let inner = Inner::new(
         CompanionConfig {
             bind: "127.0.0.1:7341".into(),
-            data_dir: dir.0.join("wrong-id"),
-            workspace: dir.0.clone(),
+            data_dir: dir.join("wrong-id"),
+            workspace: dir.to_path_buf(),
             insecure_http: false,
             tls_proxy: false,
         },

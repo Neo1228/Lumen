@@ -1,7 +1,8 @@
 //! Characterisation of how `State::tick` drains a turn's provider events. The expected values are
 //! what the one-piece `tick` produced before it was split into per-concern polls.
 
-use std::sync::{Arc, mpsc};
+use super::support::streaming_state;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lumen_core::session::ToolStatus;
@@ -11,20 +12,6 @@ use super::support::*;
 use crate::model::Msg;
 use crate::turn_machine::{PhaseKind, STOP_GRACE};
 use crate::*;
-
-fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
-    let (mut state, dir) = fresh_state(tag);
-    state.new_session();
-    let index = state.active_index();
-    if let Some(session) = state.sessions.get_mut(index) {
-        session.messages.push(Msg::user("hello"));
-        session.messages.push(Msg::assistant(""));
-    }
-    let msg_index = state.sessions[index].messages.len() - 1;
-    let (tx, rx) = mpsc::channel::<ChatEvent>();
-    state.script_turn((index, msg_index), rx);
-    (state, dir, tx)
-}
 
 fn last_msg(state: &State) -> Msg {
     state

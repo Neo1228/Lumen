@@ -129,18 +129,9 @@ impl TokenCalibration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::SystemTime;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-calibration-{tag}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = fs::create_dir_all(&dir);
-        dir
+    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-calibration", tag)
     }
 
     #[test]
@@ -205,6 +196,5 @@ mod tests {
         .unwrap();
         let sanitized = TokenCalibration::load(&dir);
         assert_eq!(sanitized.factor_for(ModelFamily::Llama), MAX_FACTOR);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

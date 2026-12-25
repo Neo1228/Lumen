@@ -665,11 +665,8 @@ mod tests {
         reply
     }
 
-    fn temp_data_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-orch-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
-        dir
+    fn temp_data_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-orch", name)
     }
 
     #[test]
@@ -695,6 +692,5 @@ mod tests {
         assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
         drop(slow);
         handle.shutdown();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

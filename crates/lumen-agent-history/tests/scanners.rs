@@ -1,11 +1,12 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod common;
 
-use common::{TempDir, all_prefs, fixture_home, limits, write_file};
+use common::{all_prefs, fixture_home, limits, write_file};
 use lumen_agent_history::{
     ScanLimits, Source, fork_recipe, load_transcript, resume_recipe, scan, scan_source,
 };
 use lumen_core::session::RoleKind;
+use lumen_core::testutil::TestDir;
 
 #[test]
 fn opt_out_prefs_read_nothing() {
@@ -81,7 +82,7 @@ fn resume_recipes_match_cli_spellings() {
 
 #[test]
 fn opencode_sqlite_v1_is_scanned_and_read_only() {
-    let temp = TempDir::new("opencode");
+    let temp = TestDir::new("opencode");
     let home = temp.path();
     let db_path = home.join(".local/share/opencode/opencode.db");
     std::fs::create_dir_all(db_path.parent().expect("parent")).expect("dir");
@@ -140,7 +141,7 @@ fn opencode_sqlite_v1_is_scanned_and_read_only() {
 
 #[test]
 fn codex_state_sqlite_threads_backfill_meta() {
-    let temp = TempDir::new("codex-sqlite");
+    let temp = TestDir::new("codex-sqlite");
     let home = temp.path();
     let db_path = home.join(".codex/state_5.sqlite");
     std::fs::create_dir_all(db_path.parent().expect("parent")).expect("dir");

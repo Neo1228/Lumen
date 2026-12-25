@@ -23,3 +23,6 @@ ureq.workspace = true
 native-tls = "0.2"
 keepawake.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }

@@ -8,10 +8,9 @@
     reason = "test assertions and fixtures"
 )]
 
+use lumen_common::testutil::TestDir;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use lumen_orchestration::model::{
@@ -19,27 +18,6 @@ use lumen_orchestration::model::{
     RunState, TaskSpec, TaskState,
 };
 use lumen_orchestration::{Orchestrator, Store, graph, mcp, server, validate_specs};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("lumen-orch-{tag}-{}-{counter}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn spec(id: &str, deps: &[&str]) -> TaskSpec {
     TaskSpec {
@@ -83,8 +61,8 @@ fn invalid_graphs_are_rejected() {
 
 #[test]
 fn scheduler_dispatches_dependents_only_after_dependencies_pass() {
-    let dir = TempDir::new("schedule");
-    let mut orch = Orchestrator::open(&dir.0);
+    let dir = TestDir::new("schedule");
+    let mut orch = Orchestrator::open(&dir);
     let run = orch
         .start_with_specs(
             "goal",
@@ -96,7 +74,7 @@ fn scheduler_dispatches_dependents_only_after_dependencies_pass() {
                 spec("c", &["a"]),
                 spec("d", &["a", "b"]),
             ],
-            dir.0.clone(),
+            dir.to_path_buf(),
         )
         .expect("run");
     assert_eq!(run.state, RunState::Running);
@@ -250,14 +228,14 @@ fn gates_tests_then_review_then_pass() {
 
 #[test]
 fn restart_recovery_requeues_interrupted_dispatch() {
-    let dir = TempDir::new("recover");
-    let mut orch = Orchestrator::open(&dir.0);
+    let dir = TestDir::new("recover");
+    let mut orch = Orchestrator::open(&dir);
     let run = orch
-        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
     let run_id = run.meta.id.clone();
     // Simulate a process that died after dispatching: append the Running snapshot directly.
-    let store = Store::new(&dir.0);
+    let store = Store::new(&dir);
     store
         .with_lock(|store| {
             let mut run = store.load_run(&run_id)?;
@@ -277,7 +255,7 @@ fn restart_recovery_requeues_interrupted_dispatch() {
         })
         .expect("simulate crash");
     // A fresh process loads the store and sees the task stuck Running.
-    let mut restarted = Orchestrator::open(&dir.0);
+    let mut restarted = Orchestrator::open(&dir);
     let loaded = restarted.run(&run_id).expect("load");
     assert_eq!(
         loaded.task("a").map(|task| task.state),
@@ -294,7 +272,7 @@ fn restart_recovery_requeues_interrupted_dispatch() {
         Some(DispatchStatus::Interrupted)
     );
     // Recovery is recorded in the store, so a second restart does not requeue again.
-    let requeued_again = Orchestrator::open(&dir.0)
+    let requeued_again = Orchestrator::open(&dir)
         .recover(&run_id)
         .expect("recover again");
     assert!(requeued_again.is_empty());
@@ -302,10 +280,10 @@ fn restart_recovery_requeues_interrupted_dispatch() {
 
 #[test]
 fn mailbox_messages_are_ordered_and_marked_read() {
-    let dir = TempDir::new("bus");
-    let mut orch = Orchestrator::open(&dir.0);
+    let dir = TestDir::new("bus");
+    let mut orch = Orchestrator::open(&dir);
     let run = orch
-        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
     let id = run.meta.id.clone();
     let sent = orch
@@ -372,14 +350,14 @@ fn http(
 
 #[test]
 fn loopback_api_requires_token_and_exposes_orchestration_ops() {
-    let dir = TempDir::new("api");
-    let mut orch = Orchestrator::open(&dir.0);
+    let dir = TestDir::new("api");
+    let mut orch = Orchestrator::open(&dir);
     let run = orch
-        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
     let id = run.meta.id.clone();
-    let handle = server::start_server(&dir.0, "127.0.0.1", 0).expect("start");
-    assert!(server::start_server(&dir.0, "0.0.0.0", 0).is_err());
+    let handle = server::start_server(&dir, "127.0.0.1", 0).expect("start");
+    assert!(server::start_server(&dir, "0.0.0.0", 0).is_err());
     let (status, _) = http(handle.addr, None, "GET", "/health", None);
     assert_eq!(status, 200);
     let (status, _) = http(handle.addr, None, "GET", "/runs", None);
@@ -438,7 +416,7 @@ fn loopback_api_requires_token_and_exposes_orchestration_ops() {
     );
     assert_eq!(status, 400, "{body}");
     assert!(body.contains("approvals are off"), "{body}");
-    let store = Store::new(&dir.0);
+    let store = Store::new(&dir);
     let mut config = store.load_config();
     config.coordinator_approvals = true;
     store.save_config(&config).expect("save config");
@@ -451,15 +429,15 @@ fn loopback_api_requires_token_and_exposes_orchestration_ops() {
     );
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"allowed\""), "{body}");
-    let endpoint = Store::new(&dir.0).read_api_endpoint().expect("api.json");
+    let endpoint = Store::new(&dir).read_api_endpoint().expect("api.json");
     assert!(endpoint.url.starts_with("http://127.0.0.1:"));
     handle.shutdown();
-    assert!(Store::new(&dir.0).read_api_endpoint().is_none());
+    assert!(Store::new(&dir).read_api_endpoint().is_none());
 }
 
 #[test]
 fn mcp_stdio_lists_tools_and_calls_orchestration_ops() {
-    let dir = TempDir::new("mcp");
+    let dir = TestDir::new("mcp");
     let mut input = Vec::new();
     let lines = [
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}).to_string(),
@@ -474,7 +452,7 @@ fn mcp_stdio_lists_tools_and_calls_orchestration_ops() {
         input.push(b'\n');
     }
     let mut output = Vec::new();
-    mcp::serve(&dir.0, input.as_slice(), &mut output).expect("serve");
+    mcp::serve(&dir, input.as_slice(), &mut output).expect("serve");
     let text = String::from_utf8(output).expect("utf8");
     let responses: Vec<serde_json::Value> = text
         .lines()
@@ -560,19 +538,19 @@ fn plan_parsing_accepts_fences_gate_labels_and_test_commands() {
 #[cfg(unix)]
 #[test]
 fn cancelling_from_another_process_kills_the_running_worker() {
-    let dir = TempDir::new("cancel");
-    let mut orch = Orchestrator::open(&dir.0);
+    let dir = TestDir::new("cancel");
+    let mut orch = Orchestrator::open(&dir);
     let mut config = orch.config().clone();
     config.worker_agent.program = "/bin/sh".to_owned();
     // The prompt becomes `$0`; the worker would write `late` after two seconds.
     config.worker_agent.args = vec!["-c".to_owned(), "sleep 2; : > late".to_owned()];
     orch.save_config(config).expect("config");
     let run = orch
-        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.0.clone())
+        .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
     let run_id = run.meta.id;
     orch.tick(&run_id).expect("dispatch");
-    Orchestrator::open(&dir.0)
+    Orchestrator::open(&dir)
         .cancel(&run_id, None)
         .expect("cancel");
     let started = std::time::Instant::now();
@@ -581,7 +559,7 @@ fn cancelling_from_another_process_kills_the_running_worker() {
         orch.poll(&run_id).expect("poll");
     }
     assert!(started.elapsed() < Duration::from_millis(1_800));
-    assert!(!dir.0.join("late").exists());
+    assert!(!dir.join("late").exists());
     let task = orch.run(&run_id).expect("run").task("a").cloned();
     assert_eq!(task.map(|task| task.state), Some(TaskState::Cancelled));
 }

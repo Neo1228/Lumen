@@ -125,7 +125,7 @@ fn get(url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::Write;
     use std::net::TcpListener;
 
     /// Serve `routes` (path, status, body) on a local port, one request per connection.
@@ -134,16 +134,10 @@ mod tests {
         let port = listener.local_addr().expect("addr").port();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream);
-                let mut first = String::new();
-                if reader.read_line(&mut first).is_err() {
-                    continue;
-                }
-                let path = first.split_whitespace().nth(1).unwrap_or("").to_owned();
-                let mut line = String::new();
-                while reader.read_line(&mut line).is_ok() && line.trim() != "" {
-                    line.clear();
-                }
+                let mut stream = stream;
+                let request = lumen_core::testutil::read_http_request(&mut stream);
+                let text = String::from_utf8_lossy(&request);
+                let path = text.split_whitespace().nth(1).unwrap_or("").to_owned();
                 let (status, body) = routes
                     .iter()
                     .find(|(p, _, _)| *p == path)
@@ -152,7 +146,7 @@ mod tests {
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
-                let _ = reader.get_mut().write_all(reply.as_bytes());
+                let _ = stream.write_all(reply.as_bytes());
             }
         });
         format!("http://127.0.0.1:{port}")

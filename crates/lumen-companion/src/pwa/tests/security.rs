@@ -93,7 +93,7 @@ fn storage_failures_return_a_generic_500_without_paths() -> Result<(), String> {
     let token = server.pair_device_for_tests("Phone")?;
     let auth = format!("Authorization: Bearer {token}\r\nContent-Type: application/json\r\n");
     // A directory where the queue file belongs makes the append fail.
-    std::fs::create_dir(dir.0.join("approvals.queue.json")).map_err(|e| e.to_string())?;
+    std::fs::create_dir(dir.join("approvals.queue.json")).map_err(|e| e.to_string())?;
     let approval = send(
         addr,
         "POST",
@@ -103,7 +103,7 @@ fn storage_failures_return_a_generic_500_without_paths() -> Result<(), String> {
     )?;
     assert_eq!(approval.status, 500);
     let leaks = |body: &str| {
-        let data_dir = dir.0.display().to_string();
+        let data_dir = dir.display().to_string();
         body.contains(&data_dir)
             || body.contains("io:")
             || body.contains("approvals")
@@ -114,7 +114,7 @@ fn storage_failures_return_a_generic_500_without_paths() -> Result<(), String> {
 
     let dir2 = TempDir::new("generic-500-pair")?;
     let server2 = new_server(&dir2)?;
-    std::fs::create_dir(dir2.0.join("companion.json")).map_err(|e| e.to_string())?;
+    std::fs::create_dir(dir2.join("companion.json")).map_err(|e| e.to_string())?;
     let code = server2.pairing_code().to_owned();
     let pair = send(
         server2.addr(),
@@ -125,7 +125,7 @@ fn storage_failures_return_a_generic_500_without_paths() -> Result<(), String> {
     )?;
     assert_eq!(pair.status, 500);
     assert!(
-        !leaks(&pair.body) && !pair.body.contains(&dir2.0.display().to_string()),
+        !leaks(&pair.body) && !pair.body.contains(&dir2.display().to_string()),
         "{}",
         pair.body
     );
@@ -143,10 +143,10 @@ fn legacy_fnv_devices_migrate_to_sha256_on_first_use_and_can_be_revoked() -> Res
         "id": "legacy-device", "name": "Old phone", "token_hash": legacy,
         "created_unix": 1, "last_seen_unix": 1
     }]});
-    std::fs::write(dir.0.join("companion.json"), seeded.to_string()).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("companion.json"), seeded.to_string()).map_err(|e| e.to_string())?;
     let stored = |dir: &TempDir| -> Result<String, String> {
         let text =
-            std::fs::read_to_string(dir.0.join("companion.json")).map_err(|e| e.to_string())?;
+            std::fs::read_to_string(dir.join("companion.json")).map_err(|e| e.to_string())?;
         let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(value["devices"][0]["token_hash"]
             .as_str()
@@ -237,7 +237,7 @@ fn a_paired_device_cannot_unpair_another_one() -> Result<(), String> {
         {"id": "device-a", "name": "A", "token_hash": hash(&a), "created_unix": 1, "last_seen_unix": 1},
         {"id": "device-b", "name": "B", "token_hash": hash(&b), "created_unix": 1, "last_seen_unix": 1},
     ]});
-    std::fs::write(dir.0.join("companion.json"), seeded.to_string()).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("companion.json"), seeded.to_string()).map_err(|e| e.to_string())?;
     let server = new_server(&dir)?;
     let bearer_a = format!("Authorization: Bearer {a}\r\n");
     let bearer_b = format!("Authorization: Bearer {b}\r\n");

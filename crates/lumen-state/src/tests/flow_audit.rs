@@ -39,13 +39,6 @@ fn texts(state: &State, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn active_id(state: &State) -> String {
-    state
-        .active_session()
-        .map(|session| session.id.clone())
-        .unwrap_or_default()
-}
-
 #[test]
 fn a_queued_prompt_runs_in_its_own_session_and_folder() {
     let (mut state, dir, folders) = chat_state("queued-home");

@@ -8,19 +8,10 @@ use crate::types::ChatEvent;
 use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, Effort, HarnessMode};
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-fn workspace(tag: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!(
-        "lumen-native-sec-{tag}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
-    assert!(fs::create_dir_all(&base).is_ok());
-    lumen_common::paths::canonicalize(&base).unwrap_or(base)
+fn workspace(tag: &str) -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::with_prefix("lumen-native-sec", tag).canonical()
 }
 
 fn run(
@@ -313,18 +304,10 @@ fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
     let hook: ApprovalHook = Arc::new(|_| ApprovalDecision::Approve);
     let request = |mode, approval: Option<ApprovalHook>| ChatRequest {
         provider: "claude-code".into(),
-        model: "m".into(),
         effort: Effort::Medium,
         mode,
-        cwd: std::env::temp_dir(),
-        system: String::new(),
-        messages: Vec::new(),
-        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval,
-        mcp_servers: Vec::new(),
-        budget: Default::default(),
-        agent_session: None,
-        side: false,
+        ..ChatRequest::for_test()
     };
     // Ask/Deny (a hook) in a mode that can write: the CLI would run unprompted. Refused.
     for mode in [HarnessMode::Build, HarnessMode::Full] {
@@ -360,18 +343,11 @@ fn plan_mode_never_spawns_an_mcp_server() {
     };
     let request = |mode| ChatRequest {
         provider: "lumen-native".into(),
-        model: "m".into(),
         effort: Effort::Medium,
         mode,
-        cwd: root.clone(),
-        system: String::new(),
-        messages: Vec::new(),
-        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        approval: None,
+        cwd: root.to_path_buf(),
         mcp_servers: vec![server.clone()],
-        budget: Default::default(),
-        agent_session: None,
-        side: false,
+        ..ChatRequest::for_test()
     };
     let agent = ureq::Agent::new_with_defaults();
     let Some(base) = crate::native::tests::stub_server(vec![reply("plan answer")]) else {
