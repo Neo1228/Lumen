@@ -1,6 +1,5 @@
 //! Fresh home, the first-run checklist and the dashboard lane menu.
 
-
 use super::super::support::*;
 use crate::workspaces::SetupMilestone;
 use crate::{DashboardLane, State};

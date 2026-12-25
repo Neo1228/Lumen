@@ -1,7 +1,6 @@
 //! Restoring the last terminal's scrollback reads and rewrites the terminal store (and probes a
 //! daemon socket): it runs on a worker and is applied from `tick`, never on the UI thread.
 
-
 use lumen_core::jobs::JobPoll;
 use lumen_terminal::terminal_store::{self, LiveTerminal};
 
