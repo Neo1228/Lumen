@@ -516,16 +516,18 @@ impl Turn<'_> {
     }
 }
 
-/// The reverts that leave only the hunks in `ids` applied. A file with every hunk selected, or
-/// none of its hunks in the preview, needs none.
+/// The reverts that leave only the hunks in `ids` applied. A file with every hunk selected needs
+/// none. An error means the selection cannot be honoured, so the whole change must be declined.
 fn partial_reverts(
     plans: &[FilePlan],
     preview: Option<&ApprovalPreview>,
     ids: &[String],
-) -> Vec<Revert> {
-    let Some(preview) = preview else {
-        return Vec::new();
-    };
+) -> Result<Vec<Revert>, String> {
+    let preview = preview.ok_or("the change has no preview")?;
+    // A cut preview hides hunks the user never saw.
+    if preview.truncated || preview.files.len() != plans.len() {
+        return Err("the preview was cut short".to_string());
+    }
     let mut out = Vec::new();
     for (plan, file) in plans.iter().zip(&preview.files) {
         if file.hunks.is_empty() || file.hunks.iter().all(|h| ids.contains(&h.id)) {
@@ -544,15 +546,12 @@ fn partial_reverts(
                 files: vec![file.clone()],
                 truncated: preview.truncated,
             };
-            match crate::native::apply_selected_hunks(
+            Some(crate::native::apply_selected_hunks(
                 plan.before.as_deref(),
                 &single,
                 &selected,
                 plan.after.as_deref().unwrap_or(""),
-            ) {
-                Ok(text) => Some(text),
-                Err(_) => continue,
-            }
+            )?)
         };
         out.push(Revert {
             full: plan.full.clone(),
@@ -561,7 +560,7 @@ fn partial_reverts(
             wanted,
         });
     }
-    out
+    Ok(out)
 }
 
 fn item_str<'a>(item: &'a Value, key: &str) -> &'a str {
@@ -1377,15 +1376,23 @@ impl Turn<'_> {
                 plans,
                 preview,
             } => {
-                let word = match decision {
+                let mut word = match decision {
                     ApprovalDecision::ApproveAlways => "acceptForSession",
                     d if d.is_approved() => "accept",
                     _ => "decline",
                 };
                 if let ApprovalDecision::ApproveHunks(ids) = decision {
-                    let reverts = partial_reverts(&plans, preview.as_ref(), ids);
-                    if !reverts.is_empty() {
-                        self.reverts.insert(item_id, reverts);
+                    match partial_reverts(&plans, preview.as_ref(), ids) {
+                        Ok(reverts) if !reverts.is_empty() => {
+                            self.reverts.insert(item_id, reverts);
+                        }
+                        Ok(_) => {}
+                        Err(reason) => {
+                            word = "decline";
+                            self.emit(ChatEvent::Status(format!(
+                                "Declined the whole file change: {reason}, so single hunks cannot be applied"
+                            )));
+                        }
                     }
                 }
                 self.reply(&rpc_id, json!({"decision": word}))?;
@@ -1435,5 +1442,34 @@ impl Turn<'_> {
                 self.reply(&rpc_id, result)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod partial_tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_preview_declines_instead_of_applying_every_hunk() {
+        let lines = |tag: &str| {
+            (0..5_000)
+                .map(|n| format!("{tag}{n}\n"))
+                .collect::<String>()
+        };
+        let plans = [FilePlan {
+            full: "big.txt".into(),
+            rel: "big.txt".to_string(),
+            before: Some(lines("a")),
+            after: Some(lines("b")),
+        }];
+        let preview = crate::native::multi_file_preview(&[(
+            "big.txt".to_string(),
+            plans[0].before.clone(),
+            plans[0].after.clone(),
+        )]);
+        assert!(preview.truncated);
+        let pick = vec![preview.files[0].hunks[0].id.clone()];
+        assert!(partial_reverts(&plans, Some(&preview), &pick).is_err());
+        assert!(partial_reverts(&plans, None, &pick).is_err());
     }
 }

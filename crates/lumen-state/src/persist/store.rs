@@ -203,6 +203,7 @@ pub(crate) struct Spill {
     pub(super) messages: usize,
     /// Last non-empty message, shortened (the quick-open row of the session).
     pub(super) preview: String,
+    pub(super) summary: Box<super::cold::ColdSummary>,
 }
 
 /// A session's compact JSON text, already produced (and validated) by `serde_json`. Holding the

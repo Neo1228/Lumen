@@ -294,7 +294,14 @@ impl BotManager {
 
     /// Sweep finished worktrees of `bots`; returns the removed ones.
     pub fn cleanup_workspaces(&self, bots: &[Bot], now: u64) -> Vec<crate::cleanup::Cleaned> {
-        let report = crate::cleanup::sweep(bots, &self.deps.store, now, crate::cleanup::IDLE_DAYS);
+        // A worktree an agent is working in stays, whatever its branch says.
+        let quiet: Vec<Bot> = bots
+            .iter()
+            .filter(|bot| self.active_runs(&bot.id) == 0)
+            .cloned()
+            .collect();
+        let report =
+            crate::cleanup::sweep(&quiet, &self.deps.store, now, crate::cleanup::IDLE_DAYS);
         for cleaned in &report.removed {
             self.deps.hub.note(
                 &cleaned.bot_id,

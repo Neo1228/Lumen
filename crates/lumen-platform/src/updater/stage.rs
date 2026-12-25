@@ -36,16 +36,35 @@ fn clean_relative(name: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
+/// Refuse an entry whose path goes through (or replaces) a link already unpacked, so nothing is
+/// ever written through one.
+fn refuse_links_on_path(dest: &Path, relative: &Path) -> Result<()> {
+    let mut path = dest.to_path_buf();
+    for component in relative.components() {
+        path.push(component);
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(bad(&format!("entry {relative:?} goes through a link")));
+        }
+    }
+    Ok(())
+}
+
 /// A symlink target that stays inside `root` when resolved from `link_dir` (lexically).
+/// `..` is allowed only before the first name: after a name it would climb from wherever that
+/// name (possibly another link) really leads.
 fn link_stays_inside(root: &Path, link_dir: &Path, target: &str) -> bool {
     let mut depth = link_dir
         .strip_prefix(root)
         .map_or(0, |rel| rel.components().count());
+    let mut named = false;
     for component in Path::new(target).components() {
         match component {
-            Component::Normal(_) => depth += 1,
+            Component::Normal(_) => {
+                named = true;
+                depth += 1;
+            }
             Component::ParentDir => {
-                if depth == 0 {
+                if named || depth == 0 {
                     return false;
                 }
                 depth -= 1;
@@ -148,6 +167,7 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<()> {
         });
         let link = long_link.take().unwrap_or_else(|| cstr(&header[157..257]));
         let relative = clean_relative(&name)?;
+        refuse_links_on_path(dest, &relative)?;
         let out = dest.join(&relative);
         match flag {
             b'5' => {
@@ -425,5 +445,39 @@ mod tests {
         assert!(extract_zip(&evil, &work.join("o2")).is_err());
         fs::write(work.join("junk.zip"), b"not a zip at all").expect("write");
         assert!(extract_zip(&work.join("junk.zip"), &work.join("o3")).is_err());
+    }
+
+    #[test]
+    fn tar_gz_refuses_chained_links_and_writes_through_links() {
+        let work = dir("stage-tar-chain");
+        for (index, entries) in [
+            vec![
+                Entry("a", b".", b'2', 0o777),
+                Entry("b", b"a/..", b'2', 0o777),
+                Entry("b/evil", b"x", b'0', 0o644),
+            ],
+            vec![
+                Entry("b", b"a/..", b'2', 0o777),
+                Entry("a", b".", b'2', 0o777),
+            ],
+            vec![
+                Entry("d/", b"", b'5', 0o755),
+                Entry("a", b"d", b'2', 0o777),
+                Entry("a/file", b"x", b'0', 0o644),
+            ],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // The last archive is only unsafe where links are created at all.
+            if cfg!(not(unix)) && index == 2 {
+                continue;
+            }
+            let archive = work.join(format!("{index}.tar.gz"));
+            fs::write(&archive, tar_gz(&entries)).expect("write");
+            let out = work.join(format!("out{index}"));
+            assert!(extract_tar_gz(&archive, &out).is_err(), "case {index}");
+        }
+        assert!(!work.join("evil").exists());
     }
 }

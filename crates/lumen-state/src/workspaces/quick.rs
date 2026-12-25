@@ -174,17 +174,26 @@ pub(crate) struct QuickState {
     error: Option<String>,
 }
 
+/// The saved commands. A file that cannot be used is copied to `.corrupt` first, because the next
+/// save replaces it.
+fn load_commands(path: &Path) -> Vec<QuickCommand> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Vec::new();
+    };
+    let parsed = (meta.len() <= MAX_BYTES)
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    parsed.unwrap_or_else(|| {
+        lumen_core::fsutil::preserve_corrupt(path);
+        Vec::new()
+    })
+}
+
 impl QuickState {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        let commands = if std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES) {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str::<Vec<QuickCommand>>(&text).ok())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let commands = load_commands(&path);
         Self {
             commands: commands.into_iter().take(MAX_QUICK_COMMANDS).collect(),
             path,
@@ -580,5 +589,15 @@ mod tests {
         let loaded = QuickState::load(&dir);
         assert_eq!(loaded.commands.len(), MAX_QUICK_COMMANDS);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_aside_before_the_default_replaces_it() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-quick", "corrupt");
+        let path = dir.join(FILE);
+        let _ = std::fs::write(&path, "not json");
+        assert!(QuickState::load(&dir).commands.is_empty());
+        let kept = std::fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&path));
+        assert_eq!(kept.ok().as_deref(), Some("not json"));
     }
 }

@@ -15,6 +15,8 @@ pub const DEFAULT_ENDPOINT: &str = "https://api.github.com";
 pub const PER_REPO_CAP: usize = 50;
 /// Most pull requests remembered between polls.
 pub const SEEN_CAP: usize = 400;
+/// Most pages of one repository read per poll.
+const MAX_PAGES: usize = 4;
 
 /// What happened to a pull request since the last poll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,12 +254,55 @@ pub fn poll(
                 reply.status
             ));
         }
-        let remote = parse_pulls(&reply.json);
+        let mut remote = parse_pulls(&reply.json);
+        let get = |path: &str| {
+            let secret = token.as_deref().unwrap_or_default();
+            http.get(
+                &format!("{endpoint}/repos/{repo}/{path}"),
+                &headers,
+                &[secret],
+            )
+            .ok()
+        };
+        let mut last = remote.len();
+        for page in 2..=MAX_PAGES {
+            if last < PER_REPO_CAP {
+                break;
+            }
+            let path = format!("pulls?state=all&per_page={PER_REPO_CAP}&page={page}");
+            let Some(reply) = get(&path).filter(|reply| (200..300).contains(&reply.status)) else {
+                break;
+            };
+            let more = parse_pulls(&reply.json);
+            last = more.len();
+            remote.extend(more);
+        }
         let previous: Vec<SeenPr> = seen
             .iter()
             .filter(|old| old.repo == repo)
             .cloned()
             .collect();
+        // A remembered request that fell off those pages is asked for by number: only its own
+        // answer says it was closed.
+        for old in &previous {
+            if remote.iter().any(|pr| pr.number == old.number) {
+                continue;
+            }
+            match get(&format!("pulls/{}", old.number)) {
+                Some(reply) if (200..300).contains(&reply.status) => {
+                    remote.extend(parse_pulls(&Value::Array(vec![reply.json])));
+                }
+                Some(reply) if reply.status == 404 => {}
+                _ => remote.push(RemotePr {
+                    number: old.number,
+                    title: old.title.clone(),
+                    updated_at: old.updated_at.clone(),
+                    html_url: String::new(),
+                    state: "open".to_owned(),
+                    merged: false,
+                }),
+            }
+        }
         let (updated, mut found) = diff(&previous, repo, &remote);
         seen.retain(|old| old.repo != repo);
         seen.extend(updated);
@@ -355,5 +400,38 @@ mod tests {
         let mut remote_endpoint = bot;
         remote_endpoint.pr_watch.endpoint = "http://198.51.100.1".into();
         assert!(poll(&remote_endpoint, &secrets, 1).is_err());
+    }
+
+    #[test]
+    fn an_open_request_outside_the_listed_pages_is_not_reported_closed() {
+        let server = FakeHttp::start(|request| {
+            let body = if request.path.contains("/pulls/1") {
+                json!({"number": 1, "title": "old", "updated_at": "t1", "state": "open"})
+            } else {
+                json!([{"number": 2, "title": "new", "updated_at": "t1", "state": "closed"}])
+            };
+            HttpResponse::status_json(200, &body)
+        });
+        let bot = Bot {
+            id: "b".into(),
+            folder: "ada".into(),
+            pr_watch: PrWatch {
+                enabled: true,
+                repos: vec!["o/r".into()],
+                endpoint: server.url(),
+                seen: vec![SeenPr {
+                    repo: "o/r".into(),
+                    number: 1,
+                    updated_at: "t1".into(),
+                    title: "old".into(),
+                }],
+                ..PrWatch::default()
+            },
+            ..Bot::default()
+        };
+        let secrets = MemorySecretStore::default();
+        let (seen, events) = poll(&bot, &secrets, 1).expect("poll");
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(seen.len(), 1);
     }
 }

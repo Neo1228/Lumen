@@ -24,6 +24,10 @@ pub(crate) const MAX_OBJECT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TURNS: usize = 200;
 /// Largest index file read or written.
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
+/// Largest index file still read, so one written past the limit is trimmed and not dropped.
+const MAX_INDEX_READ_BYTES: u64 = 16 * MAX_INDEX_BYTES;
+/// Guards the index and objects, which every window of one data directory shares.
+const INDEX_LOCK: &str = "index.lock";
 /// Total object directory budget; oldest turns are pruned past this.
 const MAX_OBJECT_STORE_BYTES: u64 = 64 * 1024 * 1024;
 /// Most changed files recorded per turn.
@@ -157,6 +161,10 @@ pub(crate) struct CheckpointState {
     /// Bytes in the object directory once measured; kept current by `store_blob` and `prune` so a
     /// turn commit does not rescan every object (that made N commits cost N^2 file stats).
     object_bytes: std::cell::Cell<Option<u64>>,
+    /// The index on disk could not be read, so its blobs must not be collected.
+    keep_objects: bool,
+    /// The last save failed: the turns in memory are newer than the index on disk.
+    unsaved: bool,
 }
 
 impl CheckpointState {
@@ -168,6 +176,8 @@ impl CheckpointState {
             pending: BTreeMap::new(),
             rewind: None,
             object_bytes: std::cell::Cell::new(None),
+            keep_objects: false,
+            unsaved: false,
         };
         state.load();
         state
@@ -190,13 +200,12 @@ impl CheckpointState {
         let Ok(meta) = fs::metadata(&path) else {
             return;
         };
-        if !meta.is_file() || meta.len() > MAX_INDEX_BYTES {
-            return;
-        }
-        let Ok(bytes) = fs::read(&path) else {
-            return;
-        };
-        let Ok(index) = serde_json::from_slice::<StoredIndex>(&bytes) else {
+        let index = (meta.is_file() && meta.len() <= MAX_INDEX_READ_BYTES)
+            .then(|| fs::read(&path).ok())
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice::<StoredIndex>(&bytes).ok());
+        let Some(index) = index else {
+            self.keep_objects = true;
             return;
         };
         let mut turns = index.turns;
@@ -205,11 +214,15 @@ impl CheckpointState {
             turns.drain(0..drop);
         }
         let max_id = turns.iter().map(|turn| turn.id).max().unwrap_or(0);
-        self.next_id = index.next_id.max(max_id.saturating_add(1)).max(1);
+        self.next_id = index
+            .next_id
+            .max(max_id.saturating_add(1))
+            .max(self.next_id);
         self.turns = turns;
     }
 
-    fn save_index(&self) {
+    fn save_index(&mut self) {
+        self.unsaved = true;
         if lumen_core::fsutil::ensure_private_dir(&self.dir()).is_err() {
             return;
         }
@@ -219,7 +232,7 @@ impl CheckpointState {
             turns: self.turns.clone(),
         };
         if let Ok(json) = serde_json::to_vec(&index) {
-            let _ = lumen_core::fsutil::write_private(&self.index_path(), json);
+            self.unsaved = lumen_core::fsutil::write_private(&self.index_path(), json).is_err();
         }
     }
 
@@ -319,12 +332,33 @@ impl CheckpointState {
         hashes
     }
 
-    fn prune(&mut self) {
-        let mut dropped = false;
+    /// Drop the oldest turns until the index is small enough to be read back.
+    fn fit_index(&mut self) -> bool {
+        let sizes: Vec<u64> = self
+            .turns
+            .iter()
+            .map(|turn| serde_json::to_vec(turn).map_or(0, |json| json.len() as u64 + 1))
+            .collect();
+        let mut total: u64 = sizes.iter().sum::<u64>() + 128;
+        let mut drop = 0;
+        while total > MAX_INDEX_BYTES && drop + 1 < sizes.len() {
+            total -= sizes[drop];
+            drop += 1;
+        }
+        self.turns.drain(0..drop);
+        drop > 0
+    }
+
+    /// Delete old turns past the limits and, when `collect`, the objects nothing refers to.
+    fn prune(&mut self, collect: bool) {
+        let mut dropped = self.fit_index();
         if self.turns.len() > MAX_TURNS {
             let drop = self.turns.len() - MAX_TURNS;
             self.turns.drain(0..drop);
             dropped = true;
+        }
+        if !collect || self.keep_objects {
+            return;
         }
         let dir = self.objects_dir();
         // References only vanish when turns are dropped; the first prune after startup also clears
@@ -447,6 +481,19 @@ impl CheckpointState {
 
     pub(crate) fn commit_turn(&mut self, key: &str) -> Option<CheckpointTurn> {
         let pending = self.pending.remove(key)?;
+        // Held from before the first blob is written until the index refers to it: another
+        // window must neither collect the blob nor overwrite this turn.
+        let lock = lumen_core::fsutil::ensure_private_dir(&self.dir())
+            .ok()
+            .and_then(|()| {
+                lumen_core::fsutil::FileLock::acquire(
+                    &self.dir().join(INDEX_LOCK),
+                    std::time::Duration::from_secs(5),
+                )
+            });
+        if !self.unsaved {
+            self.load();
+        }
         let mut files = Vec::new();
         for path in &pending.ordered {
             let Some(change) = pending.files.get(path) else {
@@ -526,7 +573,7 @@ impl CheckpointState {
             }
             turn.truncated |= pending.truncated;
             let merged = turn.clone();
-            self.prune();
+            self.prune(lock.is_some());
             self.save_index();
             return Some(merged);
         }
@@ -541,7 +588,7 @@ impl CheckpointState {
         };
         self.next_id = self.next_id.saturating_add(1);
         self.turns.push(turn.clone());
-        self.prune();
+        self.prune(lock.is_some());
         self.save_index();
         Some(turn)
     }
@@ -1600,6 +1647,51 @@ mod tests {
         let diff = state.scm.diff.as_ref().expect("a diff is open");
         assert_eq!(diff.path, "a.txt");
         assert!(matches!(diff.source, crate::DiffSource::Turn(_)));
+    }
+
+    #[test]
+    fn a_second_window_keeps_the_first_windows_turns_and_blobs() {
+        let (mut first, data, ws) = setup("two-windows");
+        let mut second = State::new_with_data_dir(data.to_path_buf());
+        second.cwd = ws.to_path_buf();
+        second.checkpoint_begin_turn("b", 1, &ws);
+        second.checkpoint_record_change("b", change("b.txt", Some("old-b\n"), Some("new-b\n")));
+        let other = second.checkpoint_commit_turn("b").expect("second window");
+        first.checkpoint_begin_turn("a", 1, &ws);
+        first.checkpoint_record_change("a", change("a.txt", None, Some("new-a\n")));
+        let mine = first.checkpoint_commit_turn("a").expect("first window");
+        assert_ne!(mine.id, other.id);
+
+        let reloaded = CheckpointState::new(&data);
+        assert_eq!(reloaded.turns.len(), 2);
+        let before = other.files[0].before.clone().expect("hash");
+        assert_eq!(reloaded.read_blob(&before).expect("blob"), b"old-b\n");
+    }
+
+    #[test]
+    fn an_index_past_the_size_limit_is_trimmed_and_still_loads() {
+        let (mut state, data, ws) = setup("big-index");
+        let folder = "d".repeat(100);
+        for turn in 0..70 {
+            state.checkpoint_begin_turn("a", turn, &ws);
+            for file in 0..MAX_FILES_PER_TURN {
+                state.checkpoint_record_change(
+                    "a",
+                    change(&format!("{folder}/{file}"), None, Some("x")),
+                );
+            }
+            state.checkpoint_commit_turn("a");
+        }
+        let size = fs::metadata(state.checkpoints.index_path())
+            .expect("index")
+            .len();
+        assert!(size <= MAX_INDEX_BYTES, "{size}");
+        let reloaded = CheckpointState::new(&data);
+        assert_eq!(reloaded.turns.len(), state.checkpoints.turns.len());
+        assert_eq!(
+            reloaded.turns.last().map(|turn| turn.message_index),
+            Some(69)
+        );
     }
 }
 

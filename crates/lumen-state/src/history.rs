@@ -10,7 +10,7 @@ use lumen_core::session::fresh_session_id;
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
-use crate::model::{RoleKind, Session};
+use crate::model::{Msg, RoleKind, Session};
 use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 
@@ -232,71 +232,69 @@ impl State {
     }
 
     pub fn history_selected_count(&self) -> usize {
-        self.pages.history.selected.len()
+        self.history_selected_shown().count()
     }
 
     pub fn history_last_action(&self) -> &str {
         &self.pages.history.last_action
     }
 
+    /// Whether `session` passes the query and every filter of the page.
+    fn history_matches(&self, session: &Session) -> bool {
+        let page = &self.pages.history;
+        if page
+            .range
+            .since(now_secs())
+            .is_some_and(|since| session.updated < since)
+        {
+            return false;
+        }
+        if page
+            .workspace
+            .as_deref()
+            .is_some_and(|want| want != self.history_workspace_of(session))
+        {
+            return false;
+        }
+        if page
+            .model
+            .as_deref()
+            .is_some_and(|want| want != self.history_model_of(session))
+        {
+            return false;
+        }
+        if page.errors_only && self.transcript_totals(session).2 == 0 {
+            return false;
+        }
+        let query = page.query.trim().to_lowercase();
+        query.is_empty()
+            || session.title.to_lowercase().contains(&query)
+            || self.transcript_contains(session, &query)
+    }
+
+    /// Selected sessions the filters show: the ones bulk actions work on.
+    fn history_selected_shown(&self) -> impl Iterator<Item = (usize, &Session)> {
+        self.sessions.iter().enumerate().filter(|(_, session)| {
+            self.pages.history.selected.contains(&session.id) && self.history_matches(session)
+        })
+    }
+
     /// Filter the session list. Rows keep the session order (newest first).
     pub fn history_rows(&self) -> Vec<HistoryRow> {
-        let query = self.pages.history.query.trim().to_lowercase();
-        let workspace_filter = self.pages.history.workspace.as_deref();
-        let model_filter = self.pages.history.model.as_deref();
-        let errors_only = self.pages.history.errors_only;
-        let since = self.pages.history.range.since(now_secs());
         self.sessions
             .iter()
             .enumerate()
-            .filter(|(_, session)| {
-                if since.is_some_and(|since| session.updated < since) {
-                    return false;
-                }
-                let workspace = self.history_workspace_of(session);
-                if workspace_filter.is_some_and(|want| want != workspace) {
-                    return false;
-                }
-                let model = self.history_model_of(session);
-                if model_filter.is_some_and(|want| want != model) {
-                    return false;
-                }
-                let errors = session.messages.iter().filter(|msg| msg.error).count();
-                if errors_only && errors == 0 {
-                    return false;
-                }
-                if query.is_empty() {
-                    return true;
-                }
-                session.title.to_lowercase().contains(&query)
-                    || session
-                        .messages
-                        .iter()
-                        .any(|msg| msg.text.to_lowercase().contains(&query))
-            })
+            .filter(|(_, session)| self.history_matches(session))
             .map(|(index, session)| {
-                let mut tokens = 0_u64;
-                let mut cost = 0.0_f64;
-                let mut errors = 0_usize;
-                for msg in &session.messages {
-                    tokens = tokens.saturating_add(msg.tokens);
-                    cost += msg.cost_usd;
-                    if msg.error {
-                        errors += 1;
-                    }
-                }
-                let preview = session
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|msg| !msg.text.trim().is_empty())
-                    .map(|msg| {
-                        let role = match msg.role {
+                let (tokens, cost, errors) = self.transcript_totals(session);
+                let preview = self
+                    .transcript_last_line(session)
+                    .map(|(role, line)| {
+                        let role = match role {
                             RoleKind::User => crate::i18n::tr("settings_a.bots_ui.you"),
                             RoleKind::Assistant => crate::i18n::tr("settings.agent"),
                             RoleKind::System => crate::i18n::tr("settings.system"),
                         };
-                        let line = msg.text.lines().next().unwrap_or_default().trim();
                         format!("{role}: {line}")
                     })
                     .unwrap_or_default();
@@ -309,7 +307,7 @@ impl State {
                     model: self.history_model_of(session),
                     tokens,
                     cost,
-                    messages: session.messages.len(),
+                    messages: self.transcript_len(session),
                     errors,
                     preview,
                     selected: self.pages.history.selected.contains(&session.id),
@@ -407,11 +405,16 @@ impl State {
 
     /// Fork session `session_id` into a new session at the top of the list, keeping the source.
     pub fn history_fork(&mut self, session_id: &str) -> Option<String> {
-        let source = self
+        let mut source = self
             .sessions
             .iter()
             .find(|session| session.id == session_id)?
             .clone();
+        let Some(messages) = self.transcript(&source).map(std::borrow::Cow::into_owned) else {
+            self.history_unreadable(&source.title);
+            return None;
+        };
+        source.messages = messages;
         self.counter = self.counter.saturating_add(1);
         let fork_id = fresh_session_id(self.counter);
         let title = format!("{} (fork)", shorten(&source.title, 48));
@@ -461,11 +464,9 @@ impl State {
 
     /// Delete every selected session, newest-index first so indices stay valid.
     pub fn history_delete_selected(&mut self) -> usize {
+        // Rows the filters hide stay: the button acts on what the page shows.
         let mut targets: Vec<usize> = self
-            .sessions
-            .iter()
-            .enumerate()
-            .filter(|(_, session)| self.pages.history.selected.contains(&session.id))
+            .history_selected_shown()
             .map(|(index, _)| index)
             .collect();
         targets.sort_unstable_by(|a, b| b.cmp(a));
@@ -501,6 +502,13 @@ impl State {
         count
     }
 
+    fn history_unreadable(&mut self, title: &str) {
+        self.status = StatusMessage::error(crate::i18n::tr_with(
+            "korean.msg.the_transcript_of_could_not_be_read_back",
+            &[("a1", &title)],
+        ));
+    }
+
     /// Export one session's transcript as Markdown under `<data dir>/exports/`.
     pub fn history_export(&mut self, session_id: &str) -> bool {
         let Some(session) = self
@@ -514,7 +522,14 @@ impl State {
             .data_dir
             .join(EXPORTS_DIR)
             .join(format!("{}-transcript.md", slug_for(&session.title)));
-        let body = session_markdown(session);
+        let Some(body) = self
+            .transcript(session)
+            .map(|messages| session_markdown(&session.title, &messages))
+        else {
+            let title = session.title.clone();
+            self.history_unreadable(&title);
+            return false;
+        };
         let shown = path.display().to_string();
         self.pages.history.last_action = format!("Exported {shown}");
         self.spawn_task(
@@ -573,21 +588,21 @@ impl State {
 
     /// Export every selected session, one Markdown file each.
     pub fn history_export_selected(&mut self) -> usize {
-        let ids: Vec<String> = self
-            .sessions
-            .iter()
-            .filter(|session| self.pages.history.selected.contains(&session.id))
-            .map(|session| session.id.clone())
-            .collect();
         let dir = self.data_dir.join(EXPORTS_DIR);
         let mut files: Vec<(PathBuf, String)> = Vec::new();
-        for id in &ids {
-            if let Some(session) = self.sessions.iter().find(|s| &s.id == id) {
-                files.push((
+        let mut unreadable = None;
+        for (_, session) in self.history_selected_shown() {
+            match self.transcript(session) {
+                Some(messages) => files.push((
                     dir.join(format!("{}-transcript.md", slug_for(&session.title))),
-                    session_markdown(session),
-                ));
+                    session_markdown(&session.title, &messages),
+                )),
+                None => unreadable = Some(session.title.clone()),
             }
+        }
+        if let Some(title) = unreadable {
+            self.history_unreadable(&title);
+            return 0;
         }
         if files.is_empty() {
             return 0;
@@ -666,9 +681,9 @@ fn slug_for(title: &str) -> String {
     }
 }
 
-fn session_markdown(session: &Session) -> String {
-    let mut out = format!("# {}\n\n", session.title);
-    for msg in &session.messages {
+fn session_markdown(title: &str, messages: &[Msg]) -> String {
+    let mut out = format!("# {}\n\n", title);
+    for msg in messages {
         let who = match msg.role {
             RoleKind::User => "User",
             RoleKind::Assistant => "Assistant",

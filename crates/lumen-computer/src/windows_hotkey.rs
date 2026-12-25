@@ -1,8 +1,8 @@
 //! The global kill-switch chord on Windows: a small PowerShell watcher polling the key state.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use crate::action::KeyChord;
 
@@ -47,9 +47,29 @@ fn virtual_key(key: &str) -> Option<u32> {
     }
 }
 
-/// Engage the kill switch whenever `chord` is held. The first call fixes the chord.
+/// What a running watcher was started with.
+type Chord = (Vec<String>, std::path::PathBuf);
+
+/// Keep one watcher for the current chord: a changed chord stops the old one and starts anew.
+fn keep_watching<W>(
+    slot: &mut Option<(Chord, W)>,
+    wanted: Chord,
+    start: impl FnOnce(&Chord) -> Result<W, String>,
+    stop: impl FnOnce(W),
+) -> Result<(), String> {
+    if slot.as_ref().is_some_and(|(running, _)| *running == wanted) {
+        return Ok(());
+    }
+    let watcher = start(&wanted)?;
+    if let Some((_, old)) = slot.replace((wanted, watcher)) {
+        stop(old);
+    }
+    Ok(())
+}
+
+/// Engage the kill switch whenever `chord` is held; a later call replaces the chord.
 pub(crate) fn watch_kill_chord(chord: &KeyChord, kill_file: &Path) -> Result<(), String> {
-    static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
+    static WATCHER: Mutex<Option<(Chord, Child)>> = Mutex::new(None);
     let key = virtual_key(&chord.key)
         .ok_or_else(|| format!("global stop hotkey: unsupported key {}", chord.key))?;
     let mut keys = vec![key.to_string()];
@@ -63,8 +83,10 @@ pub(crate) fn watch_kill_chord(chord: &KeyChord, kill_file: &Path) -> Result<(),
     if chord.modifiers.alt {
         keys.push("18".to_owned());
     }
-    STARTED
-        .get_or_init(|| {
+    keep_watching(
+        &mut WATCHER.lock().unwrap_or_else(PoisonError::into_inner),
+        (keys, kill_file.to_path_buf()),
+        |(keys, kill_file)| {
             Command::new("powershell")
                 .args(["-NoProfile", "-NonInteractive", "-Command", WATCH])
                 .env("LUMEN_COMPUTER_KEYS", keys.join(","))
@@ -74,8 +96,34 @@ pub(crate) fn watch_kill_chord(chord: &KeyChord, kill_file: &Path) -> Result<(),
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .map(drop)
                 .map_err(|err| format!("global stop hotkey: {err}"))
-        })
-        .clone()
+        },
+        |mut old| {
+            let _ = old.kill();
+            let _ = old.wait();
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_chord_replaces_the_watcher() {
+        let mut slot = None;
+        let mut stopped = Vec::new();
+        for keys in ["a", "a", "b"] {
+            let wanted = (vec![keys.to_owned()], std::path::PathBuf::from("kill"));
+            keep_watching(
+                &mut slot,
+                wanted,
+                |(keys, _)| Ok(keys.join(",")),
+                |old| stopped.push(old),
+            )
+            .expect("watching");
+        }
+        assert_eq!(stopped, ["a"]);
+        assert_eq!(slot.map(|(_, watcher)| watcher).as_deref(), Some("b"));
+    }
 }

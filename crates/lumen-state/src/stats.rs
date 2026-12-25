@@ -13,7 +13,6 @@ use lumen_core::timeutil::now_secs;
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::model::Session;
 use crate::status::StatusMessage;
 
 /// File in the data directory holding one JSON object per turn.
@@ -511,7 +510,7 @@ impl State {
                 continue;
             }
             let ledger = per_session.get(&session.id);
-            let (msg_tokens, msg_cost, errors) = session_totals(session);
+            let (msg_tokens, msg_cost, errors) = self.transcript_totals(session);
             let input = ledger.map_or(0, |slot| slot.0);
             let output = ledger.map_or(0, |slot| slot.1);
             let cached = ledger.map_or(0, |slot| slot.2);
@@ -594,20 +593,6 @@ impl State {
         ));
         Some(shown)
     }
-}
-
-fn session_totals(session: &Session) -> (u64, f64, usize) {
-    let mut tokens = 0_u64;
-    let mut cost = 0.0_f64;
-    let mut errors = 0_usize;
-    for msg in &session.messages {
-        tokens = tokens.saturating_add(msg.tokens);
-        cost += msg.cost_usd;
-        if msg.error {
-            errors += 1;
-        }
-    }
-    (tokens, cost, errors)
 }
 
 fn csv_field(value: &str) -> String {

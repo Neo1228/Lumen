@@ -108,3 +108,25 @@ mod unix {
         );
     }
 }
+
+#[test]
+fn a_full_pipe_times_out_instead_of_blocking() {
+    struct Stuck(std::sync::mpsc::Receiver<()>);
+    impl std::io::Write for Stuck {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (release, blocked) = std::sync::mpsc::channel();
+    let writer = super::process::Writer::start(Stuck(blocked));
+    let err = writer.write("hello", Duration::from_millis(50));
+    assert_eq!(
+        err.map_err(|err| err.kind()),
+        Err(std::io::ErrorKind::TimedOut)
+    );
+    drop(release);
+}

@@ -76,6 +76,20 @@ fn base_dir(ctx: &HostContext, root: FsRoot, write: bool) -> Result<PathBuf, Hos
         .map_err(|err| HostError::failed(format!("{} is not available: {err}", root.name())))
 }
 
+/// `.git` as a case-insensitive disk (macOS, Windows) would find it; Windows also drops trailing
+/// dots and spaces.
+fn is_git_dir(name: &str) -> bool {
+    name.trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(".git")
+}
+
+fn inside_git() -> HostError {
+    HostError::new(
+        super::host::code::DENIED,
+        "writing inside .git is never allowed",
+    )
+}
+
 /// Join `raw` (relative, no `..`) onto `base` and prove the result stays inside it. For a path
 /// that does not exist yet, the nearest existing ancestor is what must stay inside.
 fn resolve(base: &Path, raw: &str, write: bool) -> Result<PathBuf, HostError> {
@@ -84,11 +98,8 @@ fn resolve(base: &Path, raw: &str, write: bool) -> Result<PathBuf, HostError> {
     } else {
         rel_path(raw, "path").map_err(HostError::invalid)?
     };
-    if write && rel.split('/').any(|part| part == ".git") {
-        return Err(HostError::new(
-            super::host::code::DENIED,
-            "writing inside .git is never allowed",
-        ));
+    if write && rel.split('/').any(is_git_dir) {
+        return Err(inside_git());
     }
     let joined = if rel.is_empty() {
         base.to_path_buf()
@@ -104,6 +115,16 @@ fn resolve(base: &Path, raw: &str, write: bool) -> Result<PathBuf, HostError> {
                         super::host::code::DENIED,
                         "that path leaves the granted folder (a link points outside)",
                     ));
+                }
+                // A link may lead into `.git` under another name.
+                if write
+                    && real.strip_prefix(base).is_ok_and(|inside| {
+                        inside
+                            .components()
+                            .any(|part| is_git_dir(&part.as_os_str().to_string_lossy()))
+                    })
+                {
+                    return Err(inside_git());
                 }
                 break;
             }

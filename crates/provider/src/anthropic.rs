@@ -456,6 +456,7 @@ fn stream_turn(
                             && !initial.is_empty()
                         {
                             append_text(&mut text, initial)?;
+                            slot.text.push_str(initial);
                             emit_piece(emit, initial, first_piece);
                         }
                     }
@@ -506,6 +507,7 @@ fn stream_turn(
                             && !piece.is_empty()
                         {
                             append_text(&mut text, piece)?;
+                            blocks[index].text.push_str(piece);
                             emit_piece(emit, piece, first_piece);
                         }
                     }

@@ -533,7 +533,7 @@ impl State {
                         "exists": false,
                     })),
                     Ok(meta) => {
-                        let bytes = std::fs::read(&path).unwrap_or_default();
+                        let bytes = read_head(&path, MAX_READ_BYTES).unwrap_or_default();
                         let cap = bytes.len().min(MAX_READ_BYTES);
                         let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
                         let modified = meta
@@ -626,7 +626,7 @@ impl State {
             "sessions.list" => Ok(
                 json!({ "sessions": self.sessions.iter().enumerate().map(|(index, session)| json!({
                 "index": index, "id": session.id, "title": session.title,
-                "messages": session.messages.len(), "updated": session.updated,
+                "messages": self.transcript_len(session), "updated": session.updated,
             })).collect::<Vec<_>>() }),
             ),
             "sessions.read" => self.ipc_read_session(params),
@@ -727,13 +727,16 @@ impl State {
             .get("max_bytes")
             .and_then(Value::as_u64)
             .map_or(MAX_READ_BYTES, |value| (value as usize).min(MAX_READ_BYTES));
-        let bytes = std::fs::read(&path).map_err(|err| RpcError::new("io", err.to_string()))?;
-        let truncated = bytes.len() > max;
+        let bytes = read_head(&path, max).map_err(|err| RpcError::new("io", err.to_string()))?;
+        let total = usize::try_from(meta.len())
+            .unwrap_or(usize::MAX)
+            .max(bytes.len());
+        let truncated = total > max;
         let slice = &bytes[..bytes.len().min(max)];
         Ok(json!({
             "path": path.display().to_string(),
             "text": String::from_utf8_lossy(slice),
-            "bytes": bytes.len(),
+            "bytes": total,
             "truncated": truncated,
         }))
     }
@@ -976,14 +979,16 @@ impl State {
             .iter()
             .find(|session| session.id == id)
             .ok_or_else(|| RpcError::new("not_found", "no such session"))?;
-        let skip = session
-            .messages
+        let messages = self
+            .transcript(session)
+            .ok_or_else(|| RpcError::new("io", "the transcript could not be read back"))?;
+        let skip = messages
             .len()
             .saturating_sub(usize::try_from(limit).unwrap_or(20));
         Ok(json!({
             "id": session.id,
             "title": session.title,
-            "messages": session.messages[skip..].iter().map(|msg| json!({
+            "messages": messages[skip..].iter().map(|msg| json!({
                 "role": format!("{:?}", msg.role).to_lowercase(),
                 "text": lumen_core::textutil::truncate_with(&msg.text, 8000, "…"),
             })).collect::<Vec<_>>(),
@@ -1066,4 +1071,28 @@ fn process_rss_bytes() -> u64 {
         .trim()
         .parse::<u64>()
         .map_or(0, |kb| kb.saturating_mul(1024))
+}
+
+/// At most `max` bytes (and one more, to show there is more) from the start of a file.
+fn read_head(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(std::fs::File::open(path)?, limit),
+        &mut bytes,
+    )?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    #[test]
+    fn a_file_read_stops_after_the_limit() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-ipc", "head");
+        let path = dir.join("big.txt");
+        let _ = std::fs::write(&path, "y".repeat(5_000));
+        assert_eq!(read_head(&path, 10).map(|bytes| bytes.len()).ok(), Some(11));
+    }
 }

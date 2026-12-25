@@ -107,6 +107,36 @@ fn request_with_cwd(cwd: &std::path::Path) -> ChatRequest {
     }
 }
 
+#[test]
+fn anthropic_tool_turn_keeps_the_assistants_own_text_in_history() {
+    let cwd = temp_workspace("anth-history");
+    let first = sse_response(&[
+        json!({"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Let "}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"me look."}}),
+        json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"list_dir","input":{}}}),
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}),
+        json!({"type":"message_stop"}),
+    ]);
+    let second = sse_response(&[
+        json!({"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Done."}}),
+        json!({"type":"message_stop"}),
+    ]);
+    let (base, rx) = start_server(vec![first, second]);
+    let request = request_with_cwd(&cwd);
+    crate::anthropic::send_anthropic_at(&agent(), &base, "sk-test", &request, &mut |_| {}).unwrap();
+    let _ = rx.recv().unwrap();
+    let body = rx.recv().unwrap().body;
+    let history = body["messages"].as_array().unwrap();
+    let assistant = history
+        .iter()
+        .find(|message| message["role"] == json!("assistant"))
+        .unwrap();
+    assert_eq!(assistant["content"][0]["text"], json!("Let me look."));
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
 fn small_image() -> ImageAttachment {
     attachment_from_bytes("shot.png", b"\x89PNG\r\n\x1a\npixels").unwrap()
 }
