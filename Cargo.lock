@@ -2814,7 +2814,7 @@ name = "lumen-computer"
 version = "0.1.0"
 dependencies = [
  "core-foundation 0.9.4",
- "core-graphics 0.23.2",
+ "core-graphics 0.25.0",
  "enigo",
  "lumen-common",
  "png",

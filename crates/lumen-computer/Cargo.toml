@@ -23,7 +23,7 @@ png.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 # Safe wrappers over Quartz events and capture; all three are already in the lock.
 core-foundation = "0.9.4"
-core-graphics = { version = "0.23.2", features = ["elcapitan", "highsierra"] }
+core-graphics = { version = "0.25.0", features = ["elcapitan", "highsierra"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Key grab for the global stop chord; pure Rust and already in the lock through winit.
