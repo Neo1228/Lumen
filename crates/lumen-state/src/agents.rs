@@ -344,6 +344,7 @@ impl State {
             mcp_servers: plugin_mcp_servers(&self.plugins),
             budget: self.agent_run_token_budget(),
             agent_session: None,
+            side: false,
         };
         let rx = spawn_provider_turn(providers, request);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);

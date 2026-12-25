@@ -1,4 +1,4 @@
-//! `lumen worktree list|create|remove|sleep|archive|settings|trust`: git worktree management with
+//! `lumen worktree list|create|set|remove|sleep|archive|settings|trust`: git worktree management with
 //! strict argument validation, plus the workspace settings, setup, link and sleep state the
 //! desktop app uses.
 
@@ -20,12 +20,13 @@ const SETUP_EVENT: &str = lumen_workspace::hooks::SETUP_EVENT;
 pub(super) fn run_worktree(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let Some(subcommand) = args.first().map(String::as_str) else {
         return Err(invalid_argument(
-            "usage: lumen worktree <list|create|remove|sleep|archive|settings|trust> [options]",
+            "usage: lumen worktree <list|create|set|remove|sleep|archive|settings|trust> [options]",
         ));
     };
     match subcommand {
         "list" => worktree_list(&args[1..], data_dir),
         "create" => worktree_create(&args[1..], data_dir),
+        "set" => worktree_set(&args[1..], data_dir),
         "remove" => worktree_remove(&args[1..], data_dir),
         "sleep" => worktree_hidden(&args[1..], data_dir, true),
         "archive" => worktree_hidden(&args[1..], data_dir, false),
@@ -764,6 +765,69 @@ fn find_target(
             )
         })?;
     Ok((position, entry.clone()))
+}
+
+/// `lumen worktree set`: say what a workspace is doing. The running app (or the next one to
+/// start) shows the comment and status on the workspace's card.
+fn worktree_set(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let parsed = spec::parse(subcommand("set")?, args)?;
+    if let Some(extra) = parsed.positionals.first() {
+        return Err(invalid_argument(format!(
+            "unexpected argument '{extra}' for worktree set; pass the text with --comment"
+        )));
+    }
+    let comment = parsed.value("--comment").map(str::to_owned);
+    let status = parsed.value("--status").map(str::to_owned);
+    if comment.is_none() && status.is_none() {
+        return Err(invalid_argument(
+            "worktree set requires --comment <text> or --status <token>",
+        ));
+    }
+    if let Some(status) = &status
+        && !status
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(invalid_argument(
+            "--status takes letters, digits, '-' and '_' only",
+        ));
+    }
+    let workspace = match (parsed.value("--name"), parsed.value("--repo")) {
+        (Some(name), Some(repo)) => {
+            let repo = PathBuf::from(repo);
+            ensure_repo_root(&repo)?;
+            PathBuf::from(find_target(&repo, Some(name), None)?.1.path)
+        }
+        (Some(_), None) => return Err(invalid_argument("--name requires --repo <path>")),
+        (None, _) => {
+            let dir = parsed.value("--path").unwrap_or(".");
+            // Cards are per checkout: a folder inside one means that checkout.
+            run_git(Path::new(dir), &["rev-parse", "--show-toplevel"])
+                .map_or_else(|_| PathBuf::from(dir), |top| PathBuf::from(top.trim()))
+        }
+    };
+    let workspace = lumen_core::paths::canonicalize(&workspace)
+        .ok()
+        .filter(|path| path.is_dir())
+        .ok_or_else(|| invalid_argument("the workspace folder does not exist"))?
+        .to_string_lossy()
+        .into_owned();
+    lumen_companion::cli_queue::enqueue(
+        &resolved_data_dir(data_dir),
+        lumen_companion::cli_queue::CliRequest::SetCheckpoint {
+            workspace: workspace.clone(),
+            comment: comment.clone(),
+            status: status.clone(),
+        },
+    )
+    .map_err(CliError::from)?;
+    if parsed.has("--json") {
+        let payload = json!({ "path": workspace, "comment": comment, "status": status });
+        println!("{}", super::json_result(&payload)?);
+    } else {
+        println!("Workspace {workspace} updated");
+    }
+    Ok(0)
 }
 
 /// Sleep or archive a worktree, or clear the mark with `--wake` / `--restore`.

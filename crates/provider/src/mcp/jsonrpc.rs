@@ -1,5 +1,6 @@
 use super::error::McpError;
 use crate::config::truncate_bytes;
+use crate::native::IMAGE_MARKER;
 use serde_json::{Value, json};
 use std::env;
 use std::io::BufRead;
@@ -290,10 +291,15 @@ pub(super) fn extract_tool_result(result: &Value) -> Result<String, McpError> {
         ));
     }
     let mut parts: Vec<String> = Vec::new();
+    let mut image: Option<(&str, &str)> = None;
     match result.get("content") {
         Some(Value::Array(items)) => {
             for item in items {
-                if let Some(text) = item.get("text").and_then(Value::as_str) {
+                if image.is_none()
+                    && let Some(found) = image_content(item)
+                {
+                    image = Some(found);
+                } else if let Some(text) = item.get("text").and_then(Value::as_str) {
                     parts.push(text.to_string());
                 } else if let Some(text) = item
                     .get("resource")
@@ -332,6 +338,48 @@ pub(super) fn extract_tool_result(result: &Value) -> Result<String, McpError> {
             Err(McpError::Message(text))
         }
     } else {
+        if let Some((mime, data)) = image {
+            // After the text cut, so the base64 is never split.
+            text.push_str(&format!("{IMAGE_MARKER}{mime};{data}]"));
+        }
         Ok(text)
+    }
+}
+
+/// An inline picture the model can read: a supported type, valid base64, bounded size.
+fn image_content(item: &Value) -> Option<(&str, &str)> {
+    let mime = item.get("mimeType").and_then(Value::as_str)?;
+    let data = item.get("data").and_then(Value::as_str)?;
+    let supported = matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+    );
+    (item.get("type")? == "image"
+        && supported
+        && !data.is_empty()
+        && data.len() <= crate::MAX_IMAGE_BYTES / 3 * 4
+        && data
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
+    .then_some((mime, data))
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_first_supported_picture_reaches_the_model() {
+        let result = json!({"content": [
+            {"type": "text", "text": "chart"},
+            {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="},
+            {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="},
+            {"type": "image", "mimeType": "image/svg+xml", "data": "aGVsbG8="},
+        ]});
+        let text = extract_tool_result(&result).unwrap_or_default();
+        let (shown, image) = crate::native::split_image_result(&text);
+        assert_eq!(image, Some(("image/png", "aGVsbG8=")));
+        assert_eq!(shown.matches("[MCP image content omitted]").count(), 2);
     }
 }

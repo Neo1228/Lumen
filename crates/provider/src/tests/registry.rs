@@ -28,6 +28,7 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        side: false,
     }
 }
 

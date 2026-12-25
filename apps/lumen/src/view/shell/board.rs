@@ -8,7 +8,7 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ALPHA_TINT;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
@@ -39,7 +39,8 @@ fn checks_color(tone: Option<&str>) -> Color {
     match tone {
         Some("success") => green(),
         Some("failure") => red(),
-        _ => yellow(),
+        Some("pending") => yellow(),
+        _ => muted(),
     }
 }
 
@@ -48,8 +49,9 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let hovered = is_hovered(state, &row_key);
     let actions_w = ACTION_OPEN_W + ACTION_PROMPT_W + ACTION_SLEEP_W + 8.0;
     let compact = inner < 640.0;
+    // A narrow board keeps the pull request and CI; the agent state joins the second line.
     let extra_cols_w = if compact {
-        COL_AGENT_W
+        COL_PR_W
     } else {
         COL_AGENT_W + COL_PR_W + COL_ACTIVITY_W
     };
@@ -57,6 +59,12 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let name_w = (inner - fixed_w - 16.0).max(60.0);
     let name = fit_text(&card.name, 13.0, name_w, true);
     let mut tags = Vec::new();
+    if compact {
+        if card.agent_busy {
+            tags.push(card.agent_state.clone());
+        }
+        tags.push(card.activity_label.clone());
+    }
     if card.active {
         tags.push(tr("board.current"));
     }
@@ -89,6 +97,40 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     };
     let subtitle = fit_text(&subtitle, FS_CAPTION, name_w, false);
     let agent_color = if card.agent_busy { cyan() } else { muted() };
+    // The comment an agent or the user left sits after the name.
+    let name_px = text_width_px(&name, 13.0, true);
+    let comment_w = name_w - name_px - 8.0;
+    let mut title = row()
+        .size(Size::Fixed(name_w), Size::Fixed(18.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0));
+    if !card.comment.is_empty() && comment_w > 40.0 {
+        let comment = card.comment.replace('\n', " ");
+        title = title.child(fixed_label(
+            &fit_text(&comment, FS_CAPTION, comment_w, false),
+            FS_CAPTION,
+            fg_body(),
+            16.0,
+        ));
+    }
+    let mut agent_col = col()
+        .size(Size::Fixed(COL_AGENT_W), Size::Fixed(32.0))
+        .justify(Justify::Center)
+        .child(fixed_label(
+            &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
+            FS_CAPTION,
+            agent_color,
+            16.0,
+        ));
+    if !card.status.is_empty() {
+        agent_col = agent_col.child(fixed_label(
+            &fit_text(&card.status, FS_TINY, COL_AGENT_W, false),
+            FS_TINY,
+            muted(),
+            15.0,
+        ));
+    }
     let path = card.path.clone();
     let path2 = card.path.clone();
     let path3 = card.path.clone();
@@ -167,8 +209,9 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         ));
     }
     let list_label = format!(
-        "{}, {}, {}, {}, {}, {}, {}",
+        "{}, {}, {}, {}, {}, {}, {}, {}",
         card.name,
+        card.comment,
         card.branch,
         card.repo,
         card.agent_state,
@@ -203,21 +246,11 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                             col()
                                 .size(Size::Fixed(name_w), Size::Fixed(32.0))
                                 .gap(1.0)
-                                .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0))
+                                .child(title)
                                 .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
                         )
-                        .child(
-                            row()
-                                .size(Size::Fixed(COL_AGENT_W), Size::Fixed(24.0))
-                                .align(Align::Center)
-                                .child(fixed_label(
-                                    &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
-                                    FS_CAPTION,
-                                    agent_color,
-                                    16.0,
-                                )),
-                        )
-                        .then_if(!compact, |el| el.child(pr_col))
+                        .then_if(!compact, |el| el.child(agent_col))
+                        .child(pr_col)
                         .then_if(!compact, |el| {
                             el.child(
                                 row()

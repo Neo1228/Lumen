@@ -100,7 +100,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     ),
     slash(
         &["/approvals", "/approval"],
-        "/approvals [auto|ask|deny]",
+        "/approvals [auto|ask|deny|rules|forget <n>]",
         State::slash_approvals,
     ),
     slash(

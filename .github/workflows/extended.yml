@@ -89,7 +89,7 @@ jobs:
   perf-macos:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.perf)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
@@ -102,6 +102,7 @@ jobs:
       - name: Startup, memory and idle budgets (release)
         env:
           BIN: target/release/lumen
+          LUMEN_PERF_INTERACTIVE: "1"
         run: python3 scripts/ci/perf_budget.py
 
   flaky-hunt:

@@ -71,8 +71,8 @@ pub use model_table::{
     output_reserve,
 };
 pub use native::{
-    line_counts, run_posix_bounded, run_shell_bounded, run_user_shell_bounded, serve_agent_tools,
-    text_diff_preview,
+    head_tail, line_counts, run_posix_bounded, run_shell_bounded, run_user_shell_bounded,
+    serve_agent_tools, text_diff_preview,
 };
 pub use openai_compat::{EndpointError, endpoint_error};
 pub use registry::ProviderRegistry;

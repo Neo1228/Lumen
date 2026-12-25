@@ -181,6 +181,30 @@ const BASE_COMMANDS: &[Command] = &[
         summary: "Create a git worktree next to the repository",
     },
     Command {
+        path: &["worktree", "set"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--name", None, "NAME", "Worktree name (with --repo)"),
+            valued("--path", None, "DIR", "Worktree directory (default: here)"),
+            valued(
+                "--comment",
+                Some("-c"),
+                "TEXT",
+                "One line about the current work",
+            ),
+            valued(
+                "--status",
+                Some("-s"),
+                "TOKEN",
+                "todo, in-progress, in-review, completed",
+            ),
+            JSON,
+        ],
+        summary: "Set the comment and status a workspace shows",
+    },
+    Command {
         path: &["worktree", "remove"],
         aliases: &[],
         positional: "",

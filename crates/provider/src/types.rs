@@ -594,6 +594,8 @@ pub struct ChatRequest {
     pub mcp_servers: Vec<crate::mcp::McpServerConfig>,
     /// Token caps for delegated work.
     pub budget: TokenBudget,
+    /// A side request (summary, draft): the model gets no tools.
+    pub side: bool,
 }
 
 /// Token caps (input plus output) for delegated work; zero means no cap.

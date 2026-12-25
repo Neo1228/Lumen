@@ -245,7 +245,7 @@ pub(crate) struct FileTreeState {
     /// Folders whose listing has another page to load.
     pub(crate) dir_more: HashSet<String>,
     /// Stat-polling workspace watcher (live tree updates for external changes).
-    pub(crate) watcher: Option<watcher::PollWatcher>,
+    pub(crate) watcher: Option<watcher::WatchThread>,
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
     pub(crate) scan_request_tx: Option<mpsc::Sender<tree::ScanRequest>>,

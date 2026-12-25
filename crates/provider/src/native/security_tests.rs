@@ -324,6 +324,7 @@ fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        side: false,
     };
     // Ask/Deny (a hook) in a mode that can write: the CLI would run unprompted. Refused.
     for mode in [HarnessMode::Build, HarnessMode::Full] {
@@ -370,6 +371,7 @@ fn plan_mode_never_spawns_an_mcp_server() {
         mcp_servers: vec![server.clone()],
         budget: Default::default(),
         agent_session: None,
+        side: false,
     };
     let agent = ureq::Agent::new_with_defaults();
     let Some(base) = crate::native::tests::stub_server(vec![reply("plan answer")]) else {

@@ -2,6 +2,7 @@ mod agent_loop;
 mod agent_tools;
 mod approval;
 mod cancel;
+mod context;
 mod defs;
 mod error;
 mod fs_tools;
@@ -27,13 +28,19 @@ mod tests;
 pub(crate) use agent_loop::images_to_drop;
 pub(crate) use agent_loop::send_native;
 pub(crate) use agent_loop::{max_turns, start_mcp};
-pub(crate) use agent_tools::split_image_result;
+pub(crate) use agent_tools::ToolScope;
+pub(crate) use agent_tools::{IMAGE_MARKER, split_image_result};
 pub(crate) use approval::{
     asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
     request_approval, requires_approval,
 };
 pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;
+pub use context::head_tail;
+pub(crate) use context::{
+    Limits, Repeat, RepeatGuard, chars, is_context_overflow, send_with_retry, trim,
+    trim_after_overflow,
+};
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};
 pub(crate) use fs_tools::ToolOutcome;
 pub(crate) use patch::{apply_diff_text, apply_selected_hunks, multi_file_preview};

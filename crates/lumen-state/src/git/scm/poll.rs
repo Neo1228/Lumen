@@ -86,8 +86,7 @@ impl State {
 
     /// Poll the panel's reads from `tick`. `true` when something on screen changed.
     pub(crate) fn poll_scm(&mut self) -> bool {
-        let mut changed = self.scm_poll_ai_commit();
-        changed |= self.forge_poll_ai_pr();
+        let mut changed = self.forge_poll_ai_pr();
         changed |= self.scm_poll_ai_pr();
         changed |= self.poll_depth();
         if self.scm.pinned {

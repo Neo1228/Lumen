@@ -104,6 +104,7 @@ fn request_with_cwd(cwd: &std::path::Path) -> ChatRequest {
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        side: false,
     }
 }
 
