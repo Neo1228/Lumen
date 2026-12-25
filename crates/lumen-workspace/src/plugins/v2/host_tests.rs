@@ -277,3 +277,27 @@ fn process_run_is_limited_to_listed_programs_without_a_shell() {
     assert!(text.contains("LUMEN_PLUGIN_ID=probe"));
     assert!(!text.contains("LUMEN_DATA") && !text.contains("API_KEY"));
 }
+
+#[cfg(unix)]
+#[test]
+fn git_stays_closed_under_other_spellings_and_links() {
+    let f = fixture(
+        json!([{"kind": "fs:write", "roots": ["workspace"]}]),
+        "1.2",
+        json!({}),
+        FakeNet::default(),
+    );
+    let work = f.dir.join("work");
+    assert!(fs::create_dir_all(work.join(".git/hooks")).is_ok());
+    assert!(std::os::unix::fs::symlink(".git/hooks", work.join("tools")).is_ok());
+    for path in [".GIT/hooks/pre-commit", ".git./config", "tools/pre-commit"] {
+        assert!(
+            denied(&f.ctx.dispatch(
+                "fs.write",
+                &json!({"root": "workspace", "path": path, "text": "x"})
+            )),
+            "{path}"
+        );
+    }
+    assert!(!work.join(".git/hooks/pre-commit").exists());
+}

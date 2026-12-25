@@ -2,8 +2,8 @@ use super::error::ToolError;
 use crate::config::truncate_chars;
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
 use crate::native::approval::{
-    execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call, request_approval,
-    requires_approval,
+    asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
+    request_approval, requires_approval,
 };
 use crate::native::defs::{approval_detail, arg_str, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
@@ -431,28 +431,26 @@ fn run_call(
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
         return;
     }
-    let preview = if request.mode == HarnessMode::Build
-        && requires_approval(name)
-        && request.approval.is_some()
-    {
-        match preview_for_call(ctx.root, request.mode, name, &args) {
-            Ok(preview) => preview,
-            Err(message) => {
-                emit(ChatEvent::Tool(ToolActivity {
-                    id: String::new(),
-                    parent: String::new(),
-                    name: name.clone(),
-                    detail: summary,
-                    status: ToolStatus::Error,
-                    result: bounded_tool_result(&message),
-                }));
-                messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
-                return;
+    let preview =
+        if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
+            match preview_for_call(ctx.root, request.mode, name, &args) {
+                Ok(preview) => preview,
+                Err(message) => {
+                    emit(ChatEvent::Tool(ToolActivity {
+                        id: String::new(),
+                        parent: String::new(),
+                        name: name.clone(),
+                        detail: summary,
+                        status: ToolStatus::Error,
+                        result: bounded_tool_result(&message),
+                    }));
+                    messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
+                    return;
+                }
             }
-        }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     let selection = match request_approval(
         request.mode,
         name,

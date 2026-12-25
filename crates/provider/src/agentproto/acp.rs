@@ -9,7 +9,7 @@
 mod subagents;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
@@ -179,6 +179,7 @@ enum PendingAsk {
         rpc_id: Value,
         options: Vec<(String, String)>,
         kind: String,
+        subject: Option<String>,
         plan: bool,
     },
     Elicitation {
@@ -191,6 +192,7 @@ enum PendingAsk {
         path: PathBuf,
         before: Option<String>,
         content: String,
+        preview: crate::types::ApprovalPreview,
     },
     HostTerminal {
         rpc_id: Value,
@@ -227,9 +229,11 @@ struct Turn<'a> {
     next_token: u64,
     terminals: Terminals,
     waiters: Vec<(Value, String)>,
-    /// Tool kinds the user already allowed this turn (so fs/terminal calls that follow do not
-    /// prompt a second time).
+    /// Tool kinds the user chose "always" for this turn.
     allowed_kinds: HashSet<String>,
+    /// Single approvals of a permission request, each good for the one fs/terminal call that
+    /// follows: the kind and, when the request named it, the command or file approved.
+    granted: Vec<(String, Option<String>)>,
     written: HashSet<PathBuf>,
     cancel_at: Option<Instant>,
     replaying: bool,
@@ -280,6 +284,7 @@ pub(crate) fn run_with(
         terminals: Terminals::default(),
         waiters: Vec::new(),
         allowed_kinds: HashSet::new(),
+        granted: Vec::new(),
         written: HashSet::new(),
         cancel_at: None,
         replaying: false,
@@ -1014,7 +1019,7 @@ impl Turn<'_> {
         }));
     }
 
-    fn rel_path(&self, path: &std::path::Path) -> String {
+    fn rel_path(&self, path: &Path) -> String {
         let root = lumen_common::paths::canonicalize(&self.request.cwd)
             .unwrap_or_else(|_| self.request.cwd.clone());
         path.strip_prefix(&root)
@@ -1306,6 +1311,20 @@ impl Turn<'_> {
             .and_then(|items| self.diff_preview(items));
         // The title may only describe the call; the user approves the command itself.
         let command = call.pointer("/rawInput/command").and_then(Value::as_str);
+        let subject = match kind.as_str() {
+            "execute" => command.map(|command| command.trim().to_string()),
+            "edit" => [
+                "/locations/0/path",
+                "/content/0/path",
+                "/rawInput/path",
+                "/rawInput/file_path",
+            ]
+            .iter()
+            .find_map(|at| call.pointer(at).and_then(Value::as_str))
+            .and_then(|path| acp_host::resolve_in_root(&self.request.cwd, path).ok())
+            .map(|full| full.to_string_lossy().into_owned()),
+            _ => None,
+        };
         let detail = if let Some(command) = command.filter(|command| !title.contains(command)) {
             truncate_chars(command, APPROVAL_TEXT_CHARS)
         } else if title.is_empty() {
@@ -1339,6 +1358,7 @@ impl Turn<'_> {
                 rpc_id: id.clone(),
                 options,
                 kind,
+                subject,
                 plan: plan_text.is_some(),
             },
         );
@@ -1381,17 +1401,28 @@ impl Turn<'_> {
                 rpc_id,
                 options,
                 kind,
+                subject,
                 plan,
             } => {
                 let choice = match &decision {
                     ApprovalDecision::ApproveAlways => {
                         pick(&options, &["allow_always", "allow_once"])
                     }
+                    // The protocol cannot allow part of a call.
+                    ApprovalDecision::ApproveHunks(_) => {
+                        pick(&options, &["reject_once", "reject_always"])
+                    }
                     d if d.is_approved() => pick(&options, &["allow_once", "allow_always"]),
                     _ => pick(&options, &["reject_once", "reject_always"]),
                 };
-                if decision.is_approved() && choice.is_some() {
-                    self.allowed_kinds.insert(kind);
+                if choice.is_some() {
+                    match decision {
+                        ApprovalDecision::ApproveAlways => {
+                            self.allowed_kinds.insert(kind);
+                        }
+                        ApprovalDecision::Approve => self.granted.push((kind, subject)),
+                        _ => {}
+                    }
                 }
                 if plan {
                     self.emit(ChatEvent::Tool(ask::plan_receipt(
@@ -1426,9 +1457,23 @@ impl Turn<'_> {
                 path,
                 before,
                 content,
+                preview,
             } => {
-                if decision.is_approved() {
-                    self.allowed_kinds.insert("edit".to_string());
+                let content = match &decision {
+                    ApprovalDecision::ApproveHunks(ids) => crate::native::apply_selected_hunks(
+                        before.as_deref(),
+                        &preview,
+                        ids,
+                        &content,
+                    )
+                    .ok(),
+                    d if d.is_approved() => Some(content),
+                    _ => None,
+                };
+                if let Some(content) = content {
+                    if matches!(decision, ApprovalDecision::ApproveAlways) {
+                        self.allowed_kinds.insert("edit".to_string());
+                    }
                     self.do_write(&rpc_id, &path, before, &content)
                 } else {
                     self.reply(
@@ -1439,7 +1484,9 @@ impl Turn<'_> {
             }
             PendingAsk::HostTerminal { rpc_id, params } => {
                 if decision.is_approved() {
-                    self.allowed_kinds.insert("execute".to_string());
+                    if matches!(decision, ApprovalDecision::ApproveAlways) {
+                        self.allowed_kinds.insert("execute".to_string());
+                    }
                     self.do_terminal(&rpc_id, &params)
                 } else {
                     self.reply(
@@ -1501,6 +1548,15 @@ impl Turn<'_> {
         self.reply(id, Err((INVALID_PARAMS, text.into())))
     }
 
+    /// Use up a single approval of `kind` that covers this call.
+    fn take_grant(&mut self, kind: &str, covers: impl Fn(&str) -> bool) -> bool {
+        let found = self
+            .granted
+            .iter()
+            .position(|(k, subject)| k == kind && subject.as_deref().is_none_or(&covers));
+        found.map(|at| self.granted.remove(at)).is_some()
+    }
+
     fn fs_read(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
         let Some(path) = params.get("path").and_then(Value::as_str) else {
             return self.host_error(id, "missing path");
@@ -1535,7 +1591,9 @@ impl Turn<'_> {
             return self.host_error(id, "writing inside .git is not allowed");
         }
         let before = std::fs::read_to_string(&full).ok();
-        let needs_prompt = self.request.approval.is_some() && !self.allowed_kinds.contains("edit");
+        let needs_prompt = self.request.approval.is_some()
+            && !self.allowed_kinds.contains("edit")
+            && !self.take_grant("edit", |approved| Path::new(approved) == full);
         if !needs_prompt {
             return self.do_write(id, &full, before, content);
         }
@@ -1555,6 +1613,7 @@ impl Turn<'_> {
                 path: full,
                 before,
                 content: content.to_string(),
+                preview: preview.clone(),
             },
         );
         self.wire.ask(
@@ -1575,7 +1634,7 @@ impl Turn<'_> {
     fn do_write(
         &mut self,
         id: &Value,
-        full: &std::path::Path,
+        full: &Path,
         before: Option<String>,
         content: &str,
     ) -> Result<(), ProviderError> {
@@ -1604,11 +1663,6 @@ impl Turn<'_> {
         if self.request.mode == HarnessMode::Plan {
             return self.host_error(id, "commands are disabled in Plan mode");
         }
-        let needs_prompt =
-            self.request.approval.is_some() && !self.allowed_kinds.contains("execute");
-        let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
-            return self.do_terminal(id, params);
-        };
         let command = params
             .get("command")
             .and_then(Value::as_str)
@@ -1618,10 +1672,18 @@ impl Turn<'_> {
             .and_then(Value::as_array)
             .map(|list| list.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        let detail = truncate_chars(
-            &format!("{command} {}", args.join(" ")),
-            APPROVAL_TEXT_CHARS,
-        );
+        let line = format!("{command} {}", args.join(" "));
+        let line = line.trim();
+        // A shell wrapper (`sh -c <approved>`) still runs the approved command.
+        let needs_prompt = self.request.approval.is_some()
+            && !self.allowed_kinds.contains("execute")
+            && !self.take_grant("execute", |approved| {
+                approved == line || args.last() == Some(&approved)
+            });
+        let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
+            return self.do_terminal(id, params);
+        };
+        let detail = truncate_chars(line, APPROVAL_TEXT_CHARS);
         let token = self.token();
         self.asks.insert(
             token,
@@ -1635,7 +1697,7 @@ impl Turn<'_> {
             &hook,
             ApprovalRequest {
                 tool: "run_command".to_string(),
-                detail: detail.trim().to_string(),
+                detail,
                 preview: None,
                 kind: ApprovalKind::Tool,
                 always_label: None,

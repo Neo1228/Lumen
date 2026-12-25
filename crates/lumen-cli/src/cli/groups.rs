@@ -640,8 +640,8 @@ fn automations(
 }
 
 fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<i32, CliError> {
-    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-    let entries = state.skills_all();
+    let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let entries = skill_entries(&mut state);
     match sub {
         "list" | "installed" => {
             let rows: Vec<Value> = entries
@@ -721,16 +721,13 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                 };
                 home.join(dir_name).join("skills")
             };
-            let mut sources = requested;
+            let sources = requested;
             if sources.is_empty() {
-                if sub == "update" && !entries.is_empty() {
-                    sources = entries.iter().map(|entry| entry.name.clone()).collect();
-                } else {
-                    return Err(CliError::coded(
-                        "unavailable",
-                        "no bundled skill guides are shipped with this build",
-                    ));
-                }
+                // Installed names are not sources: nothing to update them from.
+                return Err(CliError::coded(
+                    "unavailable",
+                    "no bundled skill guides are shipped with this build",
+                ));
             }
             let mut installed = Vec::new();
             let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
@@ -1193,6 +1190,12 @@ fn terminal_daemon(
 ///
 /// `.` and `..` have no file name of their own, so the source is resolved first: otherwise
 /// `--force` would delete the skills folder or its parent.
+/// Every skill on disk. A fresh headless state has not scanned yet.
+fn skill_entries(state: &mut lumen_state::State) -> Vec<lumen_state::SkillEntry> {
+    state.skills_refresh();
+    state.skills_all()
+}
+
 fn skill_target(root: &Path, source: &str) -> Result<(String, PathBuf), CliError> {
     let resolved = Path::new(source).canonicalize().ok();
     let path = resolved.as_deref().unwrap_or(Path::new(source));
@@ -1452,7 +1455,7 @@ fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError
 
 #[cfg(test)]
 mod skill_target_tests {
-    use super::skill_target;
+    use super::{skill_entries, skill_target};
     use lumen_core::testutil::TestDir;
 
     #[test]
@@ -1474,5 +1477,25 @@ mod skill_target_tests {
         let home = dir.join("home");
         assert!(skill_target(&root, &home.to_string_lossy()).is_err());
         assert!(skill_target(&root, "https://host.invalid/x/..").is_err());
+    }
+
+    #[test]
+    fn a_fresh_headless_state_lists_the_skills_on_disk() {
+        let dir = TestDir::with_prefix("lumen-cli", "skill-list");
+        let workspace = dir.join("workspace");
+        let skill = workspace.join(".lumen").join("skills").join("listed-here");
+        std::fs::create_dir_all(&skill).expect("skill");
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: listed-here\ndescription: d\n---\n",
+        )
+        .expect("write");
+        let mut state = lumen_state::State::headless_with_data_dir(dir.join("data"));
+        state.set_workspace(&workspace);
+        assert!(
+            skill_entries(&mut state)
+                .iter()
+                .any(|entry| entry.name == "listed-here")
+        );
     }
 }

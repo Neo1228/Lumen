@@ -24,7 +24,11 @@ mod linux_live;
 mod mac;
 mod policy;
 mod settings;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "built off Windows only for its tests")
+)]
 mod windows_hotkey;
 #[cfg(target_os = "linux")]
 mod x11;

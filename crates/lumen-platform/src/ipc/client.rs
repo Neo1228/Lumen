@@ -11,6 +11,12 @@ use super::protocol::{MAX_LINE, Request, Response};
 use super::token::TokenStore;
 use crate::error::{PlatformError, Result};
 
+/// How long a call waits for its answer: longer than the server gives the app to produce one, so
+/// a client never reports failure for a call that may still run.
+const CALL_TIMEOUT: Duration = super::server::REPLY_TIMEOUT.saturating_add(Duration::from_secs(5));
+
+const _: () = assert!(CALL_TIMEOUT.as_secs() > super::server::REPLY_TIMEOUT.as_secs());
+
 /// Environment variable carrying a token for tools that must not read the master token file.
 pub const TOKEN_ENV: &str = "LUMEN_IPC_TOKEN";
 
@@ -60,7 +66,7 @@ impl Client {
                 "Lumen is not running (the control endpoint did not answer)".to_owned(),
             )
         })?;
-        stream.set_timeouts(Some(Duration::from_secs(30)))?;
+        stream.set_timeouts(Some(CALL_TIMEOUT))?;
         let writer = stream.try_clone()?;
         Ok(Self {
             reader: BufReader::new(stream),
@@ -147,9 +153,7 @@ impl Client {
         let read = (&mut self.reader)
             .take(MAX_LINE as u64 + 1)
             .read_until(b'\n', &mut buf);
-        self.reader
-            .get_ref()
-            .set_timeouts(Some(Duration::from_secs(30)))?;
+        self.reader.get_ref().set_timeouts(Some(CALL_TIMEOUT))?;
         let read = match read {
             Ok(read) => read,
             Err(err)

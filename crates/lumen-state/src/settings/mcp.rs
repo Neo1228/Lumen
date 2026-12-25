@@ -325,6 +325,24 @@ impl UserFile {
     }
 }
 
+/// `entry` (built from the form) on top of the keys of `old` that the form does not edit.
+fn keep_unowned_keys(old: Option<&Value>, entry: Value) -> Value {
+    let (Some(Value::Object(old)), Value::Object(new)) = (old, &entry) else {
+        return entry;
+    };
+    let mut merged = old.clone();
+    // A change between a URL and a command also drops what named the old transport.
+    if old.contains_key("url") != new.contains_key("url") {
+        merged.remove("type");
+        merged.remove("transport");
+    }
+    for owned in ["url", "headers", "command", "args", "env"] {
+        merged.remove(owned);
+    }
+    merged.extend(new.clone());
+    Value::Object(merged)
+}
+
 /// Split a command line the way a shell would for quotes only: whitespace separates, `"..."` and
 /// `'...'` group, a backslash escapes the next character outside single quotes.
 pub fn split_words(text: &str) -> Result<Vec<String>, String> {
@@ -744,6 +762,13 @@ impl State {
             }
             Value::Object(obj)
         };
+        let mut file = self.mcp_read_user()?;
+        let mut enabled = file.section(ENABLED_KEY);
+        let mut disabled = file.section(DISABLED_KEY);
+        let entry = match form.editing.as_deref() {
+            Some(old) => keep_unowned_keys(enabled.get(old).or_else(|| disabled.get(old)), entry),
+            None => entry,
+        };
         // The loader's own validation decides what is acceptable (transport policy, sizes).
         let mut probe = Map::new();
         probe.insert(name.clone(), entry.clone());
@@ -755,9 +780,6 @@ impl State {
                 crate::i18n::tr("korean.msg.the_server_definition_was_not_accepted")
             }));
         }
-        let mut file = self.mcp_read_user()?;
-        let mut enabled = file.section(ENABLED_KEY);
-        let mut disabled = file.section(DISABLED_KEY);
         let renamed = form.editing.as_deref().is_some_and(|old| old != name);
         let was_disabled = form
             .editing
@@ -1033,4 +1055,29 @@ fn join_pairs(value: Option<&Value>, sep: &str) -> String {
                 .join(" ")
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn editing_keeps_the_keys_the_form_does_not_own() {
+        let old = serde_json::json!({
+            "command": "run", "args": ["a"], "env": {"K": "1"}, "timeout": 9, "type": "stdio"
+        });
+        let edited = keep_unowned_keys(Some(&old), serde_json::json!({ "command": "other" }));
+        assert_eq!(
+            edited,
+            serde_json::json!({ "command": "other", "timeout": 9, "type": "stdio" })
+        );
+        let moved = keep_unowned_keys(
+            Some(&old),
+            serde_json::json!({ "url": "https://mcp.internal" }),
+        );
+        assert_eq!(
+            moved,
+            serde_json::json!({ "url": "https://mcp.internal", "timeout": 9 })
+        );
+    }
 }

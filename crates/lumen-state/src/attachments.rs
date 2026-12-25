@@ -78,47 +78,50 @@ fn is_image_ref_valid(sha256: &str) -> bool {
     sha256.len() == 64 && sha256.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
-/// Remove store files no message refers to, then keep the store within its byte/file bounds.
-fn prune_store(dir: &Path, referenced: &HashSet<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
+/// Text of the saved chats on disk: the chat store and every window's spilled transcripts.
+/// Another process (a headless run, a window that just closed) may have saved references there
+/// that this one has not loaded.
+fn saved_chats(data_dir: &Path) -> Vec<String> {
+    let mut texts: Vec<String> = fs::read_to_string(data_dir.join("sessions.json"))
+        .into_iter()
+        .collect();
+    let mut folders = vec![data_dir.join(crate::persist::cold::SPILL_DIR)];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                Ok(_) => texts.extend(fs::read_to_string(entry.path())),
+                Err(_) => {}
+            }
+        }
+    }
+    texts
+}
+
+/// Remove store files no message refers to. A referenced file is never removed: a full store
+/// refuses new images instead.
+fn prune_store(data_dir: &Path, referenced: &HashSet<String>) {
+    let Ok(entries) = fs::read_dir(attachments_dir(data_dir)) else {
         return;
     };
-    let mut kept: Vec<(std::time::SystemTime, u64, PathBuf, String)> = Vec::new();
+    let mut saved: Option<Vec<String>> = None;
     for entry in entries.flatten() {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if !is_image_ref_valid(&name) || !referenced.contains(&name) {
-            let _ = fs::remove_file(entry.path());
+        if is_image_ref_valid(&name)
+            && (referenced.contains(&name)
+                || saved
+                    .get_or_insert_with(|| saved_chats(data_dir))
+                    .iter()
+                    .any(|text| text.contains(&name)))
+        {
             continue;
         }
-        if let Ok(meta) = entry.metadata()
-            && meta.is_file()
-        {
-            kept.push((
-                meta.modified().unwrap_or(std::time::UNIX_EPOCH),
-                meta.len(),
-                entry.path(),
-                name,
-            ));
-        }
-    }
-    let mut total: u64 = kept.iter().map(|(_, size, _, _)| *size).sum();
-    if kept.len() <= MAX_STORE_FILES && total <= MAX_STORE_BYTES {
-        return;
-    }
-    kept.sort_by_key(|(modified, _, _, _)| *modified);
-    for (_, size, path, _) in kept {
-        if total <= MAX_STORE_BYTES
-            && fs::read_dir(dir)
-                .map(|entries| entries.count())
-                .unwrap_or(0)
-                <= MAX_STORE_FILES
-        {
-            break;
-        }
-        let _ = fs::remove_file(&path);
-        total = total.saturating_sub(size);
+        let _ = fs::remove_file(entry.path());
     }
 }
 
@@ -211,18 +214,18 @@ impl State {
         if decoded.is_empty() {
             return Vec::new();
         }
-        let mut referenced: HashSet<String> = HashSet::new();
-        for session in &self.sessions {
-            for msg in &session.messages {
-                for image in &msg.images {
-                    referenced.insert(image.sha256.clone());
-                }
-            }
-        }
+        let mut referenced: HashSet<String> = self.referenced_images();
         for (_, bytes) in &decoded {
             referenced.insert(sha256_hex(bytes));
         }
-        prune_store(&dir, &referenced);
+        // Another open window holds chats this process cannot see, so nothing is removed then.
+        let current = self.current_window_id();
+        let alone = crate::window_registry::live_windows(&self.data_dir)
+            .iter()
+            .all(|window| Some(window.id.as_str()) == current.as_deref());
+        if alone {
+            prune_store(&self.data_dir, &referenced);
+        }
         let mut refs = Vec::new();
         for (index, bytes) in decoded {
             let Ok(sha256) = store_bytes(&dir, &bytes) else {
@@ -473,5 +476,35 @@ mod tests {
             assert_eq!(decode_base64(&encoded).as_deref(), Some(raw));
         }
         assert!(decode_base64("not base64!").is_none());
+    }
+
+    #[test]
+    fn pruning_keeps_images_saved_by_another_window_or_process() {
+        let (state, dir) = state("shared");
+        let first =
+            lumen_provider::attachment_from_bytes("a.png", b"\x89PNG\r\n\x1a\nfirst").expect("png");
+        let second = lumen_provider::attachment_from_bytes("b.png", b"\x89PNG\r\n\x1a\nsecond")
+            .expect("png");
+        let kept = state.persist_turn_images(std::slice::from_ref(&first))[0].clone();
+        let file = state.data_dir.join(ATTACHMENTS_DIR).join(&kept.sha256);
+
+        let other = crate::window_registry::WindowHandle::register(&state.data_dir, Some(&*dir))
+            .expect("other window");
+        state.persist_turn_images(std::slice::from_ref(&second));
+        assert!(file.is_file(), "another window may refer to it");
+        drop(other);
+
+        let spill = state
+            .data_dir
+            .join(crate::persist::cold::SPILL_DIR)
+            .join("w");
+        fs::create_dir_all(&spill).expect("spill dir");
+        fs::write(spill.join("t.json"), &kept.sha256).expect("spill");
+        state.persist_turn_images(std::slice::from_ref(&second));
+        assert!(file.is_file(), "a spilled chat refers to it");
+
+        fs::remove_file(spill.join("t.json")).expect("forget");
+        state.persist_turn_images(std::slice::from_ref(&second));
+        assert!(!file.exists(), "nothing refers to it any more");
     }
 }

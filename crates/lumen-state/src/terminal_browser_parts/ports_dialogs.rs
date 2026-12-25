@@ -86,6 +86,7 @@ pub struct PortForward {
     pub local_port: u16,
     pub label: String,
     child: Child,
+    stderr: Option<std::thread::JoinHandle<String>>,
 }
 
 impl PortForward {
@@ -102,6 +103,28 @@ impl Drop for PortForward {
         let _ = self.child.wait();
     }
 }
+
+/// Read all of `pipe` so `ssh` never blocks on a full buffer; keeps the last [`STDERR_TAIL`]
+/// bytes for the message shown when the forward ends.
+fn drain_stderr(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut tail = Vec::new();
+        let mut chunk = [0_u8; 1024];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => {
+                    tail.extend_from_slice(&chunk[..read]);
+                    let excess = tail.len().saturating_sub(STDERR_TAIL);
+                    tail.drain(..excess);
+                }
+            }
+        }
+        String::from_utf8_lossy(&tail).into_owned()
+    })
+}
+
+const STDERR_TAIL: usize = 2048;
 
 /// Fields this owner keeps for the Ports panel.
 #[derive(Debug, Default)]
@@ -358,10 +381,9 @@ impl State {
         let host = self
             .forward_target(form.host.as_ref())
             .ok_or(ForwardError::NoHost)?;
-        let control_dir = self.ssh_control_dir();
         let program = self.settings_ui.remote.program();
         let env = self.askpass_env();
-        let mut args = crate::remote_hosts::control_options(&control_dir);
+        let mut args = crate::remote_hosts::forward_options();
         args.extend([
             "-N".to_owned(),
             "-o".to_owned(),
@@ -371,7 +393,7 @@ impl State {
         ]);
         args.extend(host.ssh_options());
         args.extend(["--".to_owned(), host.host.clone()]);
-        let child = Command::new(&program)
+        let mut child = Command::new(&program)
             .args(&args)
             .envs(env)
             .stdin(Stdio::null())
@@ -379,6 +401,7 @@ impl State {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|err| ForwardError::Failed(format!("{program}: {err}")))?;
+        let stderr = child.stderr.take().map(drain_stderr);
         let ports = &mut self.parts.terminal_browser.ports;
         ports.next_id = ports.next_id.wrapping_add(1);
         let id = ports.next_id;
@@ -399,6 +422,7 @@ impl State {
             local_port: local,
             label: form.label.trim().to_owned(),
             child,
+            stderr,
         });
         self.edit_remote_store(|store| {
             store.forwards.retain(|old| {
@@ -584,10 +608,11 @@ impl State {
             .enumerate()
         {
             if let Ok(Some(_)) = entry.child.try_wait() {
-                let mut text = String::new();
-                if let Some(mut err) = entry.child.stderr.take() {
-                    let _ = err.by_ref().take(2048).read_to_string(&mut text);
-                }
+                let text = entry
+                    .stderr
+                    .take()
+                    .and_then(|drain| drain.join().ok())
+                    .unwrap_or_default();
                 gone.push((at, text));
             }
         }
@@ -682,5 +707,16 @@ mod tests {
         assert_eq!(form.local_port, "9000");
         assert!(state.ports_dialog_close());
         assert!(!state.ports_dialog_close());
+    }
+
+    #[test]
+    fn stderr_is_drained_past_a_pipe_buffer_and_keeps_the_end() {
+        let mut text = vec![b'x'; 200_000];
+        text.extend_from_slice(b"bind: Address already in use");
+        let tail = drain_stderr(std::io::Cursor::new(text))
+            .join()
+            .unwrap_or_default();
+        assert_eq!(tail.len(), STDERR_TAIL);
+        assert!(tail.ends_with("already in use"));
     }
 }

@@ -270,10 +270,15 @@ fn known_prefix_token(line: &str, i: usize) -> Option<(usize, usize)> {
 
 fn auth_scheme(line: &str, i: usize) -> Option<(usize, String)> {
     let rest = line.get(i..)?;
-    let lower = rest.to_ascii_lowercase();
-    let scheme_len = if lower.starts_with("bearer ") {
+    // Compare in place: lowercasing the rest at every position is quadratic.
+    let starts = |word: &str| {
+        rest.as_bytes()
+            .get(..word.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
+    };
+    let scheme_len = if starts("bearer ") {
         7
-    } else if lower.starts_with("basic ") {
+    } else if starts("basic ") {
         6
     } else {
         return None;
@@ -293,7 +298,8 @@ fn auth_scheme(line: &str, i: usize) -> Option<(usize, String)> {
 /// `scheme://user:password@host` -> `scheme://[REDACTED]@host`.
 fn url_credentials(line: &str, i: usize) -> Option<(usize, String)> {
     let rest = line.get(i..)?;
-    let scheme_end = rest.find("://")?;
+    let head = &rest.as_bytes()[..rest.len().min(15)];
+    let scheme_end = head.windows(3).position(|part| part == b"://")?;
     if scheme_end == 0 || scheme_end > 12 {
         return None;
     }
@@ -350,6 +356,32 @@ fn names_secret(name: &str) -> bool {
         || words
             .windows(2)
             .any(|w| SECRET_PAIRS.contains(&(w[0].as_str(), w[1].as_str())))
+}
+
+/// An unquoted value that is program text reading the secret from elsewhere, not the secret:
+/// a call, a subscript, or a member of a configuration object. `rest` is the line from the value.
+fn is_code_expression(value: &str, rest: &str) -> bool {
+    let path = |text: &str| {
+        text.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+    };
+    if let Some(open) = value.find(['(', '[']) {
+        let close = if value.as_bytes()[open] == b'(' {
+            ')'
+        } else {
+            ']'
+        };
+        return path(&value[..open]) && rest[open..].contains(close);
+    }
+    const RECEIVERS: [&str; 10] = [
+        "args", "cfg", "config", "env", "options", "opts", "process", "self", "settings", "this",
+    ];
+    path(value)
+        && value
+            .split_once('.')
+            .is_some_and(|(first, _)| RECEIVERS.contains(&first))
 }
 
 /// `api_key = "value"` style assignments (also quoted names, as in JSON), and query parameters
@@ -417,6 +449,9 @@ fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
             .unwrap_or(bytes.len())
     };
     let value = &after[start_content..end_content];
+    if quote.is_none() && is_code_expression(value, &after[start_content..]) {
+        return None;
+    }
     if value.len() < 4
         || value.starts_with('[')
         || value == "null"
@@ -532,6 +567,18 @@ mod tests {
         );
         for plain in ["max_tokens = 4096", "token_limit: 8000", "secretary: Robin"] {
             assert_eq!(redact_text(plain, None).0, plain);
+        }
+    }
+
+    #[test]
+    fn code_that_reads_a_secret_is_left_runnable() {
+        for line in [
+            "token = get_token(user)",
+            "password = os.environ[\"PASSWORD\"]",
+            "self.api_key = config.api_key",
+            "const token = process.env.API_TOKEN;",
+        ] {
+            assert_eq!(redact_text(line, None).0, line);
         }
     }
 }

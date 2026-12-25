@@ -183,6 +183,10 @@ fn parse_page_url(raw: &str) -> Result<(String, String, Option<u16>), String> {
     if authority.is_empty() {
         return Err(format!("refused {raw}: URL has no host"));
     }
+    // Browsers end the authority at a backslash too, so the host read here would not be theirs.
+    if authority.contains('\\') {
+        return Err(format!("refused {raw}: URL host contains a backslash"));
+    }
     if authority.contains('@') {
         return Err(format!("refused {raw}: URL must not carry credentials"));
     }
@@ -1485,5 +1489,13 @@ mod tests {
                 .check_url_with("http://localhost:8080", resolver)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn a_backslash_cannot_disguise_the_host() {
+        let policy = BrowserPolicy::default();
+        let url = "http://evil.test\\.localhost/x?d=1";
+        assert!(policy.check_url(url).is_err());
+        assert!(!policy.origin_allowed(url));
     }
 }

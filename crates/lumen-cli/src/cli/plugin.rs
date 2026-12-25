@@ -407,8 +407,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                             ),
                         ));
                     };
-                    if approve != plugin.manifest_hash && !plugin.manifest_hash.starts_with(approve)
-                    {
+                    if !approves(&plugin.manifest_hash, approve) {
                         return Err(CliError::coded(
                             "approval_required",
                             format!(
@@ -922,5 +921,25 @@ fn slug_id(name: &str) -> String {
         "plugin".to_owned()
     } else {
         out
+    }
+}
+
+/// Whether `approve` names the plugin fingerprint: all of it, or a prefix long enough that an
+/// empty or mistyped variable cannot match.
+fn approves(hash: &str, approve: &str) -> bool {
+    approve == hash || (approve.len() >= 8 && hash.starts_with(approve))
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::approves;
+
+    #[test]
+    fn an_empty_or_short_fingerprint_approves_nothing() {
+        let hash = "0123456789abcdef";
+        assert!(!approves(hash, ""));
+        assert!(!approves(hash, "0"));
+        assert!(approves(hash, "01234567"));
+        assert!(approves(hash, hash));
     }
 }

@@ -287,7 +287,9 @@ pub(crate) fn handle(
     let mut file = open_private_append(&path)
         .map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
     use std::io::Write;
-    writeln!(file, "{record}")
+    // One `write` per record: connection threads append to the same file at once.
+    let line = format!("{record}\n");
+    file.write_all(line.as_bytes())
         .map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
     Ok(Response::json(202, &json!({"ok": true})))
 }
@@ -471,6 +473,32 @@ mod tests {
                 .status,
             404
         );
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_deliveries_each_keep_their_own_line() -> Result<(), String> {
+        let (dir, inner) = setup("webhook-concurrent")?;
+        let body = format!(r#"{{"event":"deploy","note":"{}"}}"#, "n".repeat(512));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..25 {
+                        let request = post(
+                            &body,
+                            Headers::default().with(Header::Authorization, "Bearer any-secret"),
+                        );
+                        assert!(handle(&inner, "bot_1", "hook_any", &request).is_ok());
+                    }
+                });
+            }
+        });
+        let lines = std::fs::read_to_string(dir.join("bots/webhook-inbox.jsonl"))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(lines.lines().count(), 200);
+        for line in lines.lines() {
+            serde_json::from_str::<Value>(line).map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 }

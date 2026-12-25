@@ -843,6 +843,7 @@ Fixup	crates/lumen-state/src/input/pointer.rs
 Fixup	crates/lumen-state/src/drag.rs
 Fixup	crates/lumen-state/src/test_hooks.rs
 Fixup	crates/lumen-state/src/tests/mod.rs
+Fixup	crates/lumen-state/src/tests/cold_readers.rs
 Fixup	crates/lumen-state/src/tests/support.rs
 Fixup	crates/lumen-state/src/scenes.rs
 Fixup	crates/lumen-state/src/scenes/parts/mod.rs

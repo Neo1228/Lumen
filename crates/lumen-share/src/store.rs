@@ -166,7 +166,10 @@ impl ShareStore {
 
     /// Insert or replace a link by id.
     pub fn upsert(&self, link: SharedLink) -> Result<(), ShareError> {
-        let mut links = self.load_or_empty();
+        let mut links = self.load().or_else(|err| {
+            set_aside(&self.index_path()).map_err(|_| err)?;
+            Ok::<_, ShareError>(Vec::new())
+        })?;
         if let Some(existing) = links.iter_mut().find(|item| item.id == link.id) {
             *existing = link;
         } else {
@@ -466,7 +469,10 @@ impl ProvenanceStore {
 
     /// Insert or replace a record by install path.
     pub fn upsert(&self, record: SkillProvenance) -> Result<(), ShareError> {
-        let mut records = self.load_or_empty();
+        let mut records = self.load().or_else(|err| {
+            set_aside(&self.path()).map_err(|_| err)?;
+            Ok::<_, ShareError>(Vec::new())
+        })?;
         if let Some(existing) = records
             .iter_mut()
             .find(|item| item.install_path == record.install_path)
@@ -478,6 +484,11 @@ impl ProvenanceStore {
         records.sort_by(|a, b| a.name.cmp(&b.name));
         self.save(&records)
     }
+}
+
+/// Keep an index that cannot be read beside the new one instead of writing over it.
+fn set_aside(path: &Path) -> std::io::Result<()> {
+    fs::rename(path, path.with_extension("json.bad"))
 }
 
 #[cfg(test)]
@@ -595,5 +606,31 @@ mod tests {
         };
         store.upsert(record.clone()).expect("upsert");
         assert_eq!(store.load().expect("load"), vec![record]);
+    }
+
+    #[test]
+    fn an_unreadable_index_is_kept_when_a_record_is_added() {
+        let dir = temp_dir("bad-index");
+        let store = ShareStore::new(&*dir);
+        store.save(&[]).expect("create");
+        fs::write(store.index_path(), "not json").expect("damage");
+        let link: SharedLink = SharedLink {
+            id: "abc".into(),
+            kind: BundleKind::Skills,
+            name: "Alpha".into(),
+            destination: DestinationKind::FileExport,
+            url: String::new(),
+            remote_id: String::new(),
+            local_path: None,
+            token: String::new(),
+            created_at: 1,
+            expires_at: None,
+            revoked: false,
+            bundle_sha256: String::new(),
+            bundle_bytes: 0,
+        };
+        store.upsert(link).expect("add");
+        let kept = fs::read_to_string(store.index_path().with_extension("json.bad"));
+        assert_eq!(kept.expect("kept"), "not json");
     }
 }

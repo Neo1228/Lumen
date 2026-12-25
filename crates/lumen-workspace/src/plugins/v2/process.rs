@@ -15,9 +15,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +26,8 @@ const LOG_LINES: usize = 200;
 const LOG_LINE_CHARS: usize = 1000;
 pub const INIT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a plugin may leave its input pipe full before it is closed.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Variables a plugin process inherits.
 const PASS_ENV: [&str; 6] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot"];
@@ -46,10 +48,38 @@ pub struct SpawnSpec {
 
 type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, RpcError>>>>>;
 
+/// The plugin's stdin, owned by one thread: a pipe write has no deadline of its own, so callers
+/// wait for that thread with one.
+#[derive(Clone, Debug)]
+pub(super) struct Writer(Sender<(String, SyncSender<std::io::Result<()>>)>);
+
+impl Writer {
+    pub(super) fn start(mut sink: impl std::io::Write + Send + 'static) -> Self {
+        let (tx, rx) = mpsc::channel::<(String, SyncSender<std::io::Result<()>>)>();
+        std::thread::spawn(move || {
+            for (mut line, done) in rx {
+                line.push('\n');
+                let result = sink.write_all(line.as_bytes()).and_then(|()| sink.flush());
+                let _ = done.send(result);
+            }
+        });
+        Self(tx)
+    }
+
+    pub(super) fn write(&self, line: &str, timeout: Duration) -> std::io::Result<()> {
+        let (done, wait) = mpsc::sync_channel(1);
+        self.0
+            .send((line.to_owned(), done))
+            .map_err(|_closed| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        wait.recv_timeout(timeout)
+            .map_err(|_elapsed| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+    }
+}
+
 #[derive(Debug)]
 pub struct PluginProcess {
     child: Mutex<Child>,
-    stdin: Arc<Mutex<ChildStdin>>,
+    stdin: Writer,
     pending: Pending,
     next_id: AtomicU64,
     logs: Arc<Mutex<VecDeque<String>>>,
@@ -153,7 +183,7 @@ impl PluginProcess {
         let log_file = log_path(&spec.data_dir, &ctx.plugin_id);
         let alive = Arc::new(AtomicBool::new(true));
         let pending: Pending = Arc::default();
-        let stdin = Arc::new(Mutex::new(stdin));
+        let stdin = Writer::start(stdin);
 
         {
             let logs = Arc::clone(&logs);
@@ -172,7 +202,7 @@ impl PluginProcess {
                 Arc::clone(&logs),
                 Arc::clone(&pending),
                 Arc::clone(&alive),
-                Arc::clone(&stdin),
+                stdin.clone(),
             );
             let ctx = Arc::clone(&ctx);
             std::thread::spawn(move || {
@@ -210,15 +240,13 @@ impl PluginProcess {
         if line.len() > MAX_LINE_BYTES {
             return Err("message too large".into());
         }
-        let mut stdin = self
-            .stdin
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        stdin
-            .write_all(line.as_bytes())
-            .and_then(|()| stdin.write_all(b"\n"))
-            .and_then(|()| stdin.flush())
-            .map_err(|err| format!("the plugin is not accepting messages: {err}"))
+        self.stdin.write(line, WRITE_TIMEOUT).map_err(|err| {
+            // A plugin that stopped reading would hold every later message too.
+            if err.kind() == std::io::ErrorKind::TimedOut {
+                self.kill();
+            }
+            format!("the plugin is not accepting messages: {err}")
+        })
     }
 
     /// Send a request and wait for the answer.
@@ -311,7 +339,7 @@ fn reader(
     logs: &Arc<Mutex<VecDeque<String>>>,
     log_file: &PathBuf,
     pending: &Pending,
-    stdin: &Arc<Mutex<ChildStdin>>,
+    stdin: &Writer,
     alive: &Arc<AtomicBool>,
 ) {
     let workers = Arc::new(AtomicUsize::new(0));
@@ -367,20 +395,19 @@ fn reader(
             }
             Ok(Incoming::Request { id, method, params }) => {
                 if workers.load(Ordering::SeqCst) >= MAX_WORKERS {
-                    write(
-                        stdin,
+                    let _ = stdin.write(
                         &rpc::response_err(
                             &id,
                             super::host::code::RATE_LIMITED,
                             "too many calls in flight",
                             None,
                         ),
+                        WRITE_TIMEOUT,
                     );
                     continue;
                 }
                 workers.fetch_add(1, Ordering::SeqCst);
-                let (ctx, stdin, workers) =
-                    (Arc::clone(ctx), Arc::clone(stdin), Arc::clone(&workers));
+                let (ctx, stdin, workers) = (Arc::clone(ctx), stdin.clone(), Arc::clone(&workers));
                 std::thread::spawn(move || {
                     let answer = match ctx.dispatch(&method, &params) {
                         Ok(result) => rpc::response_ok(&id, &result),
@@ -388,7 +415,7 @@ fn reader(
                             rpc::response_err(&id, err.code, &err.message, err.data.as_ref())
                         }
                     };
-                    write(&stdin, &answer);
+                    let _ = stdin.write(&answer, WRITE_TIMEOUT);
                     workers.fetch_sub(1, Ordering::SeqCst);
                 });
             }
@@ -400,14 +427,4 @@ fn reader(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
-}
-
-fn write(stdin: &Mutex<ChildStdin>, line: &str) {
-    let mut stdin = stdin
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _ = stdin
-        .write_all(line.as_bytes())
-        .and_then(|()| stdin.write_all(b"\n"))
-        .and_then(|()| stdin.flush());
 }

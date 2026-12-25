@@ -507,7 +507,13 @@ fn handle(
         respond(stream, "404 Not Found", "Not found");
         return None;
     };
+    let state = query_value(query, "state").unwrap_or_default();
     if let Some(error) = query_value(query, "error") {
+        // Without the request's state anyone on this machine could abort the sign-in.
+        if state != expected_state {
+            respond(stream, "400 Bad Request", "Invalid sign-in response.");
+            return None;
+        }
         respond(
             stream,
             "400 Bad Request",
@@ -517,7 +523,6 @@ fn handle(
             "the provider returned an error: {error}"
         ))));
     }
-    let state = query_value(query, "state").unwrap_or_default();
     let code = query_value(query, "code").unwrap_or_default();
     if state != expected_state || code.is_empty() {
         respond(
@@ -611,5 +616,19 @@ mod tests {
                 .to_string()
                 .contains("cancelled")
         );
+    }
+
+    #[test]
+    fn an_error_without_the_state_does_not_abort_the_sign_in() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let outcome = |query: &str| {
+            let mut client = std::net::TcpStream::connect(address).unwrap();
+            write!(client, "GET /callback?{query} HTTP/1.1\r\n\r\n").unwrap();
+            handle(listener.accept().unwrap().0, "s1").map(|result| result.is_err())
+        };
+        assert_eq!(outcome("error=access_denied"), None);
+        assert_eq!(outcome("error=access_denied&state=other"), None);
+        assert_eq!(outcome("error=access_denied&state=s1"), Some(true));
     }
 }

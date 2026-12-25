@@ -96,6 +96,8 @@ fn call_timeout() -> Duration {
     }
     CALL_TIMEOUT
 }
+/// How long a write may still take once Stop was pressed.
+const CANCEL_WRITE_GRACE: Duration = Duration::from_millis(500);
 /// Messages queued between the reader thread and the client. A server that talks while nobody
 /// listens (a pooled idle server) blocks on its own stdout instead of growing this queue: each
 /// message may be [`MAX_MESSAGE_BYTES`].
@@ -109,9 +111,64 @@ const INHERITED_ENV: [&str; 10] = [
     "HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ",
 ];
 
+/// The thread that owns a server's stdin, so a server that stops reading cannot block a turn.
+struct Writer {
+    lines: SyncSender<String>,
+    done: Receiver<std::io::Result<()>>,
+    thread: JoinHandle<()>,
+}
+
+impl Writer {
+    fn start(mut stdin: ChildStdin) -> std::io::Result<Self> {
+        let (lines, queued) = mpsc::sync_channel::<String>(1);
+        let (report, done) = mpsc::sync_channel(1);
+        let thread = spawn_helper("lumen-mcp-writer", move || {
+            while let Ok(line) = queued.recv() {
+                let written = stdin
+                    .write_all(line.as_bytes())
+                    .and_then(|()| stdin.flush());
+                if report.send(written).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(Self {
+            lines,
+            done,
+            thread,
+        })
+    }
+
+    /// Write `line`, giving up after `limit`, or shortly after Stop was pressed.
+    fn write(&self, line: String, limit: Duration) -> Result<(), String> {
+        self.lines
+            .try_send(line)
+            .map_err(|_full| "stopped reading its input".to_string())?;
+        let cancel = crate::native::cancel_current();
+        let mut deadline = Instant::now() + limit;
+        let mut cancelled = false;
+        loop {
+            if !cancelled
+                && cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            {
+                cancelled = true;
+                deadline = deadline.min(Instant::now() + CANCEL_WRITE_GRACE);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match self.done.recv_timeout(remaining.min(CANCEL_POLL)) {
+                Ok(written) => return written.map_err(|err| format!("write failed: {err}")),
+                Err(RecvTimeoutError::Timeout) if !remaining.is_zero() => {}
+                Err(_) => return Err("stopped reading its input".to_string()),
+            }
+        }
+    }
+}
+
 pub(super) struct McpClient {
     child: Child,
-    stdin: Option<ChildStdin>,
+    stdin: Option<Writer>,
     rx: Receiver<Result<Incoming, McpError>>,
     reader: Option<JoinHandle<()>>,
     stderr_reader: Option<JoinHandle<()>>,
@@ -190,10 +247,11 @@ impl McpClient {
         })
         .map_err(|err| format!("failed to start MCP reader thread: {err}"));
         let drain = spawn_helper("lumen-mcp-stderr", move || drain_stderr(stderr, &tail));
-        let (reader, drain) = match (reader, drain) {
-            (Ok(reader), Ok(drain)) => (reader, drain),
-            (reader, _) => {
-                drop(stdin);
+        let writer = Writer::start(stdin);
+        let (reader, drain, writer) = match (reader, drain, writer) {
+            (Ok(reader), Ok(drain), Ok(writer)) => (reader, drain, writer),
+            (reader, _, writer) => {
+                drop(writer);
                 crate::process::kill_child_tree(&mut child);
                 let _ = child.wait();
                 if let Ok(reader) = reader {
@@ -206,7 +264,7 @@ impl McpClient {
         };
         Ok(Self {
             child,
-            stdin: Some(stdin),
+            stdin: Some(writer),
             rx,
             reader: Some(reader),
             stderr_reader: Some(drain),
@@ -259,17 +317,17 @@ impl McpClient {
             return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
         }
         let line = encode_line(&payload);
-        let write_result = match self.stdin.as_mut() {
-            Some(stdin) => stdin
-                .write_all(line.as_bytes())
-                .and_then(|()| stdin.flush())
-                .map_err(|err| format!("write failed: {err}")),
+        let write_result = match self.stdin.as_ref() {
+            Some(writer) => writer.write(line, call_timeout()),
             None => Err("MCP stdin is closed".to_string()),
         };
         match write_result {
             Ok(()) => Ok(()),
             Err(what) => {
                 self.closed.store(true, Ordering::Release);
+                // Ending the server releases a writer blocked on its pipe.
+                self.stdin = None;
+                crate::process::kill_child_tree(&mut self.child);
                 Err(self.exited_message(&what).into())
             }
         }
@@ -568,9 +626,12 @@ impl McpClient {
 
 impl Drop for McpClient {
     fn drop(&mut self) {
-        drop(self.stdin.take());
+        let writer = self.stdin.take().map(|writer| writer.thread);
         crate::process::kill_child_tree(&mut self.child);
         let _ = self.child.wait();
+        if let Some(handle) = writer {
+            join_for(handle, Duration::from_millis(300));
+        }
         if let Some(handle) = self.reader.take() {
             let deadline = Instant::now() + Duration::from_millis(300);
             while !handle.is_finished() && Instant::now() < deadline {
@@ -678,6 +739,29 @@ mod tests {
         assert_eq!(seen, total);
         assert!(reader.join().is_ok());
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_stops_reading_cannot_block_a_write_forever() {
+        let config = McpServerConfig {
+            name: "deaf".to_string(),
+            command: "/bin/sh".to_string(),
+            args: vec!["-c".to_string(), "sleep 600".to_string()],
+            env: std::collections::BTreeMap::new(),
+            url: None,
+            headers: std::collections::BTreeMap::new(),
+        };
+        CALL_TIMEOUT_OVERRIDE.with(|cell| cell.set(Some(Duration::from_millis(500))));
+        let mut client =
+            McpClient::spawn(Path::new("/tmp"), &config).unwrap_or_else(|err| panic!("{err}"));
+        // Far more than a pipe buffers.
+        let large = json!({"data": "x".repeat(2 * 1024 * 1024)});
+        let started = Instant::now();
+        assert!(client.send(&large).is_err());
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!client.is_alive());
+        CALL_TIMEOUT_OVERRIDE.with(|cell| cell.set(None));
+    }
+
     #[cfg(unix)]
     #[test]
     fn many_spawned_servers_drop_without_leaking_helpers_or_children() {

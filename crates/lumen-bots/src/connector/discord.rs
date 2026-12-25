@@ -184,6 +184,8 @@ struct Resume {
 }
 
 enum End {
+    /// The socket could not be opened: keep the session and back off.
+    Unreachable,
     Stopped,
     /// Reconnect and resume the session.
     Resume,
@@ -242,6 +244,12 @@ fn run(rest: &Rest, inbox: &Sender<Inbound>, status: &StatusCell, stop: &AtomicB
         }
         match gateway(rest, &url, &mut state, inbox, status, stop) {
             End::Stopped => return,
+            End::Unreachable => {
+                if !sleep_unless_stopped(backoff(attempt), stop) {
+                    return;
+                }
+                attempt += 1;
+            }
             End::Resume => {
                 attempt = 0;
                 if !sleep_unless_stopped(Duration::from_millis(200), stop) {
@@ -302,7 +310,7 @@ fn gateway(
                 status,
                 ConnectorStatus::Retrying(redact(&err.to_string(), &[&rest.token])),
             );
-            return End::Resume;
+            return End::Unreachable;
         }
     };
     let mut interval = Duration::from_secs(41);
@@ -486,6 +494,30 @@ mod tests {
             after_close("connection reset", &status),
             End::Resume
         ));
+    }
+
+    #[test]
+    fn an_unreachable_gateway_is_retried_with_backoff() {
+        // Port 9 has no listener, so the socket fails while REST answers.
+        let server = crate::fakes::FakeHttp::start(|_| {
+            crate::fakes::HttpResponse::status_json(200, &json!({"url": "ws://127.0.0.1:9"}))
+        });
+        let rest = Rest {
+            base: server.url(),
+            token: "t".into(),
+            http: Http::new(Duration::from_secs(5)),
+        };
+        let (inbox, _received) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let status = StatusCell::default();
+        let worker = {
+            let stop = stop.clone();
+            std::thread::spawn(move || run(&rest, &inbox, &status, &stop))
+        };
+        std::thread::sleep(Duration::from_millis(2500));
+        stop.store(true, Ordering::SeqCst);
+        worker.join().expect("worker");
+        assert!(server.requests().len() <= 3, "{}", server.requests().len());
     }
 
     #[test]

@@ -29,8 +29,8 @@ pub(crate) use agent_loop::send_native;
 pub(crate) use agent_loop::{max_turns, start_mcp};
 pub(crate) use agent_tools::split_image_result;
 pub(crate) use approval::{
-    execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call, request_approval,
-    requires_approval,
+    asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
+    request_approval, requires_approval,
 };
 pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;
