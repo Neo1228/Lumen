@@ -492,18 +492,10 @@ mod tests {
     }
 
     fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
+        lumen_core::testutil::wait_for("suggestions", || {
             state.tick();
-            if done(state) {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for suggestions"
-            );
-            std::thread::sleep(Duration::from_millis(4));
-        }
+            done(state)
+        });
     }
 
     #[test]

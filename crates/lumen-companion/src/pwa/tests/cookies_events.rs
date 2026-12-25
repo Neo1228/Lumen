@@ -15,11 +15,11 @@ fn pair(server: &crate::pwa::CompanionServer, extra_headers: &str) -> Result<Tes
 }
 
 fn server_with(dir: &TempDir, tls_proxy: bool) -> Result<crate::pwa::CompanionServer, String> {
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
     start(CompanionConfig {
         bind: "127.0.0.1:0".to_owned(),
-        data_dir: dir.0.clone(),
+        data_dir: dir.to_path_buf(),
         workspace,
         insecure_http: false,
         tls_proxy,
@@ -48,7 +48,7 @@ fn seed_state(dir: &TempDir, status: &str) -> Result<(), String> {
         "sessions": [{"id": "s1", "title": "One"}],
         "approvals": [],
     });
-    std::fs::write(dir.0.join("companion-state.json"), state.to_string())
+    std::fs::write(dir.join("companion-state.json"), state.to_string())
         .map_err(|err| err.to_string())
 }
 

@@ -113,11 +113,11 @@ fn parse_tls_response(buf: &[u8]) -> Result<TlsResponse, String> {
 }
 
 fn start_tls(dir: &TempDir) -> Result<CompanionServer, String> {
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
     start(CompanionConfig {
         bind: "0.0.0.0:0".to_owned(),
-        data_dir: dir.0.clone(),
+        data_dir: dir.to_path_buf(),
         workspace,
         insecure_http: false,
         tls_proxy: false,
@@ -125,7 +125,7 @@ fn start_tls(dir: &TempDir) -> Result<CompanionServer, String> {
 }
 
 fn ca_der(dir: &TempDir) -> Result<Vec<u8>, String> {
-    let path = tls_dir(&dir.0).join("ca.pem");
+    let path = tls_dir(dir).join("ca.pem");
     let pem = std::fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))?;
     pem_to_der(&pem, "CERTIFICATE")
 }
@@ -185,10 +185,10 @@ fn expired_certificate_is_regenerated_when_the_server_starts() -> Result<(), Str
     let dir = TempDir::new("tls-expired")?;
     let hosts = certificate_hosts("0.0.0.0:0");
     let now = now_unix();
-    let old = TlsContext::local(&dir.0, &hosts, now.saturating_sub(400 * 86_400))?;
+    let old = TlsContext::local(&dir, &hosts, now.saturating_sub(400 * 86_400))?;
     let old_fp = old.fingerprint.clone().unwrap_or_default();
     let old_ca = old.ca_fingerprint.clone().unwrap_or_default();
-    let meta_path = tls_dir(&dir.0).join("meta.json");
+    let meta_path = tls_dir(&dir).join("meta.json");
     let before: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&meta_path).map_err(|err| err.to_string())?)
             .map_err(|err| err.to_string())?;
@@ -214,7 +214,7 @@ fn expired_certificate_is_regenerated_when_the_server_starts() -> Result<(), Str
 fn tls_files_are_owner_only_under_the_data_dir() -> Result<(), String> {
     let dir = TempDir::new("tls-modes")?;
     let _server = start_tls(&dir)?;
-    let tls = tls_dir(&dir.0);
+    let tls = tls_dir(&dir);
     for name in ["ca.pem", "ca-key.pem", "cert.pem", "key.pem", "meta.json"] {
         let path = tls.join(name);
         assert!(path.exists(), "{} missing", path.display());
@@ -304,7 +304,7 @@ fn tailscale_cert_files_are_served_directly_on_a_network_bind() -> Result<(), St
     let leaf = leaf_params
         .signed_by(&leaf_key, &issuer)
         .map_err(|e| e.to_string())?;
-    let (cert_path, key_path) = crate::tailscale::cert_files(&dir.0);
+    let (cert_path, key_path) = crate::tailscale::cert_files(&dir);
     std::fs::create_dir_all(cert_path.parent().ok_or("no cert dir")?).map_err(|e| e.to_string())?;
     std::fs::write(&cert_path, leaf.pem()).map_err(|e| e.to_string())?;
     std::fs::write(&key_path, leaf_key.serialize_pem()).map_err(|e| e.to_string())?;
@@ -338,15 +338,15 @@ fn tailscale_cert_files_are_served_directly_on_a_network_bind() -> Result<(), St
 #[test]
 fn tailscale_cert_files_do_not_change_loopback_serving() -> Result<(), String> {
     let dir = TempDir::new("tls-tailscale-loopback")?;
-    let (cert_path, key_path) = crate::tailscale::cert_files(&dir.0);
+    let (cert_path, key_path) = crate::tailscale::cert_files(&dir);
     std::fs::create_dir_all(cert_path.parent().ok_or("no cert dir")?).map_err(|e| e.to_string())?;
     std::fs::write(&cert_path, "not a certificate").map_err(|e| e.to_string())?;
     std::fs::write(&key_path, "not a key").map_err(|e| e.to_string())?;
-    let workspace = dir.0.join("workspace");
+    let workspace = dir.join("workspace");
     std::fs::create_dir_all(&workspace).map_err(|e| e.to_string())?;
     let server = start(CompanionConfig {
         bind: "127.0.0.1:0".to_owned(),
-        data_dir: dir.0.clone(),
+        data_dir: dir.to_path_buf(),
         workspace,
         insecure_http: false,
         tls_proxy: false,

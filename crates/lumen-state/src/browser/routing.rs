@@ -680,13 +680,8 @@ mod tests {
         assert!(idle_tabs(&tabs, None, &BTreeMap::new(), now, idle).is_empty());
     }
 
-    fn fresh_state(name: &str) -> (State, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-browser-routing-{name}-{}-{}",
-            std::process::id(),
-            super::super::ops::screenshot_stamp()
-        ));
-        let _ = std::fs::create_dir_all(&dir);
+    fn fresh_state(name: &str) -> (State, lumen_core::testutil::TestDir) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-browser-routing", name);
         super::super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
         (State::new_with_data_dir(dir.join("data")), dir)
     }

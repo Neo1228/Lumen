@@ -7,22 +7,13 @@
 
 use super::*;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
 struct Fixture {
-    dir: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
-    }
+    dir: lumen_common::testutil::TestDir,
 }
 
 fn png_bytes(width: u32, height: u32) -> Vec<u8> {
@@ -37,23 +28,14 @@ fn png_bytes(width: u32, height: u32) -> Vec<u8> {
 
 fn script(dir: &Path, name: &str, body: &str) {
     let path = dir.join(name);
-    fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write script");
-    let mut perms = fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).expect("chmod");
+    lumen_common::testutil::write_script(&path, &format!("#!/bin/sh\n{body}"));
 }
 
 const LOG_LINE: &str =
     "dir=$(dirname \"$0\")\nprintf '%s\\n' \"$(basename \"$0\") $*\" >> \"$dir/invocations.log\"\n";
 
 fn fixture(label: &str) -> Fixture {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-computer-test-{label}-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("mkdir");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-computer-test", label);
     fs::write(dir.join("fixture.png"), png_bytes(2880, 1800)).expect("fixture png");
     Fixture { dir }
 }

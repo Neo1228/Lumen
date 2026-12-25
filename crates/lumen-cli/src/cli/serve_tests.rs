@@ -1,35 +1,15 @@
 //! `lumen serve`: argument rules, the single-instance lock and the daemon loop over a real socket.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use lumen_core::testutil::TestDir;
 
 use lumen_state::ApprovalMode;
 
 use super::serve::{lock_instance, parse, serve};
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Result<Self, String> {
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("lumen-serve-{tag}-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(path.join("workspace")).map_err(|err| err.to_string())?;
-        Ok(Self(path))
-    }
-
-    fn workspace(&self) -> PathBuf {
-        self.0.join("workspace")
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn scratch(tag: &str) -> Result<TestDir, String> {
+    let dir = TestDir::with_prefix("lumen-serve", tag);
+    std::fs::create_dir_all(dir.join("workspace")).map_err(|err| err.to_string())?;
+    Ok(dir)
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -42,8 +22,8 @@ fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
     assert_eq!(options.bind, "127.0.0.1:7341");
     assert_eq!(options.approvals, ApprovalMode::Ask);
     assert!(!options.insecure_http && !options.tls_proxy);
-    let scratch = Scratch::new("parse")?;
-    let ws = scratch.workspace();
+    let dir = scratch("parse")?;
+    let ws = dir.join("workspace");
     let given = parse(&args(&[
         "--workspace",
         &ws.display().to_string(),
@@ -102,28 +82,28 @@ fn tailscale_keeps_the_loopback_listener_behind_tls() -> Result<(), String> {
 
 #[test]
 fn one_daemon_per_data_dir() -> Result<(), String> {
-    let scratch = Scratch::new("lock")?;
-    let first = lock_instance(&scratch.0)?;
-    let err = lock_instance(&scratch.0).unwrap_err();
+    let dir = scratch("lock")?;
+    let first = lock_instance(&dir)?;
+    let err = lock_instance(&dir).unwrap_err();
     assert!(err.contains("another `lumen serve` already runs"), "{err}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&scratch.0)
+        let mode = std::fs::metadata(&dir)
             .map(|meta| meta.permissions().mode() & 0o777)
             .unwrap_or(0);
         assert_eq!(mode, 0o700, "the daemon's data directory is owner-only");
     }
     drop(first);
-    assert!(lock_instance(&scratch.0).is_ok(), "released with the file");
+    assert!(lock_instance(&dir).is_ok(), "released with the file");
     Ok(())
 }
 
 #[test]
 fn the_served_folder_is_the_current_workspace_the_phone_sees() -> Result<(), String> {
-    let scratch = Scratch::new("phone-workspace")?;
-    let data = scratch.0.join("data");
-    let folder = scratch.workspace();
+    let dir = scratch("phone-workspace")?;
+    let data = dir.join("data");
+    let folder = dir.join("workspace");
     let options = parse(&args(&[
         "--workspace",
         &folder.display().to_string(),

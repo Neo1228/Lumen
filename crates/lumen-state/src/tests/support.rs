@@ -4,10 +4,13 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use lumen_core::dock::{DockRect, PRIMARY_GROUP};
 use lumen_core::timeutil::now_secs;
+use lumen_input::{Chord, ChordKey, ChordMods};
+use lumen_provider::ChatEvent;
 #[cfg(unix)]
 use lumen_terminal::terminal::TerminalSession;
 
@@ -70,18 +73,10 @@ pub(super) const CEILING: Duration = Duration::from_secs(60);
 
 /// Tick `state` until `done` holds; panic after [`CEILING`] so a hang is a failure, not a silent pass.
 pub(super) fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-    let end = Instant::now() + CEILING;
-    loop {
+    lumen_core::testutil::wait_for("the state to settle", || {
         state.tick();
-        if done(state) {
-            return;
-        }
-        assert!(
-            Instant::now() < end,
-            "timed out after {CEILING:?} waiting for the state to settle"
-        );
-        std::thread::sleep(Duration::from_millis(4));
-    }
+        done(state)
+    });
 }
 
 pub(super) use lumen_core::testutil::TestDir;
@@ -376,5 +371,55 @@ pub(super) fn text(state: &State) -> String {
 pub(super) fn type_text(state: &mut State, text: &str) {
     for ch in text.chars() {
         state.handle_key(lumen_input::KeyInput::Text(ch.to_string()));
+    }
+}
+
+/// Open `path` and wait until the viewer shows it.
+pub(super) fn open_in(state: &mut State, path: &str) {
+    state.open_file(path);
+    let want = path.to_owned();
+    wait_for(state, move |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == want)
+    });
+}
+
+/// A state with a turn streaming into a new session; the sender feeds its events.
+pub(super) fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
+    let (mut state, dir) = fresh_state(tag);
+    state.new_session();
+    let index = state.active_index();
+    if let Some(session) = state.sessions.get_mut(index) {
+        session.messages.push(Msg::user("hello"));
+        session.messages.push(Msg::assistant(""));
+    }
+    let msg_index = state.sessions[index].messages.len() - 1;
+    let (tx, rx) = mpsc::channel::<ChatEvent>();
+    state.script_turn((index, msg_index), rx);
+    (state, dir, tx)
+}
+
+pub(super) fn has_python() -> bool {
+    let available = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(
+        available,
+        "python3 is required for the stub language-server tests"
+    );
+    true
+}
+
+pub(super) fn active_id(state: &State) -> String {
+    state
+        .active_session()
+        .map(|session| session.id.clone())
+        .unwrap_or_default()
+}
+
+pub(super) fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
+    Chord {
+        key,
+        mods: ChordMods { shift, alt, cmd },
     }
 }

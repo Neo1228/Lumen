@@ -11,39 +11,13 @@ fn overlay() -> Overlay<'static> {
     }
 }
 
-fn b64(data: &[u8]) -> String {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in data.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        out.push(TABLE[((n >> 18) & 63) as usize] as char);
-        out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(n & 63) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
 #[test]
 fn text_after_a_picture_starts_below_the_rows_it_covers() {
     let mut emu = Emulator::new(10, 40);
     let png = b"\x89PNG\r\n\x1a\nbody";
     let seq = format!(
         "ab\x1b]1337;File=inline=1;width=6;height=3:{}\x07next",
-        b64(png)
+        lumen_core::testutil::base64(png)
     );
     emu.feed(seq.as_bytes());
     let snapshot = emu.snapshot(&overlay());
@@ -63,7 +37,7 @@ fn iterm2_image_lands_in_the_next_snapshot_at_the_cursor_cell() {
     let png = b"\x89PNG\r\n\x1a\nbody";
     let seq = format!(
         "ab\x1b]1337;File=inline=1;width=6;height=3:{}\x07",
-        b64(png)
+        lumen_core::testutil::base64(png)
     );
     emu.feed(seq.as_bytes());
     let snapshot = emu.snapshot(&overlay());
@@ -81,7 +55,7 @@ fn iterm2_image_lands_in_the_next_snapshot_at_the_cursor_cell() {
 fn kitty_image_survives_a_split_feed_and_scrolls_off_when_history_grows() {
     let mut emu = Emulator::new(4, 20);
     let png = b"\x89PNG\r\n\x1a\nbody";
-    let encoded = b64(png);
+    let encoded = lumen_core::testutil::base64(png);
     let (a, b) = encoded.split_at(4);
     let first = format!("\x1b_Ga=T,f=32,i=1,c=2,r=2,m=1:{a}\x1b\\");
     let second = format!("\x1b_Gm=0,i=1:{b}\x1b\\");

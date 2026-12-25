@@ -1,18 +1,11 @@
 //! Composer, editor and picker text input on the shared `TextField` model: selection, chords,
 //! multi-line growth, recall, pointer placement, Cmd+S and the unsaved/conflict prompts.
 
-use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
+use lumen_input::{Chord, ChordKey, KeyInput};
 
 use super::support::*;
 use crate::editor::{EditPrompt, PendingAction, PromptChoice};
 use crate::*;
-
-fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
-    Chord {
-        key,
-        mods: ChordMods { shift, alt, cmd },
-    }
-}
 
 fn type_text(state: &mut State, text: &str) {
     state.handle_key(KeyInput::Text(text.into()));

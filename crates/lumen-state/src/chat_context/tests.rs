@@ -2,38 +2,8 @@ use std::fs;
 
 use super::*;
 
-/// A scratch directory removed when it drops.
-struct Scratch(PathBuf);
-
-impl std::ops::Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl AsRef<Path> for Scratch {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fresh_dir(tag: &str) -> Scratch {
-    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-ctx-{tag}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    Scratch(lumen_common::paths::canonicalize(&dir).unwrap())
+fn fresh_dir(tag: &str) -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::with_prefix("lumen-ctx", tag).canonical()
 }
 
 /// A real link on every platform, so the link rules are exercised on Windows too (CI runs

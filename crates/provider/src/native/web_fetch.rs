@@ -261,7 +261,6 @@ fn loopback_validated(url: &str, resolver: &ResolverFn<'_>) -> Option<ValidatedU
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -269,28 +268,11 @@ mod tests {
     /// Local fake server; each accepted connection runs one scripted reply and returns the request
     /// head on the channel. No real network leaves the host.
     fn fake_server(replies: Vec<String>) -> (String, mpsc::Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for reply in replies {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                let mut seen = Vec::new();
-                let mut chunk = [0u8; 2048];
-                while !String::from_utf8_lossy(&seen).contains("\r\n\r\n") {
-                    match stream.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => seen.extend_from_slice(&chunk[..n]),
-                    }
-                }
-                let _ = tx.send(String::from_utf8_lossy(&seen).into_owned());
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            }
+        let base = lumen_core::testutil::http::serve_replies(replies, move |request| {
+            let _ = tx.send(String::from_utf8_lossy(&request).into_owned());
         });
-        (format!("http://127.0.0.1:{port}"), rx)
+        (base, rx)
     }
 
     fn http_reply(status: &str, headers: &[(&str, &str)], body: &str) -> String {

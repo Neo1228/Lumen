@@ -1,5 +1,6 @@
 //! The stdio protocol over in-memory streams and pipes: no ssh, no network, a scripted model.
 
+use lumen_core::testutil::git;
 use std::io::{BufRead, BufReader, Cursor, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -363,27 +364,6 @@ fn git_status_and_diff_report_the_workspace_changes() {
     let text = diff["diff"].as_str().expect("text");
     assert!(text.contains("+# changed"), "{text}");
     pair.finish();
-}
-
-/// Run git with an identity of its own, untouched by the machine's signing setup.
-fn git(workspace: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
-        .arg("-C")
-        .arg(workspace)
-        .args([
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.hooksPath=no-hooks",
-        ])
-        .args(args)
-        .status()
-        .expect("git");
-    assert!(status.success(), "git {args:?}");
 }
 
 #[test]

@@ -391,24 +391,15 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     assert_eq!(row.state(), Some(AgentStatusState::Done));
 }
 
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-agent-status-{tag}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    dir
+fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
+    lumen_core::testutil::TestDir::with_prefix("lumen-agent-status", tag)
 }
 
 #[test]
 fn state_loopback_server_accepts_fake_hook_payloads() {
     use std::io::{Read, Write};
     let dir = temp_dir("loopback");
-    let mut state = State::headless_with_data_dir(dir.clone());
+    let mut state = State::headless_with_data_dir(dir.to_path_buf());
     state.agent_status_start_server().expect("server");
     let server = state.agent_status.server.as_ref().expect("server running");
     let port = server.port();
@@ -438,5 +429,4 @@ fn state_loopback_server_accepts_fake_hook_payloads() {
     assert_eq!(row.state(), Some(AgentStatusState::Working));
     assert_eq!(row.payload.prompt.as_deref(), Some("hello over loopback"));
     assert_eq!(row.workspace.as_deref(), Some("/tmp/loopback-project"));
-    let _ = std::fs::remove_dir_all(dir);
 }

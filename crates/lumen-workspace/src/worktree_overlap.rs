@@ -124,16 +124,8 @@ mod tests {
     use std::fs;
 
     fn run(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=Ada", "-c", "user.email=ada@test.local"])
-            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        assert!(status.is_ok_and(|s| s.success()), "git {args:?}");
+        let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
+        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn write(dir: &Path, name: &str, text: &str) {

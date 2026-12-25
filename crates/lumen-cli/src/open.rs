@@ -467,17 +467,8 @@ mod tests {
         }
     }
 
-    fn temp_dir(label: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "lumen-open-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("create temp dir");
-        path
+    fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-open", label)
     }
 
     fn url(path: &str, line: Option<usize>) -> String {
@@ -522,7 +513,6 @@ mod tests {
                 line: Some(12)
             }
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -537,7 +527,8 @@ mod tests {
             let err = parse_lumen_url(bad).expect_err(bad);
             assert_eq!(err.exit_code(), 1, "{bad}: {err}");
         }
-        let missing = temp_dir("missing").join("nope");
+        let parent = temp_dir("missing");
+        let missing = parent.join("nope");
         let err = parse_open_targets(&[missing.to_string_lossy().into_owned()])
             .expect_err("missing path");
         assert_eq!(err.exit_code(), 1);
@@ -594,8 +585,6 @@ mod tests {
         assert_eq!(taken.len(), 2);
         assert!(matches!(taken[0], CliRequest::OpenWorkspace { .. }));
         assert!(matches!(&taken[1], CliRequest::OpenFile { path } if path.ends_with("#L3")));
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -613,7 +602,6 @@ mod tests {
             acquire_desktop_lock(&dir).expect("again").is_some(),
             "lock must be free after drop"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

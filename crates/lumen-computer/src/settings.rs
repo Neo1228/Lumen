@@ -149,18 +149,9 @@ pub fn release_kill_switch(data_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    fn temp(label: &str) -> PathBuf {
-        static N: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-computer-{label}-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn temp(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-computer", label)
     }
 
     #[test]
@@ -187,7 +178,6 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
-        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -198,6 +188,5 @@ mod tests {
         assert!(kill_switch_engaged(&dir));
         release_kill_switch(&dir).expect("release");
         assert!(!kill_switch_engaged(&dir));
-        fs::remove_dir_all(&dir).ok();
     }
 }

@@ -4,12 +4,6 @@
 use super::*;
 use crate::state::TabOrder;
 
-fn fresh(name: &str) -> (TempDir, State) {
-    let dir = temp_dir(name);
-    let state = State::new_with_data_dir(dir.to_path_buf());
-    (dir, state)
-}
-
 #[test]
 fn back_and_escape_return_to_the_tab_settings_was_opened_from() {
     for use_escape in [false, true] {

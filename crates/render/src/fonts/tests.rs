@@ -7,8 +7,8 @@
     reason = "tests assert by unwrapping"
 )]
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use lumen_common::testutil::TestDir;
+use std::path::Path;
 
 use glyphon::fontdb::{Database, FaceInfo, Source};
 use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight};
@@ -16,35 +16,9 @@ use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight
 use super::scan_cache::{self, ScanInputs};
 use super::{GEIST_BOLD, GEIST_REGULAR, JETBRAINS_MONO, PRETENDARD};
 
-/// A scratch directory removed on drop.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(label: &str) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-fonts-{label}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// A fake "system font" directory holding the bundled fonts, one in a subdirectory.
-fn font_dir() -> TempDir {
-    let dir = TempDir::new("dir");
+fn font_dir() -> TestDir {
+    let dir = TestDir::new("dir");
     std::fs::write(dir.path().join("Geist-Regular.ttf"), GEIST_REGULAR).unwrap();
     std::fs::write(dir.path().join("Geist-Bold.TTF"), GEIST_BOLD).unwrap();
     std::fs::write(dir.path().join("notes.txt"), b"not a font").unwrap();
@@ -55,7 +29,7 @@ fn font_dir() -> TempDir {
     dir
 }
 
-fn inputs(dir: &TempDir) -> ScanInputs {
+fn inputs(dir: &TestDir) -> ScanInputs {
     ScanInputs {
         dirs: vec![dir.path().to_path_buf()],
         files: vec![dir.path().join("prefs.plist")],
@@ -97,7 +71,7 @@ fn summaries(db: &Database) -> Vec<String> {
 #[test]
 fn cache_round_trip_reproduces_a_fresh_scan() {
     let fonts = font_dir();
-    let cache = TempDir::new("cache");
+    let cache = TestDir::new("cache");
     let file = cache.path().join("scan.tsv");
     let inputs = inputs(&fonts);
     let fingerprint = scan_cache::fingerprint(&inputs);
@@ -131,7 +105,7 @@ fn cache_round_trip_reproduces_a_fresh_scan() {
 #[test]
 fn stale_or_damaged_caches_are_ignored() {
     let fonts = font_dir();
-    let cache = TempDir::new("cache");
+    let cache = TestDir::new("cache");
     let file = cache.path().join("scan.tsv");
     let fingerprint = scan_cache::fingerprint(&inputs(&fonts));
     let fresh = scan(fonts.path());

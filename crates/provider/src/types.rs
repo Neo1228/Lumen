@@ -607,6 +607,28 @@ pub struct TokenBudget {
     pub subagent: u64,
 }
 
+#[cfg(test)]
+impl ChatRequest {
+    /// An empty plan-mode request for tests; override fields with struct update syntax.
+    pub(crate) fn for_test() -> Self {
+        Self {
+            provider: String::new(),
+            model: "m".into(),
+            effort: Effort::High,
+            mode: HarnessMode::Plan,
+            cwd: std::env::temp_dir(),
+            system: String::new(),
+            messages: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            approval: None,
+            mcp_servers: Vec::new(),
+            budget: Default::default(),
+            agent_session: None,
+            side: false,
+        }
+    }
+}
+
 impl std::fmt::Debug for ChatRequest {
     /// Message bodies and the system prompt are summarised (sizes only): they can hold secrets.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

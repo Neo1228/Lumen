@@ -475,13 +475,14 @@ mod tests {
     }
 
     fn until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-        let end = Instant::now() + Duration::from_secs(10);
-        while !done(state) {
-            assert!(Instant::now() < end, "timed out");
+        lumen_core::testutil::wait_for("the emulator screen", || {
+            if done(state) {
+                return true;
+            }
             state.poll_emulator();
             state.poll_emulator_screen();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            false
+        });
     }
 
     #[test]

@@ -3,21 +3,17 @@
 
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use super::acp::{AcpAgent, send_acp};
 use super::testkit::{collect, deltas, request};
 use crate::types::{ChatEvent, HarnessMode, ProviderError};
 
-fn script(name: &str, body: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lumen-agent-spawn-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+fn script(name: &str, body: &str) -> (lumen_core::testutil::TestDir, PathBuf) {
+    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-agent-spawn", name);
     let path = dir.join("agent.sh");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    lumen_core::testutil::write_script(&path, &format!("#!/bin/sh\n{body}\n"));
+    (dir, path)
 }
 
 fn agent(path: PathBuf) -> AcpAgent {
@@ -32,7 +28,7 @@ fn agent(path: PathBuf) -> AcpAgent {
 
 #[test]
 fn a_real_process_speaks_acp_end_to_end() {
-    let path = script(
+    let (_dir, path) = script(
         "ok",
         r#"read l
 echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}'
@@ -59,7 +55,7 @@ sleep 30"#,
 
 #[test]
 fn exit_status_and_stderr_tail_explain_a_crash() {
-    let path = script("crash", "echo 'fatal: bad config' >&2\nexit 3");
+    let (_dir, path) = script("crash", "echo 'fatal: bad config' >&2\nexit 3");
     let mut events = Vec::new();
     let result = send_acp(
         &agent(path.clone()),
@@ -95,7 +91,7 @@ read l
 echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}}'"#,
         dir = out.display()
     );
-    let path = script("claude-mcp", &body);
+    let (_dir, path) = script("claude-mcp", &body);
     let (hook, _) = super::testkit::recording_hook(|_| crate::types::ApprovalDecision::Approve);
     let mut req = request(HarnessMode::Build, Some(hook));
     req.mcp_servers = vec![McpServerConfig {

@@ -399,11 +399,8 @@ mod tests {
     use super::native::fakes::FakeTools;
     use super::*;
 
-    fn dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-store-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn dir(name: &str) -> crate::testutil::TestDir {
+        crate::testutil::TestDir::with_prefix("lumen-store", name)
     }
 
     fn native(tools: &StdArc<FakeTools>) -> Box<dyn SecretBackend> {

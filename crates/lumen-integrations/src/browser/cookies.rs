@@ -588,15 +588,8 @@ mod tests {
 
     const FUTURE: &str = "4102444800"; // 2100-01-01
 
-    fn temp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-cookies-{tag}-{}-{}",
-            std::process::id(),
-            now_secs() as u64
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-cookies", tag)
     }
 
     #[test]
@@ -686,7 +679,6 @@ mod tests {
         }
         assert!(clear_store(&dir));
         assert!(load_store(&dir).is_empty());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -709,7 +701,6 @@ mod tests {
         assert!(claim_seed(&dir, std::slice::from_ref(&cookie)));
         fs::remove_file(dir.join(SEEDED_MARKER)).expect("new browser");
         assert!(claim_seed(&dir, std::slice::from_ref(&cookie)));
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

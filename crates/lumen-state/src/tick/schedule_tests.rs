@@ -1,6 +1,6 @@
 //! How long the host may sleep between idle ticks (`State::idle_poll_interval`).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::persist::SAVE_DEBOUNCE;
 use crate::*;
@@ -14,15 +14,10 @@ fn desktop_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
 
 /// Tick until the startup reads (host name, extensions) and any save have landed.
 fn settle(state: &mut State) {
-    let end = Instant::now() + Duration::from_secs(30);
-    loop {
+    lumen_core::testutil::wait_for("the state to go quiet", || {
         state.tick();
-        if !state.has_open_source() && !state.has_pending_io() {
-            return;
-        }
-        assert!(Instant::now() < end, "the state never went quiet");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        !state.has_open_source() && !state.has_pending_io()
+    });
 }
 
 #[test]
@@ -74,12 +69,10 @@ fn an_open_editor_wakes_at_least_twice_a_second_for_the_disk_check() {
     std::fs::write(workspace.join("x.txt"), "text\n").expect("file");
     state.set_workspace(&workspace);
     state.open_file("x.txt");
-    let end = Instant::now() + Duration::from_secs(30);
-    while state.viewer.is_none() {
+    lumen_core::testutil::wait_for("the file to open", || {
         state.tick();
-        assert!(Instant::now() < end, "the file never opened");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        state.viewer.is_some()
+    });
     state.enter_edit_mode();
     assert!(state.edit_mode && state.editor.is_some());
     settle(&mut state);

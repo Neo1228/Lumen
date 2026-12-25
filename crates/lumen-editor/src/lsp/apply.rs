@@ -527,16 +527,11 @@ mod tests {
     use super::*;
     use crate::lsp::results::TextEdit;
 
-    struct Dir(PathBuf);
+    struct Dir(lumen_core::testutil::TestDir);
 
     impl Dir {
         fn new(tag: &str) -> Self {
-            let dir = lumen_core::paths::canonicalize(std::env::temp_dir())
-                .unwrap_or_default()
-                .join(format!("lumen-apply-{tag}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            assert!(std::fs::create_dir_all(&dir).is_ok());
-            Self(dir)
+            Self(lumen_core::testutil::TestDir::new(tag).canonical())
         }
 
         fn file(&self, name: &str, text: &str) -> PathBuf {
@@ -550,12 +545,6 @@ mod tests {
 
         fn read(&self, name: &str) -> Option<String> {
             std::fs::read_to_string(self.0.join(name)).ok()
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 

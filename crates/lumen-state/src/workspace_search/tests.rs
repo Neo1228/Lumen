@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_input::KeyInput;
@@ -12,22 +11,16 @@ use super::{SearchField, SearchPhase, SearchRow};
 use crate::State;
 use crate::git::InspectorTab;
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
 const CEILING: Duration = Duration::from_secs(30);
 
 struct Scratch {
-    root: PathBuf,
+    root: lumen_core::testutil::TestDir,
     workspace: PathBuf,
 }
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "lumen-search-panel-{tag}-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&root);
+        let root = lumen_core::testutil::TestDir::with_prefix("lumen-search-panel", tag);
         let workspace = root.join("workspace");
         let _ = fs::create_dir_all(&workspace);
         Self { root, workspace }
@@ -39,12 +32,6 @@ impl Scratch {
             let _ = fs::create_dir_all(parent);
         }
         let _ = fs::write(path, body);
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 

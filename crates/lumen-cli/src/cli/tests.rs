@@ -29,33 +29,15 @@ impl Drop for RemoveOnDrop {
 }
 
 fn git_out(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(lumen_core::testutil::git(repo, args))
 }
 
 fn init_repo(tag: &str) -> Result<TestDir, String> {
     let repo = TestDir::with_prefix("lumen-cli", tag);
+    lumen_core::testutil::init_repo(&repo);
     std::fs::write(repo.join("README.md"), "hi\n").map_err(|e| e.to_string())?;
-    for args in [
-        &["init", "-q", "-b", "main"][..],
-        &["config", "user.email", "test@host.invalid"],
-        &["config", "user.name", "Test"],
-        &["add", "README.md"],
-        &["commit", "-q", "-m", "init"],
-    ] {
-        git_out(&repo, args)?;
-    }
+    git_out(&repo, &["add", "README.md"])?;
+    git_out(&repo, &["commit", "-q", "-m", "init"])?;
     Ok(repo)
 }
 

@@ -26,33 +26,12 @@ struct Seen {
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Seen> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let head_end = loop {
-        if let Some(at) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
-            break at + 4;
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return None,
-            Ok(read) => buf.extend_from_slice(&chunk[..read]),
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
-    let length = head
-        .lines()
-        .find_map(|line| {
-            line.to_ascii_lowercase()
-                .strip_prefix("content-length:")
-                .and_then(|value| value.trim().parse::<usize>().ok())
-        })
-        .unwrap_or(0);
-    while buf.len() < head_end + length {
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return None,
-            Ok(read) => buf.extend_from_slice(&chunk[..read]),
-        }
+    let request = lumen_core::testutil::read_http_request(stream);
+    if !request.windows(4).any(|window| window == b"\r\n\r\n") {
+        return None;
     }
-    let body = serde_json::from_slice(&buf[head_end..head_end + length]).unwrap_or(Value::Null);
+    let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+    let body = serde_json::from_slice(body).unwrap_or(Value::Null);
     Some(Seen { head, body })
 }
 

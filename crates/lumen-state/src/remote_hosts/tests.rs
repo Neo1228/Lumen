@@ -611,12 +611,13 @@ fn a_host_with_lumen_off_the_login_path_is_still_reached() {
 /// Tick until the running turn has ended.
 #[cfg(unix)]
 fn finish_turn(state: &mut State) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while state.busy() && Instant::now() < deadline {
+    lumen_core::testutil::wait_for("the turn to end", || {
+        if !state.busy() {
+            return true;
+        }
         state.tick();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!state.busy(), "the turn ended");
+        false
+    });
 }
 
 #[cfg(unix)]

@@ -250,39 +250,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct TempDir(PathBuf);
-
-    impl std::ops::Deref for TempDir {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for TempDir {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn temp(label: &str) -> TempDir {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-common-trust-{label}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        assert!(fs::create_dir_all(&dir).is_ok());
-        TempDir(dir)
-    }
+    use crate::testutil::TestDir;
 
     fn pending(access: Result<Access, String>) -> Pending {
         match access {
@@ -293,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_new_file_is_pending_until_granted_and_stays_trusted_for_the_same_bytes() {
-        let (data, work) = (temp("data"), temp("work"));
+        let (data, work) = (TestDir::new("data"), TestDir::new("work"));
         let file = work.join("hooks.json");
         assert_eq!(
             read(&data, &work, Kind::Hooks, std::slice::from_ref(&file)),
@@ -331,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_grant_for_old_contents_is_refused_when_the_file_changed_after_it_was_shown() {
-        let (data, work) = (temp("data2"), temp("work2"));
+        let (data, work) = (TestDir::new("data2"), TestDir::new("work2"));
         let file = work.join("mcp.json");
         assert!(fs::write(&file, "{}").is_ok());
         let ask = pending(read(&data, &work, Kind::Mcp, std::slice::from_ref(&file)));
@@ -344,7 +312,7 @@ mod tests {
     #[test]
     fn a_symlink_to_a_trusted_workspace_gets_no_trust_of_its_own_path_but_shares_the_real_one() {
         use std::os::unix::fs::{MetadataExt as _, symlink};
-        let (data, work) = (temp("data3"), temp("work3"));
+        let (data, work) = (TestDir::new("data3"), TestDir::new("work3"));
         let file = work.join("hooks.json");
         assert!(fs::write(&file, "{}").is_ok());
         let ask = pending(read(&data, &work, Kind::Hooks, std::slice::from_ref(&file)));
@@ -352,7 +320,7 @@ mod tests {
         let mode = fs::metadata(data.join(STORE_FILE)).map(|m| m.mode() & 0o777);
         assert_eq!(mode.ok(), Some(0o600));
         // A different directory with the same file name and contents is not trusted.
-        let other = temp("work3b");
+        let other = TestDir::new("work3b");
         let other_file = other.join("hooks.json");
         assert!(fs::write(&other_file, "{}").is_ok());
         assert!(matches!(
@@ -370,7 +338,7 @@ mod tests {
 
     #[test]
     fn oversized_and_unreadable_files_are_errors_not_silent_trust() {
-        let (data, work) = (temp("data4"), temp("work4"));
+        let (data, work) = (TestDir::new("data4"), TestDir::new("work4"));
         let file = work.join("hooks.json");
         assert!(fs::write(&file, vec![b'x'; (MAX_FILE_BYTES + 1) as usize]).is_ok());
         assert!(read(&data, &work, Kind::Hooks, &[file]).is_err());

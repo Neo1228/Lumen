@@ -2,13 +2,11 @@
 
 use std::io::Write;
 use std::net::TcpListener;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::http::{MAX_ERROR_BODY_BYTES, new_agent, read_capped};
 use crate::openai::send_opengateway;
-use crate::{ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, ProviderError, Role};
+use crate::{ChatEvent, ChatMessage, ChatRequest, ProviderError, Role};
 
 /// Serve one connection: read the request head, write each piece with a pause between them.
 fn serve_once(pieces: Vec<Vec<u8>>) -> String {
@@ -31,22 +29,12 @@ fn serve_once(pieces: Vec<Vec<u8>>) -> String {
 fn request() -> ChatRequest {
     ChatRequest {
         provider: "opengateway".into(),
-        model: "m".into(),
-        effort: Effort::High,
-        mode: HarnessMode::Plan,
-        cwd: std::env::temp_dir(),
-        system: String::new(),
         messages: vec![ChatMessage {
             role: Role::User,
             content: "hi".into(),
             images: Vec::new(),
         }],
-        cancel: Arc::new(AtomicBool::new(false)),
-        approval: None,
-        mcp_servers: Vec::new(),
-        budget: Default::default(),
-        agent_session: None,
-        side: false,
+        ..ChatRequest::for_test()
     }
 }
 

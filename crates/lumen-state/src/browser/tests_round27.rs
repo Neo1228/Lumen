@@ -7,18 +7,10 @@ use lumen_integrations::browser::append_visit;
 use super::model::BrowserOverlay;
 use crate::State;
 
-fn temp_dir(name: &str) -> std::path::PathBuf {
+fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
     // These tests drive tab, drawer and toolbar state only: no real browser may start.
     super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-browser-r27-{name}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
-    let _ = fs::create_dir_all(&dir);
-    dir
+    lumen_core::testutil::TestDir::with_prefix("lumen-browser-r27", name)
 }
 
 #[test]
@@ -26,7 +18,7 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     let dir = temp_dir("bookmarks");
     let data = dir.join("data");
     let mut state = State::new_with_data_dir(data.clone());
-    state.cwd = dir.clone();
+    state.cwd = dir.to_path_buf();
     state.browser_ui.open = true;
     state.browser_ui.page.url = "https://docs.test/guide".into();
     state.browser_ui.page.title = "Docs guide".into();
@@ -37,7 +29,7 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     assert!(data.join("browser-bookmarks.json").is_file());
     // A fresh state loads the saved list when the drawer opens.
     let mut reloaded = State::new_with_data_dir(data.clone());
-    reloaded.cwd = dir.clone();
+    reloaded.cwd = dir.to_path_buf();
     assert!(reloaded.browser().bookmarks.is_empty());
     reloaded.browser_bookmarks_open();
     assert_eq!(reloaded.browser().overlay, BrowserOverlay::Bookmarks);
@@ -51,7 +43,7 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     reloaded.browser_toggle_bookmark();
     assert!(reloaded.browser().bookmarks.is_empty());
     let mut again = State::new_with_data_dir(data);
-    again.cwd = dir.clone();
+    again.cwd = dir.to_path_buf();
     again.browser_load_bookmarks();
     assert!(again.browser().bookmarks.is_empty());
     // Removing by row index also works.
@@ -72,7 +64,6 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     again.browser_bookmark_remove(0);
     assert_eq!(again.browser().bookmarks.len(), 1);
     assert_eq!(again.browser().bookmarks[0].title, "Two");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -81,7 +72,7 @@ fn history_drawer_loads_workspace_visits_and_filters_them() {
     let data = dir.join("data");
     fs::create_dir_all(&data).ok();
     let mut state = State::new_with_data_dir(data.clone());
-    state.cwd = dir.clone();
+    state.cwd = dir.to_path_buf();
     append_visit(&dir, &data, "https://docs.test/guide", "Guide").expect("visit");
     append_visit(&dir, &data, "https://local.test:3000", "Local app").expect("visit");
     state.browser_history_open();
@@ -103,7 +94,6 @@ fn history_drawer_loads_workspace_visits_and_filters_them() {
     assert_eq!(state.browser().overlay, BrowserOverlay::Downloads);
     state.browser_close_overlay();
     assert_eq!(state.browser().overlay, BrowserOverlay::None);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -157,5 +147,4 @@ fn cookie_import_reads_a_fixture_file_into_the_private_store() {
     }
     state.browser_forget_imported_cookies();
     assert_eq!(state.browser_imported_cookie_count(), 0);
-    let _ = fs::remove_dir_all(&dir);
 }
