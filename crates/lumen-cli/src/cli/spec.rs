@@ -62,6 +62,13 @@ const REPO: Flag = valued("--repo", None, "PATH", "Repository root");
 
 const BASE_COMMANDS: &[Command] = &[
     Command {
+        path: &["policy"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Show the administrator policy in force",
+    },
+    Command {
         path: &["status"],
         aliases: &[],
         positional: "",
@@ -249,12 +256,78 @@ const BASE_COMMANDS: &[Command] = &[
         summary: "Archive a worktree or restore it",
     },
     Command {
+        path: &["worktree", "group", "create"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--name", None, "NAME", "Task name (branch and folder stem)"),
+            valued("--repo", None, "PATH", "A repository of the task (repeat)"),
+            valued("--base", None, "REF", "Start point in every repository"),
+            valued(
+                "--branch-prefix",
+                None,
+                "P",
+                "Branch prefix where a repository sets none",
+            ),
+            switch("--fetch", None, "Fetch each base ref from its remote first"),
+            switch("--no-setup", None, "Skip hooks and setup scripts"),
+            JSON,
+        ],
+        summary: "Create one worktree branch across several repositories",
+    },
+    Command {
+        path: &["worktree", "group", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List tasks that span several repositories",
+    },
+    Command {
+        path: &["worktree", "group", "status"],
+        aliases: &[],
+        positional: "",
+        flags: &[valued("--name", None, "NAME", "Task name"), JSON],
+        summary: "Show each repository of a task",
+    },
+    Command {
+        path: &["worktree", "group", "resume"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--name", None, "NAME", "Task name"),
+            switch("--no-setup", None, "Skip hooks and setup scripts"),
+            JSON,
+        ],
+        summary: "Create the worktrees a task still misses",
+    },
+    Command {
+        path: &["worktree", "group", "remove"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--name", None, "NAME", "Task name"),
+            switch(
+                "--force",
+                Some("-f"),
+                "Delete uncommitted and ignored files too",
+            ),
+            JSON,
+        ],
+        summary: "Remove the worktrees of a task, or roll back a partial one",
+    },
+    Command {
         path: &["worktree", "settings"],
         aliases: &[],
         positional: "",
         flags: &[
             REPO,
             valued("--base", None, "REF", "Default base branch"),
+            valued(
+                "--branch-prefix",
+                None,
+                "P",
+                "Branch prefix for tasks across repositories",
+            ),
             valued("--setup-script", None, "CMD", "Repository setup script"),
             valued("--setup-timeout", None, "SECONDS", "Setup script timeout"),
             valued(

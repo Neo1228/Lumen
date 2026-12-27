@@ -14,7 +14,7 @@ use crate::view::shell::dialogs::{
     BUTTON_H, NEW_PAD, NEW_W, dialog_frame, error_block, field_text, field_text_sized,
     new_workspace_creating,
 };
-use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, FS_XL, RADIUS_MD, RADIUS_SM, control_border, dim,
@@ -23,7 +23,8 @@ use crate::view::theme::{
 use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer, switch_control,
+    checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
+    switch_control,
 };
 
 const FOLDER_PLUS: &str = include_str!("../../../../../assets/icons/folder-plus.svg");
@@ -41,6 +42,8 @@ const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
 const ROW_H: f32 = 37.0;
 const TAB_W: f32 = 30.0;
+/// A project row of the task list: name over branch and folder.
+const ALSO_ROW_H: f32 = 40.0;
 /// Tab strip: 24px tab body, 2px active underline inside it, 1px rule below.
 const TABS_H: f32 = 27.0;
 
@@ -543,9 +546,100 @@ fn setup_detail(view: &NewWorkspaceView) -> (String, bool) {
     (detail, enabled)
 }
 
+/// The other projects that can join the task, with the branch and folder each would get.
+fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut Stack) {
+    let chosen = view.also.iter().filter(|project| project.selected).count();
+    let mut label = tr("task.dialog.toggle");
+    if chosen > 0 {
+        label = format!("{label} ({chosen})");
+    }
+    let label = fit_text(&label, FS_BODY, inner - 40.0, false);
+    stack.push(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(40.0))
+            .align(Align::Center)
+            .child(disclosure(
+                state,
+                "newws.also",
+                &label,
+                view.also_open,
+                FIELD_H,
+                chosen > 0,
+                |s: &mut State| s.new_workspace_toggle_also_list(),
+            )),
+        40.0,
+    );
+    if !view.also_open {
+        return;
+    }
+    let note = |stack: &mut Stack, text: &str| {
+        for line in wrap_to_width(text, FS_TINY, inner, false) {
+            stack.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .child(fixed_label(&line, FS_TINY, muted(), 16.0)),
+                16.0,
+            );
+        }
+    };
+    note(stack, &tr("task.dialog.hint"));
+    stack.gap(4.0);
+    for (index, project) in view.also.iter().enumerate() {
+        let root = project.root.clone();
+        let text_w = (inner - 16.0 - 10.0 - 4.0).max(40.0);
+        let name = fit_text(&project.name, FS_BODY, text_w, false);
+        let detail = fit_text(&project.detail, FS_TINY, text_w, false);
+        let body = row()
+            .key(format!("newws.also.{index}.row"))
+            .checked(project.selected)
+            .size(Size::Grow(1.0), Size::Fixed(ALSO_ROW_H))
+            .gap(10.0)
+            .align(Align::Center)
+            .child(checkbox(project.selected, !project.git))
+            .child(
+                col()
+                    .size(Size::Fixed(text_w), Size::Fixed(34.0))
+                    .child(fixed_label(
+                        &name,
+                        FS_BODY,
+                        if project.git { fg_text() } else { dim() },
+                        18.0,
+                    ))
+                    .child(fixed_label(
+                        &detail,
+                        FS_TINY,
+                        if project.failed && project.git {
+                            red()
+                        } else {
+                            dim()
+                        },
+                        16.0,
+                    )),
+            );
+        stack.push(
+            crate::view::widgets::press::Pressable::new(
+                format!("newws.also.{index}"),
+                project.name.clone(),
+            )
+            .enabled(project.git)
+            .build(body, move |s: &mut State| {
+                s.new_workspace_toggle_also(&root);
+            }),
+            ALSO_ROW_H,
+        );
+    }
+    if !state.remote_hosts().is_empty() {
+        note(stack, &tr("task.dialog.remote"));
+    }
+}
+
 /// The primary action: label plus the submit chord keycap (`ButtonKeyHint`).
-fn create_button(state: &State, enabled: bool) -> El {
-    let label = tr("newws.create");
+fn create_button(state: &State, enabled: bool, others: usize) -> El {
+    let label = if others == 0 {
+        tr("newws.create")
+    } else {
+        tr_args("task.dialog.create", &[("n", Arg::Usize(others + 1))])
+    };
     let mac = cfg!(target_os = "macos");
     let hovered = is_hovered(state, "newws.create") && enabled;
     let text_w = text_width_px(&label, FS_SMALL, true);
@@ -1127,6 +1221,9 @@ pub(super) fn new_workspace_dialog(
             40.0,
         );
     }
+    if !view.also.is_empty() {
+        also_section(state, view, inner, &mut stack);
+    }
     stack.gap(if view.advanced_open { 15.0 } else { 16.0 });
     if let Some(message) = view.error.as_deref() {
         let (block, h) = error_block(message, inner);
@@ -1135,7 +1232,7 @@ pub(super) fn new_workspace_dialog(
     }
     // Footer: the `Create more` switch and the primary Create.
     let can_create = view.problem.is_none();
-    let footer_top = if view.advanced_open {
+    let footer_top = if view.advanced_open || !view.also.is_empty() {
         stack.y + 16.0
     } else {
         405.5
@@ -1166,7 +1263,11 @@ pub(super) fn new_workspace_dialog(
                     )),
             )
             .child(spacer())
-            .child(create_button(state, can_create)),
+            .child(create_button(
+                state,
+                can_create,
+                view.also.iter().filter(|project| project.selected).count(),
+            )),
         BUTTON_H,
     );
     let panel_h = stack.y + NEW_PAD - 0.5;

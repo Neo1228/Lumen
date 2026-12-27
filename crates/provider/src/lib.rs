@@ -14,6 +14,9 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod admin;
+#[cfg(test)]
+mod admin_tests;
 mod agentproto;
 mod anthropic;
 mod audio;

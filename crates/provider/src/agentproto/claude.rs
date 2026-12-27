@@ -63,6 +63,10 @@ pub(crate) fn command_args(request: &ChatRequest, resume: Option<&str>) -> Vec<S
     if let Some(id) = resume {
         args.extend(["--resume".to_string(), id.to_string()]);
     }
+    for root in &request.extra_roots {
+        args.extend(["--add-dir".to_string(), root.to_string_lossy().into_owned()]);
+    }
+    args.extend(lumen_common::admin_policy::current().claude_flags());
     args
 }
 

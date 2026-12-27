@@ -420,6 +420,10 @@ impl State {
             .and_then(|row| row.status.path())
             .map(str::to_owned);
         let planned = record.wake_plan(spec, program.as_deref(), Platform::current());
+        if let Some(reason) = &planned.refused {
+            self.status = StatusMessage::error(reason.clone());
+            return;
+        }
         let title = spec.label.to_owned();
         // The shell starts in the folder the agent ran in, not in the current workspace.
         let run = self.term.agent.as_ref().map(|agent| agent.id);

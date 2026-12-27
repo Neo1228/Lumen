@@ -18,6 +18,8 @@ const OBJECTS_DIR: &str = "objects";
 const BACKUPS_DIR: &str = "backups";
 /// Separates the chat id from the agent number in the key of a subagent's checkpoint.
 const AGENT_MARK: char = '\u{1}';
+/// Separates a chat's (or its subagent's) pending key from another repository of its task.
+const ROOT_MARK: char = '\u{2}';
 /// Largest single blob kept; bigger changes are still previewed but cannot be rolled back.
 pub(crate) const MAX_OBJECT_BYTES: usize = 2 * 1024 * 1024;
 /// Turns kept before the oldest are pruned.
@@ -429,6 +431,23 @@ impl CheckpointState {
         self.record_change(&key, change);
     }
 
+    /// Record a change in another repository of the chat's task under that repository, so it can
+    /// be rewound there. `change.path` is relative to `root`.
+    fn record_sibling(
+        &mut self,
+        owner: &str,
+        session_id: &str,
+        message_index: usize,
+        root: &Path,
+        change: FileChange,
+    ) {
+        let key = format!("{owner}{ROOT_MARK}{}", root.display());
+        if !self.pending.contains_key(&key) {
+            self.open_pending(&key, session_id, message_index, root);
+        }
+        self.record_change(&key, change);
+    }
+
     /// Commit the checkpoints of subagents for which `done` holds.
     pub(crate) fn commit_agents(&mut self, done: impl Fn(u32) -> bool) {
         let keys: Vec<String> = self
@@ -436,7 +455,7 @@ impl CheckpointState {
             .keys()
             .filter(|key| {
                 key.split_once(AGENT_MARK)
-                    .and_then(|(_, agent)| agent.parse().ok())
+                    .and_then(|(_, agent)| agent.split(ROOT_MARK).next()?.parse().ok())
                     .is_some_and(&done)
             })
             .cloned()
@@ -480,6 +499,17 @@ impl CheckpointState {
     }
 
     pub(crate) fn commit_turn(&mut self, key: &str) -> Option<CheckpointTurn> {
+        // The task's other repositories commit with the turn that changed them.
+        let prefix = format!("{key}{ROOT_MARK}");
+        let siblings: Vec<String> = self
+            .pending
+            .keys()
+            .filter(|other| other.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for sibling in siblings {
+            self.commit_turn(&sibling);
+        }
         let pending = self.pending.remove(key)?;
         // Held from before the first blob is written until the index refers to it: another
         // window must neither collect the blob nor overwrite this turn.
@@ -1123,6 +1153,17 @@ impl State {
     /// message when no checkpoint was started, so scripted turns also keep snapshots.
     pub(crate) fn checkpoint_record_change(&mut self, session_id: &str, change: FileChange) {
         self.checkpoint_ensure(session_id, self.cwd.clone());
+        if let Some((root, change)) = self.task_change(&change) {
+            let message = self
+                .checkpoints
+                .pending
+                .get(session_id)
+                .map_or(0, |turn| turn.message_index);
+            self.authorship_record_agent(&root, &change);
+            self.checkpoints
+                .record_sibling(session_id, session_id, message, &root, change);
+            return;
+        }
         let folder = self
             .checkpoints
             .pending
@@ -1149,6 +1190,13 @@ impl State {
             || self.sessions[index].messages.len().saturating_sub(1),
             |(_, message)| message,
         );
+        if let Some((root, change)) = self.task_change(&change) {
+            self.authorship_record_agent(&root, &change);
+            let owner = format!("{session}{AGENT_MARK}{agent}");
+            self.checkpoints
+                .record_sibling(&owner, &session, message, &root, change);
+            return;
+        }
         self.authorship_record_agent(&folder, &change);
         self.checkpoints
             .record_agent(agent, &session, message, &folder, change);

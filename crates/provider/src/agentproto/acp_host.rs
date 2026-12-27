@@ -73,6 +73,15 @@ pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String
     Ok(full)
 }
 
+/// The session folder `path` belongs to: the first of `primary` and `extra` that holds it, else
+/// `primary`, whose check then refuses it.
+pub(crate) fn root_for<'a>(primary: &'a Path, extra: &'a [PathBuf], path: &str) -> &'a Path {
+    std::iter::once(primary)
+        .chain(extra.iter().map(PathBuf::as_path))
+        .find(|root| resolve_in_root(root, path).is_ok())
+        .unwrap_or(primary)
+}
+
 /// Path components that must never be written by an agent through the client.
 pub(crate) fn is_protected_write(root: &Path, full: &Path) -> bool {
     let relative = lumen_common::paths::canonicalize(root)

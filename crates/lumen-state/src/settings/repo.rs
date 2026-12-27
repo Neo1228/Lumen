@@ -63,6 +63,7 @@ impl State {
             return;
         }
         self.settings_set_text(SettingsField::RepoBase, &settings.default_base);
+        self.settings_set_text(SettingsField::RepoPrefix, &settings.branch_prefix);
         self.settings_set_text(SettingsField::RepoScript, &settings.setup_script);
         self.settings_set_text(
             SettingsField::RepoTimeout,
@@ -78,6 +79,11 @@ impl State {
         let base = self
             .settings_ui
             .text(SettingsField::RepoBase)
+            .trim()
+            .to_owned();
+        let branch_prefix = self
+            .settings_ui
+            .text(SettingsField::RepoPrefix)
             .trim()
             .to_owned();
         let script = self
@@ -114,6 +120,7 @@ impl State {
             env: existing.env,
             run_script,
             default_base: base,
+            branch_prefix,
             setup_script: script,
             setup_timeout_seconds: timeout,
             include_globs: globs,

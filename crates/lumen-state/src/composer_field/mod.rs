@@ -331,6 +331,7 @@ impl State {
                     key.ends_with("quick.label") || key.ends_with("quick.command")
                 }),
                 crate::NavOverlay::Board => !self.nav.board.rows_focus,
+                crate::NavOverlay::TaskGroup => key.is_none_or(|key| key.ends_with("task.message")),
                 crate::NavOverlay::AddRepo => self.add_repo_focused_key().is_some(),
                 // Search takes typed text while it is focused; the rest of the dialog is buttons.
                 crate::NavOverlay::Cleanup => self.cleanup_searching(),

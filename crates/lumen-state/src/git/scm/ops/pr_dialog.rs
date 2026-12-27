@@ -198,7 +198,7 @@ fn read_pr_facts(
 }
 
 /// Push when needed, then create the request. Returns text holding its web address.
-fn create_request(
+pub(crate) fn create_request(
     root: &Path,
     new: PrCreate,
     publish: Option<(String, bool)>,

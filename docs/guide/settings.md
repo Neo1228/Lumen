@@ -6,6 +6,8 @@ Navigation groups, in order: **App**, **Agents & models**, **Workspace**, **Edit
 
 ## Panes
 
+Settings that an [administrator policy](administrator-policy.md) limits are labelled as managed at the top of their pane.
+
 | Pane | Group | What it controls |
 | --- | --- | --- |
 | General | App | Working directory, worktrees from other tools, Open in apps, tab order, preview tabs, auto save, confirmations |

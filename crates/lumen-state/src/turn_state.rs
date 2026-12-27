@@ -118,6 +118,14 @@ impl State {
         if let Some(chat) = self.turn.writer_of(folder, except) {
             return Some(chat.to_owned());
         }
+        // A turn in a task can write in every repository of it.
+        if let Some(chat) = self
+            .task_extra_roots(folder)
+            .iter()
+            .find_map(|root| self.turn.writer_of(root, except))
+        {
+            return Some(chat.to_owned());
+        }
         self.agents
             .iter()
             .filter(|run| {

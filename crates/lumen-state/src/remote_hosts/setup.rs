@@ -80,7 +80,7 @@ fn run(
         &connect.program,
         &connect.command_args(command),
         &connect.env,
-    )
+    )?
     .stdin(Stdio::null())
     .spawn()
     .map_err(|err| format!("could not run {}: {err}", connect.program))?;
@@ -342,6 +342,10 @@ impl State {
         );
         self.remote_panel_close();
         self.close_settings();
+        if let Err(reason) = crate::admin::check_ssh(&program, &args) {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
         match self.open_terminal_program(&program, &args, &[], &title) {
             Ok(()) => {
                 self.term.remote = Some(RemoteTerminal {

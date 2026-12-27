@@ -671,6 +671,16 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_new_workspace();
     }),
+    ("new-task", |state| state.scene_new_task()),
+    ("ko-new-task", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_new_task();
+    }),
+    ("task-group", |state| state.scene_task_group()),
+    ("ko-task-group", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_task_group();
+    }),
     ("workspace-board", |state| state.scene_workspace_board()),
     ("cleanup", |state| state.scene_cleanup()),
     ("add-repo", |state| state.scene_add_repo()),

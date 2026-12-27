@@ -72,6 +72,9 @@ pub(super) fn run_group(args: &[String], dir: Option<&Path>) -> Result<i32, CliE
         "repo" => repo(sub, &parsed, &dir, json_out),
         "file" => file_extra(sub, &parsed, &dir, json_out),
         "project" => project(sub, &parsed, &dir, json_out),
+        "worktree" if sub == "group" => {
+            super::task::run(rest.get(1).copied().unwrap_or(""), &parsed, &dir, json_out)
+        }
         "worktree" => worktree(sub, args, &parsed, &dir, json_out),
         "automations" => automations(sub, &parsed, &dir, json_out),
         "bot" => bots(&dir, out),

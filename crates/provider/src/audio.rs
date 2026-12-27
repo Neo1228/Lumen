@@ -58,6 +58,7 @@ pub(crate) fn resolve_target(
     {
         return Err(problem);
     }
+    lumen_common::admin_policy::current().check_base_url(&endpoint)?;
     let (chat_base, custom_base) = crate::config::openai_base();
     let env_base = std::env::var(OPENAI_BASE_ENV).unwrap_or_default();
     let openai = [OPENAI_DEFAULT_BASE, env_base.trim()];

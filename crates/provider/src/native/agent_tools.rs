@@ -389,6 +389,9 @@ pub(crate) fn execute(root: &Path, name: &str, args: &Value) -> ToolOutcome {
 
 /// Execute with an explicit data directory (tests and hosts with custom folders).
 pub(crate) fn execute_at(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolOutcome {
+    if let Err(reason) = lumen_common::admin_policy::current().check_tool(name, None) {
+        return ToolOutcome::Denied(reason);
+    }
     let settings = ToolSettings::load(data_dir);
     if name.starts_with("browser_") {
         if !settings.browser_use {

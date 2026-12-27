@@ -43,6 +43,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | Command | Aliases | Flags | Summary |
 | --- | --- | --- | --- |
 | `status` | — | --json | Show provider, model and session summary |
+| `policy` | — | --json | Show the [administrator policy](../guide/administrator-policy.md) in force |
 | `sessions` | ls | --json | List saved sessions |
 | `agent` | — | --json --home DIR hooks <on\|off\|status> \| status | Manage agent status hooks and show last agent status |
 | `sessions show` | — | --limit N --json <id> | Read one session's messages from the running app |
@@ -55,7 +56,12 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `worktree set` | — | --repo PATH --name NAME --path DIR --comment TEXT --status TOKEN --json | Set the comment and status a workspace shows |
 | `worktree sleep` | — | --repo PATH --name NAME --path DIR --wake --json | Sleep a worktree or wake it |
 | `worktree archive` | — | --repo PATH --name NAME --path DIR --restore --json | Archive a worktree or restore it |
-| `worktree settings` | — | --repo PATH --base REF --setup-script CMD --setup-timeout SECONDS --include-globs GLOBS --json | Read or change repository settings in .lumen/repo.json |
+| `worktree group create` | — | --name NAME --repo PATH --base REF --branch-prefix P --fetch --no-setup --json | Create one worktree branch across several repositories |
+| `worktree group list` | — | --json | List tasks that span several repositories |
+| `worktree group status` | — | --name NAME --json | Show each repository of a task |
+| `worktree group resume` | — | --name NAME --no-setup --json | Create the worktrees a task still misses |
+| `worktree group remove` | — | --name NAME --force --json | Remove the worktrees of a task, or roll back a partial one |
+| `worktree settings` | — | --repo PATH --base REF --branch-prefix P --setup-script CMD --setup-timeout SECONDS --include-globs GLOBS --json | Read or change repository settings in .lumen/repo.json |
 | `worktree trust` | — | --repo PATH --hooks --untrust --json | Trust or untrust repository setup settings |
 | `remote` | — | --bind ADDR --workspace DIR --show-password | Serve an SSH session REPL for mobile and server use |
 | `companion` | — | --bind ADDR --workspace DIR --insecure-http --tls-proxy | Serve the companion web app over HTTP or HTTPS |
@@ -297,7 +303,12 @@ lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
 | `worktree remove` | `--repo PATH`, `--name NAME`, `--path DIR`, `--delete-branch`, `-f`/`--force`, `--json` | Remove a linked worktree. `--force` allows removal with local changes |
 | `worktree sleep` | `--repo PATH`, `--name NAME`, `--path DIR`, `--wake`, `--json` | Sleep a linked worktree, or wake it with `--wake` |
 | `worktree archive` | `--repo PATH`, `--name NAME`, `--path DIR`, `--restore`, `--json` | Archive a linked worktree, or restore it with `--restore` |
-| `worktree settings` | `--repo PATH`, `--base REF`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--include-globs LIST`, `--json` | Read or update `.lumen/repo.json` |
+| `worktree group create` | `--name NAME`, repeatable `--repo PATH`, `--base REF`, `--branch-prefix P`, `--fetch`, `--no-setup`, `--json` | Create the same branch in several repositories as one task. A partial failure exits with an error and says how to retry or remove |
+| `worktree group list` | `--json` | List tasks across repositories |
+| `worktree group status` | `--name NAME`, `--json` | Show each repository's state, changed files and commits |
+| `worktree group resume` | `--name NAME`, `--no-setup`, `--json` | Create the worktrees still missing |
+| `worktree group remove` | `--name NAME`, `-f`/`--force`, `--json` | Remove the task's worktrees. Refuses to delete uncommitted or ignored files without `--force` |
+| `worktree settings` | `--repo PATH`, `--base REF`, `--branch-prefix P`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--include-globs LIST`, `--json` | Read or update `.lumen/repo.json` |
 | `worktree trust` | `--repo PATH`, `--hooks`, `--untrust`, `--json` | Trust or untrust `.lumen/repo.json` (or `.lumen/hooks.json` with `--hooks`) |
 
 `--repo` defaults to the current directory. `worktree create` copies `.worktreeinclude` entries and `includeGlobs` from `.lumen/repo.json`, uses `defaultBase` when `--base` is omitted, applies sparse-checkout presets or comma-separated paths, and runs trusted `on_worktree_created` hooks plus the trusted repository setup script (or an explicit `--setup-script`, bounded by `--setup-timeout`); `--no-setup` skips setup. `--fetch` fetches the base ref from the remote first. `--link` reads an issue or pull request (`#42`, a forge URL or `owner/repo#42`) and fills the name, branch, base and prompt; with `--prompt` flags, prompts run headlessly in order after creation, otherwise the linked prompt is printed or returned in JSON. Invalid branch names, existing destinations, and Git failures exit with code 1; bad arguments exit with code 2. `worktree sleep` and `worktree archive` update `workspace-nav.json` in the data directory, so automations skip hidden workspaces.
@@ -370,6 +381,16 @@ lumen completions <bash|zsh|fish>
 Prints a completion script generated from the command table. Source it from your shell profile or write it to the shell's completion directory. An unknown shell exits 2.
 
 ## Flags by command (generated)
+
+### `policy`
+
+```text
+lumen policy [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--json` | `-` | Machine-readable output on stdout |
 
 ### `status`
 
@@ -542,16 +563,78 @@ lumen worktree archive [--repo PATH] [--name NAME] [--path DIR] [--restore] [--j
 | `--restore` | `-` | Restore an archived worktree |
 | `--json` | `-` | Machine-readable output on stdout |
 
+### `worktree group create`
+
+```text
+lumen worktree group create [--name NAME] [--repo PATH] [--base REF] [--branch-prefix P] [--fetch] [--no-setup] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--name` | `NAME` | Task name (branch and folder stem) |
+| `--repo` | `PATH` | A repository of the task (repeat) |
+| `--base` | `REF` | Start point in every repository |
+| `--branch-prefix` | `P` | Branch prefix where a repository sets none |
+| `--fetch` | `-` | Fetch each base ref from its remote first |
+| `--no-setup` | `-` | Skip hooks and setup scripts |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `worktree group list`
+
+```text
+lumen worktree group list [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `worktree group status`
+
+```text
+lumen worktree group status [--name NAME] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--name` | `NAME` | Task name |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `worktree group resume`
+
+```text
+lumen worktree group resume [--name NAME] [--no-setup] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--name` | `NAME` | Task name |
+| `--no-setup` | `-` | Skip hooks and setup scripts |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `worktree group remove`
+
+```text
+lumen worktree group remove [--name NAME] [--force] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--name` | `NAME` | Task name |
+| `--force` | `-` | Delete uncommitted and ignored files too |
+| `--json` | `-` | Machine-readable output on stdout |
+
 ### `worktree settings`
 
 ```text
-lumen worktree settings [--repo PATH] [--base REF] [--setup-script CMD] [--setup-timeout SECONDS] [--include-globs GLOBS] [--json]
+lumen worktree settings [--repo PATH] [--base REF] [--branch-prefix P] [--setup-script CMD] [--setup-timeout SECONDS] [--include-globs GLOBS] [--json]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--repo` | `PATH` | Repository root |
 | `--base` | `REF` | Default base branch |
+| `--branch-prefix` | `P` | Branch prefix for tasks across repositories |
 | `--setup-script` | `CMD` | Repository setup script |
 | `--setup-timeout` | `SECONDS` | Setup script timeout |
 | `--include-globs` | `GLOBS` | Comma-separated include globs |

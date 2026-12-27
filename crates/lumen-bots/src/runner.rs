@@ -155,6 +155,8 @@ impl AgentRunner for ProviderRunner {
             effort: effort_of(&request.bot.agent.effort),
             mode: harness_mode(request.bot.agent.mode),
             cwd: request.cwd.clone(),
+            // A bot works in the one folder it is bound to.
+            extra_roots: Vec::new(),
             system: request.system.clone(),
             messages,
             cancel: request.cancel.clone(),
