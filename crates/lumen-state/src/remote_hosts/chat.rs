@@ -301,7 +301,7 @@ impl TurnJob {
         let workspace = self.attach.is_none().then(|| self.workspace.clone());
         let mut link = match self.connect.open(workspace.as_deref()) {
             Ok(link) => link,
-            Err(err) => return ChatEvent::Error(err),
+            Err(err) => return ChatEvent::Error(err.into()),
         };
         let (op, params) = match &self.attach {
             Some(turn) => ("attach", json!({"turn": turn, "from": 0})),
@@ -310,7 +310,7 @@ impl TurnJob {
                 for image in std::mem::take(&mut self.images) {
                     match upload::upload_image(&self.connect, &image) {
                         Ok(path) => text = format!("{text}\n@{path}"),
-                        Err(err) => return ChatEvent::Error(err),
+                        Err(err) => return ChatEvent::Error(err.into()),
                     }
                 }
                 let mut params = json!({
@@ -349,7 +349,8 @@ impl TurnJob {
                 link = again;
             }
         }
-        let lost = |key: &str| ChatEvent::Error(crate::i18n::tr_with(key, &[("host", &host)]));
+        let lost =
+            |key: &str| ChatEvent::Error(crate::i18n::tr_with(key, &[("host", &host)]).into());
         match end {
             TurnEnd::Done => {
                 lock(&self.meta).done = true;
@@ -360,14 +361,14 @@ impl TurnJob {
             TurnEnd::Failed(error) => {
                 lock(&self.meta).done = true;
                 drop(link);
-                ChatEvent::Error(error)
+                ChatEvent::Error(error.into())
             }
             TurnEnd::Detached => lost("terminal_browser.remote.turn_detached"),
             TurnEnd::Lost { .. } if lock(&self.meta).turn.is_some() => {
                 lost("terminal_browser.remote.turn_lost")
             }
             TurnEnd::Lost { .. } => {
-                ChatEvent::Error(super::classify_ssh_error(&link.stderr_text(), &host))
+                ChatEvent::Error(super::classify_ssh_error(&link.stderr_text(), &host).into())
             }
         }
     }

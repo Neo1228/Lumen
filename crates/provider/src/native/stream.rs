@@ -151,11 +151,11 @@ impl Assembler {
     clippy::too_many_arguments,
     reason = "transport, request, stream callbacks and event sink are all explicit"
 )]
-pub(super) fn post_chat_stream(
+pub(super) fn post_chat_stream<B: serde::Serialize + ?Sized>(
     agent: &ureq::Agent,
     base: &str,
     key: &str,
-    body: &Value,
+    body: &B,
     cancel: &AtomicBool,
     headers_out: &mut Option<ResponseHeaders>,
     on_text: &mut dyn FnMut(&str),

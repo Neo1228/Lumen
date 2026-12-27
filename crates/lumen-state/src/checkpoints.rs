@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use lumen_core::timeutil::now_secs;
-use lumen_provider::FileChange;
+use lumen_provider::{FileChange, FileContent};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
@@ -30,6 +30,15 @@ const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_INDEX_READ_BYTES: u64 = 16 * MAX_INDEX_BYTES;
 /// Guards the index and objects, which every window of one data directory shares.
 const INDEX_LOCK: &str = "index.lock";
+/// How long a commit waits for another window to finish with the index.
+const INDEX_LOCK_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(300)
+} else {
+    std::time::Duration::from_secs(5)
+};
+/// Stands where the hash of a side would be when the file existed but its bytes were never seen.
+/// Always paired with `stored: false`.
+const UNSEEN: &str = "";
 /// Total object directory budget; oldest turns are pruned past this.
 const MAX_OBJECT_STORE_BYTES: u64 = 64 * 1024 * 1024;
 /// Most changed files recorded per turn.
@@ -112,8 +121,8 @@ struct StoredIndex {
 
 #[derive(Clone, Debug)]
 struct PendingChange {
-    before: Option<Vec<u8>>,
-    after: Option<Vec<u8>>,
+    before: FileContent,
+    after: FileContent,
     added: u32,
     removed: u32,
     executable: bool,
@@ -148,9 +157,24 @@ pub struct PendingFileRewind {
     pub paths: Vec<RewindPath>,
     /// Files changed since the checkpoint; restoring them loses that work (a backup is kept).
     pub changed: Vec<String>,
+    /// Files the undone turns changed whose earlier content was never captured: left as they are.
+    pub kept: Vec<String>,
     pub(crate) requested: std::time::Instant,
     /// Turns after this id count as later than the restore point.
     base_turn: u64,
+}
+
+/// What a restore would write, and what it has to leave alone.
+struct RestorePlan {
+    paths: Vec<RewindPath>,
+    kept: Vec<String>,
+}
+
+impl RestorePlan {
+    fn nothing_to_restore(&self, otherwise: &'static str) -> String {
+        crate::restore_guard::kept_warning(&self.kept)
+            .unwrap_or_else(|| crate::i18n::tr(otherwise).to_string())
+    }
 }
 
 pub(crate) struct CheckpointState {
@@ -236,6 +260,47 @@ impl CheckpointState {
         if let Ok(json) = serde_json::to_vec(&index) {
             self.unsaved = lumen_core::fsutil::write_private(&self.index_path(), json).is_err();
         }
+    }
+
+    /// Write the index only while holding its lock. Without it another window may be writing, so
+    /// the turn stays in memory until a later commit can merge it.
+    fn save_locked(&mut self, locked: bool) {
+        if locked {
+            self.save_index();
+        } else {
+            self.unsaved = true;
+        }
+    }
+
+    /// Read the index again, keeping turns this window could not write yet.
+    fn reload(&mut self) {
+        if !self.unsaved {
+            self.load();
+            return;
+        }
+        let mine = std::mem::take(&mut self.turns);
+        self.load();
+        for mut turn in mine {
+            if self.turns.contains(&turn) {
+                continue;
+            }
+            // Another window may have taken the id while this turn waited.
+            if let Some(at) = self.turns.iter().position(|other| other.id == turn.id) {
+                let other = &self.turns[at];
+                if other.session_id == turn.session_id
+                    && other.message_index == turn.message_index
+                    && other.workspace == turn.workspace
+                {
+                    self.turns[at] = turn;
+                    continue;
+                }
+                turn.id = self.next_id;
+                self.next_id = self.next_id.saturating_add(1);
+            }
+            self.next_id = self.next_id.max(turn.id.saturating_add(1));
+            self.turns.push(turn);
+        }
+        self.turns.sort_by_key(|turn| turn.id);
     }
 
     fn store_blob(&self, bytes: &[u8]) -> (String, bool) {
@@ -516,46 +581,46 @@ impl CheckpointState {
         let lock = lumen_core::fsutil::ensure_private_dir(&self.dir())
             .ok()
             .and_then(|()| {
-                lumen_core::fsutil::FileLock::acquire(
-                    &self.dir().join(INDEX_LOCK),
-                    std::time::Duration::from_secs(5),
-                )
+                lumen_core::fsutil::FileLock::acquire(&self.dir().join(INDEX_LOCK), INDEX_LOCK_WAIT)
             });
-        if !self.unsaved {
-            self.load();
+        if lock.is_some() {
+            self.reload();
         }
         let mut files = Vec::new();
         for path in &pending.ordered {
             let Some(change) = pending.files.get(path) else {
                 continue;
             };
-            if change.before == change.after {
+            // Two unseen sides are not known to be equal.
+            if change.before == change.after && change.before != FileContent::Unknown {
                 continue;
             }
-            let action = match (change.before.as_ref(), change.after.as_ref()) {
-                (None, Some(_)) => FileAction::Added,
-                (Some(_), None) => FileAction::Deleted,
+            let action = match (&change.before, &change.after) {
+                (FileContent::Absent, _) => FileAction::Added,
+                (_, FileContent::Absent) => FileAction::Deleted,
                 _ => FileAction::Modified,
             };
-            let (before, before_stored) = match &change.before {
-                Some(bytes) => {
+            let keep = |content: &FileContent| match content {
+                FileContent::Absent => (None, true),
+                FileContent::Unknown => (Some(UNSEEN.to_owned()), false),
+                FileContent::Bytes(bytes) => {
                     let (hash, stored) = self.store_blob(bytes);
                     (Some(hash), stored)
                 }
-                None => (None, true),
             };
-            let (after, after_stored) = match &change.after {
-                Some(bytes) => {
-                    let (hash, stored) = self.store_blob(bytes);
-                    (Some(hash), stored)
-                }
-                None => (None, true),
-            };
+            let (before, before_stored) = keep(&change.before);
+            let (after, after_stored) = keep(&change.after);
             // Counted from the turn's first and last content, not summed over its edits.
-            let (added, removed) = lumen_provider::line_counts(
-                change.before.as_deref().unwrap_or_default(),
-                change.after.as_deref(),
-            );
+            let unseen =
+                change.before == FileContent::Unknown || change.after == FileContent::Unknown;
+            let (added, removed) = if unseen {
+                (0, 0)
+            } else {
+                lumen_provider::line_counts(
+                    change.before.bytes().unwrap_or_default(),
+                    change.after.bytes(),
+                )
+            };
             files.push(TurnChange {
                 path: path.clone(),
                 action,
@@ -604,7 +669,7 @@ impl CheckpointState {
             turn.truncated |= pending.truncated;
             let merged = turn.clone();
             self.prune(lock.is_some());
-            self.save_index();
+            self.save_locked(lock.is_some());
             return Some(merged);
         }
         let turn = CheckpointTurn {
@@ -619,7 +684,7 @@ impl CheckpointState {
         self.next_id = self.next_id.saturating_add(1);
         self.turns.push(turn.clone());
         self.prune(lock.is_some());
-        self.save_index();
+        self.save_locked(lock.is_some());
         Some(turn)
     }
 
@@ -691,8 +756,9 @@ impl CheckpointState {
         base_turn: u64,
         target_turn: Option<u64>,
         target_label: String,
-        paths: Vec<RewindPath>,
+        plan: RestorePlan,
     ) {
+        let RestorePlan { paths, kept } = plan;
         let changed = self.drifted(session_id, workspace, base_turn, &paths);
         self.rewind = Some(PendingFileRewind {
             target_turn,
@@ -701,6 +767,7 @@ impl CheckpointState {
             target_label,
             paths,
             changed,
+            kept,
             requested: std::time::Instant::now(),
             base_turn,
         });
@@ -711,7 +778,7 @@ impl CheckpointState {
         session_id: &str,
         workspace: &str,
         include_count: usize,
-    ) -> Result<Vec<RewindPath>, String> {
+    ) -> Result<RestorePlan, String> {
         let turns = self.session_turns(session_id, workspace);
         let include = include_count.min(turns.len());
         // What the first undone turn found is the state to return to: it keeps work done by hand
@@ -732,7 +799,12 @@ impl CheckpointState {
             }
         }
         let mut paths = Vec::new();
+        let mut kept = Vec::new();
         for (path, (hash, stored, executable)) in desired {
+            if hash.as_deref() == Some(UNSEEN) {
+                kept.push(path);
+                continue;
+            }
             if hash.is_some() && !stored {
                 return Err(crate::i18n::tr_args(
                     "state.msg.snapshot_for_path_was_too_large_to_keep_cannot_restore_it",
@@ -753,7 +825,7 @@ impl CheckpointState {
                 executable,
             });
         }
-        Ok(paths)
+        Ok(RestorePlan { paths, kept })
     }
 
     pub(crate) fn request_turn_rewind(
@@ -780,18 +852,18 @@ impl CheckpointState {
             .position(|candidate| candidate.id == target_turn)
             .map(|pos| pos + 1)
             .unwrap_or(turns.len());
-        let paths = self.plan_restore(session_id, &turn.workspace, position)?;
-        if paths.is_empty() {
-            return Err(crate::i18n::tr("state.msg.no_file_changes_before_that_turn").to_string());
+        let plan = self.plan_restore(session_id, &turn.workspace, position)?;
+        if plan.paths.is_empty() {
+            return Err(plan.nothing_to_restore("state.msg.no_file_changes_before_that_turn"));
         }
-        let count = paths.len();
+        let count = plan.paths.len();
         self.arm(
             session_id,
             &turn.workspace,
             target_turn,
             Some(target_turn),
             format!("turn #{target_turn}"),
-            paths,
+            plan,
         );
         Ok(count)
     }
@@ -820,18 +892,16 @@ impl CheckpointState {
                 crate::i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
             );
         }
-        let paths = self.plan_restore(session_id, &workspace, include)?;
-        if paths.is_empty() {
-            return Err(
-                crate::i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
-            );
+        let plan = self.plan_restore(session_id, &workspace, include)?;
+        if plan.paths.is_empty() {
+            return Err(plan.nothing_to_restore("state.msg.no_file_changes_in_the_rewound_turns"));
         }
-        let count = paths.len();
+        let count = plan.paths.len();
         let target_turn = turns.get(include).map(|turn| turn.id);
         let base_turn = target_turn.map_or(0, |id| id.saturating_sub(1));
         let label =
             crate::i18n::tr_with("korean.msg.before_message", &[("a1", &(message_index + 1))]);
-        self.arm(session_id, &workspace, base_turn, target_turn, label, paths);
+        self.arm(session_id, &workspace, base_turn, target_turn, label, plan);
         Ok(count)
     }
 
@@ -880,7 +950,7 @@ impl CheckpointState {
         }
         let mut armed = rewind;
         armed.changed = now;
-        let warning = crate::restore_guard::changed_warning(&armed).unwrap_or_default();
+        let warning = crate::restore_guard::restore_warning(&armed).unwrap_or_default();
         self.rewind = Some(armed);
         Err(warning)
     }
@@ -1218,6 +1288,32 @@ impl State {
         }
     }
 
+    /// Reopen the checkpoint of a stopped turn for a change that arrives after it was committed
+    /// early: it joins the same reply's entry, whatever the transcript looks like now.
+    pub(crate) fn checkpoint_reopen_turn(
+        &mut self,
+        session_id: &str,
+        message: usize,
+        folder: &Path,
+    ) {
+        if !self.checkpoints.pending.contains_key(session_id) {
+            self.checkpoints.begin_turn(session_id, message, folder);
+        }
+    }
+
+    /// Before planning a restore: a stopped turn still winding down has changes on record that
+    /// its own end would only commit later.
+    pub(crate) fn checkpoint_commit_stopping(&mut self) {
+        let id = self.active_session_id();
+        if self
+            .turn
+            .chat(&id)
+            .is_some_and(|machine| machine.kind() == crate::turn_machine::PhaseKind::Stopping)
+        {
+            self.checkpoint_commit_turn(&id);
+        }
+    }
+
     pub(crate) fn checkpoint_commit_turn(&mut self, session_id: &str) -> Option<CheckpointTurn> {
         self.checkpoints.commit_turn(session_id)
     }
@@ -1346,6 +1442,7 @@ impl State {
 
     /// Ask to restore the workspace to the end of `turn_id`; requires confirmation.
     pub fn request_restore_turn_files(&mut self, turn_id: u64) -> bool {
+        self.checkpoint_commit_stopping();
         let Some(session) = self.active_session() else {
             return false;
         };
@@ -1393,6 +1490,7 @@ impl State {
                 }
             },
         };
+        self.checkpoint_commit_stopping();
         let Some(session) = self.active_session() else {
             return;
         };
@@ -1461,8 +1559,8 @@ mod tests {
     fn change(path: &str, before: Option<&str>, after: Option<&str>) -> FileChange {
         FileChange {
             path: path.to_owned(),
-            before: before.map(|text| text.as_bytes().to_vec()),
-            after: after.map(|text| text.as_bytes().to_vec()),
+            before: before.map(|text| text.as_bytes().to_vec()).into(),
+            after: after.map(|text| text.as_bytes().to_vec()).into(),
             added: 1,
             removed: 1,
             executable: false,
@@ -1727,26 +1825,111 @@ mod tests {
     fn an_index_past_the_size_limit_is_trimmed_and_still_loads() {
         let (mut state, data, ws) = setup("big-index");
         let folder = "d".repeat(100);
-        for turn in 0..70 {
-            state.checkpoint_begin_turn("a", turn, &ws);
-            for file in 0..MAX_FILES_PER_TURN {
-                state.checkpoint_record_change(
-                    "a",
-                    change(&format!("{folder}/{file}"), None, Some("x")),
-                );
-            }
-            state.checkpoint_commit_turn("a");
-        }
-        let size = fs::metadata(state.checkpoints.index_path())
-            .expect("index")
-            .len();
-        assert!(size <= MAX_INDEX_BYTES, "{size}");
+        let file = |turn: usize, index: usize| TurnChange {
+            path: format!("{folder}/{index}"),
+            action: FileAction::Added,
+            before: None,
+            after: Some("0".repeat(64)),
+            before_stored: true,
+            after_stored: false,
+            added: u32::try_from(turn).unwrap_or(0),
+            removed: 0,
+            executable: false,
+        };
+        // Sixty-nine turns written at once: committing each would rewrite the whole index.
+        state.checkpoints.turns = (0..69)
+            .map(|turn| CheckpointTurn {
+                id: turn as u64 + 1,
+                session_id: "a".to_owned(),
+                message_index: turn,
+                workspace: ws.to_string_lossy().into_owned(),
+                created: 0,
+                files: (0..MAX_FILES_PER_TURN)
+                    .map(|index| file(turn, index))
+                    .collect(),
+                truncated: false,
+            })
+            .collect();
+        state.checkpoints.next_id = 70;
+        state.checkpoints.save_index();
+        let index = state.checkpoints.index_path();
+        let size = || fs::metadata(&index).expect("index").len();
+        assert!(
+            size() > MAX_INDEX_BYTES,
+            "the index must start past the limit"
+        );
+        state.checkpoint_begin_turn("a", 69, &ws);
+        state.checkpoint_record_change("a", change("last", None, Some("x")));
+        state.checkpoint_commit_turn("a");
+        assert!(size() <= MAX_INDEX_BYTES, "{}", size());
         let reloaded = CheckpointState::new(&data);
+        assert!(reloaded.turns.len() < 70, "the oldest turns were dropped");
         assert_eq!(reloaded.turns.len(), state.checkpoints.turns.len());
         assert_eq!(
             reloaded.turns.last().map(|turn| turn.message_index),
             Some(69)
         );
+    }
+
+    #[test]
+    fn a_file_whose_earlier_content_was_never_seen_is_left_alone_not_deleted() {
+        let (mut state, _data, ws) = setup("unseen");
+        fs::write(ws.join("data.bin"), "truncated").expect("data");
+        fs::write(ws.join("small.txt"), "new").expect("small");
+        state.checkpoint_begin_turn("a", 0, &ws);
+        state.checkpoint_record_change("a", change("small.txt", Some("old"), Some("new")));
+        let mut unseen = change("data.bin", None, Some("truncated"));
+        unseen.before = FileContent::Unknown;
+        state.checkpoint_record_change("a", unseen);
+        let turn = state.checkpoint_commit_turn("a").expect("turn");
+        let data_row = turn.files.iter().find(|file| file.path == "data.bin");
+        assert_eq!(data_row.map(|file| file.action), Some(FileAction::Modified));
+        assert_eq!(state.checkpoints.request_message_rewind("a", 0), Ok(1));
+        let pending = state.checkpoints.pending_rewind().expect("pending");
+        assert_eq!(pending.kept, ["data.bin"]);
+        let warning = crate::restore_guard::restore_warning(pending).unwrap_or_default();
+        assert!(warning.contains("data.bin"), "{warning}");
+        state.checkpoints.confirm_rewind().expect("restore");
+        assert_eq!(
+            fs::read_to_string(ws.join("small.txt")).ok().as_deref(),
+            Some("old")
+        );
+        assert_eq!(
+            fs::read_to_string(ws.join("data.bin")).ok().as_deref(),
+            Some("truncated")
+        );
+    }
+
+    #[test]
+    fn a_commit_that_cannot_take_the_index_lock_never_writes_over_another_window() {
+        let (mut state, data, ws) = setup("locked-index");
+        state.checkpoint_begin_turn("a", 0, &ws);
+        state.checkpoint_record_change("a", change("one", None, Some("1")));
+        let held = lumen_core::fsutil::FileLock::acquire(
+            &state.checkpoints.dir().join(INDEX_LOCK),
+            std::time::Duration::from_secs(1),
+        )
+        .expect("lock");
+        state.checkpoint_commit_turn("a").expect("kept in memory");
+        assert!(CheckpointState::new(&data).turns.is_empty());
+        drop(held);
+        // Another window writes meanwhile; the deferred turn joins it instead of replacing it.
+        let mut other = State::new_with_data_dir(data.to_path_buf());
+        other.cwd = ws.to_path_buf();
+        other.checkpoint_begin_turn("b", 0, &ws);
+        other.checkpoint_record_change("b", change("two", None, Some("2")));
+        other.checkpoint_commit_turn("b").expect("other window");
+        state.checkpoint_begin_turn("a", 1, &ws);
+        state.checkpoint_record_change("a", change("three", None, Some("3")));
+        state.checkpoint_commit_turn("a").expect("locked commit");
+        let reloaded = CheckpointState::new(&data);
+        let mut paths: Vec<&str> = reloaded
+            .turns
+            .iter()
+            .flat_map(|turn| turn.files.iter().map(|file| file.path.as_str()))
+            .collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["one", "three", "two"]);
     }
 }
 
@@ -1767,8 +1950,8 @@ mod mode_tests {
             "s",
             FileChange {
                 path: "run.sh".into(),
-                before: Some(b"#!/bin/sh\n".to_vec()),
-                after: None,
+                before: Some(b"#!/bin/sh\n".to_vec()).into(),
+                after: None.into(),
                 added: 0,
                 removed: 1,
                 executable: true,

@@ -341,6 +341,7 @@ impl Turn<'_> {
                 Ok(None)
             }
             Some(Inbox::Line(line)) => Ok(rpc::parse(&line)),
+            Some(Inbox::Oversized { bytes }) => Err(super::wire::oversized(bytes)),
         }
     }
 
@@ -1108,8 +1109,8 @@ impl Turn<'_> {
             };
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before,
-                after,
+                before: before.into(),
+                after: after.into(),
                 added,
                 removed,
                 executable: false,

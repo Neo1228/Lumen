@@ -2031,8 +2031,8 @@ pub(super) fn apply_patch(
         if let Some(rel) = planned.state.rel.clone() {
             changes.push(FileChange {
                 path: rel.clone(),
-                before: before.clone(),
-                after: after.clone(),
+                before: before.clone().into(),
+                after: after.clone().into(),
                 added,
                 removed,
                 executable,

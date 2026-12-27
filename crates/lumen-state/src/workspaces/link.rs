@@ -495,17 +495,21 @@ pub(crate) fn fetch_link(root: &Path, raw: &str) -> Result<LinkedItem, String> {
 }
 
 impl LinkedItem {
-    /// Branch the new worktree checks out: the PR head branch when it is a valid ref, else a new
-    /// branch named after the item.
+    /// The branch the CLI gives the new worktree without `--branch`.
     #[must_use]
     pub fn branch_name(&self) -> String {
-        if self.kind == LinkKind::PullRequest
+        self.head_branch()
+            .unwrap_or_else(|| format!("wt/{}", self.worktree_name()))
+    }
+
+    /// The branch the item already has: a pull request's head when it is a valid ref. Anything
+    /// else is named by the Git settings.
+    #[must_use]
+    pub fn head_branch(&self) -> Option<String> {
+        (self.kind == LinkKind::PullRequest
             && !self.head_ref.is_empty()
-            && lumen_workspace::worktree::validate_branch_name(&self.head_ref).is_ok()
-        {
-            return self.head_ref.clone();
-        }
-        format!("wt/{}", self.worktree_name())
+            && lumen_workspace::worktree::validate_branch_name(&self.head_ref).is_ok())
+        .then(|| self.head_ref.clone())
     }
 
     /// Directory suffix and name field: `issue-42-login-redirect` or `pr-7-login-redirect`.
@@ -607,7 +611,7 @@ impl State {
         if name_empty {
             create.name.set_text(&item.worktree_name());
             create.name.move_doc_end(false);
-            create.branch = Some(item.branch_name());
+            create.branch = item.head_branch();
         }
         if !item.base_ref.is_empty() {
             create.base.set_text(&item.base_ref);

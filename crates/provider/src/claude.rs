@@ -263,7 +263,7 @@ impl ClaudeParser {
 
     fn mark_error(&mut self, message: String, emit: &mut dyn FnMut(ChatEvent)) {
         self.saw_error = true;
-        emit(ChatEvent::Error(message));
+        emit(ChatEvent::Error(message.into()));
     }
 
     /// Append assistant text under the shared response cap; returns false (and reports an error)

@@ -163,7 +163,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!(
         "admin.providers",
         en: "Providers allowed: {list}",
-        ko: "허용된 모델 제공업체: {list}",
+        ko: "허용된 모델 제공자: {list}",
         zh: "允许的模型提供商：{list}",
         zh_hant: "允許的模型供應商：{list}",
         ja: "使用できるプロバイダー: {list}",

@@ -12,7 +12,9 @@ use lumen_common::admin_policy::AdminPolicy;
 
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
-use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
+use crate::types::{
+    ChatEvent, ChatRequest, Effort, Failure, FailureCause, ModelSpec, ProviderError,
+};
 use crate::{
     anthropic, claude, codex, config, discovery, gemini, native, ollama, openai, openai_compat,
 };
@@ -30,9 +32,7 @@ pub(crate) fn retry_base_ms() -> u64 {
     )
 }
 
-use self::retry::{
-    DEFAULT_MAX_ATTEMPTS_PER_PAIR, RetryPlan, is_auth_message, parse_retry_base_ms, random_unit,
-};
+use self::retry::{DEFAULT_MAX_ATTEMPTS_PER_PAIR, RetryPlan, parse_retry_base_ms, random_unit};
 
 fn env_base(name: &str) -> Option<String> {
     std::env::var(name)
@@ -50,7 +50,7 @@ fn allowed_cli(provider: &str, path: &Option<PathBuf>) -> Option<PathBuf> {
 struct EmitState<'a> {
     emit: &'a mut dyn FnMut(ChatEvent),
     output_emitted: bool,
-    buffered_error: Option<String>,
+    buffered_error: Option<Failure>,
     pricing: crate::model_table::ModelPricing,
 }
 
@@ -60,10 +60,9 @@ impl EmitState<'_> {
             ChatEvent::Error(message) => {
                 // Keep the most recent failure, but never let a stale-credential 401/403 from a
                 // rotated key mask the real cause (a 500 from the next key).
-                let keep_old = self
-                    .buffered_error
-                    .as_deref()
-                    .is_some_and(|old| !is_auth_message(old) && is_auth_message(&message));
+                let keep_old = self.buffered_error.as_ref().is_some_and(|old| {
+                    old.cause != FailureCause::Auth && message.cause == FailureCause::Auth
+                });
                 if !keep_old {
                     self.buffered_error = Some(message);
                 }
@@ -125,6 +124,9 @@ pub struct ProviderRegistry {
     retry_base_ms: u64,
     /// Skips a gateway base that keeps failing (see [`breaker`]).
     breaker: breaker::Breaker,
+    /// Scripted providers registered on this registry.
+    #[cfg(any(test, feature = "test-support"))]
+    fakes: crate::fake::Fakes,
 }
 
 impl std::fmt::Debug for ProviderRegistry {
@@ -315,6 +317,8 @@ impl ProviderRegistry {
             agent,
             stream_agent: streaming_agent(),
             breaker: breaker::Breaker::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            fakes: crate::fake::Fakes::default(),
         };
         registry.restrict(&lumen_common::admin_policy::current());
         registry
@@ -336,7 +340,7 @@ impl ProviderRegistry {
         {
             self.models.push(spec);
         }
-        crate::fake::install(&provider, &model, responder);
+        self.fakes.install(&provider, &model, responder);
     }
 
     /// Ask the installed CLIs and endpoints for their models and commands when the cached answer
@@ -437,6 +441,8 @@ impl ProviderRegistry {
                 .collect(),
             retry_base_ms: self.retry_base_ms,
             breaker: breaker::Breaker::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            fakes: crate::fake::Fakes::default(),
         })
     }
 
@@ -532,13 +538,13 @@ impl ProviderRegistry {
         emit: &mut dyn FnMut(ChatEvent),
     ) -> Result<(), ProviderError> {
         if is_cancelled(request) {
-            emit(ChatEvent::Error(cancelled_message()));
+            emit(ChatEvent::Error(cancelled_message().into()));
             return Err(ProviderError::Cancelled);
         }
         // The one gate every turn passes: the chat, subagents' parent, bots, the CLI and IPC.
         let policy = lumen_common::admin_policy::current();
         if let Err(reason) = self.check_policy(&policy, request) {
-            emit(ChatEvent::Error(reason.clone()));
+            emit(ChatEvent::Error(reason.clone().into()));
             return Err(ProviderError::Other(reason));
         }
         let screened;
@@ -554,7 +560,7 @@ impl ProviderRegistry {
                 model: request.model.clone(),
                 reason: "model not found in registry".to_string(),
             };
-            emit(ChatEvent::Error(err.to_string()));
+            emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         };
         if !spec.available {
@@ -568,7 +574,7 @@ impl ProviderRegistry {
                 model: request.model.clone(),
                 reason,
             };
-            emit(ChatEvent::Error(err.to_string()));
+            emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         }
 
@@ -588,13 +594,13 @@ impl ProviderRegistry {
             return Ok(());
         };
         if is_cancelled(request) || matches!(err, ProviderError::Cancelled) {
-            let message = buffered_error.unwrap_or_else(cancelled_message);
+            let message = buffered_error.unwrap_or_else(|| cancelled_message().into());
             emit(ChatEvent::Error(message));
             return Err(ProviderError::Cancelled);
         }
 
         // Never answer from a model the person did not pick: show the error and let them choose.
-        let message = buffered_error.unwrap_or_else(|| err.to_string());
+        let message = buffered_error.unwrap_or_else(|| Failure::from(&err));
         emit(ChatEvent::Error(message));
         Err(err)
     }
@@ -657,7 +663,10 @@ impl ProviderRegistry {
         state: &mut EmitState<'_>,
     ) -> Result<(), ProviderError> {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(result) = crate::fake::dispatch(request, &mut |event| state.handle(event)) {
+        if let Some(result) = self
+            .fakes
+            .dispatch(request, &mut |event| state.handle(event))
+        {
             return result;
         }
         match request.provider.as_str() {

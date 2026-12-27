@@ -161,7 +161,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "sound_turn": "glass",
   "sound_agent": "hero",
   "reduce_motion": "system",
-  "follow_system_theme": false,
+  "follow_system_theme": true,
   "theme_id": "",
   "menu_bar_mode": "native",
   "window_translucency": false,
@@ -227,7 +227,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `sound_turn` | string | `glass` |
 | `sound_agent` | string | `hero` |
 | `reduce_motion` | string | `system` |
-| `follow_system_theme` | bool | false |
+| `follow_system_theme` | bool | true |
 | `theme_id` | string | empty |
 | `menu_bar_mode` | string | `native` |
 | `window_translucency` | bool | false |

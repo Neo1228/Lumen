@@ -157,6 +157,13 @@ pub struct AutomationDraft {
     pub weekday: u8,
     pub custom: TextField,
     pub timezone: String,
+    /// The zone the schedule was opened with, so cycling can come back to it.
+    opened_zone: String,
+    /// `time` holds only the minute (Hourly), and `hour` remembers the hour it left behind.
+    minute_only: bool,
+    hour: u32,
+    /// The cron text this dialog wrote into `custom`; replaced when the preset values change.
+    custom_seed: String,
     pub catchup: CatchUp,
     pub fresh_worktree: bool,
     /// Agent CLI id that runs the prompt; empty runs it in a Lumen chat.
@@ -169,6 +176,9 @@ impl AutomationDraft {
     fn new(cwd: &Path) -> Self {
         let mut time = field("09:00");
         time.move_doc_end(false);
+        // "09:00" means the user's own morning; UTC only when the host does not name its zone.
+        let zone =
+            lumen_workspace::automations::local_zone_name().unwrap_or_else(|| "UTC".to_owned());
         Self {
             id: None,
             name: field(""),
@@ -179,7 +189,11 @@ impl AutomationDraft {
             weekday: 1,
             custom: field(""),
             time,
-            timezone: "UTC".to_owned(),
+            timezone: zone.clone(),
+            opened_zone: zone,
+            minute_only: false,
+            hour: 9,
+            custom_seed: String::new(),
             catchup: CatchUp::Skip,
             fresh_worktree: false,
             agent: String::new(),
@@ -227,7 +241,7 @@ impl AutomationDraft {
             out.push_str(self.catchup.as_str());
             out.push(' ');
         }
-        let (hour, minute) = parse_time(self.time.text());
+        let (hour, minute) = self.clock().unwrap_or((self.hour, 0));
         match self.preset {
             AutomationPreset::Hourly => out.push_str(&format!("{minute} * * * *")),
             AutomationPreset::Daily => out.push_str(&format!("{minute} {hour} * * *")),
@@ -239,16 +253,40 @@ impl AutomationDraft {
         }
         out
     }
+
+    /// Hour and minute of the time field; `None` when the text is not one.
+    fn clock(&self) -> Option<(u32, u32)> {
+        let text = self.time.text().trim();
+        if self.minute_only {
+            return plain_number(text, 59).map(|minute| (self.hour, minute));
+        }
+        let (hour, minute) = text.split_once(':')?;
+        if minute.len() != 2 {
+            return None;
+        }
+        Some((plain_number(hour, 23)?, plain_number(minute, 59)?))
+    }
+
+    /// Show `hour:minute` in the field, in the form `preset` edits.
+    fn show_clock(&mut self, hour: u32, minute: u32, minute_only: bool) {
+        self.hour = hour;
+        self.minute_only = minute_only;
+        let text = if minute_only {
+            format!("{minute:02}")
+        } else {
+            format_time(hour, minute)
+        };
+        self.time.set_text(&text);
+        self.time.move_doc_end(false);
+    }
 }
 
-fn parse_time(text: &str) -> (u32, u32) {
-    let trimmed = text.trim();
-    let Some((h, m)) = trimmed.split_once(':') else {
-        return (9, 0);
-    };
-    let hour = h.parse::<u32>().ok().filter(|v| *v < 24).unwrap_or(9);
-    let minute = m.parse::<u32>().ok().filter(|v| *v < 60).unwrap_or(0);
-    (hour, minute)
+/// Digits only, up to `max`: a cron step, range or list is not a plain number.
+fn plain_number(text: &str, max: u32) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|value| *value <= max)
 }
 
 fn format_time(hour: u32, minute: u32) -> String {
@@ -276,30 +314,31 @@ fn split_schedule(schedule: &str) -> (String, CatchUp, String) {
     (zone, catchup, cron.join(" "))
 }
 
+/// The preset that writes `cron` back unchanged in meaning, with its hour, minute and weekday.
+/// Anything a preset cannot express stays Custom, so editing never rewrites a schedule.
 fn preset_from_cron(cron: &str) -> (AutomationPreset, u32, u32, u8) {
+    const CUSTOM: (AutomationPreset, u32, u32, u8) = (AutomationPreset::Custom, 9, 0, 1);
     let parts: Vec<&str> = cron.split_whitespace().collect();
-    let parse = |s: &str, fallback: u32| s.parse::<u32>().ok().unwrap_or(fallback);
-    if parts.len() == 5 {
-        let minute = parse(parts[0], 0);
-        let hour = parse(parts[1], 9);
-        if parts[1] == "*" && parts[2] == "*" && parts[3] == "*" && parts[4] == "*" {
-            return (AutomationPreset::Hourly, hour, minute, 0);
-        }
-        if parts[2] == "*" && parts[3] == "*" {
-            return match parts[4] {
-                "*" => (AutomationPreset::Daily, hour, minute, 0),
-                "1-5" => (AutomationPreset::Weekdays, hour, minute, 0),
-                other if parse(other, 99) < 7 => (
-                    AutomationPreset::Weekly,
-                    hour,
-                    minute,
-                    parse(other, 0) as u8,
-                ),
-                _ => (AutomationPreset::Custom, hour, minute, 0),
-            };
-        }
+    let [minute, hour, "*", "*", day] = parts.as_slice() else {
+        return CUSTOM;
+    };
+    let Some(minute) = plain_number(minute, 59) else {
+        return CUSTOM;
+    };
+    if *hour == "*" && *day == "*" {
+        return (AutomationPreset::Hourly, 9, minute, 1);
     }
-    (AutomationPreset::Custom, 9, 0, 1)
+    let Some(hour) = plain_number(hour, 23) else {
+        return CUSTOM;
+    };
+    match *day {
+        "*" => (AutomationPreset::Daily, hour, minute, 1),
+        "1-5" => (AutomationPreset::Weekdays, hour, minute, 1),
+        other => match plain_number(other, 6) {
+            Some(weekday) => (AutomationPreset::Weekly, hour, minute, weekday as u8),
+            None => CUSTOM,
+        },
+    }
 }
 
 /// Page state for Automations.
@@ -433,12 +472,15 @@ impl State {
         draft.precheck = field(&item.precheck);
         let (zone, catchup, cron) = split_schedule(&item.schedule);
         let (preset, hour, minute, weekday) = preset_from_cron(&cron);
+        draft.opened_zone = zone.clone();
         draft.timezone = zone;
         draft.catchup = catchup;
         draft.preset = preset;
         draft.weekday = weekday;
-        draft.time = field(&format_time(hour, minute));
-        draft.custom = field(&cron);
+        draft.show_clock(hour, minute, preset == AutomationPreset::Hourly);
+        if preset == AutomationPreset::Custom {
+            draft.custom = field(&cron);
+        }
         draft.fresh_worktree = item.fresh_worktree;
         draft.agent = item.agent.clone();
         self.pages.automations.editor = Some(draft);
@@ -458,16 +500,32 @@ impl State {
             let previous = draft.preset;
             draft.preset = preset;
             draft.error = None;
-            if preset == AutomationPreset::Custom && draft.custom.is_empty() {
-                let (hour, minute) = parse_time(draft.time.text());
-                let seed = match previous {
-                    AutomationPreset::Hourly => format!("{minute} * * * *"),
-                    AutomationPreset::Weekdays => format!("{minute} {hour} * * 1-5"),
-                    AutomationPreset::Weekly => format!("{minute} {hour} * * {}", draft.weekday),
-                    _ => format!("{minute} {hour} * * *"),
-                };
-                draft.custom.set_text(&seed);
-                draft.custom.move_doc_end(false);
+            if preset == AutomationPreset::Custom {
+                let unedited =
+                    draft.custom.is_empty() || draft.custom.text() == draft.custom_seed.as_str();
+                if unedited {
+                    let (hour, minute) = draft.clock().unwrap_or((draft.hour, 0));
+                    let seed = match previous {
+                        AutomationPreset::Hourly => format!("{minute} * * * *"),
+                        AutomationPreset::Weekdays => format!("{minute} {hour} * * 1-5"),
+                        AutomationPreset::Weekly => {
+                            format!("{minute} {hour} * * {}", draft.weekday)
+                        }
+                        _ => format!("{minute} {hour} * * *"),
+                    };
+                    draft.custom.set_text(&seed);
+                    draft.custom.move_doc_end(false);
+                    draft.custom_seed = seed;
+                }
+                return;
+            }
+            let minute_only = preset == AutomationPreset::Hourly;
+            if minute_only != draft.minute_only
+                && let Some((hour, minute)) = draft.clock()
+            {
+                draft.show_clock(hour, minute, minute_only);
+            } else {
+                draft.minute_only = minute_only;
             }
         }
     }
@@ -479,15 +537,26 @@ impl State {
         }
     }
 
-    /// Cycle the time zone through [`AUTOMATION_ZONES`] (the UI's chevron row).
+    /// Cycle the time zone through the host's zone, [`AUTOMATION_ZONES`] and the one the
+    /// schedule was opened with (the UI's chevron row).
     pub fn automation_editor_cycle_timezone(&mut self, delta: i32) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
-            let current = AUTOMATION_ZONES
+            let mut zones: Vec<String> = lumen_workspace::automations::local_zone_name()
+                .into_iter()
+                .filter(|zone| !AUTOMATION_ZONES.contains(&zone.as_str()))
+                .collect();
+            zones.extend(AUTOMATION_ZONES.iter().map(|zone| (*zone).to_owned()));
+            if !zones.contains(&draft.opened_zone) {
+                zones.push(draft.opened_zone.clone());
+            }
+            let current = zones
                 .iter()
                 .position(|zone| *zone == draft.timezone)
                 .unwrap_or(0) as i32;
-            let next = (current + delta).rem_euclid(AUTOMATION_ZONES.len() as i32) as usize;
-            draft.timezone = AUTOMATION_ZONES[next].to_owned();
+            let next = (current + delta).rem_euclid(zones.len() as i32) as usize;
+            if let Some(zone) = zones.get(next) {
+                draft.timezone.clone_from(zone);
+            }
             draft.error = None;
         }
     }
@@ -571,23 +640,36 @@ impl State {
         }
     }
 
-    /// Adjust the editor's time by `delta` minutes (wraps within a day).
+    /// Adjust the editor's time by `delta` minutes: the minute alone for Hourly, else the
+    /// clock time. Both wrap.
     pub fn automation_editor_step_time(&mut self, delta_minutes: i32) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
-            let (hour, minute) = parse_time(draft.time.text());
-            let total = (hour as i32 * 60 + minute as i32 + delta_minutes).rem_euclid(24 * 60);
-            let text = format_time((total / 60) as u32, (total % 60) as u32);
-            draft.time.set_text(&text);
-            draft.time.move_doc_end(false);
+            let (hour, minute) = draft.clock().unwrap_or((draft.hour, 0));
+            if draft.minute_only {
+                let minute = (minute as i32 + delta_minutes).rem_euclid(60) as u32;
+                draft.show_clock(hour, minute, true);
+            } else {
+                let total = (hour as i32 * 60 + minute as i32 + delta_minutes).rem_euclid(24 * 60);
+                draft.show_clock((total / 60) as u32, (total % 60) as u32, false);
+            }
             draft.error = None;
         }
     }
 
     /// Save the open editor draft (create or update), closing the dialog on success.
     pub fn automation_editor_save(&mut self) {
-        let Some(draft) = self.pages.automations.editor.as_ref() else {
+        let Some(draft) = self.pages.automations.editor.as_mut() else {
             return;
         };
+        if draft.preset != AutomationPreset::Custom && draft.clock().is_none() {
+            draft.error = Some(crate::i18n::tr(if draft.minute_only {
+                "fixup.depth.automation.bad_minute"
+            } else {
+                "fixup.depth.automation.bad_time"
+            }));
+            draft.field = AutomationField::Time;
+            return;
+        }
         let name = draft.name.text().to_owned();
         let prompt = draft.prompt.text().to_owned();
         let workspace = draft.workspace.text().to_owned();
@@ -629,8 +711,13 @@ impl State {
                 self.pages.automations.delete_target = None;
                 self.pages.automations.tab = AutomationTab::Automations;
                 self.pages.automations.selected = Some(item.id.clone());
+                // A new automation is saved off; say so, or it looks scheduled.
                 self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "state.msg.automation_saved_name",
+                    if item.enabled {
+                        "state.msg.automation_saved_name"
+                    } else {
+                        "fixup.depth.automation.saved_off"
+                    },
                     &[("name", crate::i18n::Arg::Str(&item.name))],
                 ));
                 self.save();
@@ -646,6 +733,9 @@ impl State {
     /// Ask for confirmation before deleting `id`; the page draws the confirmation dialog.
     pub fn automation_request_delete(&mut self, id: &str) {
         self.pages.automations.delete_target = Some(id.to_owned());
+        if !self.settings_ui().prefs().confirm_delete_automation {
+            self.automation_confirm_delete();
+        }
     }
 
     pub fn automation_delete_target(&self) -> Option<&str> {

@@ -66,6 +66,7 @@ fn create(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cli
             default_prefix: prefix.to_owned(),
             fetch,
             sparse: Vec::new(),
+            branch: String::new(),
         })
         .collect();
     let placement = lumen_workspace::placement::load(data);

@@ -130,7 +130,7 @@ fn claude_result_errors_and_limits() {
     assert!(
         events
             .iter()
-            .any(|e| matches!(e, ChatEvent::Error(m) if m.contains("rate limit")))
+            .any(|e| matches!(e, ChatEvent::Error(m) if m.message.contains("rate limit")))
     );
     assert!(!events.iter().any(|e| matches!(e, ChatEvent::Done { .. })));
 

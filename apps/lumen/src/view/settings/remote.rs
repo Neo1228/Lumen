@@ -179,8 +179,8 @@ fn session_rows(
                 state,
                 kp,
                 &format!("remote.chat.{index}"),
-                "New chat",
-                format!("{} {}", tr("New chat"), host.label),
+                "New session",
+                format!("{} {}", tr("New session"), host.label),
                 move |s| s.remote_new_chat(index),
             ),
             named_button(
@@ -324,9 +324,9 @@ fn forward_row(
     index: usize,
     session: &RemoteSession,
 ) -> El {
-    let (description, controls) = match &session.forward_url {
+    let (description, controls) = match session.forward_url() {
         Some(url) => (
-            url.clone(),
+            url.to_owned(),
             vec![
                 named_button(
                     state,

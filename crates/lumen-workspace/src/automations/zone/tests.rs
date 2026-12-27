@@ -132,3 +132,15 @@ fn names_cannot_escape_the_database_directory() {
         "{not_tzif}"
     );
 }
+
+#[test]
+fn the_host_zone_is_named_from_its_file_path_or_windows_id() {
+    assert_eq!(
+        zone_name_of_path("/var/db/timezone/zoneinfo/Asia/Seoul"),
+        Some("Asia/Seoul")
+    );
+    assert_eq!(zone_name_of_path("/etc/localtime"), None);
+    let seoul = windows_zone("Korea Standard Time").expect("known id");
+    assert!(bundled_zone(seoul).is_some());
+    assert_eq!(windows_zone("Nowhere Standard Time"), None);
+}

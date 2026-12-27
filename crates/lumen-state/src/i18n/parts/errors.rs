@@ -791,7 +791,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("err.integrations.unexpected_linear_issuecreate_response",
         en: "unexpected Linear issueCreate response", ko: "예기치 않은 Linear issueCreate 응답입니다", zh: "意外的 Linear issueCreate 响应", zh_hant: "非預期的 Linear issueCreate 回應", ja: "予期しない Linear issueCreate 応答です", es: "respuesta inesperada de Linear issueCreate", fr: "réponse Linear issueCreate inattendue", pt: "resposta inesperada de Linear issueCreate", ru: "неожиданный ответ Linear issueCreate", tr: "beklenmeyen Linear issueCreate yanıtı", de: "unerwartete Antwort von Linear issueCreate"),
     msg!("err.integrations.unknown_provider",
-        en: "unknown provider", ko: "알 수 없는 제공업체입니다", zh: "未知的提供商", zh_hant: "未知的供應商", ja: "不明なプロバイダーです", es: "proveedor desconocido", fr: "fournisseur inconnu", pt: "provedor desconhecido", ru: "неизвестный провайдер", tr: "bilinmeyen sağlayıcı", de: "unbekannter Anbieter"),
+        en: "unknown provider", ko: "알 수 없는 제공자입니다", zh: "未知的提供商", zh_hant: "未知的供應商", ja: "不明なプロバイダーです", es: "proveedor desconocido", fr: "fournisseur inconnu", pt: "provedor desconhecido", ru: "неизвестный провайдер", tr: "bilinmeyen sağlayıcı", de: "unbekannter Anbieter"),
     msg!("err.integrations.unknown_reaction",
         en: "unknown reaction '{content}'", ko: "알 수 없는 반응 '{content}'", zh: "未知的回应 '{content}'", zh_hant: "未知的回應 '{content}'", ja: "不明なリアクション '{content}'", es: "reacción desconocida '{content}'", fr: "réaction inconnue '{content}'", pt: "reação desconhecida '{content}'", ru: "неизвестная реакция '{content}'", tr: "bilinmeyen tepki '{content}'", de: "unbekannte Reaktion '{content}'"),
     msg!("err.integrations.unknown_tabs_action",

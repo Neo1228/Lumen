@@ -249,7 +249,8 @@ impl State {
         }
     }
 
-    pub(super) fn slash_checkpoint(&mut self, rest: &str) {
+    /// `/status-note [text]`: the workspace's status comment. It saves no files.
+    pub(super) fn slash_status_note(&mut self, rest: &str) {
         if rest.trim().is_empty() {
             self.handle_worktree_command("current");
         } else {

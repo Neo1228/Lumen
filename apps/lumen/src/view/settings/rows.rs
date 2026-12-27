@@ -13,7 +13,7 @@ use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width
 use crate::view::theme::ICON_LG;
 use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
+    blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
 };
 use std::cell::Cell;
@@ -294,6 +294,33 @@ pub(in crate::view) fn settings_toggle_row<T: Copy + 'static>(
     key_prefix: &str,
     action: fn(&mut State, T),
 ) -> El {
+    settings_toggle_row_locked(
+        state,
+        cols,
+        title,
+        description,
+        options,
+        key_prefix,
+        action,
+        &[],
+    )
+}
+
+/// [`settings_toggle_row`] with the options marked in `locked` shown as managed.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the row's arguments plus the lock of each option"
+)]
+pub(in crate::view) fn settings_toggle_row_locked<T: Copy + 'static>(
+    state: &State,
+    cols: SettingsCols,
+    title: &str,
+    description: &str,
+    options: &[(&str, &str, bool, T)],
+    key_prefix: &str,
+    action: fn(&mut State, T),
+    locked: &[bool],
+) -> El {
     let small = cols.small;
     let (title, description) = (tr(title), tr(description));
     let labels: Vec<String> = options.iter().map(|&(label, ..)| tr(label)).collect();
@@ -308,8 +335,8 @@ pub(in crate::view) fn settings_toggle_row<T: Copy + 'static>(
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
     let control_w = natural.min(max_w);
     let group_h = segment_group_height(&options, control_w, small);
-    let group = segment_group(
-        state, &title, &options, control_w, key_prefix, small, action,
+    let group = segment_group_locked(
+        state, &title, &options, control_w, key_prefix, small, action, locked,
     );
     settings_control_row(cols, &title, &description, group, control_w, group_h)
 }

@@ -148,8 +148,8 @@ impl State {
                 session_id,
                 FileChange {
                     path: path.into(),
-                    before: before.map(|text| text.as_bytes().to_vec()),
-                    after: after.map(|text| text.as_bytes().to_vec()),
+                    before: before.map(|text| text.as_bytes().to_vec()).into(),
+                    after: after.map(|text| text.as_bytes().to_vec()).into(),
                     added,
                     removed,
                     executable: false,

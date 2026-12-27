@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use lumen_orchestration::OrchestrationError;
 use lumen_orchestration::model::{GateSpec, MessageKind, OrchestrationConfig, TaskSpec};
 use lumen_orchestration::store::{RunSummary, Store};
 use lumen_platform::ipc::RpcError;
@@ -13,17 +14,16 @@ use crate::State;
 
 type Reply = Result<Value, RpcError>;
 
-fn failed(err: String) -> RpcError {
-    let lower = err.to_ascii_lowercase();
-    if lower.contains("unknown")
-        || lower.contains("no orchestration runs")
-        || lower.contains("not found")
-        || lower.contains("no such")
-    {
-        RpcError::new("not_found", err)
-    } else {
-        RpcError::invalid(err)
-    }
+fn failed(err: OrchestrationError) -> RpcError {
+    let code = match &err {
+        OrchestrationError::NotFound(_) => "not_found",
+        OrchestrationError::Invalid(_) => return RpcError::invalid(err.to_string()),
+        OrchestrationError::Busy(_) => "busy",
+        OrchestrationError::Io { .. }
+        | OrchestrationError::Full(_)
+        | OrchestrationError::Corrupt(_) => "internal",
+    };
+    RpcError::new(code, err.to_string())
 }
 
 fn text_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, RpcError> {
@@ -197,6 +197,10 @@ impl State {
     fn orchestration_start(&mut self, params: &Value) -> Reply {
         let goal = optional_text(params, "goal").unwrap_or_default();
         let repo = optional_text(params, "repo").map(PathBuf::from);
+        // The caller's folder; without one, the project open in the window. Never the folder the
+        // app process happened to start in.
+        let folder =
+            optional_text(params, "workspace").map_or_else(|| self.cwd.clone(), PathBuf::from);
         let base = optional_text(params, "base");
         let depth = params
             .get("depth")
@@ -225,10 +229,7 @@ impl State {
             } else {
                 goal
             };
-            let workspace = repo
-                .clone()
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_default();
+            let workspace = repo.clone().unwrap_or_else(|| folder.clone());
             engine
                 .start_with_specs(&goal, repo.as_deref(), base.as_deref(), specs, workspace)
                 .map_err(failed)?
@@ -237,7 +238,14 @@ impl State {
                 return Err(RpcError::invalid("goal is required"));
             }
             engine
-                .start(&goal, repo.as_deref(), base.as_deref(), None, depth)
+                .start_in(
+                    &goal,
+                    repo.as_deref(),
+                    Some(&folder),
+                    base.as_deref(),
+                    None,
+                    depth,
+                )
                 .map_err(failed)?
         };
         self.orchestration_drive(&run.meta.id);
@@ -296,10 +304,14 @@ impl State {
             ),
         };
         let summary = optional_text(params, "summary").or_else(|| optional_text(params, "body"));
-        let run = self
+        let (run, next) = self
             .orchestration_engine()
-            .mark_done(&run_id, &task, ok, summary.as_deref())
+            .record_done(&run_id, &task, ok, summary.as_deref())
             .map_err(failed)?;
+        // The reply goes out now; a tests gate would outlast the caller and freeze the window.
+        if let Some(next) = next {
+            self.orchestration_resume(next);
+        }
         Ok(json!(run))
     }
 
@@ -311,26 +323,23 @@ impl State {
             .and_then(Value::as_bool)
             .ok_or_else(|| RpcError::invalid("approved must be true or false"))?;
         let note = optional_text(params, "note");
-        let run = self
+        let (run, next) = self
             .orchestration_engine()
-            .gate_decision(&run_id, &task, approved, note.as_deref())
+            .record_gate(&run_id, &task, approved, note.as_deref())
             .map_err(failed)?;
+        if let Some(next) = next {
+            self.orchestration_resume(next);
+        }
         Ok(json!(run))
     }
 
+    /// A tick dispatches agents, creating worktrees, so the run's background scheduler does it;
+    /// the reply reports where the run stands now.
     fn orchestration_tick(&mut self, params: &Value) -> Reply {
         let run_id = resolve_run(self, params)?;
-        // The background scheduler already owns this run: report where it is.
-        if self.orchestration_driving(&run_id) {
-            let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
-            return Ok(json!({ "run": run, "dispatched": [], "finished": [] }));
-        }
-        let report = self.orchestration_engine().tick(&run_id).map_err(failed)?;
-        Ok(json!({
-            "run": report.run,
-            "dispatched": report.dispatched,
-            "finished": report.finished,
-        }))
+        let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
+        self.orchestration_drive(&run_id);
+        Ok(json!({ "run": run, "dispatched": [], "finished": [] }))
     }
 
     fn orchestration_recover_ipc(&mut self, params: &Value) -> Reply {

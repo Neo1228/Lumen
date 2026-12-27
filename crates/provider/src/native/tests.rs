@@ -280,7 +280,7 @@ mod send_native_loop {
             &request,
             &mut |e| {
                 if let ChatEvent::Error(text) = e {
-                    lines.push(text);
+                    lines.push(text.message);
                 }
             },
         );
@@ -522,5 +522,49 @@ mod send_native_loop {
             lines.last().map(String::as_str),
             Some(&*format!("error:API error: {message}"))
         );
+    }
+
+    #[test]
+    fn a_failed_turn_still_reports_what_it_was_billed_before_the_error() {
+        let usage = json!({"prompt_tokens": 40, "completion_tokens": 7});
+        let replies = vec![
+            reply("", vec![tool_call("c1", "list_dir", "{}")], Some(usage)),
+            (500, "boom".to_string()),
+        ];
+        let Some((result, lines)) = run("sn-billed", HarnessMode::Build, replies) else {
+            return;
+        };
+        assert!(result.is_err());
+        let used = lines.iter().position(|line| line == "usage:40+7");
+        assert_eq!(used, Some(lines.len() - 2), "{lines:?}");
+        assert!(lines.last().is_some_and(|line| line.starts_with("error:")));
+    }
+
+    #[test]
+    fn a_side_request_never_runs_the_tools_a_model_asks_for_anyway() {
+        let root = temp_root("sn-side");
+        let calls = vec![tool_call(
+            "c1",
+            "write_file",
+            r#"{"path":"made.txt","content":"x"}"#,
+        )];
+        let Some(base) = stub_server(vec![reply("summary", calls, None)]) else {
+            return;
+        };
+        let request = ChatRequest {
+            side: true,
+            ..request(root.to_path_buf(), HarnessMode::Full)
+        };
+        let agent = ureq::Agent::new_with_defaults();
+        let mut done = None;
+        let result =
+            super::super::agent_loop::send_native(&agent, &base, "k", &request, &mut |e| {
+                if let ChatEvent::Done { text } = e {
+                    done = Some(text);
+                }
+            });
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(done.as_deref(), Some("summary"));
+        assert!(!root.join("made.txt").exists());
     }
 }

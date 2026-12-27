@@ -15,7 +15,7 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 **Settings → SSH hosts → Connect** opens a real remote session with the user's own `ssh`
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
 `StrictHostKeyChecking=no` or replaces the known_hosts file). Saved hosts also have a row under
-**Remote hosts** in the sidebar, with **Connect**, **New chat**, **Search**, **Changes**,
+**Remote hosts** in the sidebar, with **Connect**, **New session**, **Search**, **Changes**,
 **Terminal** and **Files**. Hosts that were connected when Lumen closed are connected again at the
 next launch.
 
@@ -44,7 +44,7 @@ next launch.
 
 ### Chats on a host
 
-**New chat** opens a chat that is bound to the host and its open folder. The footer under the
+**New session** opens a session that is bound to the host and its open folder. The footer under the
 composer names the host. Messages run as agent turns on that machine, with its providers, and
 stream into the chat like local ones.
 

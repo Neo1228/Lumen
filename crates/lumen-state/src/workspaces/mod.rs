@@ -195,6 +195,8 @@ impl State {
                     Some(CreateField::Link)
                 } else if key.ends_with("newws.name") {
                     Some(CreateField::Name)
+                } else if key.ends_with("newws.branch") {
+                    Some(CreateField::Branch)
                 } else if key.ends_with("newws.base") {
                     Some(CreateField::Base)
                 } else if key.ends_with("newws.prompt") {

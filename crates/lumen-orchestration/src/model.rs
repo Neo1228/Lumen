@@ -655,11 +655,16 @@ pub enum Event {
         reason: String,
         at: u64,
     },
+    /// The whole run at the time the log was compacted; follows its `RunCreated` record.
+    Snapshot {
+        run: Box<Run>,
+    },
 }
 
 /// Apply one log record to the in-memory run. Unknown or stale records are ignored.
 pub fn apply_event(run: &mut Run, event: Event) {
     match event {
+        Event::Snapshot { run: snapshot } => *run = *snapshot,
         Event::RunCreated { meta } => {
             let created = meta.created_at;
             *run = Run::new(meta);

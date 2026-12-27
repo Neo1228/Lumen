@@ -5,6 +5,9 @@
 //! continuation runs on the UI thread and reports exactly the message the synchronous
 //! code used to. While any task runs the status line reads `Working… <label>`.
 //!
+//! A task is never refused: past [`MAX_TASKS`] it waits for a slot. Callers set "loading" flags
+//! that only the continuation clears, so a dropped continuation would leave them set for good.
+//!
 //! A task remembers the session and workspace that issued it. Its continuation runs with that
 //! session as the active one, so `push_system` and friends post where the command was typed even
 //! if the user has since moved on; the user's own session is restored afterwards. Continuations
@@ -17,9 +20,9 @@ use lumen_core::jobs::{Job, JobPoll};
 use crate::status::{StatusKind, StatusMessage};
 use crate::{CenterTab, State};
 
-/// Most background commands in flight at once; a runaway loop of `/git` must not spawn a thread
-/// and a child process per line forever.
-const MAX_TASKS: usize = 16;
+/// Most background commands running at once; a runaway loop of `/git` must not spawn a thread
+/// and a child process per line forever. The rest queue in order.
+pub(crate) const MAX_TASKS: usize = 16;
 
 enum TaskPoll {
     Pending,
@@ -37,11 +40,19 @@ pub(crate) struct TaskOrigin {
     foreground: bool,
 }
 
-/// A command running off the UI thread, with the continuation that reports it.
+type Poll = Box<dyn FnMut() -> TaskPoll>;
+
+enum Work {
+    /// Waiting for a slot; starting it spawns the worker.
+    Queued(Box<dyn FnOnce() -> Poll>),
+    Running(Poll),
+}
+
+/// A command for a worker thread, with the continuation that reports it.
 pub(crate) struct Task {
     label: String,
     origin: TaskOrigin,
-    poll: Box<dyn FnMut() -> TaskPoll>,
+    work: Work,
 }
 
 impl State {
@@ -53,23 +64,23 @@ impl State {
         done: impl FnOnce(&mut State, T) + 'static,
     ) {
         let label = label.into();
-        if self.tasks.len() >= MAX_TASKS {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.too_many_background_commands_running_not_started_label",
-                &[(
-                    "label",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
-                )],
-            ));
-            return;
-        }
         self.status = StatusMessage::working(&label);
         let language = self.lang();
-        let job = Job::spawn(move || {
-            crate::i18n::set_current(language);
-            work()
-        });
-        let mut done = Some(done);
+        let start = move || -> Poll {
+            let job = Job::spawn(move || {
+                crate::i18n::set_current(language);
+                work()
+            });
+            let mut done = Some(done);
+            Box::new(move || match job.poll() {
+                JobPoll::Pending => TaskPoll::Pending,
+                JobPoll::Lost => TaskPoll::Lost,
+                JobPoll::Done(value) => match done.take() {
+                    Some(done) => TaskPoll::Done(Box::new(move |state| done(state, value))),
+                    None => TaskPoll::Lost,
+                },
+            })
+        };
         let origin = TaskOrigin {
             session_id: self
                 .active_session()
@@ -81,18 +92,36 @@ impl State {
         self.tasks.push(Task {
             label,
             origin,
-            poll: Box::new(move || match job.poll() {
-                JobPoll::Pending => TaskPoll::Pending,
-                JobPoll::Lost => TaskPoll::Lost,
-                JobPoll::Done(value) => match done.take() {
-                    Some(done) => TaskPoll::Done(Box::new(move |state| done(state, value))),
-                    None => TaskPoll::Lost,
-                },
-            }),
+            work: Work::Queued(Box::new(start)),
         });
+        self.start_queued_tasks();
     }
 
-    /// False when [`State::spawn_task`] would refuse a new task (too many in flight).
+    /// Give waiting tasks the free slots, oldest first.
+    fn start_queued_tasks(&mut self) {
+        let mut running = self
+            .tasks
+            .iter()
+            .filter(|task| matches!(task.work, Work::Running(_)))
+            .count();
+        for index in 0..self.tasks.len() {
+            if running >= MAX_TASKS {
+                return;
+            }
+            if matches!(self.tasks[index].work, Work::Running(_)) {
+                continue;
+            }
+            let task = self.tasks.remove(index);
+            let work = match task.work {
+                Work::Queued(start) => Work::Running(start()),
+                running @ Work::Running(_) => running,
+            };
+            self.tasks.insert(index, Task { work, ..task });
+            running += 1;
+        }
+    }
+
+    /// False when a new task would have to wait for a slot; periodic refreshes skip then.
     pub(crate) fn can_spawn_task(&self) -> bool {
         self.tasks.len() < MAX_TASKS
     }
@@ -110,7 +139,11 @@ impl State {
         }
         let mut changed = false;
         for mut task in std::mem::take(&mut self.tasks) {
-            match (task.poll)() {
+            let poll = match &mut task.work {
+                Work::Running(poll) => poll(),
+                Work::Queued(_) => TaskPoll::Pending,
+            };
+            match poll {
                 TaskPoll::Pending => self.tasks.push(task),
                 TaskPoll::Done(done) => {
                     self.run_in_origin(task.origin, done);
@@ -132,6 +165,7 @@ impl State {
                 }
             }
         }
+        self.start_queued_tasks();
         if changed && self.tasks.is_empty() && self.status.kind() == StatusKind::Working {
             self.status = StatusMessage::ready();
         }

@@ -8,7 +8,7 @@ The **Settings** view takes over the window below the title bar, with a searchab
 | --- | --- |
 | App | General, Appearance, Notifications, Keyboard shortcuts, Privacy & security, Sharing, Usage & history |
 | Agents & models | Agents, AI Accounts, Bots, Voice |
-| Workspace | Workspaces & input, Repository, Git & source control, Task sources |
+| Workspace | Workspaces, Repository, Git & source control, Task sources |
 | Editor & terminal | Editor, Terminal |
 | Connections | Integrations, MCP servers, Plugins, Browser & computer use, SSH hosts, Mobile |
 | Advanced | Advanced, About |
@@ -60,10 +60,10 @@ These preferences have no slot in the session store and live in `preferences.jso
 | --- | --- | --- | --- |
 | `lang` | string | `system` | General -> Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; values: system, en, ko, zh, zh-hant, ja, es, fr, pt, ru, tr, de |
 | `notify_turn` | bool | true | Notifications -> Turn complete |
-| `notify_agent` | bool | true | Notifications -> Agent complete |
-| `notify_approval` | bool | true | Notifications -> Approval needed |
-| `notify_error` | bool | true | Notifications -> Error |
-| `notify_job` | bool | true | Notifications -> Background job done |
+| `notify_agent` | bool | true | Notifications -> Agent task complete |
+| `notify_approval` | bool | true | Notifications -> Agent needs input |
+| `notify_error` | bool | true | Notifications -> Errors |
+| `notify_job` | bool | true | Notifications -> Background jobs |
 | `notify_terminal_bell` | bool | false | Terminal -> Terminal bell notifications |
 | `dnd` | bool | false | Notifications -> Do not disturb |
 | `quiet_hours` | bool | false | Notifications -> Quiet hours |
@@ -86,10 +86,10 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `terminal_palette` | string | `midnight` | Terminal -> Named colour scheme (midnight, paper, tundra, ember, slate, orchid) |
 | `suppress_when_focused` | bool | true | Notifications -> Suppress banners while the window is focused |
 | `notify_sound` | bool | true | Notifications -> Notification sounds |
-| `sound_turn` | string | `glass` | Notifications -> Turn complete sound |
-| `sound_agent` | string | `hero` | Notifications -> Agent complete sound |
+| `sound_turn` | string | `glass` | Notifications -> Notification sound |
+| `sound_agent` | string | `hero` | Notifications -> Agent task sound |
 | `reduce_motion` | string | `system` | Appearance -> Reduce motion |
-| `follow_system_theme` | bool | false | Appearance -> Follow system light/dark theme |
+| `follow_system_theme` | bool | true | Appearance -> Follow system light/dark theme |
 | `theme_id` | string | empty | Appearance -> Active custom colour theme id; empty uses built-in theme |
 | `menu_bar_mode` | string | `native` | General -> Menu bar (`native`, `in-window`, `hidden`) |
 | `window_translucency` | bool | false | Appearance -> Window translucency |
@@ -121,7 +121,7 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `dock_unread` | bool | false | Notifications -> unread badge on the Dock icon |
 | `notification_volume` | number (0-100) | 70 | Notifications -> sound volume |
 | `notification_custom_file` | string | empty | Notifications -> custom sound file |
-| `voice_model_location` | number | 0 | Voice -> model location (0 local, 1 cloud) |
+| `voice_model_location` | number | 0 | Retired; `1` is moved to the Endpoint dictation engine at start |
 | `voice_vocabulary` | string | empty | Voice -> vocabulary terms |
 | `perf_disk_notice`, `perf_tabs_notice`, `perf_history_notice` | bool | true | Performance notices |
 | `confirm_force_push` | bool | true | Git -> confirm before force push |
@@ -213,7 +213,7 @@ The imported theme derives UI tokens from the scheme (background, foreground, su
 | `browser_home` | string (http/https URL) | empty | Browser → Home page |
 | `fetch_minutes` | number (0, 5, 15, 30, 60) | 0 (off) | Git → Background fetch |
 | `branch_prefix` | string | `wt/` | Git → Branch prefix |
-| `worktree_location` | `sibling`, `data` | `sibling` | Git → Worktree location |
+| `worktree_location` | `sibling`, `data` | `sibling` | Retired; `data` is moved to General → Workspace directory at start |
 | `commit_style` | `plain`, `conventional` | `plain` | Git → Conventional commits |
 | `commit_hint` | string (300 chars) | empty | Git → Commit message instructions |
 | `artifact_preview_kib` | number | 64 | Artifacts → Preview size |

@@ -231,8 +231,8 @@ impl State {
                 &session,
                 lumen_provider::FileChange {
                     path: path.into(),
-                    before: before.map(|text: &str| text.as_bytes().to_vec()),
-                    after: Some(after.as_bytes().to_vec()),
+                    before: before.map(|text: &str| text.as_bytes().to_vec()).into(),
+                    after: Some(after.as_bytes().to_vec()).into(),
                     added: 1,
                     removed: u32::from(before.is_some()),
                     executable: false,

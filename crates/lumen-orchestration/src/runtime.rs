@@ -1,7 +1,7 @@
 //! Orchestration runtime: start runs, dispatch agents into worktrees, run gates, collect
 //! mailbox messages, tick timeouts and recover after a restart.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -12,6 +12,7 @@ use lumen_workspace::worktree_scan::{self, CreateSpec};
 
 use crate::agent::{AgentEnv, AgentOutput, run_agent_until};
 use crate::decompose::{decompose_with_agent, load_plan_file};
+use crate::error::OrchestrationError;
 use crate::graph::{self, Outcome};
 use crate::model::{
     Decider, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
@@ -29,16 +30,6 @@ pub struct TickReport {
     pub run: Run,
     pub dispatched: Vec<String>,
     pub finished: Vec<String>,
-}
-
-/// True once the user cancelled the run or this task, from any process sharing the store.
-fn cancel_requested(store: &Store, run_id: &str, task_id: &str) -> bool {
-    store.load_run(run_id).is_ok_and(|run| {
-        run.cancelled
-            || run
-                .task(task_id)
-                .is_some_and(|task| task.state == TaskState::Cancelled)
-    })
 }
 
 struct Finished {
@@ -60,6 +51,27 @@ struct SpawnRequest {
     depth: u32,
 }
 
+/// A task whose result is recorded and whose next gate still has to run: a tests command, or a
+/// reviewer to launch. [`Orchestrator::queue`] or [`Orchestrator::resume`] carries it on.
+#[derive(Debug)]
+pub struct Continuation {
+    run_id: String,
+    task_id: String,
+    outcome: Outcome,
+}
+
+impl Continuation {
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+}
+
+/// Work the engine owes a run. It stays queued until it succeeds or fails for good.
+enum Owed {
+    Finished(Finished),
+    Gate(Continuation),
+}
+
 /// The orchestration engine over one data directory.
 pub struct Orchestrator {
     store: Store,
@@ -68,6 +80,8 @@ pub struct Orchestrator {
     rx: Receiver<Finished>,
     /// Dispatches with a running process, by dispatch id, with the run they belong to.
     live: HashMap<String, String>,
+    /// Results and gates not yet applied, oldest first.
+    backlog: VecDeque<Owed>,
 }
 
 impl std::fmt::Debug for Orchestrator {
@@ -92,6 +106,7 @@ impl Orchestrator {
             tx,
             rx,
             live: HashMap::new(),
+            backlog: VecDeque::new(),
         }
     }
 
@@ -109,7 +124,7 @@ impl Orchestrator {
     }
 
     /// Save settings and use them from now on.
-    pub fn save_config(&mut self, config: OrchestrationConfig) -> Result<(), String> {
+    pub fn save_config(&mut self, config: OrchestrationConfig) -> Result<(), OrchestrationError> {
         self.store.save_config(&config)?;
         self.reload_config();
         Ok(())
@@ -123,21 +138,39 @@ impl Orchestrator {
         base_branch: Option<&str>,
         plan_file: Option<&Path>,
         depth: u32,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
+        self.start_in(goal, repo, None, base_branch, plan_file, depth)
+    }
+
+    /// [`Self::start`] for a caller in another process: without a repository the tasks run in
+    /// `folder`, not in this process's own directory.
+    pub fn start_in(
+        &mut self,
+        goal: &str,
+        repo: Option<&Path>,
+        folder: Option<&Path>,
+        base_branch: Option<&str>,
+        plan_file: Option<&Path>,
+        depth: u32,
+    ) -> Result<Run, OrchestrationError> {
         if depth > self.config.max_worker_depth {
             return Err(format!(
                 "worker nesting depth {depth} exceeds the limit {}",
                 self.config.max_worker_depth
-            ));
+            )
+            .into());
         }
         let goal = goal.trim();
         if goal.is_empty() {
-            return Err("a goal is required".to_owned());
+            return Err("a goal is required".to_owned().into());
         }
         let workspace = match repo {
             Some(path) => lumen_common::paths::canonicalize(path)
                 .map_err(|err| format!("repo {}: {err}", path.display()))?,
-            None => std::env::current_dir().map_err(|err| format!("cwd: {err}"))?,
+            None => match folder {
+                Some(folder) => folder.to_path_buf(),
+                None => std::env::current_dir().map_err(|err| format!("cwd: {err}"))?,
+            },
         };
         let run_id = fresh_id("r");
         let specs: Vec<TaskSpec> = match plan_file {
@@ -155,7 +188,7 @@ impl Orchestrator {
         base_branch: Option<&str>,
         specs: Vec<TaskSpec>,
         workspace: PathBuf,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
         self.start_with_specs_depth(goal, repo, base_branch, specs, workspace, 0)
     }
 
@@ -167,10 +200,10 @@ impl Orchestrator {
         specs: Vec<TaskSpec>,
         workspace: PathBuf,
         depth: u32,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
         let goal = goal.trim();
         if goal.is_empty() {
-            return Err("a goal is required".to_owned());
+            return Err("a goal is required".to_owned().into());
         }
         graph::validate_specs(&specs)?;
         let run_id = fresh_id("r");
@@ -186,22 +219,26 @@ impl Orchestrator {
             config: self.config.clone(),
         };
         self.store.create_run(&meta)?;
-        for (index, spec) in specs.iter().enumerate() {
-            let task = graph::task_from_spec(
-                spec,
-                index as u64,
-                self.config.max_retries,
-                self.config.timeout_secs,
-            );
-            self.store
-                .append_event(&run_id, &Event::TaskAdded { task })?;
-        }
+        let tasks: Vec<Event> = specs
+            .iter()
+            .zip(0u64..)
+            .map(|(spec, index)| Event::TaskAdded {
+                task: graph::task_from_spec(
+                    spec,
+                    index,
+                    self.config.max_retries,
+                    self.config.timeout_secs,
+                ),
+            })
+            .collect();
+        self.store
+            .with_lock(|store| store.append_events(&run_id, &tasks))?;
         self.refresh_and_persist(&run_id)?;
         self.store.load_run(&run_id)
     }
 
     /// Drain finished agent results and refresh task states without dispatching new workers.
-    pub fn poll(&mut self, run_id: &str) -> Result<Run, String> {
+    pub fn poll(&mut self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.drain_finished()?;
         self.refresh_and_persist(run_id)
     }
@@ -211,19 +248,63 @@ impl Orchestrator {
         self.live.values().cloned().collect()
     }
 
-    /// Apply every finished agent result to its own run; returns the finished task ids.
-    fn drain_finished(&mut self) -> Result<Vec<(String, String)>, String> {
+    /// Apply every finished agent result to its own run; returns the finished task ids. A
+    /// result that meets a passing fault (a locked store, a full disk) stays queued, so the
+    /// next step retries it instead of leaving its task running forever.
+    fn drain_finished(&mut self) -> Result<Vec<(String, String)>, OrchestrationError> {
         let mut done = Vec::new();
         while let Ok(finished) = self.rx.try_recv() {
             self.live.remove(&finished.dispatch_id);
             done.push((finished.run_id.clone(), finished.task_id.clone()));
-            self.handle_finished(finished)?;
+            self.backlog.push_back(Owed::Finished(finished));
+        }
+        while let Some(owed) = self.backlog.pop_front() {
+            let (owed, err) = match owed {
+                Owed::Finished(finished) => match self.handle_finished(&finished) {
+                    Ok(Some(next)) => {
+                        self.backlog.push_front(Owed::Gate(next));
+                        continue;
+                    }
+                    Ok(None) => continue,
+                    Err(err) => (Owed::Finished(finished), err),
+                },
+                Owed::Gate(mut next) => match self.continue_outcome(&mut next) {
+                    Ok(()) => continue,
+                    Err(err) => (Owed::Gate(next), err),
+                },
+            };
+            if err.is_transient() {
+                self.backlog.push_front(owed);
+            }
+            return Err(err);
         }
         Ok(done)
     }
 
+    /// Nothing is running or queued for `run_id` in this engine.
+    pub fn idle(&self, run_id: &str) -> bool {
+        !self.live.values().any(|id| id == run_id)
+            && !self.backlog.iter().any(|owed| match owed {
+                Owed::Finished(finished) => finished.run_id == run_id,
+                Owed::Gate(next) => next.run_id == run_id,
+            })
+    }
+
+    /// Have the next [`Orchestrator::tick`] or [`Orchestrator::poll`] carry `next` on.
+    pub fn queue(&mut self, next: Continuation) {
+        self.backlog.push_back(Owed::Gate(next));
+    }
+
+    /// Run the gates `next` still owes now, on this thread.
+    pub fn resume(&mut self, next: Continuation) -> Result<Run, OrchestrationError> {
+        let run_id = next.run_id.clone();
+        self.queue(next);
+        self.drain_finished()?;
+        self.refresh_and_persist(&run_id)
+    }
+
     /// Add one task manually to a running run.
-    pub fn add_task(&mut self, run_id: &str, spec: TaskSpec) -> Result<Task, String> {
+    pub fn add_task(&mut self, run_id: &str, spec: TaskSpec) -> Result<Task, OrchestrationError> {
         let spec_title = spec.title.clone();
         let task_id = spec.id.clone();
         let mut specs = self.existing_specs(run_id)?;
@@ -256,7 +337,7 @@ impl Orchestrator {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if run.task(&task.id).is_some() {
-                return Err(format!("task '{}' already exists", task.id));
+                return Err(format!("task '{}' already exists", task.id).into());
             }
             store.append_event(run_id, &Event::TaskAdded { task: task.clone() })?;
             let changed = graph::refresh_ready(&mut run);
@@ -278,11 +359,13 @@ impl Orchestrator {
             .load_run(run_id)?
             .task(&task.id)
             .cloned()
-            .ok_or_else(|| format!("task '{}' missing after add", task.id))
+            .ok_or_else(|| {
+                OrchestrationError::Corrupt(format!("task '{}' missing after add", task.id))
+            })
     }
 
     /// Task specs of an existing run, for graph validation when adding tasks.
-    fn existing_specs(&self, run_id: &str) -> Result<Vec<TaskSpec>, String> {
+    fn existing_specs(&self, run_id: &str) -> Result<Vec<TaskSpec>, OrchestrationError> {
         let run = self.store.load_run(run_id)?;
         Ok(run
             .tasks
@@ -301,26 +384,25 @@ impl Orchestrator {
     }
 
     /// Load a run as stored (no mutation).
-    pub fn run(&self, run_id: &str) -> Result<Run, String> {
+    pub fn run(&self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.store.load_run(run_id)
     }
 
     /// The requested run, or the newest one when `run_id` is `None`.
-    pub fn resolve_run(&self, run_id: Option<&str>) -> Result<Run, String> {
+    pub fn resolve_run(&self, run_id: Option<&str>) -> Result<Run, OrchestrationError> {
         match run_id {
             Some(id) => self.store.load_run(id),
             None => {
-                let latest = self
-                    .store
-                    .latest_run_id()?
-                    .ok_or("no orchestration runs yet")?;
+                let latest = self.store.latest_run_id()?.ok_or_else(|| {
+                    OrchestrationError::NotFound("no orchestration runs yet".to_owned())
+                })?;
                 self.store.load_run(&latest)
             }
         }
     }
 
     /// Refresh ready/terminal states and persist every changed task.
-    fn refresh_and_persist(&self, run_id: &str) -> Result<Run, String> {
+    fn refresh_and_persist(&self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let before = (run.state, run.cancelled);
@@ -362,29 +444,30 @@ impl Orchestrator {
         subject: &str,
         body: &str,
         task_id: Option<&str>,
-    ) -> Result<Message, String> {
+    ) -> Result<Message, OrchestrationError> {
         let from = from.trim();
         let to = to.trim();
         if from.is_empty() || to.is_empty() {
-            return Err("message needs --from and --to".to_owned());
+            return Err("message needs --from and --to".to_owned().into());
         }
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
             let broadcast = matches!(to, "*" | "all");
-            let recipient =
-                if broadcast || to == "coordinator" {
-                    None
-                } else {
-                    Some(run.task(to).ok_or_else(|| {
-                        format!("unknown recipient '{to}' (no task or coordinator)")
-                    })?)
-                };
+            let recipient = if broadcast || to == "coordinator" {
+                None
+            } else {
+                Some(run.task(to).ok_or_else(|| {
+                    OrchestrationError::NotFound(format!(
+                        "unknown recipient '{to}' (no task or coordinator)"
+                    ))
+                })?)
+            };
             if let Some(task) = task_id
                 && !broadcast
                 && to != task
                 && run.task(task).is_none()
             {
-                return Err(format!("unknown task '{task}'"));
+                return Err(unknown_task(task));
             }
             let held = recipient.is_some_and(|task| {
                 matches!(
@@ -418,10 +501,15 @@ impl Orchestrator {
 
     /// Unread messages for `agent` (or every message with `peek`). Marks returned messages read
     /// unless `peek`.
-    pub fn inbox(&mut self, run_id: &str, agent: &str, peek: bool) -> Result<Vec<Message>, String> {
+    pub fn inbox(
+        &mut self,
+        run_id: &str,
+        agent: &str,
+        peek: bool,
+    ) -> Result<Vec<Message>, OrchestrationError> {
         let agent = agent.trim();
         if agent.is_empty() {
-            return Err("inbox needs --agent".to_owned());
+            return Err("inbox needs --agent".to_owned().into());
         }
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
@@ -472,7 +560,7 @@ impl Orchestrator {
 
     /// Unread mail for `task_id` that someone else sent, marked read. This is how mail reaches
     /// a worker: it is headless, so the text goes into its prompt or into the answer to `done`.
-    fn take_mail(&mut self, run_id: &str, task_id: &str) -> Result<String, String> {
+    fn take_mail(&mut self, run_id: &str, task_id: &str) -> Result<String, OrchestrationError> {
         Ok(self
             .inbox(run_id, task_id, false)?
             .iter()
@@ -497,7 +585,22 @@ impl Orchestrator {
         task_id: &str,
         ok: bool,
         summary: Option<&str>,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
+        match self.record_done(run_id, task_id, ok, summary)? {
+            (_, Some(next)) => self.resume(next),
+            (run, None) => Ok(run),
+        }
+    }
+
+    /// The quick half of [`Orchestrator::mark_done`]: record the report and hand back the gates
+    /// it still owes, which may run for minutes, for another thread to carry on.
+    pub fn record_done(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        ok: bool,
+        summary: Option<&str>,
+    ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
         let running = self
             .store
             .load_run(run_id)?
@@ -506,29 +609,34 @@ impl Orchestrator {
         if ok && running {
             let mail = self.take_mail(run_id, task_id)?;
             if !mail.is_empty() {
-                return Err(format!(
+                return Err(OrchestrationError::Invalid(format!(
                     "not done yet: unread messages for task '{task_id}'. Act on them, then report again.\n{mail}"
-                ));
+                )));
             }
         }
-        self.apply_worker_result(run_id, task_id, ok, summary.map(str::to_owned))
-    }
-
-    fn apply_worker_result(
-        &mut self,
-        run_id: &str,
-        task_id: &str,
-        ok: bool,
-        summary: Option<String>,
-    ) -> Result<Run, String> {
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
-            let outcome = graph::complete_worker(&mut run, task_id, ok, summary, now_secs());
+            let outcome = graph::complete_worker(
+                &mut run,
+                task_id,
+                ok,
+                summary.map(str::to_owned),
+                now_secs(),
+            );
             self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
             Ok(outcome)
         })?;
-        self.continue_outcome(run_id, task_id, outcome)?;
-        self.refresh_and_persist(run_id)
+        self.recorded(run_id, task_id, outcome)
+    }
+
+    fn recorded(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        outcome: Outcome,
+    ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
+        let run = self.refresh_and_persist(run_id)?;
+        Ok((run, continuation(run_id, task_id, outcome)))
     }
 
     /// Persist a task snapshot, run state, and any dispatch created for a gate outcome.
@@ -539,7 +647,7 @@ impl Orchestrator {
         run: &mut Run,
         task_id: &str,
         outcome: &Outcome,
-    ) -> Result<(), String> {
+    ) -> Result<(), OrchestrationError> {
         let now = now_secs();
         if let Outcome::Gate {
             gate: GateSpec::Review { .. },
@@ -563,20 +671,18 @@ impl Orchestrator {
                 now,
             );
         }
+        let mut events = Vec::with_capacity(2);
         if let Some(task) = run.task(task_id) {
-            store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+            events.push(Event::TaskUpdated { task: task.clone() });
         }
         graph::refresh_run_state(run);
-        store.append_event(
-            run_id,
-            &Event::RunUpdated {
-                state: run.state,
-                cancelled: run.cancelled,
-                at: now,
-            },
-        )?;
-        let _ = outcome;
-        Ok(())
+        events.push(Event::RunUpdated {
+            state: run.state,
+            cancelled: run.cancelled,
+            at: now,
+        });
+        // One write: a task never moves on without its run state.
+        store.append_events(run_id, &events)
     }
 
     /// Build and launch a reviewer for a task in Review state.
@@ -585,7 +691,7 @@ impl Orchestrator {
         run_id: &str,
         task_id: &str,
         outcome: &Outcome,
-    ) -> Result<Option<SpawnRequest>, String> {
+    ) -> Result<Option<SpawnRequest>, OrchestrationError> {
         let Outcome::Gate {
             gate: GateSpec::Review { prompt },
             ..
@@ -594,9 +700,7 @@ impl Orchestrator {
             return Ok(None);
         };
         let run = self.store.load_run(run_id)?;
-        let task = run
-            .task(task_id)
-            .ok_or_else(|| format!("unknown task '{task_id}'"))?;
+        let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
         let dispatch = task
             .dispatches
             .iter()
@@ -606,7 +710,7 @@ impl Orchestrator {
                     && dispatch.status == DispatchStatus::Running
             })
             .cloned()
-            .ok_or("reviewer dispatch missing")?;
+            .ok_or_else(|| OrchestrationError::Corrupt("reviewer dispatch missing".to_owned()))?;
         let reviewer = self.reviewer_agent(task);
         let prompt = self.reviewer_prompt(&run, task, prompt);
         Ok(Some(SpawnRequest {
@@ -769,12 +873,13 @@ impl Orchestrator {
         Ok((dest, branch))
     }
 
-    fn spawn_request(&mut self, request: SpawnRequest) -> Result<(), String> {
+    fn spawn_request(&mut self, request: SpawnRequest) -> Result<(), OrchestrationError> {
         if request.depth > self.config.max_worker_depth {
             return Err(format!(
                 "worker nesting depth {} exceeds the limit {}",
                 request.depth, self.config.max_worker_depth
-            ));
+            )
+            .into());
         }
         let tx = self.tx.clone();
         let dispatch_id = request.dispatch_id.clone();
@@ -808,7 +913,7 @@ impl Orchestrator {
                 Some(&request.worktree),
                 &env,
                 timeout,
-                || cancel_requested(&store, &run_id, &task_id),
+                || store.cancel_requested(&run_id, &task_id),
             )
             .unwrap_or_else(|err| AgentOutput {
                 code: None,
@@ -855,7 +960,7 @@ impl Orchestrator {
 
     /// One driver step: collect finished agents, apply results, start gates, refresh ready tasks
     /// and dispatch new workers up to the concurrency limit.
-    pub fn tick(&mut self, run_id: &str) -> Result<TickReport, String> {
+    pub fn tick(&mut self, run_id: &str) -> Result<TickReport, OrchestrationError> {
         let finished_ids = self
             .drain_finished()?
             .into_iter()
@@ -884,21 +989,25 @@ impl Orchestrator {
         })
     }
 
-    fn handle_finished(&mut self, finished: Finished) -> Result<(), String> {
+    /// Record what one finished agent process reported; returns the gates that follow.
+    fn handle_finished(
+        &mut self,
+        finished: &Finished,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
         let run_id = finished.run_id.as_str();
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(&finished.task_id) else {
-            return Ok(());
+            return Ok(None);
         };
         if task.state == TaskState::Cancelled {
-            return Ok(());
+            return Ok(None);
         }
         // `done`, a gate answer or a recovery already closed this attempt: how its process
         // ended afterwards says nothing about the task, which may be running again.
         if task.dispatches.iter().any(|dispatch| {
             dispatch.id == finished.dispatch_id && dispatch.status != DispatchStatus::Running
         }) {
-            return Ok(());
+            return Ok(None);
         }
         let kind = task
             .dispatches
@@ -932,8 +1041,7 @@ impl Orchestrator {
                 self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
                 Ok(outcome)
             })?;
-            self.continue_outcome(run_id, &finished.task_id, outcome)?;
-            return Ok(());
+            return Ok(continuation(run_id, &finished.task_id, outcome));
         }
         let (ok, summary) = parse_worker_result(&finished.output);
         if ok && task.state == TaskState::Running {
@@ -941,11 +1049,12 @@ impl Orchestrator {
             let mail = self.take_mail(run_id, &task.id)?;
             if !mail.is_empty() {
                 // Same dispatch, new process: the task stays running until the mail is handled.
-                let request = self.worker_request(&run, &task, finished.dispatch_id, &mail);
-                return self.spawn_request(request);
+                let request = self.worker_request(&run, &task, finished.dispatch_id.clone(), &mail);
+                self.spawn_request(request)?;
+                return Ok(None);
             }
         }
-        self.store.with_lock(|store| {
+        let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             graph::finish_dispatch(
                 &mut run,
@@ -961,51 +1070,43 @@ impl Orchestrator {
                 Some(summary.clone()),
                 now_secs(),
             );
-            if let Some(task) = run.task(&finished.task_id) {
-                // Persist the dispatch status before complete_worker overwrites the active one.
-                let snapshot = task.clone();
-                store.append_event(run_id, &Event::TaskUpdated { task: snapshot })?;
-            }
-            Ok(())
+            let outcome =
+                graph::complete_worker(&mut run, &finished.task_id, ok, Some(summary), now_secs());
+            self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
+            Ok(outcome)
         })?;
-        self.apply_worker_result(run_id, &finished.task_id, ok, Some(summary))?;
-        Ok(())
+        Ok(continuation(run_id, &finished.task_id, outcome))
     }
 
-    /// Continue after a gate result came from a finished reviewer: run tests gates, spawn the
-    /// next reviewer, or finish.
-    fn continue_outcome(
-        &mut self,
-        run_id: &str,
-        task_id: &str,
-        mut outcome: Outcome,
-    ) -> Result<(), String> {
+    /// Run tests gates, launch the next reviewer, or finish. `next` advances as gates are
+    /// recorded, so a retry after a failed write repeats only the unrecorded one.
+    fn continue_outcome(&mut self, next: &mut Continuation) -> Result<(), OrchestrationError> {
+        let run_id = next.run_id.clone();
+        let task_id = next.task_id.clone();
         loop {
-            match outcome {
+            match &next.outcome {
                 Outcome::Gate {
                     gate: GateSpec::Tests { command },
                     ..
                 } => {
                     let (worktree, timeout) = {
-                        let run = self.store.load_run(run_id)?;
-                        let task = run
-                            .task(task_id)
-                            .ok_or_else(|| format!("unknown task '{task_id}'"))?;
+                        let run = self.store.load_run(&run_id)?;
+                        let task = run.task(&task_id).ok_or_else(|| unknown_task(&task_id))?;
                         (self.task_cwd(&run, task), task.timeout_secs)
                     };
-                    let (passed, output) = run_gate_command(&command, &worktree, timeout, || {
-                        cancel_requested(&self.store, run_id, task_id)
+                    let (passed, output) = run_gate_command(command, &worktree, timeout, || {
+                        self.store.cancel_requested(&run_id, &task_id)
                     });
-                    outcome = self.store.with_lock(|store| {
-                        let mut run = store.load_run(run_id)?;
+                    next.outcome = self.store.with_lock(|store| {
+                        let mut run = store.load_run(&run_id)?;
                         let outcome = graph::complete_gate(
                             &mut run,
-                            task_id,
+                            &task_id,
                             passed,
                             Some(output),
                             now_secs(),
                         );
-                        self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+                        self.persist_outcome(store, &run_id, &mut run, &task_id, &outcome)?;
                         Ok(outcome)
                     })?;
                 }
@@ -1013,7 +1114,7 @@ impl Orchestrator {
                     gate: GateSpec::Review { .. },
                     ..
                 } => {
-                    if let Some(req) = self.spawn_for_outcome(run_id, task_id, &outcome)? {
+                    if let Some(req) = self.spawn_for_outcome(&run_id, &task_id, &next.outcome)? {
                         self.spawn_request(req)?;
                     }
                     return Ok(());
@@ -1023,7 +1124,7 @@ impl Orchestrator {
         }
     }
 
-    fn dispatch_worker(&mut self, run_id: &str, task_id: &str) -> Result<bool, String> {
+    fn dispatch_worker(&mut self, run_id: &str, task_id: &str) -> Result<bool, OrchestrationError> {
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(task_id).cloned() else {
             return Ok(false);
@@ -1106,21 +1207,21 @@ impl Orchestrator {
         task_id: &str,
         action: &str,
         reason: &str,
-    ) -> Result<PermissionRequest, String> {
+    ) -> Result<PermissionRequest, OrchestrationError> {
         let action = action.trim();
         if action.is_empty() {
-            return Err("permission request needs --action".to_owned());
+            return Err("permission request needs --action".to_owned().into());
         }
         let coordinator_approvals = self.store.load_config().coordinator_approvals;
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
             if run.task(task_id).is_none() {
-                return Err(format!("unknown task '{task_id}'"));
+                return Err(unknown_task(task_id));
             }
             if run.permissions.len() >= MAX_PERMISSIONS {
-                return Err(format!(
-                    "run already has {MAX_PERMISSIONS} permission requests"
-                ));
+                return Err(
+                    format!("run already has {MAX_PERMISSIONS} permission requests").into(),
+                );
             }
             let request = PermissionRequest {
                 id: format!("p{}", run.permissions.len() + 1),
@@ -1174,29 +1275,34 @@ impl Orchestrator {
         allow: bool,
         by: Decider,
         reason: &str,
-    ) -> Result<PermissionRequest, String> {
+    ) -> Result<PermissionRequest, OrchestrationError> {
         let reason = reason.trim();
         if by == Decider::Coordinator {
             if !self.store.load_config().coordinator_approvals {
                 return Err(
-                    "coordinator approvals are off; ask the user to answer this request".to_owned(),
+                    "coordinator approvals are off; ask the user to answer this request"
+                        .to_owned()
+                        .into(),
                 );
             }
             if reason.is_empty() {
-                return Err("a coordinator answer needs --reason".to_owned());
+                return Err("a coordinator answer needs --reason".to_owned().into());
             }
         }
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
             let Some(request) = run.permissions.iter().find(|known| known.id == id) else {
-                return Err(format!("unknown permission request '{id}'"));
+                return Err(OrchestrationError::NotFound(format!(
+                    "unknown permission request '{id}'"
+                )));
             };
             if request.status != PermissionStatus::Pending {
                 let who = request.decided_by.map_or("someone", Decider::label);
                 return Err(format!(
                     "permission request '{id}' was already {} by {who}",
                     request.status.label()
-                ));
+                )
+                .into());
             }
             let at = now_secs();
             let reason = truncate(reason, 1_000);
@@ -1242,13 +1348,19 @@ impl Orchestrator {
     }
 
     /// One permission request by id.
-    pub fn permission(&self, run_id: &str, id: &str) -> Result<PermissionRequest, String> {
+    pub fn permission(
+        &self,
+        run_id: &str,
+        id: &str,
+    ) -> Result<PermissionRequest, OrchestrationError> {
         self.store
             .load_run(run_id)?
             .permissions
             .into_iter()
             .find(|known| known.id == id)
-            .ok_or_else(|| format!("unknown permission request '{id}'"))
+            .ok_or_else(|| {
+                OrchestrationError::NotFound(format!("unknown permission request '{id}'"))
+            })
     }
 
     /// Resolve a review gate manually (`--approve` / `--reject`).
@@ -1258,17 +1370,31 @@ impl Orchestrator {
         task_id: &str,
         approved: bool,
         note: Option<&str>,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
+        match self.record_gate(run_id, task_id, approved, note)? {
+            (_, Some(next)) => self.resume(next),
+            (run, None) => Ok(run),
+        }
+    }
+
+    /// The quick half of [`Orchestrator::gate_decision`]; see [`Orchestrator::record_done`].
+    pub fn record_gate(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        approved: bool,
+        note: Option<&str>,
+    ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let Some(task) = run.task_mut(task_id) else {
-                return Err(format!("unknown task '{task_id}'"));
+                return Err(unknown_task(task_id));
             };
             if !matches!(task.state, TaskState::Review | TaskState::Verifying) {
-                return Err(format!(
+                return Err(OrchestrationError::Invalid(format!(
                     "task '{task_id}' is not waiting on a gate ({})",
                     task.state.label()
-                ));
+                )));
             }
             if task.state == TaskState::Review {
                 graph::close_active_dispatch(&mut run, task_id, DispatchStatus::Done, now_secs());
@@ -1283,12 +1409,17 @@ impl Orchestrator {
             self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
             Ok(outcome)
         })?;
-        self.continue_outcome(run_id, task_id, outcome)?;
-        self.refresh_and_persist(run_id)
+        self.recorded(run_id, task_id, outcome)
     }
 
     /// Cancel the whole run, or one task when `task_id` is given.
-    pub fn cancel(&mut self, run_id: &str, task_id: Option<&str>) -> Result<Run, String> {
+    pub fn cancel(
+        &mut self,
+        run_id: &str,
+        task_id: Option<&str>,
+    ) -> Result<Run, OrchestrationError> {
+        // Before the log, which may be locked or full: running agents watch the mark.
+        self.store.mark_cancelled(run_id, task_id)?;
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let now = now_secs();
@@ -1321,7 +1452,7 @@ impl Orchestrator {
     }
 
     /// Requeue tasks left active by a previous process (restart recovery from the store).
-    pub fn recover(&mut self, run_id: &str) -> Result<Vec<String>, String> {
+    pub fn recover(&mut self, run_id: &str) -> Result<Vec<String>, OrchestrationError> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let now = now_secs();
@@ -1362,7 +1493,7 @@ impl Orchestrator {
         timeout_secs: u64,
         poll_ms: u64,
         recover_stale: bool,
-    ) -> Result<Run, String> {
+    ) -> Result<Run, OrchestrationError> {
         if recover_stale {
             self.recover(run_id)?;
         }
@@ -1370,24 +1501,38 @@ impl Orchestrator {
         let mut running = true;
         loop {
             // A failed run dispatches nothing more, but its other agents are still collected.
-            let run = if running {
-                self.tick(run_id)?.run
+            let step = if running {
+                self.tick(run_id).map(|report| report.run)
             } else {
-                self.poll(run_id)?
+                self.poll(run_id)
             };
-            running = run.state == RunState::Running;
-            if !running && !self.live.values().any(|id| id == run_id) {
-                return Ok(run);
+            match step {
+                Ok(run) => {
+                    running = run.state == RunState::Running;
+                    if !running && self.idle(run_id) {
+                        return Ok(run);
+                    }
+                }
+                // What it could not apply is still queued: try again.
+                Err(err) if err.is_transient() => {}
+                Err(err) => return Err(err),
             }
             if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
-                return Err(format!("run '{run_id}' did not finish in {timeout_secs}s"));
+                return Err(OrchestrationError::Invalid(format!(
+                    "run '{run_id}' did not finish in {timeout_secs}s"
+                )));
             }
             thread::sleep(Duration::from_millis(poll_ms.max(5)));
         }
     }
 
     /// Wait without dispatching new work: returns when the run leaves Running.
-    pub fn wait(&self, run_id: &str, timeout_secs: u64, poll_ms: u64) -> Result<Run, String> {
+    pub fn wait(
+        &self,
+        run_id: &str,
+        timeout_secs: u64,
+        poll_ms: u64,
+    ) -> Result<Run, OrchestrationError> {
         let started = Instant::now();
         loop {
             let run = self.store.load_run(run_id)?;
@@ -1395,13 +1540,26 @@ impl Orchestrator {
                 return Ok(run);
             }
             if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
-                return Err(format!(
+                return Err(OrchestrationError::Invalid(format!(
                     "run '{run_id}' still running after {timeout_secs}s"
-                ));
+                )));
             }
             thread::sleep(Duration::from_millis(poll_ms.max(5)));
         }
     }
+}
+
+fn unknown_task(task_id: &str) -> OrchestrationError {
+    OrchestrationError::NotFound(format!("unknown task '{task_id}'"))
+}
+
+/// `outcome` as owed work, when it names a gate.
+fn continuation(run_id: &str, task_id: &str, outcome: Outcome) -> Option<Continuation> {
+    matches!(outcome, Outcome::Gate { .. }).then(|| Continuation {
+        run_id: run_id.to_owned(),
+        task_id: task_id.to_owned(),
+        outcome,
+    })
 }
 
 /// Run a tests gate command (argv, no shell) in `cwd` with the task's timeout.
@@ -1581,7 +1739,7 @@ mod tests {
             .expect("append");
         orch.mark_done(&run_id, "a", false, Some("no"))
             .expect("done");
-        orch.handle_finished(Finished {
+        orch.handle_finished(&Finished {
             run_id: run_id.clone(),
             dispatch_id: "d-1".to_owned(),
             task_id: "a".to_owned(),
@@ -1614,6 +1772,136 @@ mod tests {
             orch.run(&run_id).expect("run").task("a").map(|t| t.state),
             Some(TaskState::Cancelled)
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_result_that_meets_a_locked_store_is_applied_on_the_next_step() {
+        let (dir, mut orch, run_id) = one_task("busy");
+        let mut run = orch.run(&run_id).expect("run");
+        graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "", "", "w", "d-1", 1);
+        let task = run.task("a").expect("task").clone();
+        orch.store
+            .append_event(&run_id, &Event::TaskUpdated { task })
+            .expect("append");
+        orch.tx
+            .send(Finished {
+                run_id: run_id.clone(),
+                dispatch_id: "d-1".to_owned(),
+                task_id: "a".to_owned(),
+                output: AgentOutput {
+                    code: Some(0),
+                    stdout: r#"{"status":"ok","summary":"built"}"#.to_owned(),
+                    stderr: String::new(),
+                    timed_out: false,
+                },
+            })
+            .expect("queue");
+        let lock = dir.join("orchestration").join(".lock");
+        let held = lumen_common::fslock::lock_file(&lock, Duration::from_secs(1)).expect("lock");
+        let err = orch.poll(&run_id).expect_err("locked");
+        assert!(err.is_transient(), "{err}");
+        assert!(!orch.idle(&run_id), "the result is still owed");
+        drop(held);
+        let run = orch.poll(&run_id).expect("retried");
+        assert_eq!(
+            run.task("a").map(|task| task.state),
+            Some(TaskState::Passed)
+        );
+        assert!(orch.idle(&run_id));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_log_past_its_cap_is_compacted_and_stays_readable_and_cancellable() {
+        let (dir, mut orch, run_id) = one_task("cap");
+        let path = orch.store.events_path(&run_id).expect("path");
+        let mut task = orch.run(&run_id).expect("run").tasks[0].clone();
+        for round in 0..30 {
+            task.prompt = format!("{round}:{}", "p".repeat(400_000));
+            let task = task.clone();
+            orch.store
+                .with_lock(|store| store.append_event(&run_id, &Event::TaskUpdated { task }))
+                .expect("append");
+            let run = orch.run(&run_id).expect("read back");
+            assert!(run.tasks[0].prompt.starts_with(&format!("{round}:")));
+        }
+        assert!(std::fs::metadata(&path).expect("log").len() <= 8 * 1024 * 1024);
+        orch.cancel(&run_id, None).expect("cancel");
+        assert!(orch.store.cancel_requested(&run_id, "a"));
+        // The mark stands without a replayable log: a live agent can still be stopped.
+        std::fs::write(&path, b"garbage\n").expect("damage");
+        assert!(orch.run(&run_id).is_err());
+        assert!(orch.store.cancel_requested(&run_id, "a"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recording_a_report_runs_no_gate_until_it_is_resumed() {
+        let dir = std::env::temp_dir().join(format!("lumen-orch-gate-{}", fresh_id("t")));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut orch = Orchestrator::open(&dir);
+        let spec = TaskSpec {
+            id: "a".to_owned(),
+            title: "a".to_owned(),
+            prompt: "a".to_owned(),
+            deps: Vec::new(),
+            agent: String::new(),
+            gates: vec![GateSpec::Tests {
+                command: ["git", "init", "-q", "gate-ran"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            }],
+            max_retries: Some(0),
+            timeout_secs: None,
+        };
+        let run = orch
+            .start_with_specs("goal", None, None, vec![spec], dir.clone())
+            .expect("run");
+        let (run, next) = orch
+            .record_done(&run.meta.id, "a", true, None)
+            .expect("record");
+        let marker = dir.join("gate-ran");
+        assert!(!marker.exists(), "recording must not run the command");
+        assert_eq!(
+            run.task("a").map(|task| task.state),
+            Some(TaskState::Verifying)
+        );
+        let run = orch.resume(next.expect("a gate is owed")).expect("resume");
+        assert!(marker.exists());
+        assert_eq!(
+            run.task("a").map(|task| task.state),
+            Some(TaskState::Passed)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn errors_say_what_went_wrong_by_type_not_by_wording() {
+        let (dir, mut orch, run_id) = one_task("typed");
+        let bad = TaskSpec {
+            id: "b".to_owned(),
+            title: String::new(),
+            prompt: String::new(),
+            deps: vec!["unknown-task".to_owned()],
+            agent: String::new(),
+            gates: Vec::new(),
+            max_retries: None,
+            timeout_secs: None,
+        };
+        assert!(matches!(
+            orch.add_task(&run_id, bad),
+            Err(OrchestrationError::Invalid(_))
+        ));
+        assert!(matches!(
+            orch.run("r-none"),
+            Err(OrchestrationError::NotFound(_))
+        ));
+        let config = dir.join("orchestration").join("config.json");
+        std::fs::write(&config, "{broken").expect("damage");
+        orch.reload_config();
+        let kept = lumen_core::fsutil::corrupt_copy_path(&config);
+        assert_eq!(std::fs::read_to_string(kept).expect("kept"), "{broken");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

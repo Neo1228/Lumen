@@ -4,6 +4,8 @@
 //! The reset time comes from the provider's own rate-limit headers (`Retry-After`, the window
 //! reset) captured with the failing response; the used share from `remaining` over `limit`.
 
+use lumen_provider::{Failure, FailureCause};
+
 use crate::State;
 use crate::i18n::{self, Arg, Language};
 
@@ -70,31 +72,15 @@ pub struct UsageLimitView {
     pub raw: String,
 }
 
-/// HTTP status inside a provider error string.
-fn http_status(raw: &str) -> Option<u16> {
-    let at = raw.find("HTTP ")?;
-    raw[at + 5..]
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>()
-        .parse()
-        .ok()
-}
-
-/// The limit kind a provider error names, if it names one.
-pub(crate) fn classify_limit(raw: &str) -> Option<UsageLimitKind> {
-    let lower = raw.to_ascii_lowercase();
-    let status = http_status(raw);
-    if status == Some(402) || lower.contains("usage_limit") || lower.contains("usage limit") {
-        Some(UsageLimitKind::Usage)
-    } else if status == Some(429)
-        || lower.contains("rate limit")
-        || lower.contains("rate-limit")
-        || lower.contains("429")
-    {
-        Some(UsageLimitKind::Rate)
-    } else {
-        None
+/// The limit kind a failure is, if it is one.
+pub(crate) fn classify_limit(failure: &Failure) -> Option<UsageLimitKind> {
+    match failure.cause {
+        FailureCause::UsageLimit => Some(UsageLimitKind::Usage),
+        FailureCause::RateLimit => Some(UsageLimitKind::Rate),
+        FailureCause::Auth
+        | FailureCause::Cancelled
+        | FailureCause::Server
+        | FailureCause::Other => None,
     }
 }
 
@@ -233,10 +219,10 @@ impl UsageLimitNotice {
 }
 
 impl State {
-    /// Remember that the provider refused the failing turn for a limit. Called with the raw
-    /// provider error; a non-limit error leaves the banner alone.
-    pub(crate) fn note_usage_limit(&mut self, session_id: &str, agent: &str, raw: &str) {
-        let Some(kind) = classify_limit(raw) else {
+    /// Remember that the provider refused the failing turn for a limit. A non-limit failure
+    /// leaves the banner alone.
+    pub(crate) fn note_usage_limit(&mut self, session_id: &str, agent: &str, failure: &Failure) {
+        let Some(kind) = classify_limit(failure) else {
             return;
         };
         let headers = self.provider_headers.by_chat.get(session_id).cloned();
@@ -244,7 +230,7 @@ impl State {
         let mut notice = UsageLimitNotice::new(
             session_id.to_owned(),
             agent.to_owned(),
-            raw,
+            &failure.message,
             kind,
             headers
                 .as_ref()
@@ -471,21 +457,16 @@ mod tests {
 
     #[test]
     fn classifies_provider_errors() {
-        assert_eq!(
-            classify_limit("API error: HTTP 402: x"),
-            Some(UsageLimitKind::Usage)
-        );
-        assert_eq!(
-            classify_limit("usage_limit_reached"),
-            Some(UsageLimitKind::Usage)
-        );
-        assert_eq!(classify_limit("HTTP 429: slow"), Some(UsageLimitKind::Rate));
-        assert_eq!(
-            classify_limit("rate limit reached"),
-            Some(UsageLimitKind::Rate)
-        );
-        assert_eq!(classify_limit("HTTP 500: boom"), None);
-        assert_eq!(classify_limit("dns failure"), None);
+        let kind = |text: &str| classify_limit(&Failure::from(text));
+        assert_eq!(kind("API error: HTTP 402: x"), Some(UsageLimitKind::Usage));
+        assert_eq!(kind("usage_limit_reached"), Some(UsageLimitKind::Usage));
+        assert_eq!(kind("HTTP 429: slow"), Some(UsageLimitKind::Rate));
+        assert_eq!(kind("rate limit reached"), Some(UsageLimitKind::Rate));
+        assert_eq!(kind("HTTP 500: boom"), None);
+        assert_eq!(kind("dns failure"), None);
+        // Digits inside another failure are not a status: no account is switched for them.
+        assert_eq!(kind("API error: HTTP 500: request id req_8429f"), None);
+        assert_eq!(kind("request req_429 failed"), None);
     }
 
     #[test]

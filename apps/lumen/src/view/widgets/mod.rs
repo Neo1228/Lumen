@@ -33,8 +33,8 @@ pub(super) use overlay::{
     popover_surface, scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
-    checkbox, segment_group, segment_group_height, segment_group_natural_width, switch_control,
-    switch_control_disabled, switch_control_with,
+    checkbox, segment_group, segment_group_height, segment_group_locked,
+    segment_group_natural_width, switch_control, switch_control_disabled, switch_control_with,
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row, panel_note};

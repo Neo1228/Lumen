@@ -37,10 +37,11 @@ mod tests;
 
 pub(crate) use registry::{Blocked, MAX_CONCURRENT_TURNS, TurnRegistry, folders_overlap};
 
-/// How long a stopped turn may take to wind its provider down before the app stops waiting for it
-/// (the thread then ends on its own at its next event). While it winds down no new turn starts, so a
-/// cancelled tool call cannot overlap the next prompt's tool calls.
-pub(crate) const STOP_GRACE: Duration = Duration::from_millis(750);
+/// Longest a stopped turn waits for its provider to exit. Until then the turn keeps the folder's
+/// writer claim, so a command still being killed cannot overlap the next turn's writes and its
+/// last file changes are still recorded. The cap only frees the app from a provider that never
+/// answers the cancel.
+pub(crate) const STOP_GRACE: Duration = Duration::from_secs(30);
 
 /// The phases of a turn, without their data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,9 +346,9 @@ impl TurnMachine {
         Some(Stopped { message })
     }
 
-    /// Drain a stopping turn's channel and leave `Stopping` once the provider has ended (or the
-    /// grace period is over). True when the phase changed.
-    pub(crate) fn poll_stopping(&mut self, now: Instant) -> bool {
+    /// Drain a stopping turn's channel into `late` and leave `Stopping` once the provider has
+    /// ended (or the grace period is over). True when the phase changed.
+    pub(crate) fn poll_stopping(&mut self, now: Instant, late: &mut Vec<ChatEvent>) -> bool {
         let Phase::Stopping { run, since } = &mut self.phase else {
             return false;
         };
@@ -360,7 +361,7 @@ impl TurnMachine {
                         ended = true;
                         break;
                     }
-                    Ok(_) => {}
+                    Ok(event) => late.push(event),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         ended = true;

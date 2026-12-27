@@ -52,8 +52,8 @@ impl Fixture {
             &session,
             FileChange {
                 path: path.to_owned(),
-                before: before.map(String::into_bytes),
-                after: Some(content.as_bytes().to_vec()),
+                before: before.map(String::into_bytes).into(),
+                after: Some(content.as_bytes().to_vec()).into(),
                 added: 1,
                 removed: 0,
                 executable: false,

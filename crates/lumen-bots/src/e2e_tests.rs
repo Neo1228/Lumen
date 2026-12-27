@@ -363,3 +363,32 @@ fn telegram_attachments_of_a_stranger_are_never_downloaded() {
         "nothing is fetched for a sender who was turned away"
     );
 }
+
+#[test]
+fn a_run_that_panics_does_not_leave_its_conversation_busy() {
+    let fake = FakeTelegram::start("123:ABC");
+    let runner = scripted(|request, _| {
+        assert!(request.prompt != "boom", "scripted failure");
+        Ok(format!("Echo: {}", request.prompt))
+    });
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "123:ABC")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_message(42, 42, "private", "boom");
+    assert!(eventually(WAIT, || runner
+        .seen
+        .lock()
+        .is_ok_and(|seen| seen.len() == 1)));
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 0));
+    fake.push_message(42, 42, "private", "after");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|sent| sent.text == "Echo: after")));
+}

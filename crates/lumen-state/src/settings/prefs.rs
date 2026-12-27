@@ -918,6 +918,16 @@ impl Prefs {
             .is_none_or(|event| self.notifies(*event))
     }
 
+    /// A removed "Where models run: Cloud" choice meant the endpoint whenever the engine was
+    /// Auto; say that with the engine setting itself.
+    pub(crate) fn adopt_voice_location(&mut self) {
+        if std::mem::take(&mut self.voice_model_location) == 1
+            && self.dictation_engine == crate::DictationEngine::Auto
+        {
+            self.dictation_engine = crate::DictationEngine::Endpoint;
+        }
+    }
+
     /// Sound chosen for inbox `kind` (test and other kinds use the turn sound).
     #[must_use]
     pub fn sound_for_kind(&self, kind: &str) -> NotifySound {
@@ -1273,9 +1283,20 @@ impl State {
         }));
     }
 
-    /// Set the sound used for `event`.
-    pub fn set_default_notify_sound(&mut self, sound: NotifySound) {
+    /// The master switch for notification sounds.
+    pub fn set_notify_sound(&mut self, on: bool) {
+        self.settings_ui.prefs.notify_sound = on;
+        self.save_prefs();
+    }
+
+    /// Set the sound of finished turns, errors and background jobs.
+    pub fn set_turn_notify_sound(&mut self, sound: NotifySound) {
         self.settings_ui.prefs.sound_turn = sound;
+        self.save_prefs();
+    }
+
+    /// Set the sound of agent tasks.
+    pub fn set_agent_notify_sound(&mut self, sound: NotifySound) {
         self.settings_ui.prefs.sound_agent = sound;
         self.save_prefs();
     }
@@ -1400,11 +1421,6 @@ impl State {
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::TerminalBell, on);
-    }
-
-    pub fn set_voice_model_location(&mut self, index: u8) {
-        self.settings_ui.prefs.voice_model_location = index.min(1);
-        self.save_prefs();
     }
 
     pub fn set_voice_vocabulary(&mut self, text: &str) {

@@ -17,7 +17,7 @@ Lumen은 플랫폼별 릴리스 압축 파일로 설치하거나 소스에서 �
 | Rust | `1.100` 이상, edition 2024 (소스 빌드에만 필요) |
 | 플랫폼 | macOS, Linux, Windows (대화형 사용을 검증한 곳은 macOS) |
 | 그래픽 | wgpu를 지원하는 GPU. 헤드리스 스냅샷도 오프스크린 wgpu를 씁니다 |
-| 선택 도구 | `git`, `rg`(ripgrep, 작업 공간 검색을 빠르게 함), `gh` 또는 `glab`, 언어 서버, 디버그 어댑터, Chrome 또는 Chromium |
+| 선택 도구 | `git`, `rg`(ripgrep, 워크스페이스 검색을 빠르게 함), `gh` 또는 `glab`, 언어 서버, 디버그 어댑터, Chrome 또는 Chromium |
 
 Linux에서 실행하려면 `.deb`가 선언한 런타임 라이브러리가 필요합니다. AppImage에는 이 라이브러리가 들어 있지 않으므로, 기본 설치 상태의 시스템이라면 Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig, ALSA 라이브러리를 먼저 설치하세요.
 
@@ -169,15 +169,15 @@ Lumen은 아래 도구를 `PATH`에서 찾습니다. 도구가 없어도 앱은 
 
 | 도구 | 용도 | 설치 방법 |
 | --- | --- | --- |
-| `git` | 작업 공간, worktree, Source Control, diff | 시스템 패키지 관리자 |
+| `git` | 워크스페이스, worktree, Source Control, diff | 시스템 패키지 관리자 |
 | `gh`, `glab` | GitHub와 GitLab의 pull request, issue | GitHub CLI, GitLab CLI |
 | `rust-analyzer` | Rust LSP | `rustup component add rust-analyzer` |
 | `typescript-language-server`, `pyright-langserver`, `gopls`, `clangd` | 언어 서버 | 언어별 패키지 관리자 |
 | `lldb-dap`, `debugpy`, `dlv`, `js-debug-adapter`, `codelldb` | DAP 디버깅 | LLVM, `pip install debugpy`, Go 도구, npm 패키지 |
 | Chrome 또는 Chromium 계열 | `/browser` 내장 브라우저 | 시스템 브라우저 또는 `LUMEN_BROWSER` |
-| `codex`, `claude` | 해당 CLI를 모델 공급자로 사용 | CLI 설치 |
+| `codex`, `claude` | 해당 CLI를 모델 제공자로 사용 | CLI 설치 |
 
-탐색 결과는 **Settings → Advanced → Environment doctor**에서 확인하거나 `/lsp servers`, `/debug` 명령으로 확인합니다. 공급자 설정은 [첫 실행](../first-run/)과 [환경 변수](../../reference/environment/)(영문)를 보세요.
+탐색 결과는 **Settings → Advanced → Environment doctor**에서 확인하거나 `/lsp servers`, `/debug` 명령으로 확인합니다. 제공자 설정은 [첫 실행](../first-run/)과 [환경 변수](../../reference/environment/)(영문)를 보세요.
 
 ## 릴리스 패키지 만들기
 

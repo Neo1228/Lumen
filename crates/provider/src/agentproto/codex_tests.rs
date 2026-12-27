@@ -204,8 +204,8 @@ fn streams_items_approvals_file_changes_and_usage() {
         })
         .expect("file change");
     assert_eq!(change.path, "a.txt");
-    assert_eq!(change.before.as_deref(), Some(&b"old\n"[..]));
-    assert_eq!(change.after.as_deref(), Some(&b"new\nlines\n"[..]));
+    assert_eq!(change.before.bytes(), Some(&b"old\n"[..]));
+    assert_eq!(change.after.bytes(), Some(&b"new\nlines\n"[..]));
     assert_eq!((change.added, change.removed), (2, 1));
     assert!(events.iter().any(|e| matches!(
         e,
@@ -366,7 +366,7 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
             _ => None,
         })
         .expect("file change");
-    assert_eq!(change.after.as_deref(), Some(on_disk.as_bytes()));
+    assert_eq!(change.after.bytes(), Some(on_disk.as_bytes()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Path of the copy kept for an unreadable store (`automations.json` -> `automations.json.corrupt`).
 pub fn corrupt_copy_path(path: &Path) -> PathBuf {
@@ -18,6 +18,52 @@ pub fn preserve_corrupt(path: &Path) {
     let copy = corrupt_copy_path(path);
     if !copy.exists() {
         let _ = std::fs::copy(path, copy);
+    }
+}
+
+/// What a store file held. A damaged file never reads like a missing one: the next save would
+/// overwrite it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Loaded<T> {
+    Missing,
+    Ok(T),
+    /// Unreadable, over the size cap or not parsable. A copy was kept beside the file
+    /// (see [`corrupt_copy_path`]).
+    Corrupt,
+}
+
+impl<T: Default> Loaded<T> {
+    /// The stored value, or the empty one when there is none to use.
+    #[must_use]
+    pub fn or_default(self) -> T {
+        match self {
+            Self::Ok(value) => value,
+            Self::Missing | Self::Corrupt => T::default(),
+        }
+    }
+}
+
+/// Read the store at `path`, at most `cap` bytes, through `parse`; a damaged file is preserved.
+pub fn load_store<T>(path: &Path, cap: u64, parse: impl FnOnce(&[u8]) -> Option<T>) -> Loaded<T> {
+    use std::io::Read as _;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
+        Err(_) => {
+            preserve_corrupt(path);
+            return Loaded::Corrupt;
+        }
+    };
+    let mut bytes = Vec::new();
+    let read = file.take(cap.saturating_add(1)).read_to_end(&mut bytes);
+    let value = (read.is_ok() && bytes.len() as u64 <= cap)
+        .then(|| parse(&bytes))
+        .flatten();
+    if let Some(value) = value {
+        Loaded::Ok(value)
+    } else {
+        preserve_corrupt(path);
+        Loaded::Corrupt
     }
 }
 
@@ -178,154 +224,22 @@ pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-/// How long a lock file may exist before it is treated as abandoned, even when
-/// its owner pid cannot be checked.
-const LOCK_STALE_AFTER: Duration = Duration::from_secs(15);
-/// A lock whose owner is gone is only reclaimed after this grace period, so a
-/// freshly created lock is never judged on a half-written pid.
-const LOCK_PID_CHECK_AFTER: Duration = Duration::from_millis(250);
-const LOCK_POLL: Duration = Duration::from_millis(5);
-
-/// Advisory cross-process lock backed by an exclusively created file.
-///
-/// Holders write `<pid>:<seq>:<nanos>` into the file. Waiters poll until the
-/// file is gone. A lock is stale when it is older than `LOCK_STALE_AFTER`, or
-/// when it is older than `LOCK_PID_CHECK_AFTER` and its owner pid no longer
-/// exists (Unix only; elsewhere age is the only signal). A stale lock is
-/// claimed by renaming it to a unique name first, so only one waiter wins the
-/// takeover. The lock file is removed on drop only when it still carries this
-/// holder's token.
+/// Exclusive cross-process lock: an OS file lock on `path`. The operating system releases it when
+/// the holder drops it, exits or crashes, so no holder is ever judged stale and none can be
+/// robbed. The file itself stays: removing it would let two holders lock two files of one name.
 #[derive(Debug)]
 pub struct FileLock {
-    path: PathBuf,
-    token: String,
+    _file: std::fs::File,
 }
-
-static LOCK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 impl FileLock {
-    /// Wait up to `timeout` for the lock. `None` means the timeout elapsed.
+    /// Wait up to `timeout` for the lock. `None` means the timeout elapsed or the file cannot be
+    /// opened.
     pub fn acquire(path: &Path, timeout: Duration) -> Option<Self> {
-        // `Instant + Duration` panics on overflow; an unbounded wait saturates instead.
-        let deadline = Instant::now()
-            .checked_add(timeout)
-            .unwrap_or_else(|| Instant::now() + Duration::from_secs(60 * 60 * 24 * 365));
-        let token = format!(
-            "{}:{}:{}",
-            std::process::id(),
-            LOCK_SEQUENCE.fetch_add(1, Ordering::Relaxed),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        );
-        loop {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
-            {
-                Ok(mut file) => {
-                    let _ = file.write_all(token.as_bytes());
-                    return Some(Self {
-                        path: path.to_path_buf(),
-                        token,
-                    });
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if Self::reclaim_if_stale(path) {
-                        continue;
-                    }
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                    // The parent directory is missing: nothing can contend for it.
-                    if let Some(parent) = path.parent()
-                        && std::fs::create_dir_all(parent).is_ok()
-                    {
-                        continue;
-                    }
-                    return None;
-                }
-                // Windows: a lock being deleted while another handle is open answers "access
-                // denied" until that handle closes. Poll until the deadline, so a real
-                // permission error still returns `None`.
-                Err(err) if cfg!(windows) && err.kind() == std::io::ErrorKind::PermissionDenied => {
-                }
-                Err(_) => return None,
-            }
-            if Instant::now() >= deadline {
-                return None;
-            }
-            std::thread::sleep(LOCK_POLL);
-        }
-    }
-
-    /// True when the caller should retry creating the lock immediately.
-    fn reclaim_if_stale(path: &Path) -> bool {
-        let Ok(meta) = std::fs::metadata(path) else {
-            // Released between the failed create and now.
-            return true;
-        };
-        let age = meta
-            .modified()
+        lumen_common::fslock::lock_file(path, timeout)
             .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .unwrap_or_default();
-        let owner = std::fs::read_to_string(path).unwrap_or_default();
-        let owner_pid = owner
-            .split(':')
-            .next()
-            .and_then(|pid| pid.parse::<u32>().ok());
-        let stale = age >= LOCK_STALE_AFTER
-            || (age >= LOCK_PID_CHECK_AFTER
-                && owner_pid.is_some_and(|pid| pid != std::process::id() && !pid_alive(pid)));
-        if !stale {
-            return false;
-        }
-        let claimed = path.with_file_name(format!(
-            ".lock-stale-{}-{}",
-            std::process::id(),
-            LOCK_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        if std::fs::rename(path, &claimed).is_err() {
-            return true;
-        }
-        // The claimed file must be the lock we judged; if a live holder slipped in between
-        // the check and the rename, give it back instead of discarding it.
-        let claimed_owner = std::fs::read_to_string(&claimed).unwrap_or_default();
-        if claimed_owner != owner && std::fs::hard_link(&claimed, path).is_ok() {
-            let _ = std::fs::remove_file(&claimed);
-            return false;
-        }
-        let _ = std::fs::remove_file(&claimed);
-        true
+            .map(|file| Self { _file: file })
     }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        if std::fs::read_to_string(&self.path).is_ok_and(|owner| owner == self.token) {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
-#[cfg(unix)]
-fn pid_alive(pid: u32) -> bool {
-    if pid == 0 || i32::try_from(pid).is_err() {
-        return false;
-    }
-    std::process::Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-#[cfg(not(unix))]
-fn pid_alive(_pid: u32) -> bool {
-    true
 }
 
 #[cfg(test)]
@@ -418,44 +332,41 @@ mod tests {
         assert!(first.is_some());
         assert!(FileLock::acquire(&path, Duration::from_millis(40)).is_none());
         drop(first);
-        assert!(!path.exists());
         assert!(FileLock::acquire(&path, Duration::from_millis(50)).is_some());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn lock_of_dead_owner_is_reclaimed() {
-        let dir = temp("dead");
-        let path = dir.join("x.lock");
-        // pid u32::MAX never exists; backdate so the grace period has passed.
-        std::fs::write(&path, "4294967295:0:0").unwrap();
-        let old = SystemTime::now() - Duration::from_secs(2);
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
-        let lock = FileLock::acquire(&path, Duration::from_secs(2));
-        if cfg!(unix) {
-            assert!(lock.is_some(), "lock of a dead pid must be reclaimed");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn lock_older_than_stale_limit_is_reclaimed() {
+    fn a_leftover_file_is_free_and_a_held_lock_is_never_taken_over_however_old() {
+        use std::time::{Duration, SystemTime};
         let dir = temp("old");
         let path = dir.join("x.lock");
-        std::fs::write(&path, format!("{}:0:0", std::process::id() + 1)).unwrap();
-        let old = SystemTime::now() - LOCK_STALE_AFTER - Duration::from_secs(1);
+        std::fs::write(&path, "4294967295:0:0").unwrap();
+        let held = FileLock::acquire(&path, Duration::from_millis(50)).expect("nobody holds it");
         std::fs::File::options()
             .write(true)
             .open(&path)
             .unwrap()
-            .set_modified(old)
+            .set_modified(SystemTime::now() - Duration::from_secs(3600))
             .unwrap();
-        assert!(FileLock::acquire(&path, Duration::from_secs(2)).is_some());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(FileLock::acquire(&path, Duration::from_millis(40)).is_none());
+        drop(held);
+    }
+
+    #[test]
+    fn a_damaged_store_is_kept_aside_and_is_not_a_missing_one() {
+        let dir = temp("loaded");
+        let path = dir.join("store.json");
+        let parse = |bytes: &[u8]| std::str::from_utf8(bytes).ok()?.parse::<u32>().ok();
+        assert_eq!(load_store(&path, 16, parse), Loaded::Missing);
+        std::fs::write(&path, "7").unwrap();
+        assert_eq!(load_store(&path, 16, parse), Loaded::Ok(7));
+        std::fs::write(&path, "seven").unwrap();
+        assert_eq!(load_store(&path, 16, parse), Loaded::Corrupt);
+        assert_eq!(
+            std::fs::read_to_string(corrupt_copy_path(&path)).unwrap(),
+            "seven"
+        );
+        std::fs::write(&path, "1".repeat(32)).unwrap();
+        assert_eq!(load_store(&path, 16, parse), Loaded::Corrupt);
     }
 }

@@ -47,8 +47,8 @@ fn with_model(state: &mut State) -> Gates {
                 if fs::write(&path, text).is_ok() {
                     emit(ChatEvent::FileChange(FileChange {
                         path: file.into(),
-                        before,
-                        after: Some(text.as_bytes().to_vec()),
+                        before: before.into(),
+                        after: Some(text.as_bytes().to_vec()).into(),
                         added: 1,
                         removed: 0,
                         executable: false,

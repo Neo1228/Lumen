@@ -52,21 +52,6 @@ pub(super) fn repository_git_rows(state: &State, cols: SettingsCols, kp: &str) -
             )
         })
         .collect();
-    let in_data = prefs.worktrees_in_data_dir();
-    let location_options: Vec<(&str, &str, bool, bool)> = vec![
-        (
-            "Next to the repository",
-            "settings.git.location.sibling",
-            !in_data,
-            false,
-        ),
-        (
-            "Lumen data folder",
-            "settings.git.location.data",
-            in_data,
-            true,
-        ),
-    ];
     let template = state.pane_prefs().branch_template.clone();
     let template_labels: Vec<String> = lumen_state::BRANCH_TEMPLATES
         .iter()
@@ -134,20 +119,6 @@ pub(super) fn repository_git_rows(state: &State, cols: SettingsCols, kp: &str) -
                         s.settings_save_default_base();
                     }),
                 ],
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "git-worktree-location",
-            settings_toggle_row(
-                state,
-                small,
-                "Worktree location",
-                "Where /worktree new creates the folder.",
-                &location_options,
-                kp,
-                State::settings_set_worktree_location,
             ),
         ),
         anchored(

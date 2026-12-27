@@ -320,7 +320,7 @@ pub(crate) fn approval_detail(name: &str, args: &Value) -> String {
         return format!("{name} {}", shown(&args.to_string(), MCP_ARGS_CHARS));
     }
     match name {
-        name if super::agent_tools::is_agent_tool(name) => {
+        name if super::agent_tools::AgentTool::parse(name).is_some() => {
             format!("{name} {}", shown(&args.to_string(), MCP_ARGS_CHARS))
         }
         "run_command" => format!(

@@ -42,6 +42,7 @@ pub enum CreateField {
     Repo,
     Link,
     Name,
+    Branch,
     Base,
     Prompt,
     Queue,
@@ -51,11 +52,12 @@ pub enum CreateField {
 
 impl CreateField {
     /// Tab order, top to bottom as the dialog lays the controls out.
-    const ORDER: [Self; 8] = [
+    const ORDER: [Self; 9] = [
         Self::Repo,
         Self::Link,
         Self::Name,
         Self::Prompt,
+        Self::Branch,
         Self::Base,
         Self::Setup,
         Self::Sparse,
@@ -165,6 +167,8 @@ pub struct NewWorkspaceView {
     pub create_more: bool,
     /// The branch the worktree gets.
     pub branch: String,
+    /// The same, as the editable field draws it.
+    pub branch_field: FieldView,
     /// Where the worktree is created.
     pub destination: String,
     /// Branches the base can cycle through.
@@ -311,8 +315,11 @@ pub(crate) struct CreateState {
     tracker_job: Option<(String, Job<Option<String>>)>,
     branches_job: Option<BranchJob>,
     run: Option<CreateRun>,
-    /// Branch chosen by a linked pull request; empty means `wt/<name>`.
+    /// Branch chosen by a linked pull request; `None` follows the Git settings.
     pub(crate) branch: Option<String>,
+    /// The branch the worktree gets: suggested from the name until the user edits it.
+    pub(crate) branch_field: TextField,
+    branch_edited: bool,
     repo_settings: RepoSettings,
     /// Where the worktree goes (Settings > General > Workspace folder), refreshed on every check.
     placement: lumen_workspace::placement::Placement,
@@ -372,6 +379,8 @@ impl Default for CreateState {
             tracker_job: None,
             run: None,
             branch: None,
+            branch_field: field(""),
+            branch_edited: false,
             repo_settings: RepoSettings::default(),
             placement: lumen_workspace::placement::Placement::default(),
             home: None,
@@ -398,7 +407,7 @@ impl CreateState {
             CreateField::Prompt => self.agent_on,
             CreateField::Link => self.from_link,
             CreateField::Name => !self.from_link,
-            CreateField::Base | CreateField::Setup => self.advanced,
+            CreateField::Branch | CreateField::Base | CreateField::Setup => self.advanced,
             CreateField::Sparse | CreateField::Queue => self.advanced && self.more,
         }
     }
@@ -408,9 +417,7 @@ impl CreateState {
     }
 
     fn branch(&self) -> String {
-        self.branch
-            .clone()
-            .unwrap_or_else(|| format!("wt/{}", self.name.text().trim()))
+        self.branch_field.text().trim().to_owned()
     }
 
     fn sparse_paths(&self) -> Vec<String> {
@@ -524,6 +531,7 @@ impl State {
             create.linked = None;
             create.link_error = None;
             create.branch = None;
+            create.branch_edited = false;
             create.queued.clear();
             if !create.base_touched {
                 create.base.set_text("");
@@ -618,6 +626,7 @@ impl State {
     }
 
     pub(crate) fn create_revalidate(&mut self) {
+        self.suggest_new_workspace_branch();
         let placement = self.workspace_placement();
         let home = self.home_for_settings();
         let create = &mut self.nav.create;
@@ -627,6 +636,25 @@ impl State {
             Some(root) => worktree_scan::validate_spec(root, &create.spec()),
             None => Some("No repository".to_owned()),
         };
+    }
+
+    /// Keep the branch field showing what the settings would name, until the user types one.
+    fn suggest_new_workspace_branch(&mut self) {
+        if self.nav.create.branch_edited {
+            return;
+        }
+        let create = &self.nav.create;
+        let branch = create.branch.clone().unwrap_or_else(|| {
+            match (create.root(), create.name.text().trim()) {
+                (Some(root), name) if !name.is_empty() => self.default_branch(root, name),
+                _ => String::new(),
+            }
+        });
+        let field = &mut self.nav.create.branch_field;
+        if field.text() != branch {
+            field.set_text(&branch);
+            field.move_doc_end(false);
+        }
     }
 
     /// The dialog as drawn; `None` while it is closed.
@@ -690,6 +718,7 @@ impl State {
             agent_choices: self.new_workspace_agent_choices(),
             create_more: create.create_more,
             branch: create.branch(),
+            branch_field: FieldView::of(&create.branch_field),
             destination,
             branch_count: create.branches.len(),
             preset_label,
@@ -723,7 +752,6 @@ impl State {
             return Vec::new();
         };
         let name = create.name.text().trim().to_owned();
-        let prefix = self.task_prefix();
         let home = crate::util::home_dir();
         self.nav
             .list
@@ -737,7 +765,7 @@ impl State {
                 } else if selected && !name.is_empty() {
                     let spec = CreateSpec {
                         name: name.clone(),
-                        branch: format!("{}{name}", task_group::branch_prefix(&repo.root, &prefix)),
+                        branch: self.task_branch(&repo.root, &name),
                         placement: create.placement.clone(),
                         home: create.home.clone(),
                         ..CreateSpec::default()
@@ -774,8 +802,17 @@ impl State {
             .collect()
     }
 
+    /// The branch `repo` gets in a task across projects: the typed one, else its default.
+    fn task_branch(&self, repo: &Path, name: &str) -> String {
+        if self.nav.create.branch_edited {
+            self.nav.create.branch()
+        } else {
+            self.default_branch(repo, name)
+        }
+    }
+
     /// The branch prefix of the Git settings; a repository's own setting wins over it.
-    fn task_prefix(&self) -> String {
+    pub(crate) fn task_prefix(&self) -> String {
         let user = self
             .settings_ui()
             .git()
@@ -783,6 +820,26 @@ impl State {
             .to_lowercase()
             .replace(' ', "-");
         self.settings_ui().workflow().branch_prefix_for(&user)
+    }
+
+    /// The branch a new worktree of `repo` named `name` gets, from the New workspace dialog and
+    /// `/worktree new` alike: the repository's own prefix, else the branch name pattern, else
+    /// the Git settings prefix.
+    pub(crate) fn default_branch(&self, repo: &Path, name: &str) -> String {
+        let own = repo_config::load(repo).branch_prefix;
+        if !own.is_empty() {
+            return format!("{own}{name}");
+        }
+        let user = self
+            .settings_ui()
+            .git()
+            .user()
+            .to_lowercase()
+            .replace(' ', "-");
+        let date = crate::pane_prefs::ymd(lumen_core::timeutil::now_secs());
+        self.pane_prefs()
+            .branch_from_template(name, &date, &user)
+            .unwrap_or_else(|| format!("{}{name}", self.task_prefix()))
     }
 
     /// Scenes: open the other-projects list with the first two git projects chosen.
@@ -850,7 +907,7 @@ impl State {
                     create.tab = SourceTab::Smart;
                 }
             }
-            CreateField::Base | CreateField::Setup => create.advanced = true,
+            CreateField::Branch | CreateField::Base | CreateField::Setup => create.advanced = true,
             CreateField::Sparse | CreateField::Queue => {
                 create.advanced = true;
                 create.more = true;
@@ -1133,6 +1190,13 @@ impl State {
                     self.create_revalidate();
                 }
             }
+            (CreateField::Branch, _) => {
+                if edit_field(&mut self.nav.create.branch_field, key) {
+                    self.nav.create.branch_edited = true;
+                    self.nav.create.error = None;
+                    self.create_revalidate();
+                }
+            }
             (CreateField::Base, KeyInput::Up) => self.create_cycle_base(-1),
             (CreateField::Base, KeyInput::Down) => self.create_cycle_base(1),
             (CreateField::Base, _) => {
@@ -1266,6 +1330,7 @@ impl State {
             default_prefix: prefix.clone(),
             fetch: spec.fetch,
             sparse: spec.sparse.clone(),
+            branch: String::new(),
         }];
         choices.extend(self.nav.create.also.iter().map(|repo| {
             let own = repo_config::load(repo).default_base;
@@ -1284,14 +1349,15 @@ impl State {
                     .fetch_off
                     .contains(repo.to_string_lossy().as_ref()),
                 sparse: Vec::new(),
+                branch: String::new(),
             }
         }));
         let data_dir = self.data_dir.clone();
         let name = spec.name.clone();
-        let branch = format!(
-            "{}{name}",
-            task_group::branch_prefix(&choices[0].repo, &prefix)
-        );
+        for choice in &mut choices {
+            choice.branch = self.task_branch(&choice.repo, &name);
+        }
+        let branch = spec.branch.clone();
         let create = &mut self.nav.create;
         let progress = Arc::new(Mutex::new(crate::i18n::tr(
             "korean.msg.creating_the_worktree",

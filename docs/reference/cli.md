@@ -216,6 +216,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `search` | — | <query> | Search saved session titles |
 | `skills installed` | — | — | List installed skills |
 | `skills list` | — | — | List skills |
+| `skills remove` | — | --skill SKILL | Move a user or workspace skill to the Trash |
 | `skills share` | — | --skill SKILL | Publish explicitly selected installed skills behind one unlisted link |
 | `skills get` | — | --topic NAME <topic> | Print a skill |
 | `skills install` | — | --skill SKILL --all --agent AGENT --local --force --dry-run | Install bundled Lumen skills on this machine |
@@ -2210,6 +2211,16 @@ lumen skills list
 ```
 
 No command-specific flags.
+
+### `skills remove`
+
+```text
+lumen skills remove [--skill SKILL]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--skill` | `SKILL` | Skill name or file path |
 
 ### `skills share`
 

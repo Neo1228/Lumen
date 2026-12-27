@@ -17,7 +17,7 @@ use core_graphics::context::{CGContext, CGInterpolationQuality};
 use core_graphics::display::CGDisplay;
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
-    CGEventType, CGMouseButton, EventField, ScrollEventUnit,
+    CGEventType, CGMouseButton, CallbackResult, EventField, ScrollEventUnit,
 };
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::{CGPoint, CGRect, CGSize};
@@ -499,14 +499,14 @@ fn run_tap(ready: &std::sync::mpsc::Sender<Result<(), String>>) {
         vec![CGEventType::KeyDown],
         |_, _, event| {
             on_key(event);
-            None
+            CallbackResult::Keep
         },
     ) else {
         // The receiver only goes away when the caller stopped waiting.
         let _ = ready.send(denied());
         return;
     };
-    let Ok(source) = tap.mach_port.create_runloop_source(0) else {
+    let Ok(source) = tap.mach_port().create_runloop_source(0) else {
         let _ = ready.send(denied());
         return;
     };

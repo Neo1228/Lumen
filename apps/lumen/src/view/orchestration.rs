@@ -4,7 +4,9 @@
 //! their dependencies named on each card. A state pill marks pending/ready/running/verifying/
 //! review/passed/failed/cancelled; the summary row gives run totals and active dispatches.
 
+use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
+use crate::state::i18n::{current, format_datetime};
 use crate::state::{
     OrchestrationDecider as Decider, OrchestrationPermission as Permission,
     OrchestrationPermissionStatus as PermissionStatus, OrchestrationRunState as RunState,
@@ -12,13 +14,13 @@ use crate::state::{
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, edges, fg_text, green, muted, over, red,
     wash, yellow,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, icon_button, spacer};
 
 fn state_color(state: TaskState) -> Color {
     match state {
@@ -124,12 +126,11 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
         .fill(t().card)
         .border(over(state_color(task.state), t().border), 1.0)
         .radius(RADIUS_LG);
-    let id_w =
-        (crate::view::text::text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
+    let id_w = (text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
     let gates_w = if gates.is_empty() {
         0.0
     } else {
-        (crate::view::text::text_width_px(&gates, FS_TINY, false) + 12.0).min(inner_w * 0.3)
+        (text_width_px(&gates, FS_TINY, false) + 12.0).min(inner_w * 0.3)
     };
     let title_w = (inner_w - id_w - gates_w - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
     let mut header_children = vec![
@@ -179,6 +180,113 @@ fn section_title(text: &str, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(26.0))
         .align(Align::Center)
         .child(fixed_label_semibold(text, FS_SMALL, fg_text(), 20.0))
+}
+
+/// The width a button label asks for, never under `min` and never past `max`.
+fn button_width(label: &str, min: f32, max: f32) -> f32 {
+    (text_width_px(label, FS_SMALL, true) + 28.0)
+        .max(min)
+        .min(max)
+}
+
+/// The run picker (newest first) and Cancel for a run that is still going.
+fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
+    let at = state.orchestration_run_position();
+    let mut controls = row()
+        .key("orchestration.controls")
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .gap(8.0)
+        .align(Align::Center);
+    if runs > 1 {
+        let label = tr_args(
+            "fixup.orchestration.run_of",
+            &[("n", Arg::Usize(at + 1)), ("total", Arg::Usize(runs))],
+        );
+        controls = controls
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronLeft,
+                    "orchestration.run.newer",
+                    &tr("fixup.orchestration.newer"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.orchestration_show_run(-1)),
+            )
+            .child(fixed_label(&label, FS_SMALL, muted(), 18.0))
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronRight,
+                    "orchestration.run.older",
+                    &tr("fixup.orchestration.older"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.orchestration_show_run(1)),
+            );
+    }
+    if running {
+        let label = tr(if state.orchestration_cancel_armed() {
+            "fixup.orchestration.cancel_confirm"
+        } else {
+            "fixup.orchestration.cancel_run"
+        });
+        let button_w = button_width(&label, 96.0, width / 2.0);
+        controls = controls.child(spacer()).child(
+            crate::view::widgets::small_button(state, &label, "orchestration.cancel", button_w)
+                .on_press(|s: &mut State| s.orchestration_cancel_run()),
+        );
+    }
+    controls
+}
+
+/// One task waiting on a gate; a review gate carries Approve and Reject.
+fn gate_row(state: &State, task: &str, line: &str, review: bool, width: f32) -> El {
+    let approve = tr("fixup.orchestration.approve");
+    let reject = tr("fixup.orchestration.reject");
+    let approve_w = button_width(&approve, 72.0, width / 3.0);
+    let reject_w = button_width(&reject, 72.0, width / 3.0);
+    let text_w = if review {
+        width - approve_w - reject_w - 24.0
+    } else {
+        width - 8.0
+    };
+    let mut out = row()
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(line, FS_SMALL, text_w, false),
+            FS_SMALL,
+            cyan(),
+            18.0,
+        ));
+    if review {
+        let (yes, no) = (task.to_owned(), task.to_owned());
+        out = out
+            .child(spacer())
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &approve,
+                    &format!("orchestration.gate.{task}.approve"),
+                    approve_w,
+                )
+                .on_press(move |s: &mut State| s.orchestration_decide_gate(&yes, true)),
+            )
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &reject,
+                    &format!("orchestration.gate.{task}.reject"),
+                    reject_w,
+                )
+                .on_press(move |s: &mut State| s.orchestration_decide_gate(&no, false)),
+            );
+    }
+    out
 }
 
 /// One permission request: what the worker asked and why, then Allow / Deny while it waits or
@@ -279,7 +387,8 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
                     112.0,
                 )
                 .on_press(|s: &mut State| {
-                    s.copy_text("lumen orchestrate start --goal \"…\"", "command");
+                    let command = s.orchestration_start_command();
+                    s.copy_text(&command, "command");
                 }),
             )
             .child(
@@ -307,6 +416,8 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     };
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
+    let running = run.state == RunState::Running;
+    let runs = state.orchestration_runs().len();
     let passed = run
         .tasks
         .iter()
@@ -351,6 +462,10 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     );
     total += 26.0 + 8.0;
 
+    if runs > 1 || running {
+        blocks.push(run_controls(state, width, runs, running));
+        total += 28.0 + 8.0;
+    }
     let recovered = state.orchestration_recovered();
     if !recovered.is_empty() {
         let line = tr_args(
@@ -405,28 +520,17 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(section_title(&tr("orchestration.gates_waiting"), width));
         total += 26.0;
         for task in gates {
-            let line = match task.state {
-                TaskState::Review => tr_args(
-                    "orchestration.gate_review_line",
-                    &[("task", Arg::Str(&task.id))],
-                ),
-                _ => tr_args(
-                    "orchestration.gate_tests_line",
-                    &[("task", Arg::Str(&task.id))],
-                ),
-            };
-            blocks.push(
-                row()
-                    .size(Size::Fixed(width), Size::Fixed(26.0))
-                    .align(Align::Center)
-                    .child(fixed_label(
-                        &fit_text(&line, FS_SMALL, width - 8.0, false),
-                        FS_SMALL,
-                        cyan(),
-                        18.0,
-                    )),
+            let review = task.state == TaskState::Review;
+            let line = tr_args(
+                if review {
+                    "orchestration.gate_review_line"
+                } else {
+                    "orchestration.gate_tests_line"
+                },
+                &[("task", Arg::Str(&task.id))],
             );
-            total += 26.0 + 4.0;
+            blocks.push(gate_row(state, &task.id, &line, review, width));
+            total += 28.0 + 4.0;
         }
     }
 
@@ -451,7 +555,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         total += 26.0;
         for message in run.messages.iter().rev().take(8) {
             let line = format!("{} → {}: {}", message.from, message.to, message.subject);
-            let text = fit_text(&line, FS_SMALL, width - 80.0, false).to_owned();
+            let text = fit_text(&line, FS_SMALL, width - 170.0, false).to_owned();
             blocks.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))
@@ -459,7 +563,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
                     .align(Align::Center)
                     .child(fixed_label(
                         &if message.read {
-                            message.created_at.to_string()
+                            format_datetime(current(), message.created_at as i64)
                         } else {
                             tr("orchestration.unread")
                         },

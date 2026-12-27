@@ -953,7 +953,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("visual_fix.scm.committed_on_branch",
         en: "Committed on Branch", ko: "브랜치에 커밋됨", zh: "分支上已提交", zh_hant: "分支上已提交", ja: "ブランチでコミット済み", es: "Confirmado en la rama", fr: "Validé sur la branche", pt: "Commitado no branch", ru: "Закоммичено в ветке", tr: "Dalda commit edildi", de: "Auf dem Branch committet"),
     msg!("visual_fix.scm.staged",
-        en: "Staged", ko: "스테이지됨", zh: "已暂存", zh_hant: "已暫存", ja: "ステージ済み", es: "Preparado", fr: "Indexé", pt: "Preparado", ru: "В индексе", tr: "Hazırlanmış", de: "Vorgemerkt"),
+        en: "Staged", ko: "스테이징됨", zh: "已暂存", zh_hant: "已暫存", ja: "ステージ済み", es: "Preparado", fr: "Indexé", pt: "Preparado", ru: "В индексе", tr: "Hazırlanmış", de: "Vorgemerkt"),
     msg!("visual_fix.scm.untracked",
         en: "Untracked", ko: "추적 안 됨", zh: "未跟踪", zh_hant: "未追蹤", ja: "未追跡", es: "Sin seguimiento", fr: "Non suivi", pt: "Não rastreado", ru: "Неотслеживаемые", tr: "İzlenmeyen", de: "Nicht verfolgt"),
     msg!("visual_fix.unit.days",

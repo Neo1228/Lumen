@@ -292,7 +292,7 @@ pub(crate) fn summarize(
             ChatEvent::Done { text } => done_text = text,
             ChatEvent::Error(message) => {
                 if error.is_none() {
-                    error = Some(message);
+                    error = Some(message.message);
                 }
             }
             ChatEvent::Usage {

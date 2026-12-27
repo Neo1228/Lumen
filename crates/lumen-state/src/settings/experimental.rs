@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{MenuBarMode, SettingsField};
+use super::SettingsField;
 use crate::State;
 use crate::status::StatusMessage;
 
@@ -16,16 +16,10 @@ pub const DEFAULT_REMOTE_PORT: u16 = 2222;
 /// single place that lists what can be turned off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FeatureFlag {
-    /// The system menu bar (macOS); off draws the menus inside the window.
-    NativeMenu,
-    /// Blur the desktop behind the window chrome (macOS, Windows 11, KDE Wayland, KWin on X11).
-    Translucency,
     /// More than one window process on this data folder.
     MultiWindow,
     /// Floating animated pet in the bottom-right corner.
     Pet,
-    /// Stop idle background agent terminals after a delay.
-    Hibernate,
     /// Icon rail on the left edge.
     AppRail,
     /// Unified activity inbox.
@@ -33,13 +27,10 @@ pub enum FeatureFlag {
 }
 
 impl FeatureFlag {
-    /// Every flag in the order the Experimental pane lists them.
-    pub const ALL: [Self; 7] = [
-        Self::NativeMenu,
-        Self::Translucency,
+    /// Every flag. Appearance lists the ones that start on; Experimental lists the rest.
+    pub const ALL: [Self; 4] = [
         Self::MultiWindow,
         Self::Pet,
-        Self::Hibernate,
         Self::AppRail,
         Self::ActivityCenter,
     ];
@@ -48,11 +39,8 @@ impl FeatureFlag {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::NativeMenu => "native-menu",
-            Self::Translucency => "translucency",
             Self::MultiWindow => "multi-window",
             Self::Pet => "pet",
-            Self::Hibernate => "hibernate",
             Self::AppRail => "app-rail",
             Self::ActivityCenter => "activity-center",
         }
@@ -61,30 +49,20 @@ impl FeatureFlag {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::NativeMenu => "Native menu bar",
-            Self::Translucency => "Translucent window",
             Self::MultiWindow => "Multiple windows",
             Self::Pet => "Pet",
-            Self::Hibernate => "Put idle agents to sleep",
             Self::AppRail => "App rail",
-            Self::ActivityCenter => "Activity Center",
+            Self::ActivityCenter => "Inbox button",
         }
     }
 
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
-            Self::NativeMenu => {
-                "Show the File, Edit and View menus in the system menu bar. Off draws them in the window."
-            }
-            Self::Translucency => "Blur the desktop behind the sidebar and header.",
             Self::MultiWindow => {
                 "Allow New window and Move workspace to a new window. Off keeps one window."
             }
             Self::Pet => "Floating animated pet in the bottom-right corner.",
-            Self::Hibernate => {
-                "Stop idle background agent terminals after a delay. Reopen to resume supported sessions."
-            }
             Self::AppRail => {
                 "Icon bar on the left edge for switching between workspaces and other pages."
             }
@@ -101,25 +79,6 @@ impl FeatureFlag {
             self,
             Self::MultiWindow | Self::AppRail | Self::ActivityCenter
         )
-    }
-
-    /// Whether this platform can honour the flag at all.
-    #[must_use]
-    pub const fn supported(self) -> bool {
-        match self {
-            Self::NativeMenu => cfg!(target_os = "macos"),
-            // Windows 11, KDE Wayland and KWin X11 blur too; Appearance shows the exact status.
-            Self::Translucency => cfg!(any(
-                target_os = "macos",
-                target_os = "windows",
-                all(unix, not(target_os = "macos"))
-            )),
-            Self::MultiWindow
-            | Self::Pet
-            | Self::Hibernate
-            | Self::AppRail
-            | Self::ActivityCenter => true,
-        }
     }
 
     /// The flag named `id`.
@@ -245,18 +204,8 @@ impl State {
     #[must_use]
     pub fn feature_enabled(&self, flag: FeatureFlag) -> bool {
         match flag {
-            FeatureFlag::NativeMenu => self.settings_ui.prefs.menu_bar_mode == MenuBarMode::Native,
-            FeatureFlag::Translucency => self.settings_ui.prefs.window_translucency,
             FeatureFlag::Pet => self.pet_enabled(),
-            FeatureFlag::Hibernate => self.pane_prefs().hibernate_agents,
-            FeatureFlag::MultiWindow => self
-                .settings_ui
-                .workflow
-                .flags
-                .get(flag.id())
-                .copied()
-                .unwrap_or_else(|| flag.default_enabled()),
-            FeatureFlag::AppRail | FeatureFlag::ActivityCenter => self
+            FeatureFlag::MultiWindow | FeatureFlag::AppRail | FeatureFlag::ActivityCenter => self
                 .settings_ui
                 .workflow
                 .flags
@@ -268,18 +217,11 @@ impl State {
 
     /// Turn `flag` on or off.
     pub fn set_feature(&mut self, flag: FeatureFlag, on: bool) {
-        if !flag.supported() || self.feature_enabled(flag) == on {
+        if self.feature_enabled(flag) == on {
             return;
         }
         match flag {
-            FeatureFlag::NativeMenu => self.set_menu_bar_mode(if on {
-                MenuBarMode::Native
-            } else {
-                MenuBarMode::InWindow
-            }),
-            FeatureFlag::Translucency => self.set_window_translucency(on),
             FeatureFlag::Pet => self.set_pet_enabled(on),
-            FeatureFlag::Hibernate => self.set_hibernate_agents(on),
             FeatureFlag::MultiWindow | FeatureFlag::AppRail | FeatureFlag::ActivityCenter => {
                 self.settings_ui
                     .workflow

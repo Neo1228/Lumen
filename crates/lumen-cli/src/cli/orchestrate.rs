@@ -316,6 +316,15 @@ fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
     })
 }
 
+/// The repository a new run works in: `--repo` (relative to this shell), else the Git checkout
+/// around the shell's folder. `None` outside a repository.
+fn start_repo(explicit: Option<&str>, cwd: &Path) -> Option<PathBuf> {
+    match explicit {
+        Some(path) => Some(cwd.join(path)),
+        None => lumen_workspace::worktree_scan::repo_root(cwd).ok(),
+    }
+}
+
 fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> {
     let valued = [
         "--goal",
@@ -339,7 +348,8 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     if goal.trim().is_empty() && plan_file.is_none() {
         return Err(invalid("--goal or --plan is required"));
     }
-    let repo = args.value("--repo").map(PathBuf::from);
+    let cwd = std::env::current_dir().map_err(|err| runtime(format!("cwd: {err}")))?;
+    let repo = start_repo(args.value("--repo"), &cwd);
     let depth = match args.value("--depth") {
         Some(raw) => raw
             .parse::<u32>()
@@ -357,7 +367,9 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     } else {
         goal.to_owned()
     };
-    let mut live_params = json!({ "goal": goal_text, "depth": depth });
+    // The desktop app runs in its own folder, so the request names this one.
+    let mut live_params =
+        json!({ "goal": goal_text, "depth": depth, "workspace": cwd.to_string_lossy() });
     if let Some(repo) = &repo {
         live_params["repo"] = json!(repo.to_string_lossy());
     }
@@ -1364,4 +1376,38 @@ fn cmd_mcp(dir: &Path) -> Result<i32, CliError> {
     let mut out = stdout.lock();
     mcp::serve(dir, stdin.lock(), &mut out).map_err(|err| runtime(format!("mcp: {err}")))?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_repo;
+
+    #[test]
+    fn a_run_names_the_shells_repository_not_the_apps_folder() {
+        let dir = lumen_common::testutil::temp_dir("orchestrate-repo");
+        let root = lumen_common::paths::canonicalize(&dir).expect("root");
+        assert_eq!(
+            start_repo(None, &root.join("missing")),
+            None,
+            "nothing to look in"
+        );
+        assert_eq!(
+            start_repo(Some("project"), &root),
+            Some(root.join("project")),
+            "a relative --repo is relative to this shell"
+        );
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .expect("git");
+        assert!(status.success());
+        let inside = root.join("src");
+        std::fs::create_dir(&inside).expect("folder");
+        let found = start_repo(None, &inside).expect("repository");
+        assert_eq!(
+            lumen_common::paths::canonicalize(&found).expect("canonical"),
+            root
+        );
+    }
 }

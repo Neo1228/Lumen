@@ -52,7 +52,7 @@ When the Lumen window is unfocused, delivery goes through a native backend off t
 | Linux | `notify-send` |
 | Windows | PowerShell toast |
 
-Per-event switches cover turn complete, agent complete, approval needed, error, and background job done. Turn complete and agent complete each have their own sound choice; the other events use the turn-complete sound. On macOS the selected sound is passed to the notification itself from the system sound name list (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); other backends use their own default or stay silent. Repeated identical banners within 5 seconds and bursts over 5 banners per minute are held back with a `cooldown` reason.
+Per-event switches cover finished turns, finished agent tasks, approvals, errors, background jobs and the terminal bell. Agent tasks have their own sound (**Agent task sound**); everything else uses **Notification sound**. On macOS the selected sound is passed to the notification itself from the system sound name list (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); other backends use their own default or stay silent. Repeated identical banners within 5 seconds and bursts over 5 banners per minute are held back with a `cooldown` reason.
 
 Banners are suppressed, in this order, when:
 
@@ -85,8 +85,9 @@ The inbox and toasts still record every event regardless of these blocks.
 
 **Settings → Notifications** contains:
 
-- **Desktop notifications** master switch and **Notification sounds** switch.
-- Per-event switches for **Turn complete**, **Agent complete**, **Approval needed**, **Error**, and **Background job done**; sound pickers for **Turn complete** and **Agent complete**.
+- **Enable notifications**, the master switch.
+- Per-event switches **Turn complete**, **Agent task complete**, **Agent needs input**, **Errors**, **Background jobs** and **Terminal bell**.
+- **Notification sounds** switch with **Notification sound** and **Agent task sound** pickers, on systems with a sound player.
 - **Do not disturb** toggle and **Quiet hours** toggle with start and end fields.
 - **Send a test notification** (shows a 5-second card and exercises banner delivery off the UI thread).
 - A delivery status card showing the platform backend, tool availability, sound support, desktop readiness, the current blocked reason (if any), the quiet window, muted-workspace state and the last delivery decision.

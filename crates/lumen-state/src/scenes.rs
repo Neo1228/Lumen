@@ -1724,13 +1724,13 @@ impl State {
         self.scene_multi_agent();
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "run_command".into(),
                 preview: None,
                 detail: "cargo test --offline --workspace -- --nocapture".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");
@@ -1824,13 +1824,13 @@ impl State {
         };
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "apply_patch".into(),
                 preview: Some(preview),
                 detail: "apply_patch 2 file section(s)".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");
@@ -1866,13 +1866,13 @@ impl State {
     pub(crate) fn scene_approval_full(&mut self) {
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "plan_review".into(),
                 preview: None,
                 detail: "Edit 3 files in apps/lumen/src and run cargo test".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");

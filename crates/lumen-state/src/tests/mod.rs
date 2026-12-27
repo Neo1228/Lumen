@@ -28,6 +28,7 @@ mod continue_in;
 mod dap_shutdown;
 mod debug_editor;
 mod deep_links;
+mod depth_fix;
 #[cfg(unix)]
 mod dictation;
 mod dock_layout;
@@ -71,6 +72,7 @@ mod pref_readers;
 mod restore_safety;
 mod round7;
 mod round9;
+mod rust_fix;
 mod save_cost;
 mod save_worker;
 mod scroll_menus;

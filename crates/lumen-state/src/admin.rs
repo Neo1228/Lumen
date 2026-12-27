@@ -20,6 +20,22 @@ impl State {
             .then(|| tr_args("admin.mode_locked", &[("value", Arg::Str(mode.label()))]))
     }
 
+    /// True when the administrator pins the update channel.
+    #[must_use]
+    pub fn update_channel_locked(&self) -> bool {
+        lumen_common::admin_policy::current()
+            .update_channel()
+            .is_some()
+    }
+
+    /// True when the administrator turned the phone companion off.
+    #[must_use]
+    pub fn companion_locked(&self) -> bool {
+        lumen_common::admin_policy::current()
+            .check_companion()
+            .is_err()
+    }
+
     /// The update channel to check: the pinned one, else the user's choice.
     pub(crate) fn update_channel_in_force(&self) -> Channel {
         lumen_common::admin_policy::current()

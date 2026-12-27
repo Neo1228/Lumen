@@ -188,7 +188,7 @@ impl SettingsPane {
             Self::Agent => "Agents",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
-            Self::Projects => "Workspaces & input",
+            Self::Projects => "Workspaces",
             Self::Repository => "Repository",
             Self::Git => "Git & source control",
             Self::Editor => "Editor",
@@ -650,7 +650,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Terminal,
         "terminal-import",
-        "Import color scheme",
+        "Import colour scheme",
         "itermcolors alacritty ghostty kitty theme colours colour scheme",
     ),
     entry(
@@ -740,8 +740,8 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Repository,
         "checkpoint",
-        "Checkpoint",
-        "status comment note todo",
+        "Status note",
+        "status comment note todo checkpoint",
     ),
     entry(
         P::Notifications,
@@ -760,6 +760,30 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "notify-agent",
         "Agent complete",
         "worker reviewer scout notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-turn",
+        "Turn complete",
+        "reply finished answer done notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-error",
+        "Errors",
+        "failed failure tool notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-job",
+        "Background jobs",
+        "task command finished notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-agent-sound",
+        "Agent task sound",
+        "sound audio chime subagent",
     ),
     entry(
         P::Notifications,
@@ -917,12 +941,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "git-branch-prefix",
         "Branch prefix",
         "worktree new branch naming wt feature",
-    ),
-    entry(
-        P::Repository,
-        "git-worktree-location",
-        "Worktree location",
-        "sibling folder data directory new worktree path",
     ),
     entry(
         P::Git,
@@ -1226,7 +1244,7 @@ fn rank_in(text: &str, term: &str) -> Option<u32> {
 /// does not exist on Windows, and the permission row needs a system page to open.
 fn row_shown(anchor: &str, sound_ok: bool, os: crate::DesktopOs) -> bool {
     match anchor {
-        "notify-sound" | "notify-custom-file" => sound_ok,
+        "notify-sound" | "notify-agent-sound" | "notify-custom-file" => sound_ok,
         "notify-dock-unread" => os != crate::DesktopOs::Windows,
         "permissions" => crate::settings_page(os, "notifications").is_some(),
         _ => true,
@@ -1875,6 +1893,9 @@ impl SettingsUi {
             custom_draft: None,
             appearance_advanced: true,
         };
+        ui.general_file
+            .adopt_worktree_location(&mut ui.workflow, data_dir);
+        ui.prefs.adopt_voice_location();
         ui.prefill_dictation_fields();
         ui
     }

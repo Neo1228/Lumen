@@ -1084,7 +1084,7 @@ impl State {
         let pending = self.pending_approvals();
         let ids: HashSet<u64> = pending.iter().map(|item| item.id).collect();
         self.notify.seen_approvals.retain(|id| ids.contains(id));
-        let fresh: Vec<PendingApproval> = pending
+        let fresh: Vec<Arc<PendingApproval>> = pending
             .into_iter()
             .filter(|item| !self.notify.seen_approvals.contains(&item.id))
             .collect();
@@ -1346,13 +1346,13 @@ impl State {
         // Approval is raised last so it is the front card of the folded Sonner-style stack.
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "run_command".into(),
                 preview: None,
                 detail: "cargo test --offline --workspace".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         let _ = self.sync_approval_notifications();
     }
