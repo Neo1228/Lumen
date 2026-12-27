@@ -112,7 +112,11 @@ impl State {
         {
             return;
         }
-        if self.scene_fixed {
+        // Tests never run the host's toolchains: `adb` leaves a server behind that outlives the
+        // test. They get the scene answer unless they supply their own service.
+        let host_probe_in_test =
+            cfg!(any(test, feature = "test-support")) && self.emulator_screen.service.is_none();
+        if self.scene_fixed || host_probe_in_test {
             self.settings_ui.emulator.result = Some(scene_availability());
             return;
         }
