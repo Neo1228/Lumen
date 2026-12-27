@@ -495,17 +495,21 @@ fn copy_class(chars: &[char], start: usize, out: &mut String) -> usize {
                     at += 1;
                 }
             }
-            Node::Alternate(branches) => {
-                let mut jumps = Vec::new();
-                for (index, branch) in branches.iter().enumerate() {
-                    if index + 1 < branches.len() {
-                        let split = self.emit(Inst::Split(0, 0))?;
-                        self.compile(branch)?;
-                        jumps.push(self.emit(Inst::Jump(0))?);
-                        let next = self.program.len();
-                        self.program[split] = Inst::Split(split + 1, next);
-                    } else {
-                        self.compile(branch)?;
+            ']' => {
+                out.push(']');
+                break;
+            }
+            // `[:alpha:]` and friends; any other `[` is a plain character.
+            '[' if chars.get(at) == Some(&':') => {
+                match chars[at + 1..]
+                    .windows(2)
+                    .position(|pair| pair == [':', ']'])
+                {
+                    Some(offset) => {
+                        let end = at + 1 + offset + 2;
+                        out.push('[');
+                        out.extend(&chars[at..end]);
+                        at = end;
                     }
                     None => out.push_str("\\["),
                 }

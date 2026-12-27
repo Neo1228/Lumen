@@ -13,6 +13,9 @@ use crate::native::fs_tools::ToolOutcome;
 use crate::native::stream;
 use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
 use crate::native::tool_json::parse_tool_arguments;
+use crate::registry::{
+    FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter,
+};
 use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity};
 use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;

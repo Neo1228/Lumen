@@ -233,6 +233,38 @@ fn invalid_regex_reports_error_instead_of_results() {
 }
 
 #[test]
+fn regex_replace_fills_capture_groups_in_preview_and_files() {
+    let (mut state, scratch) = state_for("groups");
+    scratch.write("a.txt", "let width = 1;\nlet height = 2;\n");
+    state.search_toggle_regex();
+    run_query(&mut state, r"let (\w+) = (\d)");
+    state.search_toggle_replace();
+    state
+        .search_panel
+        .replacement
+        .set_text("const ${1}_px = $2 & $$");
+    state.search_toggle_preview();
+    let previews: Vec<String> = state
+        .search_rows()
+        .iter()
+        .filter_map(|row| match row {
+            SearchRow::Match { m, .. } => state.search_preview_for(m),
+            SearchRow::File { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        previews,
+        ["const width_px = 1 & $;", "const height_px = 2 & $;"]
+    );
+    state.search_apply_all();
+    settle(&mut state);
+    assert_eq!(
+        fs::read_to_string(scratch.workspace.join("a.txt")).unwrap_or_default(),
+        "const width_px = 1 & $;\nconst height_px = 2 & $;\n"
+    );
+}
+
+#[test]
 fn replace_preview_per_match_per_file_all_and_undo() {
     let (mut state, scratch) = state_for("replace");
     scratch.write("a.txt", "old one\nold two\n");
