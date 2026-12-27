@@ -62,6 +62,22 @@ fn the_find_bar_opens_from_the_keyboard_and_its_buttons_route() {
 }
 
 #[test]
+fn the_find_bar_says_why_a_pattern_is_invalid() {
+    let (_dir, mut runtime) = editing("chrome-bad-pattern", "alpha\n");
+    runtime.state_mut().handle_chord(chord('f'));
+    runtime.frame(0.0);
+    click(&mut runtime, "bar.regex");
+    runtime.state_mut().handle_key(KeyInput::Text("(al".into()));
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=bar.error "), "{tree}");
+    assert!(tree.contains("Invalid pattern: unclosed group"), "{tree}");
+    runtime.state_mut().handle_key(KeyInput::Text(")".into()));
+    runtime.frame(0.0);
+    assert!(!runtime.tree_text().contains("key=bar.error "));
+}
+
+#[test]
 fn the_replace_bar_replaces_through_its_buttons() {
     let (_dir, mut runtime) = editing("chrome-replace", "a a a\n");
     runtime.state_mut().open_editor_bar(BarKind::Replace);

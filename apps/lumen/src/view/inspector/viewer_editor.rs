@@ -5,8 +5,9 @@
 use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
 use crate::state::{
-    BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, EditorStatusPicker,
-    HoverPopup, PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
+    BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_ERROR_H, EDITOR_BAR_H, EDITOR_FOOTER_H,
+    EditorStatusPicker, HoverPopup, PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass,
+    SemanticSpan,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::highlight_with_carry;
@@ -461,6 +462,31 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                     small_button(state, &tr("inspector.editor.all"), "bar.replace_all", 40.0)
                         .label(tr("inspector.editor.replace_all"))
                         .on_press(|s: &mut State| s.bar_action(BarAction::ReplaceAll)),
+                ),
+        );
+    }
+    if let Some(error) = bar
+        .error
+        .as_deref()
+        .filter(|_| matches!(bar.kind, BarKind::Find | BarKind::Replace))
+    {
+        let message = tr_args(
+            "editor_files.search.invalid_pattern",
+            &[("error", Arg::Str(error))],
+        );
+        bar_col = bar_col.child(
+            row()
+                .key("bar.error")
+                .role("status")
+                .label(message.clone())
+                .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_ERROR_H))
+                .child(
+                    El::text(
+                        fit_text(&message, FS_CAPTION, inner, false),
+                        FS_CAPTION,
+                        t().destructive,
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(14.0)),
                 ),
         );
     }

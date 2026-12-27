@@ -23,8 +23,8 @@ use crate::icons::{self, AppIcon};
 use crate::state::Syntax;
 use crate::state::i18n::Arg;
 use crate::state::{
-    Carry, DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H,
-    LineKind, NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
+    AuthorFilter, Carry, DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H,
+    HUNK_H, LINE_H, LineAuthor, LineKind, NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
 use crate::view::chat::code::{code_line_el_carried, code_line_width};
@@ -441,6 +441,21 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             return message(width, height, &tr("inspector.diff.could_not_read"), said);
         }
         DiffLoad::Ready => {}
+    }
+    if diff.author_filter != AuthorFilter::All
+        && !diff.rows.iter().any(|row| {
+            matches!(
+                row,
+                DiffRow::Line(_) | DiffRow::Pair(..) | DiffRow::Fold(..)
+            )
+        })
+    {
+        return message(
+            width,
+            height,
+            &diff_author::empty_message(diff.author_filter),
+            "",
+        );
     }
     let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     let max_scroll = (diff.content_h() - height).max(0.0);
@@ -1090,7 +1105,11 @@ impl Ctx<'_> {
                     )
                     .clip()
                     .padding(edges(8.0, 0.0, 0.0, 0.0))
-                    .child(self.code(i, chunks, (w - self.gutter - 12.0).max(20.0))),
+                    .child(self.code(
+                        i,
+                        chunks,
+                        (w - self.gutter - self.author_w - 12.0).max(20.0),
+                    )),
             )
     }
 

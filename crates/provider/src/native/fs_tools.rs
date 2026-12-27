@@ -2,7 +2,7 @@ use super::error::ToolError;
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::native::defs::{LIST_LIMIT, arg_str};
 use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
-use lumen_workspace::search::{SearchBackend, SearchEvent, SearchOptions, run_search};
+use lumen_workspace::search::{LinePattern, SearchBackend, SearchEvent, SearchOptions, run_search};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -1086,5 +1086,51 @@ mod paging_tests {
         assert!(next.contains("501| line 501"));
         assert!(next.contains("lines 501-502 of 1200"), "{next}");
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use lumen_core::testutil::TestDir;
+    use serde_json::json;
+
+    #[test]
+    fn search_reads_a_regex_unless_asked_for_text() {
+        let dir = TestDir::with_prefix("lumen-agent-search", "regex");
+        let root = dir.canonical();
+        fs::write(
+            root.join("a.rs"),
+            "fn one() {}\nfn two() {}\nlet a = \"fn (\";\n",
+        )
+        .expect("write");
+        for path in [".", "a.rs"] {
+            let search = |extra: Value| {
+                let mut args = json!({"path": path});
+                for (key, value) in extra.as_object().expect("object") {
+                    args[key] = value.clone();
+                }
+                tool_search_files(&root, &args, false)
+            };
+            let ToolOutcome::Done(found) = search(json!({"query": r"fn \w+\("})) else {
+                panic!("search failed");
+            };
+            assert_eq!(found, "a.rs:1: fn one() {}\na.rs:2: fn two() {}");
+            let ToolOutcome::Done(found) = search(json!({"query": "fn (", "literal": true})) else {
+                panic!("search failed");
+            };
+            assert_eq!(found, "a.rs:3: let a = \"fn (\";");
+            let ToolOutcome::Error(error) = search(json!({"query": "fn ("})) else {
+                panic!("an unclosed group is an error, not an empty result");
+            };
+            assert_eq!(
+                error,
+                "invalid regex: unclosed group (literal=true searches the text as written)"
+            );
+            let ToolOutcome::Done(found) = search(json!({"query": "fn", "max_results": 1})) else {
+                panic!("search failed");
+            };
+            assert_eq!(found, "a.rs:1: fn one() {}\n… [more matches truncated]");
+        }
     }
 }
