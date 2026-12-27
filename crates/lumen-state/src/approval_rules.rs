@@ -14,6 +14,7 @@ const RULES_FILE: &str = "approval-rules.json";
 /// Longest command that may be remembered, and most rules per project.
 const MAX_COMMAND_CHARS: usize = 400;
 const MAX_RULES: usize = 200;
+const MAX_RULES_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Serializes read-modify-write of the rules file between turns.
 static WRITE: Mutex<()> = Mutex::new(());
@@ -28,10 +29,10 @@ fn project_key(cwd: &Path) -> String {
 }
 
 fn load(data_dir: &Path) -> Rules {
-    std::fs::read(data_dir.join(RULES_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    lumen_core::fsutil::load_store(&data_dir.join(RULES_FILE), MAX_RULES_BYTES, |bytes| {
+        serde_json::from_slice(bytes).ok()
+    })
+    .or_default()
 }
 
 fn store(data_dir: &Path, rules: &Rules) -> std::io::Result<()> {

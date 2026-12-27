@@ -166,28 +166,40 @@ fn task_knows_whether_its_workspace_is_still_current() {
 }
 
 #[test]
-fn background_commands_are_capped_and_the_refused_one_never_runs() {
+fn background_commands_are_capped_and_the_rest_wait_their_turn() {
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::tasks::MAX_TASKS;
 
     let (mut state, _dir) = fresh_state("task-cap");
     let ran = Rc::new(Cell::new(0usize));
-    for n in 0..24 {
+    let running = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    for n in 0..MAX_TASKS + 8 {
         let ran = Rc::clone(&ran);
+        let (running, peak) = (Arc::clone(&running), Arc::clone(&peak));
         state.spawn_task(
             format!("job {n}"),
-            || std::thread::sleep(Duration::from_millis(150)),
+            move || {
+                peak.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(150));
+                running.fetch_sub(1, Ordering::SeqCst);
+            },
             move |_, ()| ran.set(ran.get() + 1),
         );
     }
-    assert!(
-        state.status.starts_with("Too many background commands"),
-        "status={}",
-        state.status
-    );
+    assert!(!state.can_spawn_task(), "a new one would have to wait");
     assert!(wait_until(|| {
         state.tick();
         !state.has_running_tasks()
     }));
-    assert_eq!(ran.get(), 16, "only the accepted commands report back");
+    // None is dropped: a caller's "loading" flag is only cleared by its continuation.
+    assert_eq!(ran.get(), MAX_TASKS + 8);
+    assert!(
+        peak.load(Ordering::SeqCst) <= MAX_TASKS,
+        "no more than the cap at once"
+    );
 }

@@ -554,8 +554,9 @@ impl State {
         self.diag.requested = print_when_done;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.cwd.clone();
+        let check = self.diag.check.unwrap_or(cargo_diagnostics);
         std::thread::spawn(crate::i18n::inherit(move || {
-            let diagnostics = cargo_diagnostics(&cwd, DIAGNOSTICS_TIMEOUT);
+            let diagnostics = check(&cwd, DIAGNOSTICS_TIMEOUT);
             let _ = tx.send(diagnostics);
         }));
     }
@@ -574,5 +575,7 @@ pub(crate) struct DiagState {
     pub(crate) running: bool,
     pub(crate) requested: bool,
     pub(crate) auto_pending: bool,
+    /// Stands in for `cargo check` in tests, which must not build whatever surrounds them.
+    pub(crate) check: Option<fn(&Path, Duration) -> Vec<Diagnostic>>,
     pub(crate) rx: Option<mpsc::Receiver<Vec<Diagnostic>>>,
 }

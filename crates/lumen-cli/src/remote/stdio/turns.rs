@@ -383,6 +383,7 @@ impl Turn {
                     "approval": approval.id,
                     "tool": approval.tool,
                     "detail": approval.detail,
+                    "subagent": extra.context.subagent.as_ref().map(|who| &who.label),
                     "preview": approval.preview,
                     "questions": (!questions.is_empty()).then_some(questions),
                     "plan": plan,

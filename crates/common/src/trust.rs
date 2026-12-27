@@ -15,13 +15,12 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 const STORE_FILE: &str = "workspace-trust.json";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_STORE_BYTES: u64 = 1024 * 1024;
 const LOCK_WAIT: Duration = Duration::from_secs(3);
-const LOCK_STALE: Duration = Duration::from_secs(20);
 
 /// What a workspace file configures; part of the grant key so trusting hooks never trusts MCP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,46 +178,17 @@ pub fn revoke(data_dir: &Path, workspace: &Path, kind: Kind) -> Result<(), Strin
     })
 }
 
-struct Lock(PathBuf);
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn lock(path: PathBuf) -> Result<Lock, String> {
-    let deadline = Instant::now() + LOCK_WAIT;
-    loop {
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(_) => return Ok(Lock(path)),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                let stale = fs::metadata(&path)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-                    .and_then(|at| SystemTime::now().duration_since(at).ok())
-                    .is_some_and(|age| age > LOCK_STALE);
-                if stale {
-                    let _ = fs::remove_file(&path);
-                } else if Instant::now() >= deadline {
-                    return Err("workspace trust store is locked by another process".to_string());
-                } else {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
-            Err(err) => return Err(format!("cannot lock {}: {err}", path.display())),
-        }
-    }
-}
-
 fn update(data_dir: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
     fs::create_dir_all(data_dir)
         .map_err(|err| format!("cannot create {}: {err}", data_dir.display()))?;
-    let _guard = lock(data_dir.join(format!("{STORE_FILE}.lock")))?;
+    let lock_path = data_dir.join(format!("{STORE_FILE}.lock"));
+    let _guard = crate::fslock::lock_file(&lock_path, LOCK_WAIT).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::WouldBlock {
+            "workspace trust store is locked by another process".to_string()
+        } else {
+            format!("cannot lock {}: {err}", lock_path.display())
+        }
+    })?;
     let mut store = load(data_dir);
     change(&mut store);
     let body = serde_json::to_string_pretty(&Value::Object(store))

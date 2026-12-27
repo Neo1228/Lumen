@@ -266,7 +266,7 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
             for pending in pending_approvals {
                 if !seen.approvals.contains(&pending.id) {
                     let detail = if pending.detail.trim().is_empty() {
-                        pending.tool
+                        pending.tool.clone()
                     } else {
                         format!("{}: {}", pending.tool, pending.detail)
                     };

@@ -15,6 +15,8 @@ pub(crate) struct ParsedDiff {
     pub(crate) truncated: bool,
     /// Sections of a combined diff; empty for a single file.
     pub(crate) files: Vec<super::DiffFile>,
+    /// Who wrote each changed line, by line index; empty when nothing is known.
+    pub(crate) authors: std::collections::HashMap<usize, crate::authorship::LineAuthor>,
 }
 
 /// `@@ -a[,b] +c[,d] @@` start numbers of both sides.

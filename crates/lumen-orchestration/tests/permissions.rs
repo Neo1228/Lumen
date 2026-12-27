@@ -48,7 +48,10 @@ fn coordinator_answer_is_refused_while_the_setting_is_off() {
     let refused = orch
         .decide_permission(&run, &request.id, true, Decider::Coordinator, "fine")
         .expect_err("refused");
-    assert!(refused.contains("approvals are off"), "{refused}");
+    assert!(
+        refused.to_string().contains("approvals are off"),
+        "{refused}"
+    );
     // The user can still answer, and the worker inbox gets the decision.
     let decided = orch
         .decide_permission(&run, &request.id, true, Decider::User, "")
@@ -82,7 +85,7 @@ fn coordinator_answer_needs_a_reason_and_first_answer_counts() {
     let no_reason = orch
         .decide_permission(&run, &request.id, true, Decider::Coordinator, "  ")
         .expect_err("reason required");
-    assert!(no_reason.contains("--reason"), "{no_reason}");
+    assert!(no_reason.to_string().contains("--reason"), "{no_reason}");
     let decided = orch
         .decide_permission(&run, &request.id, false, Decider::Coordinator, "too risky")
         .expect("coordinator answer");
@@ -91,7 +94,10 @@ fn coordinator_answer_needs_a_reason_and_first_answer_counts() {
     let late = orch
         .decide_permission(&run, &request.id, true, Decider::User, "")
         .expect_err("second answer");
-    assert!(late.contains("already denied by coordinator"), "{late}");
+    assert!(
+        late.to_string().contains("already denied by coordinator"),
+        "{late}"
+    );
     // Replay from the log keeps the first answer only.
     let reloaded = Store::new(&dir).load_run(&run).expect("reload");
     assert_eq!(reloaded.permissions.len(), 1);

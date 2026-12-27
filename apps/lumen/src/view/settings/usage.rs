@@ -350,7 +350,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
 
     rows.push(settings_group_marker_desc(
         "Session history",
-        "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new chat.",
+        "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new session.",
     ));
     if !notice.is_empty() {
         rows.push(settings_info_row("Last action", notice));

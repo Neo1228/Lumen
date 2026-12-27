@@ -54,6 +54,7 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     } else {
         side = side.children(workspaces_scanning(state, width));
     }
+    side = side.children(task_section(state, width));
     side = side.children(remote_section(state, width));
     side = side.children(sessions_section(state, width, &filtered, &plan));
     side = side.child(spacer());
@@ -368,6 +369,67 @@ fn fixed_list(mut list: El) -> El {
     }
     list.style.height = Size::Fixed(height);
     list
+}
+
+/// Tasks across several projects: one row each, opening the grouped view.
+fn task_section(state: &State, width: f32) -> Vec<El> {
+    let rows = state.task_sidebar_rows();
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let title = tr("task.section.title");
+    let mut list = list_box("sidebar.tasks", &title);
+    let height = crate::state::TASK_SIDEBAR_ROW_H;
+    for (index, task) in rows.iter().enumerate() {
+        let key = format!("sidebar.task.{index}");
+        let detail = if task.complete {
+            tr_args("task.section.repos", &[("n", Arg::Usize(task.repos))])
+        } else {
+            tr("task.section.incomplete")
+        };
+        let detail_w = (text_width_px(&detail, FS_TINY, false) + 1.0).ceil();
+        let name_w = (width - 2.0 * SIDEBAR_INSET - 16.0 - 8.0 - detail_w).max(20.0);
+        let name = task.name.clone();
+        let fill = if task.current {
+            t().worktree_sidebar_accent
+        } else if is_hovered(state, &key) {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        };
+        let label = tr_args("task.view.title", &[("name", Arg::Str(&task.name))]);
+        list = list.child(
+            crate::view::widgets::press::Pressable::new(key, [label, detail.clone()].join(", "))
+                .rest(fill)
+                .build(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(height))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(8.0, 0.0))
+                        .gap(8.0)
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &fit_text(&task.name, FS_SMALL, name_w, false),
+                            FS_SMALL,
+                            t().worktree_sidebar_foreground,
+                            16.0,
+                        ))
+                        .child(spacer())
+                        .child(fixed_label(
+                            &detail,
+                            FS_TINY,
+                            if task.complete {
+                                muted()
+                            } else {
+                                crate::view::theme::yellow()
+                            },
+                            15.0,
+                        )),
+                    move |s: &mut State| s.open_task_group(&name),
+                ),
+        );
+    }
+    vec![inset(section_header(&title, "")), inset(fixed_list(list))]
 }
 
 /// Saved SSH hosts and, under a connected one, the files of its folder: each row acts on that

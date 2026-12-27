@@ -123,7 +123,7 @@ impl CapabilityKind {
             Self::TerminalRead => "Read the output of your terminals",
             Self::AgentRead => "List your agents and be told when an agent's status changes",
             Self::AgentLaunch => "Start and resume agents in your workspace",
-            Self::AppearanceWrite => "Publish and select application, editor and terminal colors",
+            Self::AppearanceWrite => "Publish and select application, editor and terminal colours",
             Self::AutomationRead => "Read your automations: names, prompts, agents and schedules",
             Self::AutomationWrite => {
                 "Create, change and delete automations that start agents on a schedule"

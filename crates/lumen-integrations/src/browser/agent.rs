@@ -52,24 +52,17 @@ impl BrowserPolicy {
     #[must_use]
     pub fn load(data_dir: &Path, workspace: &Path) -> Self {
         let path = policy_path(data_dir, workspace);
-        let Ok(metadata) = fs::metadata(&path) else {
-            return Self::default();
-        };
-        if metadata.len() > MAX_POLICY_BYTES {
-            return Self::default();
-        }
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
-            .map(|mut policy| {
-                policy.allowed_origins = policy
-                    .allowed_origins
-                    .into_iter()
-                    .filter_map(|origin| normalize_origin(&origin))
-                    .collect();
-                policy
-            })
-            .unwrap_or_default()
+        // A damaged file is preserved: allowing one origin would overwrite the whole list.
+        let mut policy = lumen_core::fsutil::load_store(&path, MAX_POLICY_BYTES, |bytes| {
+            serde_json::from_slice::<Self>(bytes).ok()
+        })
+        .or_default();
+        policy.allowed_origins = policy
+            .allowed_origins
+            .iter()
+            .filter_map(|origin| normalize_origin(origin))
+            .collect();
+        policy
     }
 
     /// Persist the policy with owner-only permissions.
@@ -1242,6 +1235,12 @@ mod tests {
         let loaded = BrowserPolicy::load(&data, &ws_a);
         assert!(loaded.origin_allowed("https://app.test/x"));
         assert!(BrowserPolicy::load(&data, &ws_b).allowed_origins.is_empty());
+        // A damaged list reads as empty but is kept, so allowing an origin cannot erase it.
+        let damaged = policy_path(&data, &ws_b);
+        fs::write(&damaged, "{oops").unwrap();
+        assert!(BrowserPolicy::load(&data, &ws_b).allowed_origins.is_empty());
+        let kept = lumen_core::fsutil::corrupt_copy_path(&damaged);
+        assert_eq!(fs::read_to_string(kept).unwrap(), "{oops");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

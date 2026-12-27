@@ -5,19 +5,22 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use lumen_orchestration::Continuation;
 use lumen_orchestration::model::{
     AgentConfig, AgentRole, Decider, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
     RunState, TaskState,
 };
 use lumen_orchestration::store::{RunSummary, Store};
+use lumen_terminal::terminal::quote_path;
 
 use crate::State;
 use crate::pages::PageKind;
+use crate::status::StatusMessage;
 
 /// Agent CLIs offered when cycling the default agent rows in Settings.
 pub const ORCHESTRATION_AGENTS: &[(&str, &[&str])] = &[
@@ -91,6 +94,10 @@ pub(crate) struct OrchestrationUi {
     pub(crate) run: Option<Run>,
     pub(crate) runs: Vec<RunSummary>,
     pub(crate) recovered: Vec<String>,
+    /// The run the dashboard shows; `None` follows the newest one.
+    selected: Option<String>,
+    /// The run whose Cancel button waits for its confirming press.
+    cancel_armed: Option<String>,
     /// Agent programs the last check could not find, as `(role, program)`; `None` before the
     /// first check.
     pub(crate) check: Option<Vec<(AgentRole, String)>>,
@@ -112,6 +119,15 @@ const DRIVE_INTERVAL: Duration = Duration::from_millis(500);
 struct Driver {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<(), String>>>,
+    queue: Arc<Mutex<DriverQueue>>,
+}
+
+/// Gates the UI recorded a result for and hands to the driver to run.
+#[derive(Debug, Default)]
+struct DriverQueue {
+    gates: Vec<Continuation>,
+    /// The thread has decided to end: a later gate needs a new driver.
+    closed: bool,
 }
 
 impl Drop for Driver {
@@ -123,24 +139,53 @@ impl Drop for Driver {
     }
 }
 
-/// Step `run_id` until it leaves the running state and no agent of it is still alive.
-fn drive(dir: &Path, run_id: &str, stop: &AtomicBool) -> Result<(), String> {
+/// Step `run_id` until it leaves the running state and nothing of it is alive or queued. A
+/// passing fault (a locked store, a full disk) is retried: the engine keeps what it could not
+/// apply, and ending the thread would leave the task running with nobody to finish it.
+fn drive(
+    dir: &Path,
+    run_id: &str,
+    stop: &AtomicBool,
+    queue: &Mutex<DriverQueue>,
+) -> Result<(), String> {
     let mut engine = lumen_orchestration::Orchestrator::open(dir);
     let mut running = true;
-    while !stop.load(Ordering::Relaxed) {
-        let run = if running {
-            engine.tick(run_id)?.run
+    let ended = loop {
+        if stop.load(Ordering::Relaxed) {
+            break Ok(());
+        }
+        for next in std::mem::take(&mut lock_queue(queue).gates) {
+            engine.queue(next);
+        }
+        let step = if running {
+            engine.tick(run_id).map(|report| report.run)
         } else {
-            engine.poll(run_id)?
+            engine.poll(run_id)
         };
-        running = run.state == RunState::Running;
-        if !running && engine.live_runs().is_empty() {
-            break;
+        match step {
+            Ok(run) => {
+                running = run.state == RunState::Running;
+                if !running && engine.idle(run_id) {
+                    let mut queue = lock_queue(queue);
+                    if queue.gates.is_empty() {
+                        queue.closed = true;
+                        break Ok(());
+                    }
+                    continue;
+                }
+            }
+            Err(err) if err.is_transient() => {}
+            Err(err) => break Err(err.to_string()),
         }
         // Parked, not asleep: dropping the driver wakes it to stop at once.
         std::thread::park_timeout(DRIVE_INTERVAL);
-    }
-    Ok(())
+    };
+    lock_queue(queue).closed = true;
+    ended
+}
+
+fn lock_queue(queue: &Mutex<DriverQueue>) -> MutexGuard<'_, DriverQueue> {
+    queue.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The agent configuration for `program`, using the preset arguments when known.
@@ -294,7 +339,7 @@ impl State {
             "",
         );
         if let Err(err) = result {
-            self.status = crate::status::StatusMessage::error(err);
+            self.status = StatusMessage::error(err.to_string());
         }
         self.orchestration_refresh();
     }
@@ -322,19 +367,45 @@ impl State {
 
     /// Advance `run_id` in the background until it finishes. A no-op while it is being driven.
     pub(crate) fn orchestration_drive(&mut self, run_id: &str) {
-        if self.orchestration_driving(run_id) {
-            return;
+        if !self.orchestration_driving(run_id) {
+            self.orchestration_spawn_driver(run_id, Vec::new());
         }
+    }
+
+    /// Hand the gates `next` owes to the run's driver: a tests gate can run for minutes and
+    /// must not do so on the UI thread.
+    pub(crate) fn orchestration_resume(&mut self, next: Continuation) {
+        let run_id = next.run_id().to_owned();
+        if let Some(driver) = self.orchestration.drivers.get(&run_id) {
+            let mut queue = lock_queue(&driver.queue);
+            if !queue.closed {
+                queue.gates.push(next);
+                if let Some(thread) = &driver.thread {
+                    thread.thread().unpark();
+                }
+                return;
+            }
+        }
+        self.orchestration_spawn_driver(&run_id, vec![next]);
+    }
+
+    fn orchestration_spawn_driver(&mut self, run_id: &str, gates: Vec<Continuation>) {
         let dir = self.data_dir().to_path_buf();
         let id = run_id.to_owned();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let thread = std::thread::spawn(move || drive(&dir, &id, &stopped));
+        let queue = Arc::new(Mutex::new(DriverQueue {
+            gates,
+            closed: false,
+        }));
+        let owed = Arc::clone(&queue);
+        let thread = std::thread::spawn(move || drive(&dir, &id, &stopped, &owed));
         self.orchestration.drivers.insert(
             run_id.to_owned(),
             Driver {
                 stop,
                 thread: Some(thread),
+                queue,
             },
         );
     }
@@ -345,10 +416,11 @@ impl State {
             .drivers
             .get(run_id)
             .is_some_and(|driver| {
-                driver
-                    .thread
-                    .as_ref()
-                    .is_some_and(|thread| !thread.is_finished())
+                !lock_queue(&driver.queue).closed
+                    && driver
+                        .thread
+                        .as_ref()
+                        .is_some_and(|thread| !thread.is_finished())
             })
     }
 
@@ -357,16 +429,9 @@ impl State {
         !self.orchestration.drivers.is_empty()
     }
 
-    /// Reload the dashboard while runs advance, report scheduler errors and collect agents the
-    /// IPC engine started (a reviewer launched by an `orchestration.done` call).
+    /// Reload the dashboard while runs advance and report scheduler errors.
     pub(crate) fn poll_orchestration(&mut self) -> bool {
-        let live = self
-            .orchestration
-            .engine
-            .as_ref()
-            .map(lumen_orchestration::Orchestrator::live_runs)
-            .unwrap_or_default();
-        if (self.orchestration.drivers.is_empty() && live.is_empty())
+        if self.orchestration.drivers.is_empty()
             || self
                 .orchestration
                 .driven_at
@@ -389,15 +454,8 @@ impl State {
             }
             false
         });
-        if let Some(engine) = self.orchestration.engine.as_mut() {
-            for run_id in live {
-                if let Err(err) = engine.poll(&run_id) {
-                    errors.push(err);
-                }
-            }
-        }
         if let Some(err) = errors.pop() {
-            self.status = crate::status::StatusMessage::error(err);
+            self.status = StatusMessage::error(err);
         }
         self.orchestration_refresh();
         true
@@ -407,19 +465,129 @@ impl State {
     pub fn orchestration_refresh(&mut self) {
         let store = Store::new(self.data_dir());
         self.orchestration.runs = store.list_runs().unwrap_or_default();
-        self.orchestration.run = store
-            .latest_run_id()
-            .ok()
-            .flatten()
-            .and_then(|id| store.load_run(&id).ok());
+        let shown = self
+            .orchestration
+            .selected
+            .clone()
+            .filter(|id| self.orchestration.runs.iter().any(|run| run.id == *id))
+            .or_else(|| self.orchestration.runs.first().map(|run| run.id.clone()));
+        self.orchestration.run = shown.and_then(|id| store.load_run(&id).ok());
     }
 
     pub fn orchestration_view_run(&self) -> Option<&Run> {
         self.orchestration.run.as_ref()
     }
 
+    /// Stored runs, newest first.
     pub fn orchestration_runs(&self) -> &[RunSummary] {
         &self.orchestration.runs
+    }
+
+    /// Position of the shown run among [`Self::orchestration_runs`] (0 is the newest).
+    pub fn orchestration_run_position(&self) -> usize {
+        let shown = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.as_str());
+        self.orchestration
+            .runs
+            .iter()
+            .position(|run| Some(run.id.as_str()) == shown)
+            .unwrap_or(0)
+    }
+
+    /// Show the run `delta` places older (negative: newer) than the shown one.
+    pub fn orchestration_show_run(&mut self, delta: i32) {
+        let last = self.orchestration.runs.len().saturating_sub(1);
+        let at = self
+            .orchestration_run_position()
+            .saturating_add_signed(delta as isize)
+            .min(last);
+        // The newest run stays unpinned, so a run started later takes its place.
+        self.orchestration.selected = (at > 0)
+            .then(|| self.orchestration.runs.get(at).map(|run| run.id.clone()))
+            .flatten();
+        self.orchestration.cancel_armed = None;
+        self.orchestration.recovered.clear();
+        self.orchestration_refresh();
+    }
+
+    /// True while Cancel waits for its second press.
+    pub fn orchestration_cancel_armed(&self) -> bool {
+        self.orchestration.cancel_armed.is_some()
+            && self.orchestration.cancel_armed.as_deref()
+                == self
+                    .orchestration
+                    .run
+                    .as_ref()
+                    .map(|run| run.meta.id.as_str())
+    }
+
+    /// Cancel the shown run. It stops agents, so the first press only arms the button.
+    pub fn orchestration_cancel_run(&mut self) {
+        let Some(id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        if !self.orchestration_cancel_armed() {
+            self.orchestration.cancel_armed = Some(id);
+            return;
+        }
+        self.orchestration.cancel_armed = None;
+        let result = self.orchestration_engine().cancel(&id, None);
+        self.status = match result {
+            Ok(_) => StatusMessage::success(crate::i18n::tr("fixup.orchestration.run_cancelled")),
+            Err(err) => StatusMessage::error(err.to_string()),
+        };
+        self.orchestration_refresh();
+    }
+
+    /// Run a failed or cancelled task of the shown run again.
+    pub fn orchestration_retry_task(&mut self, task: &str) {
+        let Some(id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        match self.orchestration_engine().retry(&id, task) {
+            Ok(_) => self.orchestration_drive(&id),
+            Err(err) => self.status = StatusMessage::error(err.to_string()),
+        }
+        self.orchestration_refresh();
+    }
+
+    /// Answer a task of the shown run that waits for a review.
+    pub fn orchestration_decide_gate(&mut self, task: &str, approved: bool) {
+        let Some(id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        let recorded = self
+            .orchestration_engine()
+            .record_gate(&id, task, approved, None);
+        match recorded {
+            Ok((run, next)) => {
+                if let Some(next) = next {
+                    self.orchestration_resume(next);
+                } else if run.state == RunState::Running {
+                    self.orchestration_drive(&id);
+                }
+            }
+            Err(err) => self.status = StatusMessage::error(err.to_string()),
+        }
+        self.orchestration_refresh();
     }
 
     /// Last restart recovery list shown under the dashboard heading.
@@ -427,22 +595,53 @@ impl State {
         &self.orchestration.recovered
     }
 
-    /// Recover interrupted tasks of the viewed run from the store and reload.
+    /// Recover interrupted tasks of the viewed run from the store and reload. The status line
+    /// always says what happened.
     pub fn orchestration_recover(&mut self) {
-        let store = Store::new(self.data_dir());
-        let Ok(Some(id)) = store.latest_run_id() else {
+        self.orchestration_refresh();
+        let Some(id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            self.status = StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_none"));
             return;
         };
         // Tasks this app is driving have live agents; requeueing them would start a second one.
         if self.orchestration_driving(&id) {
+            self.status = StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_live"));
             return;
         }
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
-        self.orchestration.recovered = orchestrator.recover(&id).unwrap_or_default();
-        if !self.orchestration.recovered.is_empty() {
-            self.orchestration_drive(&id);
+        match orchestrator.recover(&id) {
+            Ok(recovered) => {
+                self.orchestration.recovered = recovered;
+                if self.orchestration.recovered.is_empty() {
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_nothing"));
+                } else {
+                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                        "fixup.orchestration.recover_done",
+                        &[(
+                            "n",
+                            crate::i18n::Arg::Usize(self.orchestration.recovered.len()),
+                        )],
+                    ));
+                    self.orchestration_drive(&id);
+                }
+            }
+            Err(err) => self.status = StatusMessage::error(err.to_string()),
         }
         self.orchestration_refresh();
+    }
+
+    /// The command that runs a goal against the open project, for the empty page to copy.
+    pub fn orchestration_start_command(&self) -> String {
+        format!(
+            "lumen orchestrate run --goal \"...\" --repo {}",
+            quote_path(&self.cwd.to_string_lossy())
+        )
     }
 
     /// Copy the prompt of "How to use it" starter `index` to the clipboard.
@@ -556,6 +755,7 @@ impl State {
                 result: None,
             }],
             order: 0,
+            retried: false,
         });
         add(Task {
             id: "notes".to_owned(),
@@ -610,6 +810,7 @@ impl State {
                 },
             ],
             order: 1,
+            retried: false,
         });
         add(Task {
             id: "verify".to_owned(),
@@ -632,6 +833,7 @@ impl State {
             gate_output: None,
             dispatches: Vec::new(),
             order: 2,
+            retried: false,
         });
         add(Task {
             id: "docs".to_owned(),
@@ -652,6 +854,7 @@ impl State {
             gate_output: None,
             dispatches: Vec::new(),
             order: 3,
+            retried: false,
         });
         let message = Message {
             id: "m1".to_owned(),

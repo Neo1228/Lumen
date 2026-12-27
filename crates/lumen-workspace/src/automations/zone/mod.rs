@@ -218,6 +218,115 @@ fn bundled_zone(name: &str) -> Option<Result<Zone, String>> {
     Some(Zone::from_tzif(bytes).map_err(|err| format!("time zone '{name}': {err}")))
 }
 
+/// The IANA name of the host's time zone, when the system tells it and the zone loads.
+pub fn local_zone_name() -> Option<String> {
+    static NAME: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let from_env = std::env::var(lumen_core::env::TZ)
+            .ok()
+            .map(|value| value.trim_start_matches(':').to_owned());
+        from_env
+            .into_iter()
+            .chain(system_zone_name())
+            .find(|name| Zone::load(name).is_ok())
+    });
+    NAME.clone()
+}
+
+/// `Asia/Seoul` from a zone file path such as `/usr/share/zoneinfo/Asia/Seoul`.
+#[cfg(any(unix, test))]
+fn zone_name_of_path(path: &str) -> Option<&str> {
+    path.rsplit_once("zoneinfo/").map(|(_, name)| name)
+}
+
+#[cfg(unix)]
+fn system_zone_name() -> Option<String> {
+    let link = std::fs::read_link("/etc/localtime").ok();
+    if let Some(name) = link
+        .as_deref()
+        .and_then(std::path::Path::to_str)
+        .and_then(zone_name_of_path)
+    {
+        return Some(name.to_owned());
+    }
+    let named = std::fs::read_to_string("/etc/timezone").ok()?;
+    Some(named.trim().to_owned())
+}
+
+#[cfg(windows)]
+fn system_zone_name() -> Option<String> {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let output = std::process::Command::new("tzutil")
+        .arg("/g")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    windows_zone(String::from_utf8_lossy(&output.stdout).trim()).map(str::to_owned)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn system_zone_name() -> Option<String> {
+    None
+}
+
+/// The IANA region of a Windows time zone id (the CLDR default territory).
+#[cfg(any(windows, test))]
+fn windows_zone(id: &str) -> Option<&'static str> {
+    const ZONES: &[(&str, &str)] = &[
+        ("AUS Central Standard Time", "Australia/Darwin"),
+        ("AUS Eastern Standard Time", "Australia/Sydney"),
+        ("Alaskan Standard Time", "America/Anchorage"),
+        ("Arab Standard Time", "Asia/Riyadh"),
+        ("Arabian Standard Time", "Asia/Dubai"),
+        ("Argentina Standard Time", "America/Buenos_Aires"),
+        ("Atlantic Standard Time", "America/Halifax"),
+        ("Cen. Australia Standard Time", "Australia/Adelaide"),
+        ("Central America Standard Time", "America/Guatemala"),
+        ("Central Europe Standard Time", "Europe/Budapest"),
+        ("Central European Standard Time", "Europe/Warsaw"),
+        ("Central Standard Time", "America/Chicago"),
+        ("Central Standard Time (Mexico)", "America/Mexico_City"),
+        ("China Standard Time", "Asia/Shanghai"),
+        ("E. Australia Standard Time", "Australia/Brisbane"),
+        ("E. Europe Standard Time", "Europe/Chisinau"),
+        ("E. South America Standard Time", "America/Sao_Paulo"),
+        ("Eastern Standard Time", "America/New_York"),
+        ("Egypt Standard Time", "Africa/Cairo"),
+        ("FLE Standard Time", "Europe/Kiev"),
+        ("GMT Standard Time", "Europe/London"),
+        ("GTB Standard Time", "Europe/Bucharest"),
+        ("Greenwich Standard Time", "Atlantic/Reykjavik"),
+        ("Hawaiian Standard Time", "Pacific/Honolulu"),
+        ("India Standard Time", "Asia/Calcutta"),
+        ("Iran Standard Time", "Asia/Tehran"),
+        ("Israel Standard Time", "Asia/Jerusalem"),
+        ("Korea Standard Time", "Asia/Seoul"),
+        ("Mountain Standard Time", "America/Denver"),
+        ("New Zealand Standard Time", "Pacific/Auckland"),
+        ("Pacific SA Standard Time", "America/Santiago"),
+        ("Pacific Standard Time", "America/Los_Angeles"),
+        ("Romance Standard Time", "Europe/Paris"),
+        ("Russian Standard Time", "Europe/Moscow"),
+        ("SA Pacific Standard Time", "America/Bogota"),
+        ("SE Asia Standard Time", "Asia/Bangkok"),
+        ("Singapore Standard Time", "Asia/Singapore"),
+        ("South Africa Standard Time", "Africa/Johannesburg"),
+        ("Taipei Standard Time", "Asia/Taipei"),
+        ("Tokyo Standard Time", "Asia/Tokyo"),
+        ("Turkey Standard Time", "Europe/Istanbul"),
+        ("US Mountain Standard Time", "America/Phoenix"),
+        ("UTC", "UTC"),
+        ("W. Australia Standard Time", "Australia/Perth"),
+        ("W. Central Africa Standard Time", "Africa/Lagos"),
+        ("W. Europe Standard Time", "Europe/Berlin"),
+        ("West Asia Standard Time", "Asia/Tashkent"),
+    ];
+    ZONES
+        .iter()
+        .find(|(windows, _)| *windows == id)
+        .map(|(_, iana)| *iana)
+}
+
 fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::var_os(lumen_core::env::TZDIR).filter(|dir| !dir.is_empty()) {

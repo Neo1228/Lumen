@@ -1,6 +1,6 @@
 //! `lumen orchestrate …`: multi-agent orchestration from the CLI.
 //!
-//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, permission, cancel,
+//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, permission, cancel, retry,
 //! recover, wait, config, serve, api, mcp. Agents use send/inbox/done to talk to the coordinator and report
 //! results; the driver (`run` / `tick --wait`) dispatches tasks into worktrees and evaluates
 //! gates. `--data-dir <dir>` selects the store (also `LUMEN_HOME`).
@@ -25,7 +25,7 @@ use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
-const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|recover|wait|config|serve|api|mcp> [options]";
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|serve|api|mcp> [options]";
 
 /// Parsed flags of one orchestration verb.
 #[derive(Default)]
@@ -201,6 +201,7 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         "gate" => cmd_gate(rest, &dir),
         "permission" | "permissions" => cmd_permission(rest, &dir),
         "cancel" => cmd_cancel(rest, &dir),
+        "retry" => cmd_retry(rest, &dir),
         "recover" => cmd_recover(rest, &dir),
         "wait" => cmd_wait(rest, &dir),
         "config" => cmd_config(rest, &dir),
@@ -316,6 +317,15 @@ fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
     })
 }
 
+/// The repository a new run works in: `--repo` (relative to this shell), else the Git checkout
+/// around the shell's folder. `None` outside a repository.
+fn start_repo(explicit: Option<&str>, cwd: &Path) -> Option<PathBuf> {
+    match explicit {
+        Some(path) => Some(cwd.join(path)),
+        None => lumen_workspace::worktree_scan::repo_root(cwd).ok(),
+    }
+}
+
 fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> {
     let valued = [
         "--goal",
@@ -339,7 +349,8 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     if goal.trim().is_empty() && plan_file.is_none() {
         return Err(invalid("--goal or --plan is required"));
     }
-    let repo = args.value("--repo").map(PathBuf::from);
+    let cwd = std::env::current_dir().map_err(|err| runtime(format!("cwd: {err}")))?;
+    let repo = start_repo(args.value("--repo"), &cwd);
     let depth = match args.value("--depth") {
         Some(raw) => raw
             .parse::<u32>()
@@ -357,7 +368,9 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     } else {
         goal.to_owned()
     };
-    let mut live_params = json!({ "goal": goal_text, "depth": depth });
+    // The desktop app runs in its own folder, so the request names this one.
+    let mut live_params =
+        json!({ "goal": goal_text, "depth": depth, "workspace": cwd.to_string_lossy() });
     if let Some(repo) = &repo {
         live_params["repo"] = json!(repo.to_string_lossy());
     }
@@ -1040,6 +1053,28 @@ fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     Ok(0)
 }
 
+fn cmd_retry(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
+    let task = args.required("--task")?;
+    let mut live_params = json!({ "task": task });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    let run = if let Some(value) = live(dir, "orchestration.retry", live_params)? {
+        live_run(value)?
+    } else {
+        let mut orchestrator = Orchestrator::open(dir);
+        let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+        orchestrator.retry(&run_id, task).map_err(runtime)?
+    };
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+    }
+    Ok(0)
+}
+
 fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(
         rest,
@@ -1364,4 +1399,38 @@ fn cmd_mcp(dir: &Path) -> Result<i32, CliError> {
     let mut out = stdout.lock();
     mcp::serve(dir, stdin.lock(), &mut out).map_err(|err| runtime(format!("mcp: {err}")))?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_repo;
+
+    #[test]
+    fn a_run_names_the_shells_repository_not_the_apps_folder() {
+        let dir = lumen_common::testutil::temp_dir("orchestrate-repo");
+        let root = lumen_common::paths::canonicalize(&dir).expect("root");
+        assert_eq!(
+            start_repo(None, &root.join("missing")),
+            None,
+            "nothing to look in"
+        );
+        assert_eq!(
+            start_repo(Some("project"), &root),
+            Some(root.join("project")),
+            "a relative --repo is relative to this shell"
+        );
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .expect("git");
+        assert!(status.success());
+        let inside = root.join("src");
+        std::fs::create_dir(&inside).expect("folder");
+        let found = start_repo(None, &inside).expect("repository");
+        assert_eq!(
+            lumen_common::paths::canonicalize(&found).expect("canonical"),
+            root
+        );
+    }
 }

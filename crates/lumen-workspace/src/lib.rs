@@ -24,6 +24,7 @@ pub mod projects;
 pub mod quick;
 pub mod repo_config;
 pub mod search;
+pub mod task_group;
 pub mod worktree;
 pub mod worktree_env;
 pub mod worktree_overlap;

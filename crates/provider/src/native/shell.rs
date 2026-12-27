@@ -2,11 +2,12 @@ use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
 use serde_json::Value;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,96 @@ fn spawn_reader(work: impl FnOnce() + Send + 'static) -> JoinHandle<()> {
         let _guard = ReaderGuard;
         work();
     })
+}
+
+/// How a command came to an end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CommandEnd {
+    Exit(i32),
+    /// Killed by a signal from outside.
+    Signal,
+    TimedOut(Duration),
+    Cancelled,
+}
+
+impl CommandEnd {
+    fn code(self) -> Option<i32> {
+        match self {
+            Self::Exit(code) => Some(code),
+            Self::Signal | Self::TimedOut(_) | Self::Cancelled => None,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Exit(code) => code.to_string(),
+            Self::Signal => "none (killed by a signal)".to_string(),
+            Self::TimedOut(limit) => format!(
+                "none (timed out after {} s; a longer timeout_secs may let it finish)",
+                limit.as_secs()
+            ),
+            Self::Cancelled => "none (cancelled by the user)".to_string(),
+        }
+    }
+}
+
+/// The end of a command and what it printed up to then.
+struct Captured {
+    end: CommandEnd,
+    stdout: String,
+    stderr: String,
+}
+
+/// Added to a stream whose pipe a surviving process still holds: more may have followed.
+const PIPE_HELD_NOTE: &str = "[output may be incomplete: a background process kept the pipe open]";
+
+/// One pipe read on its own thread. What arrived stays readable even if the pipe never closes.
+struct PipeReader {
+    ends: Arc<Mutex<crate::process::Ends>>,
+    closed: mpsc::Receiver<()>,
+    handle: JoinHandle<()>,
+}
+
+impl PipeReader {
+    fn start(mut pipe: impl Read + Send + 'static, limit: usize) -> Self {
+        let ends = Arc::new(Mutex::new(crate::process::Ends::new(limit)));
+        let sink = Arc::clone(&ends);
+        let (done, closed) = mpsc::channel();
+        let handle = spawn_reader(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                sink.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(&chunk[..read]);
+            }
+            let _ = done.send(());
+        });
+        Self {
+            ends,
+            closed,
+            handle,
+        }
+    }
+
+    fn finish(self) -> String {
+        let closed = self.closed.recv_timeout(READER_RECV).is_ok();
+        let mut text = self
+            .ends
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .text();
+        join_within(self.handle, READER_GRACE);
+        if !closed {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(PIPE_HELD_NOTE);
+        }
+        text
+    }
 }
 
 fn join_within(handle: JoinHandle<()>, grace: Duration) {
@@ -132,13 +223,10 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
             Duration::from_secs(secs.clamp(1, COMMAND_TIMEOUT_MAX_SECS))
         });
     match run_command_bounded(&mut cmd, root, timeout, SAVED_OUTPUT_LIMIT) {
-        Ok((code, stdout, stderr)) => {
-            let body = bounded_output(&stdout, &stderr);
-            let code_label = code
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "signal/timeout".to_string());
-            let text = format!("exit code: {code_label}\n{body}");
-            if code == Some(0) {
+        Ok(captured) => {
+            let body = bounded_output(&captured.stdout, &captured.stderr);
+            let text = format!("exit code: {}\n{body}", captured.end.label());
+            if captured.end == CommandEnd::Exit(0) {
                 ToolOutcome::Done(text)
             } else {
                 ToolOutcome::Error(text)
@@ -165,6 +253,7 @@ pub fn run_shell_bounded(
         timeout,
         COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
     )
+    .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
 
 /// Run an explicit user-requested command with inherited environment (needed
@@ -192,6 +281,7 @@ pub fn run_user_shell_bounded(
         cmd.process_group(0);
     }
     spawn_and_wait_command(&mut cmd, timeout, USER_OUTPUT_LIMIT)
+        .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
 
 /// An empty per-process directory (mode 0700) that stands in for `$HOME` of model-run commands.
@@ -215,7 +305,7 @@ fn run_command_bounded(
     root: &Path,
     timeout: Duration,
     read_limit: usize,
-) -> Result<(Option<i32>, String, String), String> {
+) -> Result<Captured, String> {
     cmd.current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -261,7 +351,7 @@ fn spawn_and_wait_command(
     cmd: &mut Command,
     timeout: Duration,
     read_limit: usize,
-) -> Result<(Option<i32>, String, String), String> {
+) -> Result<Captured, String> {
     // After any `env_clear`: the worktree's port block and project variables.
     lumen_common::proc::apply_cwd_env(cmd);
     let mut child = cmd
@@ -278,52 +368,85 @@ fn spawn_and_wait_command(
         let _ = child.wait();
         return Err("run_command stderr not piped".to_string());
     };
-    let (out_tx, out_rx) = mpsc::channel();
-    let (err_tx, err_rx) = mpsc::channel();
-    let out_handle = spawn_reader(move || {
-        let _ = out_tx.send(crate::process::read_ends(stdout, read_limit));
-    });
-    let err_handle = spawn_reader(move || {
-        let _ = err_tx.send(crate::process::read_ends(stderr, read_limit));
-    });
+    let out = PipeReader::start(stdout, read_limit);
+    let err = PipeReader::start(stderr, read_limit);
     let deadline = Instant::now() + timeout;
     let cancel = super::cancel::current();
-    let mut status = None;
     let mut wait_error = None;
-    loop {
+    let end = loop {
         match child.try_wait() {
-            Ok(Some(done)) => {
-                status = Some(done);
-                break;
-            }
+            Ok(Some(done)) => break done.code().map_or(CommandEnd::Signal, CommandEnd::Exit),
             Ok(None) => {}
             Err(err) => {
                 wait_error = Some(format!("run_command wait failed: {err}"));
-                break;
+                break CommandEnd::Signal;
             }
         }
-        if Instant::now() >= deadline
-            || cancel
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        if cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
         {
-            break;
+            break CommandEnd::Cancelled;
+        }
+        if Instant::now() >= deadline {
+            break CommandEnd::TimedOut(timeout);
         }
         thread::sleep(WAIT_POLL);
-    }
-    if wait_error.is_some() || status.is_none() {
+    };
+    if wait_error.is_some() || matches!(end, CommandEnd::Cancelled | CommandEnd::TimedOut(_)) {
         crate::process::kill_child_tree(&mut child);
         let _ = child.wait();
     }
     crate::process::kill_process_group(pid);
-    let stdout = out_rx.recv_timeout(READER_RECV).unwrap_or_default();
-    let stderr = err_rx.recv_timeout(READER_RECV).unwrap_or_default();
-    drop(out_rx);
-    drop(err_rx);
-    join_within(out_handle, READER_GRACE);
-    join_within(err_handle, READER_GRACE);
+    let stdout = out.finish();
+    let stderr = err.finish();
     if let Some(err) = wait_error {
         return Err(err);
     }
-    Ok((status.and_then(|done| done.code()), stdout, stderr))
+    Ok(Captured {
+        end,
+        stdout,
+        stderr,
+    })
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod end_tests {
+    use super::*;
+    use lumen_core::testutil::TestDir;
+
+    fn run(command: &str, timeout_secs: u64) -> String {
+        let dir = TestDir::with_prefix("lumen-shell-end", "end");
+        let args = serde_json::json!({"command": command, "timeout_secs": timeout_secs});
+        match tool_run_command(&dir, &args) {
+            ToolOutcome::Done(text) | ToolOutcome::Error(text) | ToolOutcome::Denied(text) => text,
+        }
+    }
+
+    #[test]
+    fn a_timeout_a_signal_and_an_exit_read_differently() {
+        let text = run("printf partial; sleep 30", 1);
+        assert!(text.contains("timed out after 1 s"), "{text}");
+        assert!(text.contains("partial"), "{text}");
+        let text = run("kill -TERM $$", 10);
+        assert!(text.contains("killed by a signal"), "{text}");
+        assert!(run("exit 7", 10).starts_with("exit code: 7"));
+    }
+
+    #[test]
+    fn output_survives_a_pipe_that_stays_open() {
+        // The reader never sees end of input while this end of the pipe is held.
+        let mut child = Command::new("sh")
+            .args(["-c", "printf early; exec sleep 30"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        let reader = PipeReader::start(child.stdout.take().expect("stdout"), 100);
+        let text = reader.finish();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(text.starts_with("early\n"), "{text:?}");
+        assert!(text.ends_with(PIPE_HELD_NOTE), "{text:?}");
+    }
 }

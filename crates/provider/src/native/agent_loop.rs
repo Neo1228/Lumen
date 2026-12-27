@@ -8,30 +8,32 @@ use crate::native::approval::{
 use crate::native::context::{
     Limits, Repeat, RepeatGuard, chars, head_tail, is_context_overflow, trim, trim_after_overflow,
 };
-use crate::native::defs::{approval_detail, arg_str, tool_definitions_for, tool_summary};
+use crate::native::defs::{approval_detail, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
+use crate::native::roots::{absolute_changes, absolute_preview, label_output, root_for_call};
 use crate::native::stream;
+use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
 use crate::native::tool_json::parse_tool_arguments;
-use crate::types::{
-    ChatEvent, ChatMessage, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity,
+use crate::registry::{
+    FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter,
 };
+use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity};
 use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Model round trips (each may run tools) per user message unless `LUMEN_NATIVE_MAX_TURNS` says otherwise.
 pub(crate) const DEFAULT_MAX_TURNS: usize = 50;
 const MAX_TURNS_LIMIT: usize = 200;
-/// Longest prompt a `task` tool call may pass to a subagent.
-const TASK_PROMPT_MAX_BYTES: usize = 32 * 1024;
-/// Characters of a subagent's report returned to the parent model.
-const TASK_RESULT_CHARS: usize = 16_000;
+/// Requests one subagent makes for one model turn before a transient failure ends it.
+const SUBAGENT_ATTEMPTS: u32 = 4;
 
 /// Longest tool result kept in the transcript and replayed on later turns.
 const TOOL_RESULT_KEEP_CHARS: usize = 2_000;
 
 /// Bound a tool result for the persisted transcript; errors usually sit at the end.
-fn bounded_tool_result(text: &str) -> String {
+pub(super) fn bounded_tool_result(text: &str) -> String {
     head_tail(text, TOOL_RESULT_KEEP_CHARS)
 }
 
@@ -53,20 +55,31 @@ struct Totals {
     output: u64,
     cached: u64,
     cost: f64,
+    /// Report every response as it arrives (a subagent, which may be stopped before it ends)
+    /// instead of one sum at the end.
+    live: bool,
 }
 
 impl Totals {
-    fn add(&mut self, usage: &Value) {
+    fn add(&mut self, usage: &Value, emit: &mut dyn FnMut(ChatEvent)) {
         let numbers = usage_numbers(usage);
         self.input += numbers.input_tokens;
         self.output += numbers.output_tokens;
         self.cached += numbers.cached_input_tokens;
         self.cost += numbers.cost_usd;
+        if self.live {
+            emit(ChatEvent::Usage {
+                input_tokens: numbers.input_tokens,
+                output_tokens: numbers.output_tokens,
+                cached_input_tokens: numbers.cached_input_tokens,
+                cost_usd: numbers.cost_usd,
+            });
+        }
     }
 
     /// Emit the sum, unless the server reported no usage at all.
     fn emit(&self, emit: &mut dyn FnMut(ChatEvent)) {
-        if self.input > 0 || self.output > 0 || self.cached > 0 || self.cost > 0.0 {
+        if !self.live && (self.input > 0 || self.output > 0 || self.cached > 0 || self.cost > 0.0) {
             emit(ChatEvent::Usage {
                 input_tokens: self.input,
                 output_tokens: self.output,
@@ -75,6 +88,28 @@ impl Totals {
             });
         }
     }
+}
+
+/// A chat completions request that borrows the transcript: screenshots make it large.
+#[derive(Serialize)]
+struct ChatBody<'a> {
+    model: &'a str,
+    messages: &'a [Value],
+    stream: bool,
+    stream_options: StreamOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct StreamOptions {
+    include_usage: bool,
 }
 
 /// One tool call of the model, with its arguments as sent.
@@ -165,151 +200,13 @@ fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
     }
 }
 
-/// Per-request context a tool call needs (the subagent tool re-enters the loop with it).
+/// Per-request context a tool call needs.
 struct StepContext<'a> {
-    agent: &'a ureq::Agent,
-    base: &'a str,
-    key: &'a str,
     request: &'a ChatRequest,
     root: &'a std::path::Path,
     depth: usize,
-}
-
-fn task_role(raw: &str) -> Option<(&'static str, bool)> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "scout" => Some((
-            "You are Scout, a read-only codebase research subagent. Inspect files and report concise, concrete findings with file paths. Do not edit files or run mutating commands.",
-            true,
-        )),
-        "reviewer" => Some((
-            "You are Reviewer, a read-only review subagent. Find bugs, regressions, risky assumptions, and missing tests. Return prioritized findings with file paths and minimal fixes.",
-            true,
-        )),
-        "worker" => Some((
-            "You are Worker, a focused implementation subagent. Make minimal workspace changes, verify them when possible, and report exact files changed, commands run, and remaining risks.",
-            false,
-        )),
-        "tester" => Some((
-            "You are Tester, a verification subagent. Run targeted checks and tests, capture evidence, and report failures or gaps clearly. Avoid unrelated edits.",
-            false,
-        )),
-        _ => None,
-    }
-}
-
-/// Run a `task` tool call: a nested, non-streaming agent loop whose final report becomes the tool
-/// result. The subagent inherits cancellation and approval policy. Its token usage is forwarded as
-/// normal usage events, so the UI and cost ledger account for it.
-fn run_task(
-    args: &Value,
-    ctx: &StepContext<'_>,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<String, String> {
-    let Some(role_raw) = arg_str(args, "role") else {
-        return Err("task requires a role (scout, reviewer, worker, or tester)".to_string());
-    };
-    let Some((role_prompt, read_only)) = task_role(role_raw) else {
-        return Err(format!(
-            "unknown task role '{role_raw}': use scout, reviewer, worker, or tester"
-        ));
-    };
-    let Some(prompt) = arg_str(args, "prompt").filter(|prompt| !prompt.trim().is_empty()) else {
-        return Err("task requires a non-empty prompt".to_string());
-    };
-    if prompt.len() > TASK_PROMPT_MAX_BYTES {
-        return Err(format!("task prompt exceeds {TASK_PROMPT_MAX_BYTES} bytes"));
-    }
-    let mode = if read_only {
-        HarnessMode::Plan
-    } else {
-        ctx.request.mode
-    };
-    let mut sub = ctx.request.clone();
-    sub.mode = mode;
-    sub.mcp_servers = Vec::new();
-    sub.budget = crate::TokenBudget {
-        own: ctx.request.budget.subagent,
-        subagent: 0,
-    };
-    sub.system = if ctx.request.system.trim().is_empty() {
-        format!("{role_prompt} Working directory: {}", ctx.root.display())
-    } else {
-        format!("{role_prompt}\n\n{}", ctx.request.system)
-    };
-    sub.messages = vec![ChatMessage {
-        role: Role::User,
-        content: prompt.to_string(),
-        images: Vec::new(),
-    }];
-    let mut sub_text = String::new();
-    let mut sub_error: Option<String> = None;
-    let mut usages: Vec<(u64, u64, u64, f64)> = Vec::new();
-    let mut capped: Option<ToolActivity> = None;
-    let result = {
-        let mut forwarded = Vec::new();
-        let mut collect = |event: ChatEvent| match event {
-            ChatEvent::Done { text } => sub_text = text,
-            ChatEvent::Error(message) => {
-                if sub_error.is_none() {
-                    sub_error = Some(message);
-                }
-            }
-            ChatEvent::Usage {
-                input_tokens,
-                output_tokens,
-                cached_input_tokens,
-                cost_usd,
-            } => usages.push((input_tokens, output_tokens, cached_input_tokens, cost_usd)),
-            ChatEvent::FileChange(change) => forwarded.push(change),
-            ChatEvent::Tool(row) if row.name == crate::SUBAGENT_BUDGET => {
-                capped = Some(row);
-            }
-            _ => {}
-        };
-        let result = send_native_depth(
-            ctx.agent,
-            ctx.base,
-            ctx.key,
-            &sub,
-            &mut collect,
-            ctx.depth + 1,
-        );
-        for change in forwarded {
-            emit(ChatEvent::FileChange(change));
-        }
-        result
-    };
-    for (input_tokens, output_tokens, cached_input_tokens, cost_usd) in usages {
-        emit(ChatEvent::Usage {
-            input_tokens,
-            output_tokens,
-            cached_input_tokens,
-            cost_usd,
-        });
-    }
-    let stopped = capped.is_some();
-    if let Some(row) = capped {
-        emit(ChatEvent::Tool(row));
-    }
-    if let Err(err) = result {
-        return Err(format!("subagent failed: {err}"));
-    }
-    if let Some(error) = sub_error {
-        return Err(format!("subagent failed: {error}"));
-    }
-    if sub_text.trim().is_empty() {
-        return Err(if stopped {
-            "subagent reached its token budget before it wrote a report".to_string()
-        } else {
-            "subagent returned an empty report".to_string()
-        });
-    }
-    let report = truncate_chars(&sub_text, TASK_RESULT_CHARS);
-    Ok(if stopped {
-        format!("{report}\n[stopped at the token budget; the work may be unfinished]")
-    } else {
-        report
-    })
+    /// Set in a subagent: how it shares the workspace and the provider with its siblings.
+    sibling: Option<&'a Sibling>,
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
@@ -326,11 +223,17 @@ const PARALLEL_LIMIT: usize = 8;
 
 type Traced = (ToolOutcome, Vec<crate::types::FileChange>);
 
+/// Whether a call shows the model the content of the file it names.
+fn reads_one_file(name: &str) -> bool {
+    matches!(name, "read_file" | "file_hash")
+}
+
 /// When every call of a model message only reads, run them side by side. The results come back
 /// in call order; an empty vector means the calls run one after another as usual.
 fn run_reads_together(
     pending: &[PendingCall],
     ctx: &StepContext<'_>,
+    turn: usize,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Vec<Option<Traced>> {
     if pending.len() < 2
@@ -341,9 +244,16 @@ fn run_reads_together(
         return Vec::new();
     }
     let parsed: Vec<Option<Value>> = pending.iter().map(|call| parse_args(call).ok()).collect();
+    if let Some(sibling) = ctx.sibling {
+        for (call, args) in pending.iter().zip(&parsed) {
+            if let Some(args) = args.as_ref().filter(|_| reads_one_file(&call.name)) {
+                sibling.note_read(ctx.root, args);
+            }
+        }
+    }
     if let (Some(first), Some(Some(args))) = (pending.first(), parsed.first()) {
         emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id: row_id(ctx, turn, 0, &first.name),
             parent: String::new(),
             name: first.name.clone(),
             detail: tool_summary(&first.name, args),
@@ -353,7 +263,7 @@ fn run_reads_together(
     } else {
         return Vec::new();
     }
-    let (root, request) = (ctx.root, ctx.request);
+    let (primary, request) = (ctx.root, ctx.request);
     let mut results = Vec::with_capacity(pending.len());
     for (calls, args) in pending
         .chunks(PARALLEL_LIMIT)
@@ -365,11 +275,16 @@ fn run_reads_together(
                 .zip(args)
                 .map(|(call, args)| {
                     args.as_ref().map(|args| {
-                        threads.spawn(move || {
+                        threads.spawn(lumen_common::admin_policy::carried(move || {
                             super::cancel::scope(&request.cancel, || {
-                                execute_tool_traced(root, request.mode, &call.name, args, None)
+                                let root =
+                                    root_for_call(primary, &request.extra_roots, &call.name, args)
+                                        .unwrap_or(primary);
+                                let (outcome, changes) =
+                                    execute_tool_traced(root, request.mode, &call.name, args, None);
+                                (labelled(primary, root, &call.name, outcome), changes)
                             })
-                        })
+                        }))
                     })
                 })
                 .collect();
@@ -384,10 +299,41 @@ fn run_reads_together(
     results
 }
 
+/// A finished listing or search in another repository says which folder its paths belong to.
+fn labelled(
+    primary: &std::path::Path,
+    root: &std::path::Path,
+    name: &str,
+    outcome: ToolOutcome,
+) -> ToolOutcome {
+    match outcome {
+        ToolOutcome::Done(text) => ToolOutcome::Done(label_output(primary, root, name, text)),
+        other => other,
+    }
+}
+
+/// The id of a call's row. A subagent's rows need one, to stay apart from its siblings' and from
+/// its own repeats; so does a `task` row, which they are listed under. Other rows are matched by
+/// name and arguments.
+fn row_id(ctx: &StepContext<'_>, turn: usize, index: usize, name: &str) -> String {
+    if ctx.sibling.is_some() {
+        format!("{turn}.{index}")
+    } else if name == "task" {
+        format!("task-{turn}.{index}")
+    } else {
+        String::new()
+    }
+}
+
 /// Run one call (or refuse it) and append the tool message the model reads next.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call, its context, the loop's transcript and sink are all explicit"
+)]
 fn run_call(
     call: PendingCall,
     ctx: &StepContext<'_>,
+    row_id: &str,
     mcp: &mut crate::mcp::McpManager,
     messages: &mut Vec<Value>,
     emit: &mut dyn FnMut(ChatEvent),
@@ -401,7 +347,7 @@ fn run_call(
         Err(detail) => {
             let detail = detail.to_string();
             emit(ChatEvent::Tool(ToolActivity {
-                id: String::new(),
+                id: row_id.to_owned(),
                 parent: String::new(),
                 name: name.clone(),
                 detail: truncate_chars(&call.args_string, 160),
@@ -413,10 +359,10 @@ fn run_call(
         }
     };
     let summary = tool_summary(name, &args);
-    if plan_denied(request.mode, name) {
+    if plan_denied(request.mode, name, &args) {
         let detail = plan_denial_detail(name);
         emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id: row_id.to_owned(),
             parent: String::new(),
             name: name.clone(),
             detail: summary,
@@ -426,13 +372,59 @@ fn run_call(
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
         return true;
     }
+    if let Err(detail) = super::approval::admin_check(name, &args) {
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+            result: bounded_tool_result(&detail),
+        }));
+        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+        return true;
+    }
+    // The folder this call works in: the working directory or another chosen repository.
+    let root = match root_for_call(ctx.root, &request.extra_roots, name, &args) {
+        Ok(root) => root,
+        Err(detail) => {
+            let detail = detail.to_string();
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Error,
+                result: bounded_tool_result(&detail),
+            }));
+            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+            return true;
+        }
+    };
+    // What changes the workspace, the desktop or the browser; siblings take turns at these.
+    let changes_something = requires_approval(name, &args) || name == "todo";
+    let sibling = ctx.sibling.filter(|_| changes_something);
+    // Do not ask the user about a write that would be refused anyway.
+    if let Some(message) = sibling.and_then(|sibling| sibling.conflict(root, name, &args)) {
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Error,
+            result: bounded_tool_result(&message),
+        }));
+        messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
+        return true;
+    }
     let preview =
-        if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
-            match preview_for_call(ctx.root, request.mode, name, &args) {
-                Ok(preview) => preview,
+        if asks_first(request.mode) && requires_approval(name, &args) && request.approval.is_some()
+        {
+            match preview_for_call(root, request.mode, name, &args) {
+                Ok(preview) => absolute_preview(ctx.root, root, preview),
                 Err(message) => {
                     emit(ChatEvent::Tool(ToolActivity {
-                        id: String::new(),
+                        id: row_id.to_owned(),
                         parent: String::new(),
                         name: name.clone(),
                         detail: summary,
@@ -449,6 +441,7 @@ fn run_call(
     let selection = match request_approval(
         request.mode,
         name,
+        &args,
         approval_detail(name, &args),
         preview,
         request.approval.as_ref(),
@@ -457,7 +450,7 @@ fn run_call(
         Err(detail) => {
             let detail = detail.to_string();
             emit(ChatEvent::Tool(ToolActivity {
-                id: String::new(),
+                id: row_id.to_owned(),
                 parent: String::new(),
                 name: name.clone(),
                 detail: summary,
@@ -470,7 +463,7 @@ fn run_call(
     };
     if !announced {
         emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id: row_id.to_owned(),
             parent: String::new(),
             name: name.clone(),
             detail: summary.clone(),
@@ -478,34 +471,54 @@ fn run_call(
             result: String::new(),
         }));
     }
-    let (result, status) = if name == "task" && ctx.depth == 0 {
-        match run_task(&args, ctx, emit) {
-            Ok(text) => (text, ToolStatus::Done),
-            Err(text) => (text, ToolStatus::Error),
-        }
-    } else if crate::mcp::is_mcp_tool_name(name) {
+    let (result, status) = if crate::mcp::is_mcp_tool_name(name) {
         match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args)) {
             Ok(text) => (text, ToolStatus::Done),
             Err(err) => (err.to_string(), ToolStatus::Error),
         }
     } else {
-        let (outcome, changes) = prefetched.unwrap_or_else(|| {
-            super::cancel::scope(&request.cancel, || {
-                execute_tool_traced(ctx.root, request.mode, name, &args, selection.as_deref())
-            })
-        });
-        for change in changes {
-            emit(ChatEvent::FileChange(change));
+        if let Some(sibling) = ctx.sibling
+            && reads_one_file(name)
+            && prefetched.is_none()
+        {
+            sibling.note_read(root, &args);
         }
-        match outcome {
-            ToolOutcome::Done(text) => (text, ToolStatus::Done),
-            ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
-            ToolOutcome::Error(text) => (text, ToolStatus::Error),
+        let turn = sibling.map(Sibling::take_turn);
+        // A sibling may have changed the file while this call waited for approval or its turn.
+        let refusal = match &turn {
+            Some(None) => Some("stopped before the tool ran".to_string()),
+            _ => sibling.and_then(|sibling| sibling.conflict(root, name, &args)),
+        };
+        if let Some(message) = refusal {
+            (message, ToolStatus::Error)
+        } else {
+            let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
+                super::cancel::scope(&request.cancel, || {
+                    let (outcome, changes) =
+                        execute_tool_traced(root, request.mode, name, &args, selection.as_deref());
+                    (labelled(ctx.root, root, name, outcome), changes)
+                })
+            });
+            if let Some(sibling) = sibling
+                && (matches!(outcome, ToolOutcome::Done(_)) || !changes.is_empty())
+            {
+                sibling.note_changes(root, name, &args, &changes);
+            }
+            absolute_changes(ctx.root, root, &mut changes);
+            // Sent while the turn is held, so changes are recorded in the order they happened.
+            for change in changes {
+                emit(ChatEvent::FileChange(change));
+            }
+            match outcome {
+                ToolOutcome::Done(text) => (text, ToolStatus::Done),
+                ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
+                ToolOutcome::Error(text) => (text, ToolStatus::Error),
+            }
         }
     };
     let (shown_result, image) = super::agent_tools::split_image_result(&result);
     emit(ChatEvent::Tool(ToolActivity {
-        id: String::new(),
+        id: row_id.to_owned(),
         parent: String::new(),
         name: name.clone(),
         detail: summary,
@@ -547,17 +560,18 @@ const SCREENSHOT_NOTE: &str = "Screenshots returned by the tool calls above, in 
 fn lift_tool_images(messages: &mut Vec<Value>, start: usize) {
     let mut images: Vec<Value> = Vec::new();
     for message in messages.iter_mut().skip(start) {
-        let Some(parts) = message["content"].as_array() else {
+        let content = &mut message["content"];
+        let Value::Array(parts) = content else {
             continue;
         };
-        let (mut found, text): (Vec<Value>, Vec<Value>) = parts
-            .iter()
-            .cloned()
+        let (mut found, text): (Vec<Value>, Vec<Value>) = std::mem::take(parts)
+            .into_iter()
             .partition(|part| part["type"] == "image_url");
         images.append(&mut found);
-        message["content"] = text
-            .first()
-            .map_or_else(|| json!(""), |part| part["text"].clone());
+        *content = text
+            .into_iter()
+            .next()
+            .map_or_else(|| json!(""), |mut part| part["text"].take());
     }
     if images.is_empty() {
         return;
@@ -600,16 +614,17 @@ pub(crate) fn send_native(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    send_native_depth(agent, base, key, request, emit, 0)
+    send_native_depth(agent, base, key, request, emit, 0, None)
 }
 
-fn send_native_depth(
+pub(super) fn send_native_depth(
     agent: &ureq::Agent,
     base: &str,
     key: &str,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
     depth: usize,
+    sibling: Option<&Sibling>,
 ) -> Result<(), ProviderError> {
     if request.cwd.as_os_str().is_empty() {
         return fail(
@@ -631,37 +646,76 @@ fn send_native_depth(
     };
     check_cancel(request, emit)?;
 
-    // Subagents use the built-in tools only: they must not spawn a second copy of every MCP server.
-    let mut mcp = if depth == 0 && !request.side {
-        start_mcp(&root, request, emit)
-    } else {
-        crate::mcp::McpManager::none()
+    let mut totals = Totals {
+        live: sibling.is_some(),
+        ..Totals::default()
     };
-    let ctx = StepContext {
+    let ended = run_steps(
         agent,
         base,
         key,
         request,
-        root: &root,
+        &root,
         depth,
+        sibling,
+        &mut totals,
+        emit,
+    );
+    // Every exit reports what was billed, and before the event that ends the turn.
+    totals.emit(emit);
+    match ended {
+        Ok(text) => {
+            emit(ChatEvent::Done { text });
+            Ok(())
+        }
+        Err(ProviderError::Cancelled) => cancelled(emit),
+        Err(err) => fail(emit, err),
+    }
+}
+
+/// The model steps of one request, up to the final answer's text.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "transport, request, subagent context and the two sinks are all explicit"
+)]
+fn run_steps(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    root: &std::path::Path,
+    depth: usize,
+    sibling: Option<&Sibling>,
+    totals: &mut Totals,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<String, ProviderError> {
+    // Subagents use the built-in tools only: they must not spawn a second copy of every MCP server.
+    let mut mcp = if depth == 0 && !request.side {
+        start_mcp(root, request, emit)
+    } else {
+        crate::mcp::McpManager::none()
+    };
+    let ctx = StepContext {
+        request,
+        root,
+        depth,
+        sibling,
     };
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
-    let mut totals = Totals::default();
     let mut last_content = String::new();
     let mut streamed_text = false;
-    let scope = crate::native::ToolScope::detect(&root, request);
+    let scope = crate::native::ToolScope::detect(root, request);
     let limits = Limits::for_model("lumen-native", &request.model);
     let mut repeats = RepeatGuard::default();
     let mut overflowed = false;
 
     let max_turns = max_turns();
     for turn in 0..max_turns {
-        if is_cancelled(request) {
-            return cancelled(emit);
+        if sibling.is_some_and(Sibling::stopped) || is_cancelled(request) {
+            return Err(ProviderError::Cancelled);
         }
         let cap = request.budget.own;
         if cap > 0 && totals.input.saturating_add(totals.output) >= cap {
-            totals.emit(emit);
             emit(ChatEvent::Tool(ToolActivity {
                 id: String::new(),
                 parent: String::new(),
@@ -670,8 +724,7 @@ fn send_native_depth(
                 status: ToolStatus::Done,
                 result: String::new(),
             }));
-            emit(ChatEvent::Done { text: last_content });
-            return Ok(());
+            return Ok(last_content);
         }
         let tools = if request.side {
             Value::Array(Vec::new())
@@ -679,81 +732,100 @@ fn send_native_depth(
             tool_definitions_for(&mcp.tool_definitions(), depth == 0, scope)
         };
         trim(&mut messages, chars(&tools), limits);
-        let mut body = json!({
-            "model": request.model,
-            "messages": messages,
-            "stream": true,
-            "stream_options": {"include_usage": true},
-        });
-        if !request.side {
-            body["tools"] = tools;
-            body["tool_choice"] = json!("auto");
-        }
-        if base.contains("api.openai.com") {
+        let body = ChatBody {
+            model: &request.model,
+            messages: &messages,
+            stream: true,
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
+            tool_choice: (!request.side).then_some("auto"),
+            tools: (!request.side).then_some(tools),
             // One routing key per conversation keeps its requests on the same cache.
-            body["prompt_cache_key"] = json!(cache_key(&root, request));
-        }
-        if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
-            body["reasoning_effort"] = json!(effort);
-        }
+            prompt_cache_key: base
+                .contains("api.openai.com")
+                .then(|| cache_key(root, request)),
+            reasoning_effort: crate::openai_compat::reasoning_effort(request),
+        };
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
-        let mut first_piece = true;
         let mut turn_text = String::new();
-        let (response, streamed) = {
+        let mut attempt = 0;
+        let outcome = loop {
+            if sibling.is_some_and(|sibling| !sibling.wait_to_send()) {
+                return Err(ProviderError::Cancelled);
+            }
+            let mut first_piece = true;
             let streamed_before = streamed_text;
-            // Both stream callbacks emit, so the sink is shared between them.
-            let sink = std::cell::RefCell::new(&mut *emit);
-            let mut on_text = |piece: &str| {
-                let shown = if first_piece && streamed_before {
-                    format!("\n\n{piece}")
-                } else {
-                    piece.to_string()
-                };
-                first_piece = false;
-                turn_text.push_str(piece);
-                (sink.borrow_mut())(ChatEvent::Delta(shown));
-            };
             let mut headers = None;
-            let result = stream::post_chat_stream(
-                agent,
-                base,
-                key,
-                &body,
-                &request.cancel,
-                &mut headers,
-                &mut on_text,
-                &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
-            );
+            let result = {
+                // Both stream callbacks emit, so the sink is shared between them.
+                let sink = std::cell::RefCell::new(&mut *emit);
+                let mut on_text = |piece: &str| {
+                    let shown = if first_piece && streamed_before {
+                        format!("\n\n{piece}")
+                    } else {
+                        piece.to_string()
+                    };
+                    first_piece = false;
+                    turn_text.push_str(piece);
+                    (sink.borrow_mut())(ChatEvent::Delta(shown));
+                };
+                stream::post_chat_stream(
+                    agent,
+                    base,
+                    key,
+                    &body,
+                    &request.cancel,
+                    &mut headers,
+                    &mut on_text,
+                    &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
+                )
+            };
             if let Some(headers) = headers {
                 emit(ChatEvent::ResponseHeaders(headers));
             }
-            match result {
-                Ok(pair) => pair,
-                Err(ProviderError::Cancelled) => return cancelled(emit),
-                Err(err)
-                    if !overflowed
-                        && is_context_overflow(&err)
-                        && trim_after_overflow(&mut messages) =>
-                {
-                    overflowed = true;
-                    continue;
-                }
-                Err(err) => return fail(emit, err),
+            // A subagent sits out a rate limit or a server fault itself: there is no key rotation
+            // behind it, and its siblings must not lose their work to one refused request.
+            if let (Some(sibling), Err(err)) = (sibling, &result)
+                && turn_text.is_empty()
+                && attempt + 1 < SUBAGENT_ATTEMPTS
+                && classify_error(err) == FailureKind::Transient
+            {
+                sibling.back_off(delay_before_retry(
+                    attempt,
+                    retry_base_ms(),
+                    err.retry_after(),
+                    retry_jitter(),
+                ));
+                attempt += 1;
+                continue;
             }
+            break result;
+        };
+        let (response, streamed) = match outcome {
+            Ok(pair) => pair,
+            Err(err)
+                if !overflowed
+                    && is_context_overflow(&err)
+                    && trim_after_overflow(&mut messages) =>
+            {
+                overflowed = true;
+                continue;
+            }
+            Err(err) => return Err(err),
         };
         if streamed && !turn_text.is_empty() {
             streamed_text = true;
         }
         if let Some(usage) = response.get("usage").filter(|u| !u.is_null()) {
-            totals.add(usage);
+            totals.add(usage, emit);
         }
         let Some(message) = response.pointer("/choices/0/message") else {
             let detail = truncate_chars(&response.to_string(), 400);
-            return fail(
-                emit,
-                ProviderError::Parse(format!("response missing choices[0].message: {detail}")),
-            );
+            return Err(ProviderError::Parse(format!(
+                "response missing choices[0].message: {detail}"
+            )));
         };
         if !streamed && let Some(thought) = reasoning_text(message) {
             emit(ChatEvent::Thought(thought.to_string()));
@@ -778,10 +850,9 @@ fn send_native_depth(
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        if tool_calls.is_empty() {
-            totals.emit(emit);
-            emit(ChatEvent::Done { text: content });
-            return Ok(());
+        // A side request offers no tools: whatever the model asks for is not run.
+        if tool_calls.is_empty() || request.side {
+            return Ok(content);
         }
 
         let (sanitized_calls, pending) = collect_calls(&tool_calls, turn);
@@ -796,57 +867,102 @@ fn send_native_depth(
             "tool_calls": sanitized_calls,
         }));
         let before = messages.len();
-        let mut ready = run_reads_together(&pending, &ctx, emit);
+        let mut ready = run_reads_together(&pending, &ctx, turn, emit);
         let mut stuck = false;
-        for (index, call) in pending.into_iter().enumerate() {
+        let mut calls = pending.into_iter().enumerate().peekable();
+        while let Some((index, call)) = calls.next() {
+            if is_cancelled(request) {
+                break;
+            }
+            // Neighbouring `task` calls run their subagents side by side.
+            if call.name == "task" && ctx.depth == 0 {
+                let mut batch = vec![(index, call)];
+                while let Some(next) = calls.next_if(|(_, call)| call.name == "task") {
+                    batch.push(next);
+                }
+                let tasks = batch
+                    .iter()
+                    .map(|(index, call)| TaskCall {
+                        row_id: row_id(&ctx, turn, *index, &call.name),
+                        args: parse_args(call).map_err(|err| err.to_string()),
+                    })
+                    .collect();
+                let transport = Transport {
+                    agent: agent.clone(),
+                    base: base.to_owned(),
+                    key: key.to_owned(),
+                };
+                let results = run_batch(tasks, request, root, &transport, emit);
+                for ((_, call), result) in batch.into_iter().zip(results) {
+                    messages.push(
+                        json!({"role": "tool", "tool_call_id": call.id, "content": result.text}),
+                    );
+                    stuck |= note_repeat(
+                        &mut repeats,
+                        &mut messages,
+                        &call.name,
+                        &call.args_string,
+                        result.failed,
+                    );
+                }
+                continue;
+            }
             let prefetched = ready.get_mut(index).and_then(Option::take);
             // The first of a parallel batch was already announced.
             let announced = index == 0 && prefetched.is_some();
             let (name, args) = (call.name.clone(), call.args_string.clone());
+            let id = row_id(&ctx, turn, index, &name);
             let failed = run_call(
                 call,
                 &ctx,
+                &id,
                 &mut mcp,
                 &mut messages,
                 emit,
                 prefetched,
                 announced,
             );
-            if let Some(message) = messages.last_mut() {
-                let result = message["content"].as_str().unwrap_or_default().to_owned();
-                match repeats.note(&name, &args, &result, failed) {
-                    Repeat::No => {}
-                    Repeat::Remind(note) => message["content"] = json!(result + &note),
-                    Repeat::Stop => stuck = true,
-                }
-            }
+            stuck |= note_repeat(&mut repeats, &mut messages, &name, &args, failed);
         }
         if stuck {
-            totals.emit(emit);
-            return fail(
-                emit,
-                ProviderError::Api(
-                    "the agent repeated the same failing tool call and was stopped".to_string(),
-                ),
-            );
+            return Err(ProviderError::Api(
+                "the agent repeated the same failing tool call and was stopped".to_string(),
+            ));
         }
         lift_tool_images(&mut messages, before);
     }
 
-    totals.emit(emit);
     if last_content.is_empty() {
-        fail(
-            emit,
-            ProviderError::Api(format!(
-                "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
-            )),
-        )
+        Err(ProviderError::Api(format!(
+            "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
+        )))
     } else {
         emit(ChatEvent::Status(format!(
             "Paused after {max_turns} tool turns; send \"continue\" to keep going"
         )));
-        emit(ChatEvent::Done { text: last_content });
-        Ok(())
+        Ok(last_content)
+    }
+}
+
+/// Count the call just answered by the last message; true when the turn must stop.
+fn note_repeat(
+    repeats: &mut RepeatGuard,
+    messages: &mut [Value],
+    name: &str,
+    args: &str,
+    failed: bool,
+) -> bool {
+    let Some(message) = messages.last_mut() else {
+        return false;
+    };
+    let result = message["content"].as_str().unwrap_or_default().to_owned();
+    match repeats.note(name, args, &result, failed) {
+        Repeat::No => false,
+        Repeat::Remind(note) => {
+            message["content"] = json!(result + &note);
+            false
+        }
+        Repeat::Stop => true,
     }
 }
 

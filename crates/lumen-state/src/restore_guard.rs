@@ -70,12 +70,28 @@ pub(crate) fn back_up(
     Ok(Some(folder))
 }
 
-/// The warning that names the files a restore would overwrite although they changed since.
-pub(crate) fn changed_warning(rewind: &PendingFileRewind) -> Option<String> {
-    (!rewind.changed.is_empty()).then(|| {
+/// What the person should know before confirming: files a restore would overwrite although they
+/// changed since, and files it cannot restore.
+pub(crate) fn restore_warning(rewind: &PendingFileRewind) -> Option<String> {
+    let changed = (!rewind.changed.is_empty()).then(|| {
         tr_args(
             "checkpoint.restore.changed",
             &[("files", Arg::Str(&display_arg(&rewind.changed.join(", "))))],
+        )
+    });
+    let warnings: Vec<String> = changed
+        .into_iter()
+        .chain(kept_warning(&rewind.kept))
+        .collect();
+    (!warnings.is_empty()).then(|| warnings.join(" "))
+}
+
+/// Names the files a restore leaves as they are, if any.
+pub(crate) fn kept_warning(kept: &[String]) -> Option<String> {
+    (!kept.is_empty()).then(|| {
+        tr_args(
+            "checkpoint.restore.kept",
+            &[("files", Arg::Str(&display_arg(&kept.join(", "))))],
         )
     })
 }
@@ -83,7 +99,7 @@ pub(crate) fn changed_warning(rewind: &PendingFileRewind) -> Option<String> {
 impl State {
     /// `text` followed by the names of files changed since the pending restore's checkpoint.
     pub(crate) fn with_restore_warning(&self, text: String) -> String {
-        match self.pending_file_rewind().and_then(changed_warning) {
+        match self.pending_file_rewind().and_then(restore_warning) {
             Some(warning) => format!("{text} {warning}"),
             None => text,
         }
@@ -91,7 +107,7 @@ impl State {
 
     /// Why the pending restore would lose later work, for the confirm row.
     pub fn restore_changed_warning(&self) -> Option<String> {
-        self.pending_file_rewind().and_then(changed_warning)
+        self.pending_file_rewind().and_then(restore_warning)
     }
 
     pub fn confirm_file_rewind(&mut self) -> bool {

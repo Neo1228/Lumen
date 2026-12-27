@@ -869,3 +869,44 @@ fn settings_fit_shard_1() {
 fn settings_fit_shard_2() {
     shard(2, 3);
 }
+
+/// Managed panes say so, and the notes fit at both widths in both languages.
+#[test]
+fn managed_settings_are_labelled_and_fit() {
+    use lumen_common::admin_policy::{AdminPolicy, scoped};
+    let policy = AdminPolicy::parse(
+        std::path::Path::new("/etc/lumen/policy.json"),
+        r#"{"version":1,"permissionModes":["plan","build"],"deniedCommands":["curl","git push"],
+            "providers":["claude-cli","opengateway","lumen-native"],
+            "baseUrls":["https://gateway.corp.internal/v1"],"companion":false,
+            "remoteHosts":["*.dev.corp.internal"],"updateChannel":"stable",
+            "mcpServers":[{"name":"files","command":"/opt/corp/files"}]}"#,
+    );
+    let _policy = scoped(policy);
+    for (pane, name) in [
+        (SettingsPane::Agent, "agent"),
+        (SettingsPane::Mcp, "mcp"),
+        (SettingsPane::Mobile, "mobile"),
+        (SettingsPane::Remote, "remote"),
+        (SettingsPane::About, "about"),
+    ] {
+        let findings = sweep_case(&SceneCase {
+            name,
+            kind: CaseKind::Pane(pane),
+        });
+        assert!(findings.is_empty(), "{name}: {findings:?}");
+
+        let dir = temp_dir("settings-managed");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.show_settings_pane(pane);
+        state.set_language(Lang::Ko);
+        state.handle_resize(1512.0, HEIGHT);
+        let mut runtime = Runtime::new(state, view, (1512.0, HEIGHT), Env::default());
+        runtime.frame(0.0);
+        let tree = runtime.tree_text();
+        assert!(
+            tree.contains("settings.admin.1"),
+            "{name} has no managed note"
+        );
+    }
+}

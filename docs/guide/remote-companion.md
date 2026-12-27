@@ -15,7 +15,7 @@ Run `lumen serve` instead of the desktop app on the same data directory, not bes
 **Settings → SSH hosts → Connect** opens a real remote session with the user's own `ssh`
 client; ssh_config, keys and host key verification stay in charge (Lumen never passes
 `StrictHostKeyChecking=no` or replaces the known_hosts file). Saved hosts also have a row under
-**Remote hosts** in the sidebar, with **Connect**, **New chat**, **Search**, **Changes**,
+**Remote hosts** in the sidebar, with **Connect**, **New session**, **Search**, **Changes**,
 **Terminal** and **Files**. Hosts that were connected when Lumen closed are connected again at the
 next launch.
 
@@ -44,7 +44,7 @@ next launch.
 
 ### Chats on a host
 
-**New chat** opens a chat that is bound to the host and its open folder. The footer under the
+**New session** opens a session that is bound to the host and its open folder. The footer under the
 composer names the host. Messages run as agent turns on that machine, with its providers, and
 stream into the chat like local ones.
 
@@ -66,7 +66,7 @@ stream into the chat like local ones.
   in the header. Saving writes it to the host. If the file changed there since you opened it,
   nothing is overwritten: open it again, or save once more to overwrite. Files over 2 MiB open
   truncated and cannot be saved.
-- **Search** finds files by name or lines by content (match case and regular expressions
+- **Search** finds files by name or lines by content (match case, whole word and regular expressions
   included) on the host; a result opens in the editor at its line. Credential files are not
   searched by content.
 - **Changes** opens the host's source control: stage and unstage files, commit, switch or create

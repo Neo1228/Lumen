@@ -1,42 +1,43 @@
 //! In-process fake provider responders for hermetic tests (no sockets, no network).
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
 
 /// A scripted provider: it receives the request and emits events through the sink.
 pub type Responder = Arc<dyn Fn(&ChatRequest, &mut dyn FnMut(ChatEvent)) + Send + Sync>;
 
-static RESPONDERS: LazyLock<Mutex<HashMap<String, Responder>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The responders of one registry. Kept per registry, so two hosts (or two tests) that script
+/// the same model name never answer for each other.
+#[derive(Default)]
+pub(crate) struct Fakes(HashMap<(String, String), Responder>);
 
-fn registry() -> &'static Mutex<HashMap<String, Responder>> {
-    &RESPONDERS
-}
+impl Fakes {
+    /// Register `responder` for `(provider, model)`. A later registration replaces it.
+    pub(crate) fn install(&mut self, provider: &str, model: &str, responder: Responder) {
+        self.0
+            .insert((provider.to_owned(), model.to_owned()), responder);
+    }
 
-fn key(provider: &str, model: &str) -> String {
-    format!("{provider}\u{0}{model}")
-}
-
-/// Register `responder` for `(provider, model)`. A later registration replaces it.
-pub(crate) fn install(provider: &str, model: &str, responder: Responder) {
-    if let Ok(mut map) = registry().lock() {
-        map.insert(key(provider, model), responder);
+    /// Run the fake responder for this request, if one was installed.
+    pub(crate) fn dispatch(
+        &self,
+        request: &ChatRequest,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Option<Result<(), ProviderError>> {
+        let key = (request.provider.clone(), request.model.clone());
+        dispatch(self.0.get(&key)?, request, emit)
     }
 }
 
-/// Run the fake responder for this request, if one was installed.
-pub(crate) fn dispatch(
+fn dispatch(
+    responder: &Responder,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Option<Result<(), ProviderError>> {
-    let responder = registry()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(&key(&request.provider, &request.model)).cloned())?;
     if request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
-        emit(ChatEvent::Error("cancelled".to_string()));
+        emit(ChatEvent::Error("cancelled".into()));
         return Some(Err(ProviderError::Cancelled));
     }
     let mut failed = None;
@@ -44,7 +45,7 @@ pub(crate) fn dispatch(
         if let ChatEvent::Error(message) = &event
             && failed.is_none()
         {
-            failed = Some(message.clone());
+            failed = Some(message.message.clone());
         }
         emit(event);
     };

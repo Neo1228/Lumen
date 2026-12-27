@@ -341,6 +341,7 @@ impl Turn<'_> {
                 Ok(None)
             }
             Some(Inbox::Line(line)) => Ok(rpc::parse(&line)),
+            Some(Inbox::Oversized { bytes }) => Err(super::wire::oversized(bytes)),
         }
     }
 
@@ -398,7 +399,24 @@ impl Turn<'_> {
                 object.insert("model".to_string(), json!(model));
             }
             // Lumen's MCP servers, next to the ones in the user's own Codex config.
-            if let Some(config) = lumen_mcp::codex_config(&lumen_mcp::servers_for(self.request)) {
+            let mut config = lumen_mcp::codex_config(&lumen_mcp::servers_for(self.request));
+            if !self.request.extra_roots.is_empty() {
+                // The workspace-write sandbox covers the working directory; add the task's
+                // other repositories.
+                let roots: Vec<Value> = self
+                    .request
+                    .extra_roots
+                    .iter()
+                    .map(|root| json!(root.to_string_lossy()))
+                    .collect();
+                if let Some(map) = config.get_or_insert_with(|| json!({})).as_object_mut() {
+                    map.insert(
+                        "sandbox_workspace_write.writable_roots".to_string(),
+                        Value::Array(roots),
+                    );
+                }
+            }
+            if let Some(config) = config {
                 object.insert("config".to_string(), config);
             }
         }
@@ -1091,8 +1109,8 @@ impl Turn<'_> {
             };
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before,
-                after,
+                before: before.into(),
+                after: after.into(),
                 added,
                 removed,
                 executable: false,

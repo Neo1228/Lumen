@@ -7,8 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_workspace::search::{
-    MAX_FILE_BYTES, SearchMatch, SearchOptions, match_still_reads, replace_all_in_text,
-    replace_match_in_text,
+    LinePattern, MAX_FILE_BYTES, SearchMatch, SearchOptions, match_still_reads,
 };
 
 use crate::State;
@@ -136,6 +135,13 @@ fn run_apply(
 ) -> ReplaceOutcome {
     let root = lumen_common::paths::canonicalize(&root).unwrap_or(root);
     let mut outcome = ReplaceOutcome::empty();
+    let pattern = match LinePattern::new(&options) {
+        Ok(pattern) => pattern,
+        Err(error) => {
+            outcome.errors.push(error);
+            return outcome;
+        }
+    };
     let mut checkpoint_bytes = 0usize;
     let paths = target.paths();
     for path in paths {
@@ -188,24 +194,15 @@ fn run_apply(
                 if !match_still_reads(&text, shown) {
                     continue;
                 }
-                match replace_match_in_text(&text, &options, *line, *column, *length, &replacement)
-                {
-                    Ok((new_text, true)) => (new_text, 1),
-                    Ok((_, false)) => continue,
-                    Err(error) => {
-                        outcome.errors.push(format!("{path}: {error}"));
-                        continue;
-                    }
+                match pattern.replace_match(&text, *line, *column, *length, &replacement) {
+                    Some(new_text) => (new_text, 1),
+                    None => continue,
                 }
             }
             ReplaceTarget::File(_) | ReplaceTarget::Paths(_) => {
-                match replace_all_in_text(&text, &options, &replacement) {
-                    Ok((new_text, count)) if count > 0 => (new_text, count),
-                    Ok(_) => continue,
-                    Err(error) => {
-                        outcome.errors.push(format!("{path}: {error}"));
-                        continue;
-                    }
+                match pattern.replace_all(&text, &replacement) {
+                    (_, 0) => continue,
+                    replaced => replaced,
                 }
             }
         };
@@ -342,14 +339,8 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_replace"));
             return;
         }
-        if let Err(error) = replace_all_in_text("", &options, "") {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.search_failed_error",
-                &[(
-                    "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
-                )],
-            ));
+        if let Err(error) = LinePattern::new(&options) {
+            self.report_invalid_pattern(&error);
             return;
         }
         let replacement = self.search_panel.replacement.text().to_owned();
@@ -365,9 +356,16 @@ impl State {
                 .map_or(0, |file| file.matches.len()),
             ReplaceTarget::Paths(_) => self.search_panel.match_count(),
         };
+        let tracker = self.authorship_tracker();
         self.search_panel.replace_job = Some(ReplaceJob {
             job: Job::spawn(crate::i18n::inherit(move || {
-                run_apply(root, options, target, replacement)
+                let outcome = run_apply(root.clone(), options, target, replacement);
+                if let Some(tracker) = tracker {
+                    for file in &outcome.changed {
+                        tracker.record_replaced(&root, &file.path, &file.before);
+                    }
+                }
+                outcome
             })),
             kind: ReplaceKind::Apply,
         });
@@ -571,16 +569,19 @@ impl State {
             return None;
         }
         let replacement = self.search_panel.replacement.text();
-        let (text, replaced) = replace_match_in_text(
+        // Every listed row asks, so the pattern is compiled once per set of options.
+        let mut cache = self.search_panel.preview_pattern.borrow_mut();
+        if cache.as_ref().is_none_or(|(known, _)| *known != options) {
+            let pattern = LinePattern::new(&options).ok();
+            *cache = Some((options, pattern));
+        }
+        cache.as_ref()?.1.as_ref()?.replace_match(
             &m.line_content,
-            &options,
             1,
             m.display_column,
             m.display_length,
             replacement,
         )
-        .ok()?;
-        replaced.then_some(text)
     }
 }
 

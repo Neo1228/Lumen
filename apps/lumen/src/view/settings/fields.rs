@@ -334,6 +334,18 @@ pub(in crate::view) fn named_button(
     action_button(state, key_prefix, id, label, on_press).label(name)
 }
 
+/// A settings button the administrator has turned off: drawn and announced as disabled.
+pub(in crate::view) fn locked_button(state: &State, key: &str, label: &str) -> El {
+    crate::view::widgets::controls::footer_button(
+        state,
+        key,
+        &tr(label),
+        crate::view::widgets::controls::ButtonVariant::Outline,
+        false,
+        |_| {},
+    )
+}
+
 /// A button for a destructive action: it reads "Press again to confirm" in the warning colour
 /// once armed, and does the work on the second press.
 pub(in crate::view) fn danger_button(

@@ -37,6 +37,8 @@ pub enum NavOverlay {
     Resources,
     /// The status bar's SSH hosts popover.
     Ssh,
+    /// The grouped view of a task across several projects.
+    TaskGroup,
 }
 
 /// Longest text any dialog field takes, in graphemes.

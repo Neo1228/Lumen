@@ -460,6 +460,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "PrCache.job",
             "RemoveRun.job",
             "CloneRun.job",
+            "TaskState.job",
             "BlameState.running",
         ],
         &[
@@ -467,6 +468,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "poll_create",
             "poll_cleanup",
             "poll_add_repo",
+            "poll_task_group",
             "poll_setup_guide",
             "poll_workspace_list",
             "poll_ports",

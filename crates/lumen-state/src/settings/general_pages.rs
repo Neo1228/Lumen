@@ -138,6 +138,29 @@ impl GeneralFile {
         lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
     }
 
+    /// Git settings once had a second worktree location. Its "app data" choice becomes the
+    /// workspace folder, so both ways of creating a worktree use one place.
+    pub(crate) fn adopt_worktree_location(
+        &mut self,
+        workflow: &mut super::workflow::WorkflowPrefs,
+        dir: &Path,
+    ) {
+        if !workflow.worktrees_in_data_dir() {
+            return;
+        }
+        "sibling".clone_into(&mut workflow.worktree_location);
+        if self.workspace_dir.is_empty() {
+            self.workspace_dir = dir.join("worktrees").to_string_lossy().into_owned();
+            self.nest_workspaces = false;
+            // Keep the old value on disk until the new one is there.
+            if self.save(dir).is_err() {
+                return;
+            }
+        }
+        // A failed write is retried at the next start.
+        let _ = workflow.save(dir);
+    }
+
     fn visibility(&self) -> Visibility {
         Visibility {
             shown_built_in: self.worktree_built_in_shown.clone(),

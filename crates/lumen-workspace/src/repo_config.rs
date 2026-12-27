@@ -50,6 +50,10 @@ fn default_timeout_seconds() -> u32 {
 pub struct RepoSettings {
     /// Branch or ref new worktrees of this repository start from; empty means ask git.
     pub default_base: String,
+    /// Prefix of the branches a task across projects creates here (for example `feat/`);
+    /// empty uses the Git settings prefix.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub branch_prefix: String,
     /// Shell command run inside each new worktree after checkout; empty runs nothing.
     pub setup_script: String,
     #[serde(default = "default_timeout_seconds")]
@@ -72,6 +76,7 @@ impl Default for RepoSettings {
     fn default() -> Self {
         Self {
             default_base: String::new(),
+            branch_prefix: String::new(),
             setup_script: String::new(),
             setup_timeout_seconds: DEFAULT_SETUP_TIMEOUT_SECS,
             archive_script: String::new(),
@@ -99,6 +104,12 @@ impl RepoSettings {
     pub fn normalize(&mut self) {
         self.default_base = self
             .default_base
+            .trim()
+            .chars()
+            .take(MAX_BASE_CHARS)
+            .collect();
+        self.branch_prefix = self
+            .branch_prefix
             .trim()
             .chars()
             .take(MAX_BASE_CHARS)
@@ -184,6 +195,10 @@ pub fn validate(settings: &RepoSettings) -> Result<(), String> {
     if !settings.default_base.trim().is_empty() {
         validate_branch_name(settings.default_base.trim())
             .map_err(|reason| format!("default base branch: {reason}"))?;
+    }
+    if !settings.branch_prefix.is_empty() {
+        validate_branch_name(&format!("{}task", settings.branch_prefix))
+            .map_err(|reason| format!("task branch prefix: {reason}"))?;
     }
     if settings.setup_script.chars().count() > MAX_SCRIPT_CHARS {
         return Err(format!(
@@ -663,6 +678,7 @@ mod tests {
         assert_eq!(load(&root), RepoSettings::default());
         let mut settings = RepoSettings {
             default_base: "  develop  ".into(),
+            branch_prefix: " feat/ ".into(),
             setup_script: "npm ci".into(),
             setup_timeout_seconds: 600,
             include_globs: vec![" .env* ".into(), "".into()],

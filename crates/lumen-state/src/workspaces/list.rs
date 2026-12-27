@@ -770,7 +770,12 @@ impl State {
 
     /// Only the row of an asking turn's folder waits, not every row with a turn. A turn in a
     /// folder no row lists shows on the active row.
-    fn turn_asks_on(&self, approvals: &[PendingApproval], path: &Path, active: bool) -> bool {
+    fn turn_asks_on(
+        &self,
+        approvals: &[std::sync::Arc<PendingApproval>],
+        path: &Path,
+        active: bool,
+    ) -> bool {
         approvals.iter().any(|item| {
             let cwd = self.approval_cwd(item);
             matches!(item.owner, crate::approvals::Owner::Turn(_))

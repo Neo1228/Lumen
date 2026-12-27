@@ -87,6 +87,8 @@ pub enum MenuAction {
     RevealInFileManager(String),
     FindInFolder(String),
     RenamePath(String),
+    /// Rename a note (by file name in `.lumen/notes`).
+    RenameNote(String),
     DeletePath {
         path: String,
         is_dir: bool,

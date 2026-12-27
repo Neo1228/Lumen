@@ -274,8 +274,22 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         0.0
     };
-    let cluster_actions = 1.0 + if compact { 0.0 } else { 2.0 };
+    // A plugin owns its skills; anything else can go to the Trash.
+    let removable = !compact && entry.scope != SkillScope::Plugin;
+    let armed = state.skills_remove_armed(&path_text);
+    let remove_label = tr(if armed {
+        "fixup.skills.remove_confirm"
+    } else {
+        "settings.remove"
+    });
+    let cluster_actions = 1.0 + if compact { 0.0 } else { 2.0 } + if removable { 1.0 } else { 0.0 };
+    let remove_w = if removable {
+        pill_width(&remove_label, 56.0) + 4.0
+    } else {
+        0.0
+    };
     let cluster_w = update_w
+        + remove_w
         + pill_width(&toggle_label, 62.0)
         + if compact {
             0.0
@@ -467,6 +481,19 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                             s.skills_share_path(&share_path);
                         })
                     })
+                })
+                .then_if(removable, |el| {
+                    let remove_path = path_text.clone();
+                    el.child(
+                        pill_button(
+                            state,
+                            &remove_label,
+                            &format!("skills.remove.{index}"),
+                            56.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| s.skills_remove_press(&remove_path)),
+                    )
                 }),
         )
 }

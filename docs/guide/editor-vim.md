@@ -32,6 +32,7 @@ Open a file in the viewer, then enter in-place editing with **Edit** or `/edit`.
   - `Cmd/Ctrl+Alt+Up` and `Cmd/Ctrl+Alt+Down` add a caret on the line above or below the outermost caret, at the same character column.
   - `Alt+click` adds a caret at the clicked position.
   - `Alt+Shift` drag selects a rectangle across lines (column selection). Typing, Tab or Enter replaces the rectangle on every covered line; Backspace or Delete clears it; `Esc` dismisses it. Shorter lines clamp to their end. A column edit is one undo step.
+  - The find and replace bar has case, whole-word and regex toggles (`Mod+Alt+C`, `Mod+Alt+W`, `Mod+Alt+R`). In regex mode the replacement can use [captured groups](search.md#regular-expressions), and an invalid pattern is explained under the field.
   - In the find and replace bar, `Alt+Enter` (or the bar's `≡` button) selects every match as a cursor selection (capped at 200). Close the bar with `Esc` and type to edit every match at once; in the replace bar, pressing Enter with the replacement focused replaces every selected match in one undo step.
   - Typing, Enter, Tab, Backspace, Delete and the arrow/Home/End/Page keys apply to every caret; overlapping edits are resolved once. Typed brackets and quotes auto-close at every caret, wrap each selection, and step over a shared closer; Backspace between an empty pair removes both characters. A multi-cursor edit is one undo step (`Cmd/Ctrl+Z`) and redo restores it.
   - `Esc` drops the extra carets first; a second `Esc` collapses the selection or leaves edit mode.

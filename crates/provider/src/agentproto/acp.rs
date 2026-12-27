@@ -84,6 +84,8 @@ pub(crate) fn send_acp(
 struct AgentCaps {
     load_session: bool,
     resume: bool,
+    /// `session/new` accepts `additionalDirectories`.
+    additional_directories: bool,
     image: bool,
     auth_methods: Vec<String>,
 }
@@ -97,6 +99,9 @@ fn parse_caps(result: &Value) -> AgentCaps {
             .unwrap_or(false),
         resume: caps
             .pointer("/sessionCapabilities/resume")
+            .is_some_and(|v| !v.is_null()),
+        additional_directories: caps
+            .pointer("/sessionCapabilities/additionalDirectories")
             .is_some_and(|v| !v.is_null()),
         image: caps
             .pointer("/promptCapabilities/image")
@@ -455,6 +460,7 @@ impl Turn<'_> {
                 Ok(None)
             }
             Some(Inbox::Line(line)) => Ok(rpc::parse(&line)),
+            Some(Inbox::Oversized { bytes }) => Err(super::wire::oversized(bytes)),
         }
     }
 
@@ -498,6 +504,28 @@ impl Turn<'_> {
         Ok(())
     }
 
+    /// The session parameters, naming the other repositories of a task to an agent that takes them.
+    fn with_roots(&self, caps: &AgentCaps, mut params: Value) -> Value {
+        if caps.additional_directories
+            && !self.request.extra_roots.is_empty()
+            && let Some(object) = params.as_object_mut()
+        {
+            let roots: Vec<Value> = self
+                .request
+                .extra_roots
+                .iter()
+                .map(|root| json!(root.to_string_lossy()))
+                .collect();
+            object.insert("additionalDirectories".to_string(), Value::Array(roots));
+        }
+        params
+    }
+
+    /// The session folder that holds `path`: the working directory or a task repository.
+    fn root_for(&self, path: &str) -> PathBuf {
+        acp_host::root_for(&self.request.cwd, &self.request.extra_roots, path).to_path_buf()
+    }
+
     fn open_session(&mut self, caps: &AgentCaps) -> Result<(String, bool), ProviderError> {
         let cwd = self.request.cwd.to_string_lossy().into_owned();
         let servers = mcp_servers(self.request);
@@ -517,7 +545,10 @@ impl Turn<'_> {
             self.replaying = method == "session/load";
             let attempt = self.call(
                 method,
-                json!({"sessionId": id, "cwd": cwd, "mcpServers": servers}),
+                self.with_roots(
+                    caps,
+                    json!({"sessionId": id, "cwd": cwd, "mcpServers": servers}),
+                ),
             );
             self.replaying = false;
             match attempt {
@@ -533,7 +564,14 @@ impl Turn<'_> {
                 }
             }
         }
-        let params = json!({"cwd": cwd, "mcpServers": servers});
+        if !self.request.extra_roots.is_empty() && !caps.additional_directories {
+            let note = format!(
+                "{} does not accept extra folders: it may ask before using the task's other repositories",
+                self.label
+            );
+            self.emit(ChatEvent::Status(note));
+        }
+        let params = self.with_roots(caps, json!({"cwd": cwd, "mcpServers": servers}));
         let result = match self.call("session/new", params.clone()) {
             Ok(result) => result,
             Err(CallErr::Rpc(err)) if err.code == rpc::AUTH_REQUIRED => {
@@ -1147,6 +1185,7 @@ impl Turn<'_> {
     /// Completed edit calls that carry diffs become checkpointable file changes, except paths
     /// this client already wrote through `fs/write_text_file`.
     fn record_diffs(&mut self, items: &[Value]) {
+        let mut files: Vec<(PathBuf, Vec<Edit<'_>>)> = Vec::new();
         for item in items {
             if item.get("type").and_then(Value::as_str) != Some("diff") {
                 continue;
@@ -1157,29 +1196,63 @@ impl Turn<'_> {
             ) else {
                 continue;
             };
-            let Ok(full) = acp_host::resolve_in_root(&self.request.cwd, path) else {
+            let Ok(full) = acp_host::resolve_in_root(&self.root_for(path), path) else {
                 continue;
             };
             if self.written.contains(&full) {
                 continue;
             }
-            let old = item.get("oldText").and_then(Value::as_str);
+            let edit = (item.get("oldText").and_then(Value::as_str), new);
+            match files.iter_mut().find(|(known, _)| *known == full) {
+                Some((_, edits)) => edits.push(edit),
+                None => files.push((full, vec![edit])),
+            }
+        }
+        for (full, edits) in files {
+            let disk = std::fs::read_to_string(&full).ok();
+            let (old, new) = whole_file(disk, &edits);
             let rel = self.rel_path(&full);
-            let preview = crate::native::text_diff_preview(&rel, old, Some(new));
+            let preview = crate::native::text_diff_preview(&rel, old.as_deref(), Some(&new));
             let (added, removed) = preview
                 .files
                 .first()
                 .map_or((0, 0), |file| (file.added, file.removed));
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before: old.map(|text| text.as_bytes().to_vec()),
-                after: Some(new.as_bytes().to_vec()),
+                before: old.map(String::into_bytes).into(),
+                after: Some(new.into_bytes()).into(),
                 added,
                 removed,
                 executable: false,
             }));
         }
     }
+}
+
+/// One reported edit: the old text (absent for a new file) and the new one.
+type Edit<'a> = (Option<&'a str>, &'a str);
+
+/// The whole file before and after `edits`. An agent may report whole files or only the replaced
+/// fragments; fragments that each occur exactly once in the file on disk are undone there to
+/// rebuild what came before. Anything else is taken as reported.
+fn whole_file(disk: Option<String>, edits: &[Edit<'_>]) -> (Option<String>, String) {
+    let old = edits.first().and_then(|edit| edit.0).map(str::to_owned);
+    let new = edits.last().map_or("", |edit| edit.1).to_owned();
+    let Some(disk) = disk.filter(|disk| *disk != new) else {
+        return (old, new);
+    };
+    let mut before = disk.clone();
+    for (replaced, replacement) in edits.iter().rev() {
+        match replaced {
+            Some(replaced)
+                if !replacement.is_empty() && before.matches(replacement).count() == 1 =>
+            {
+                before = before.replacen(replacement, replaced, 1);
+            }
+            _ => return (old, new),
+        }
+    }
+    (Some(before), disk)
 }
 
 /// `(optionId, kind)` of the first option whose kind is in `kinds`, tried in order.
@@ -1264,6 +1337,14 @@ impl Turn<'_> {
             .as_ref()
             .map(|n| n.name.clone())
             .unwrap_or_else(|| tool_name(&kind, call.get("name").and_then(Value::as_str)));
+        // A call that runs a command is screened as one, whatever the agent names it.
+        let name = if (kind == "execute" || call.pointer("/rawInput/command").is_some())
+            && lumen_common::admin_policy::current().restricts_tools()
+        {
+            "run_command".to_string()
+        } else {
+            name
+        };
         let options: Vec<(String, String)> = params
             .get("options")
             .and_then(Value::as_array)
@@ -1321,7 +1402,7 @@ impl Turn<'_> {
             ]
             .iter()
             .find_map(|at| call.pointer(at).and_then(Value::as_str))
-            .and_then(|path| acp_host::resolve_in_root(&self.request.cwd, path).ok())
+            .and_then(|path| acp_host::resolve_in_root(&self.root_for(path), path).ok())
             .map(|full| full.to_string_lossy().into_owned()),
             _ => None,
         };
@@ -1375,7 +1456,7 @@ impl Turn<'_> {
             let path = item.get("path").and_then(Value::as_str)?;
             let new = item.get("newText").and_then(Value::as_str)?;
             let old = item.get("oldText").and_then(Value::as_str);
-            let rel = acp_host::resolve_in_root(&self.request.cwd, path)
+            let rel = acp_host::resolve_in_root(&self.root_for(path), path)
                 .map_or_else(|_| path.to_string(), |full| self.rel_path(&full));
             let mut preview = crate::native::text_diff_preview(&rel, old, Some(new));
             if let Some(mut file) = preview.files.pop() {
@@ -1561,7 +1642,7 @@ impl Turn<'_> {
         let Some(path) = params.get("path").and_then(Value::as_str) else {
             return self.host_error(id, "missing path");
         };
-        let full = match acp_host::resolve_in_root(&self.request.cwd, path) {
+        let full = match acp_host::resolve_in_root(&self.root_for(path), path) {
             Ok(full) => full,
             Err(reason) => return self.host_error(id, reason),
         };
@@ -1583,11 +1664,12 @@ impl Turn<'_> {
         if self.request.mode == HarnessMode::Plan {
             return self.host_error(id, "the workspace is read-only in Plan mode");
         }
-        let full = match acp_host::resolve_in_root(&self.request.cwd, path) {
+        let root = self.root_for(path);
+        let full = match acp_host::resolve_in_root(&root, path) {
             Ok(full) => full,
             Err(reason) => return self.host_error(id, reason),
         };
-        if acp_host::is_protected_write(&self.request.cwd, &full) {
+        if acp_host::is_protected_write(&root, &full) {
             return self.host_error(id, "writing inside .git is not allowed");
         }
         let before = std::fs::read_to_string(&full).ok();
@@ -1638,6 +1720,9 @@ impl Turn<'_> {
         before: Option<String>,
         content: &str,
     ) -> Result<(), ProviderError> {
+        if let Err(reason) = lumen_common::admin_policy::current().check_tool("write_file", None) {
+            return self.host_error(id, reason);
+        }
         if let Err(reason) = acp_host::write_text(full, content) {
             return self.host_error(id, reason);
         }
@@ -1650,8 +1735,8 @@ impl Turn<'_> {
         self.written.insert(full.to_path_buf());
         self.emit(ChatEvent::FileChange(FileChange {
             path: rel,
-            before: before.map(String::into_bytes),
-            after: Some(content.as_bytes().to_vec()),
+            before: before.map(String::into_bytes).into(),
+            after: Some(content.as_bytes().to_vec()).into(),
             added,
             removed,
             executable: false,
@@ -1674,6 +1759,10 @@ impl Turn<'_> {
             .unwrap_or_default();
         let line = format!("{command} {}", args.join(" "));
         let line = line.trim();
+        let policy = lumen_common::admin_policy::current();
+        if let Err(reason) = policy.check_tool("run_command", Some(line)) {
+            return self.host_error(id, reason);
+        }
         // A shell wrapper (`sh -c <approved>`) still runs the approved command.
         let needs_prompt = self.request.approval.is_some()
             && !self.allowed_kinds.contains("execute")
@@ -1708,7 +1797,11 @@ impl Turn<'_> {
     }
 
     fn do_terminal(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
-        match self.terminals.create(&self.request.cwd, params) {
+        let root = params
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map_or_else(|| self.request.cwd.clone(), |cwd| self.root_for(cwd));
+        match self.terminals.create(&root, params) {
             Ok(terminal) => self.reply(id, Ok(json!({"terminalId": terminal}))),
             Err(reason) => self.host_error(id, reason),
         }
@@ -1743,5 +1836,26 @@ impl Turn<'_> {
             Ok(value) => self.reply(id, Ok(value)),
             Err(reason) => self.host_error(id, reason),
         }
+    }
+}
+
+#[cfg(test)]
+mod whole_file_tests {
+    use super::whole_file;
+
+    #[test]
+    fn fragments_are_put_back_into_the_file_on_disk() {
+        let owned = |text: &str| Some(text.to_owned());
+        let disk = "one\nTWO\nthree\nFOUR\n";
+        let edits = [(Some("two"), "TWO"), (Some("four"), "FOUR")];
+        assert_eq!(
+            whole_file(owned(disk), &edits),
+            (owned("one\ntwo\nthree\nfour\n"), disk.to_owned())
+        );
+        // A whole-file report, and a fragment that cannot be placed, stay as reported.
+        let whole = [(Some("a\n"), "b\n")];
+        let reported = (owned("a\n"), "b\n".to_owned());
+        assert_eq!(whole_file(owned("b\n"), &whole), reported);
+        assert_eq!(whole_file(owned("b\nb\n"), &whole), reported);
     }
 }

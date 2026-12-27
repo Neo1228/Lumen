@@ -270,9 +270,11 @@ impl State {
         match key {
             "newws.link" => Some(&self.nav.create.link),
             "newws.name" => Some(&self.nav.create.name),
+            "newws.branch" => Some(&self.nav.create.branch_field),
             "newws.base" => Some(&self.nav.create.base),
             "newws.prompt" => Some(&self.nav.create.prompt),
             "newws.queue" => Some(&self.nav.create.queue),
+            "task.message" => Some(&self.nav.tasks.message),
             "board.prompt" => Some(&self.nav.board.prompt),
             "addrepo.path" => Some(&self.nav.add_repo.path),
             "addrepo.url" => Some(&self.nav.add_repo.url),
@@ -323,9 +325,11 @@ impl State {
         match key {
             "newws.link" => Some(&mut self.nav.create.link),
             "newws.name" => Some(&mut self.nav.create.name),
+            "newws.branch" => Some(&mut self.nav.create.branch_field),
             "newws.base" => Some(&mut self.nav.create.base),
             "newws.prompt" => Some(&mut self.nav.create.prompt),
             "newws.queue" => Some(&mut self.nav.create.queue),
+            "task.message" => Some(&mut self.nav.tasks.message),
             "board.prompt" => Some(&mut self.nav.board.prompt),
             "addrepo.path" => Some(&mut self.nav.add_repo.path),
             "addrepo.url" => Some(&mut self.nav.add_repo.url),
@@ -461,9 +465,11 @@ impl State {
         match key {
             "newws.link" => self.new_workspace_focus(crate::CreateField::Link),
             "newws.name" => self.new_workspace_focus(crate::CreateField::Name),
+            "newws.branch" => self.new_workspace_focus(crate::CreateField::Branch),
             "newws.base" => self.new_workspace_focus(crate::CreateField::Base),
             "newws.prompt" => self.new_workspace_focus(crate::CreateField::Prompt),
             "newws.queue" => self.new_workspace_focus(crate::CreateField::Queue),
+            "task.message" => {}
             "board.prompt" => self.board_focus_rows(false),
             "addrepo.path" => self.add_repo_focus(crate::AddRepoField::Path),
             "addrepo.url" => self.add_repo_focus(crate::AddRepoField::Url),
@@ -517,6 +523,7 @@ impl State {
                 match self.nav.create.focus {
                     crate::CreateField::Link => "newws.link",
                     crate::CreateField::Name => "newws.name",
+                    crate::CreateField::Branch => "newws.branch",
                     crate::CreateField::Base => "newws.base",
                     crate::CreateField::Prompt => "newws.prompt",
                     crate::CreateField::Queue => "newws.queue",
@@ -527,6 +534,9 @@ impl State {
         }
         if self.nav.overlay == crate::NavOverlay::AddRepo {
             return self.add_repo_focused_key().map(str::to_owned);
+        }
+        if self.nav.overlay == crate::NavOverlay::TaskGroup {
+            return Some("task.message".to_owned());
         }
         if self.nav.overlay == crate::NavOverlay::Board {
             if !self.nav.board.rows_focus {

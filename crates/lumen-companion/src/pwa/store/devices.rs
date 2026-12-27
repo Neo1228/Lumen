@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use super::fsio::{read_capped, write_private_atomic};
+use super::fsio::write_private_atomic;
 use super::{MAX_STATE_BYTES, lock};
 use crate::pwa::auth::token::{HashMatch, TokenHashes};
 use crate::pwa::types::PairedDevice;
@@ -181,13 +181,15 @@ pub(crate) fn sanitize_name(raw: &str) -> String {
 }
 
 fn load_devices(data_dir: &Path) -> Vec<PairedDevice> {
-    let Some(bytes) = read_capped(&data_dir.join(COMPANION_FILE), MAX_STATE_BYTES) else {
-        return Vec::new();
-    };
-    let devices = match serde_json::from_slice::<PersistedDevices>(&bytes) {
-        Ok(persisted) => persisted.devices,
-        Err(_) => serde_json::from_slice::<Vec<PairedDevice>>(&bytes).unwrap_or_default(),
-    };
+    let path = data_dir.join(COMPANION_FILE);
+    // A damaged file is preserved: the next pairing would overwrite every other one.
+    let devices = lumen_core::fsutil::load_store(&path, MAX_STATE_BYTES, |bytes| {
+        serde_json::from_slice::<PersistedDevices>(bytes)
+            .map(|persisted| persisted.devices)
+            .or_else(|_| serde_json::from_slice::<Vec<PairedDevice>>(bytes))
+            .ok()
+    })
+    .or_default();
     let mut seen = HashSet::new();
     let mut deduped: Vec<PairedDevice> = Vec::with_capacity(devices.len());
     for mut device in devices {
@@ -337,6 +339,19 @@ mod tests {
             "no rewrite on failure"
         );
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_device_list_is_kept_aside_before_a_new_pairing_replaces_it() -> Result<(), String>
+    {
+        let dir = scratch("damaged")?;
+        let path = dir.join(COMPANION_FILE);
+        std::fs::write(&path, "{not json").map_err(|err| err.to_string())?;
+        assert!(load_devices(&dir).is_empty());
+        let kept = std::fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&path))
+            .map_err(|err| err.to_string())?;
+        assert_eq!(kept, "{not json");
         Ok(())
     }
 }

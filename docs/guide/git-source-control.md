@@ -86,6 +86,30 @@ Open a diff from the panel or `/diff [staged] [path]`.
 - A note card has **Edit note** and **Delete note**. Editing turns the card into the draft with its text filled in; saving replaces the text and marks the note unsent again.
 - Review notes are stored per repository under `review-notes/<hash>.json` in the data directory.
 
+## Who wrote each line
+
+Changed lines in the diff viewer can say whether the agent or you wrote them. Each marker has its own shape, so colour is not needed to tell them apart, and hovering it names the author:
+
+- A robot: written by the agent.
+- A person: changed by you.
+- A question mark: unknown.
+
+When a diff has at least one known line, the header adds an **All / Agent / Mine** filter and a count per author. Filtering hides the hunks without a matching line and fades the other changed lines in the hunks that remain.
+
+Lumen records authorship at the moment of a write and never guesses afterwards:
+
+| Write | Marked as |
+|---|---|
+| A file tool of the built-in agent, a subagent, or a CLI agent running a chat | Agent |
+| Claude Code in a terminal tab, with [agent status hooks](agent-clis.md) turned on (`Write`, `Edit` and `MultiEdit`) | Agent |
+| Saving in the editor, and workspace search and replace | Mine |
+| What a formatter rewrites during format on save | Unknown |
+| Shell commands, other editors, git commands, and anything written before tracking began | Unknown |
+
+Authors follow the content. Staging, committing and moving a file keep them. Undo, discard, checkpoint restore and switching branches bring back the authors that the content had before. Removed lines are marked in working tree, staged and last-turn diffs only. In commit, branch and range diffs a file is marked only if Lumen saw exactly that content.
+
+Turn it off with **Settings → Line authorship in diffs**. What is stored is described in [File formats](../reference/file-formats.md).
+
 ## Merge conflicts
 
 Conflict files open in the conflict view with each block labeled by branch side and optional base. Each block offers **Accept Ours**, **Accept Theirs**, and **Accept Both** in place. Resolving the last block stages the file and clears the **Conflicts** section. You can also edit the file manually in the editor and stage it. **Resolve with agent** hands the conflicted files to the workspace's agent.

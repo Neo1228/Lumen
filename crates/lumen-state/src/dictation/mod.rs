@@ -637,11 +637,7 @@ impl State {
     fn resolve_transcriber(&self, language: DictationLanguage) -> Result<TranscriberPlan, String> {
         let prefs = &self.settings_ui.prefs;
         let language_code = language.code().unwrap_or("auto");
-        // The Voice pane's speech-model location decides what Auto means: Cloud skips local Whisper.
-        let engine = match prefs.dictation_engine {
-            DictationEngine::Auto if prefs.voice_model_location == 1 => DictationEngine::Endpoint,
-            other => other,
-        };
+        let engine = prefs.dictation_engine;
         let local_problem = match local_plan(&self.dictation.backends, prefs, language_code) {
             Some(plan) => {
                 if engine == DictationEngine::Auto || engine == DictationEngine::Local {

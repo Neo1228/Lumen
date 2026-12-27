@@ -2,102 +2,103 @@
 
 Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 88 entries and 107 routed names (plus dynamic MCP prompt commands).
 
-| Command | Usage |
-| --- | --- |
-| `/new` | /new [title] |
-| `/stop` | /stop |
-| `/retry` | /retry |
-| `/clear` | /clear |
-| `/undo` | /undo |
-| `/rewind` | /rewind [n\|restore\|files [n]\|confirm\|cancel] |
-| `/delete` | /delete |
-| `/copy` | /copy |
-| `/rename` | /rename <title> |
-| `/search` | /search <query> |
-| `/sessions` | /sessions [n\|title] |
-| `/fork` | /fork [title] |
-| `/side, /btw` | /side <question> |
-| `/compact` | /compact [focus] |
-| `/goal` | /goal [objective\|clear] |
-| `/plan` | /plan [off] |
-| `/tree` | /tree |
-| `/export` | /export [path] |
-| `/newfile` | /newfile <path> |
-| `/newdir` | /newdir <path> |
-| `/mv` | /mv <from> <to> |
-| `/undelete` | /undelete |
-| `/cancel` | /cancel |
-| `/rm` | /rm [-r] <path> |
-| `/workspace, /cd` | /workspace [path] |
-| `/files` | /files |
-| `/open` | /open <path> |
-| `/close` | /close |
-| `/find` | /find <query> |
-| `/grep` | /grep <query> |
-| `/preview` | /preview |
-| `/edit` | /edit |
-| `/save, /save!` | /save[!] |
-| `/reload, /discard` | /reload |
-| `/format` | /format |
-| `/format-on-save` | /format-on-save [on\|off] |
-| `/vim` | /vim [on\|off] |
-| `/lsp` | /lsp <server command>\|status\|servers\|restart\|stop\|diagnostics\|format\|refs\|impl\|type\|outline\|symbols <query>\|actions\|signature\|rename <name> |
-| `/diagnostics, /diag` | /diagnostics [path] |
-| `/approvals, /approval` | /approvals [auto\|ask\|deny] |
-| `/keepawake, /awake` | /keepawake [off\|busy\|always] |
-| `/notify` | /notify [on\|off\|mute\|unmute] |
-| `/terminal, /term` | /terminal [restart\|close\|clear\|reset\|rename <title>\|cwd\|new\|next\|prev\|tab close] |
-| `/chat` | /chat |
-| `/settings` | /settings [close] |
-| `/inbox` | /inbox [read\|unread <n>\|clear] |
-| `/checkpoint` | /checkpoint [--comment <text>] |
-| `/mcp` | /mcp [status\|trust\|untrust] |
-| `/debug, /dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] |
-| `/dap` | /dap [adapter program args\|stop] |
-| `/worktree, /wt` | /worktree new\|list\|remove\|open\|board |
-| `/diff` | /diff [staged] [path] |
-| `/git` | /git status\|stage\|commit\|push\|pr |
-| `/quick` | /quick <query> |
-| `/jump` | /jump |
-| `/note` | /note <text> |
-| `/browser, /url` | /browser panel\|open <url>\|state\|tabs\|back\|forward\|reload\|stop\|find\|console\|network\|emulate\|clear\|shot\|history\|design\|annotations |
-| `/design` | /design <selector> [-- note] |
-| `/spawn, /agent` | /spawn <scout\|reviewer\|worker\|tester> <prompt> |
-| `/agents` | /agents [show <id>\|stop <id>\|clear] |
-| `/models` | /models |
-| `/model` | /model <query> |
-| `/provider` | /provider <id> |
-| `/effort` | /effort <level> |
-| `/mode` | /mode <plan\|build\|full> |
-| `/run` | /run <shell command> |
-| `/cwd` | /cwd <path> |
-| `/status` | /status |
-| `/usage` | /usage |
-| `/context` | /context |
-| `/stats` | /stats [csv] |
-| `/history` | /history [query] |
-| `/artifacts` | /artifacts |
-| `/skills` | /skills [new\|command] |
-| `/account, /accounts, /profile` | /account [name] |
-| `/theme` | /theme [dark\|light] |
-| `/split` | /split [on\|off\|vertical\|horizontal\|axis] |
-| `/layout` | /layout reset |
-| `/hooks` | /hooks [status\|trust\|untrust] |
-| `/plugins, /plugin` | /plugins list\|trust\|untrust\|enable\|disable\|reload |
-| `/automate, /automation, /automations` | /automate add\|list\|enable\|disable\|remove\|run\|history |
-| `/projects, /project` | /projects add\|member\|open\|none\|status |
-| `/forge, /gh` | /forge status\|prs\|pr-view\|checks\|issues\|create-pr\|comment\|merge |
-| `/tasks` | /tasks [refresh] |
-| `/linear` | /linear status\|search\|create |
-| `/jira` | /jira status\|search\|create |
-| `/keys` | /keys |
-| `/help` | /help |
+| Command | Usage | What it does |
+| --- | --- | --- |
+| `/new` | /new [title] | Start a new session |
+| `/stop` | /stop | Stop the running turn |
+| `/retry` | /retry | Run the last turn again |
+| `/clear` | /clear | Clear the transcript; `/rewind restore` brings it back |
+| `/undo` | /undo | Same as `/rewind 1` |
+| `/rewind` | /rewind [n\|restore\|files [n]\|confirm\|cancel] | Remove recent turns, restore them, or restore changed files |
+| `/delete` | /delete | Delete the session |
+| `/copy` | /copy | Copy the last answer |
+| `/rename` | /rename <title> | Rename the session |
+| `/search` | /search <query> | Search saved sessions |
+| `/sessions` | /sessions [n\|title] | List or switch sessions |
+| `/fork` | /fork [title] | Copy the session into a new one |
+| `/side, /btw` | /side <question> | Ask a question in a forked session |
+| `/compact` | /compact [focus] | Summarise older turns |
+| `/goal` | /goal [objective\|clear] | Set or clear the session goal |
+| `/plan` | /plan [off] | Turn plan mode on or off |
+| `/tree` | /tree | Show which sessions were forked from which |
+| `/export` | /export [path] | Save the transcript as Markdown |
+| `/newfile` | /newfile <path> | Create a file |
+| `/newdir` | /newdir <path> | Create a folder |
+| `/mv` | /mv <from> <to> | Move or rename a path |
+| `/undelete` | /undelete | Put back the last path moved to the Trash |
+| `/cancel` | /cancel | Cancel a running file operation |
+| `/rm` | /rm [-r] <path> | Move a path to the Trash |
+| `/workspace, /cd` | /workspace [path] | Show or change the workspace |
+| `/files` | /files | Show the file tree |
+| `/open` | /open <path> | Open a file |
+| `/close` | /close | Close the viewer |
+| `/find` | /find <query> | Find text in the open file |
+| `/grep` | /grep [-F] <pattern> | Search the workspace |
+| `/preview` | /preview | Toggle the file preview |
+| `/edit` | /edit | Edit the open file |
+| `/save, /save!` | /save[!] | Save the editor (`!` overwrites a changed file) |
+| `/reload, /discard` | /reload | Discard editor changes and read the file again |
+| `/format` | /format | Format the open file |
+| `/format-on-save` | /format-on-save [on\|off] | Turn formatting on save on or off |
+| `/vim` | /vim [on\|off] | Turn Vim bindings on or off |
+| `/lsp` | /lsp <server command>\|status\|servers\|restart\|stop\|diagnostics\|format\|refs\|impl\|type\|outline\|symbols <query>\|actions\|signature\|rename <name> | Start and use a language server |
+| `/diagnostics, /diag` | /diagnostics [path] | Show problems for a file |
+| `/approvals, /approval` | /approvals [auto\|ask\|deny] | Set when tools ask before running |
+| `/keepawake, /awake` | /keepawake [off\|busy\|always] | Keep the computer awake |
+| `/notify` | /notify [on\|off\|mute\|unmute] | Control desktop notifications |
+| `/terminal, /term` | /terminal [restart\|close\|clear\|reset\|rename <title>\|cwd\|new\|next\|prev\|tab close] | Control the terminal |
+| `/chat` | /chat | Show the chat |
+| `/settings` | /settings [close] | Open or close Settings |
+| `/inbox` | /inbox [read\|unread <n>\|clear] | Read or clear notifications |
+| `/status-note, /checkpoint` | /status-note [--comment <text>] | Set the workspace status note; saves no files |
+| `/mcp` | /mcp [status\|trust\|untrust] | Show or trust MCP servers |
+| `/debug, /dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] | Run the debugger |
+| `/dap` | /dap [adapter program args\|stop] | Start or stop a debug adapter |
+| `/worktree, /wt` | /worktree new\|list\|remove\|open\|board | Manage worktrees |
+| `/diff` | /diff [staged] [path] | Show Git changes |
+| `/git` | /git status\|stage\|commit\|push\|pr | Run Git actions |
+| `/quick` | /quick <query> | Open a file by name |
+| `/jump` | /jump | Jump to a session or workspace |
+| `/note` | /note <text> | Add a review note |
+| `/browser, /url` | /browser panel\|open <url>\|state\|tabs\|back\|forward\|reload\|stop\|find\|console\|network\|emulate\|clear\|shot\|history\|design\|annotations | Drive the browser panel |
+| `/design` | /design <selector> [-- note] | Annotate a page element |
+| `/spawn, /agent` | /spawn <scout\|reviewer\|worker\|tester> <prompt> | Start a subagent |
+| `/agents` | /agents [show <id>\|stop <id>\|clear] | List, show or stop subagents |
+| `/models` | /models | List models |
+| `/model` | /model <query> | Choose a model |
+| `/provider` | /provider <id> | Choose a provider |
+| `/effort` | /effort <level> | Set reasoning effort |
+| `/mode` | /mode <plan\|build\|full> | Set the permission mode |
+| `/run` | /run <shell command> | Run a shell command |
+| `/cwd` | /cwd <path> | Change the working folder |
+| `/status` | /status | Show session status |
+| `/usage` | /usage | Show usage |
+| `/context` | /context | Show what fills the model context |
+| `/stats` | /stats [csv] | Show token statistics |
+| `/history` | /history [query] | Show session history |
+| `/artifacts` | /artifacts | Open Artifacts |
+| `/skills` | /skills [new\|command] | Open Skills, or create one |
+| `/account, /accounts, /profile` | /account [name] | Show or switch accounts |
+| `/theme` | /theme [dark\|light] | Choose dark or light |
+| `/split` | /split [on\|off\|vertical\|horizontal\|axis] | Split the centre pane |
+| `/layout` | /layout reset | Reset the panel layout |
+| `/hooks` | /hooks [status\|trust\|untrust] | Show or trust hooks |
+| `/plugins, /plugin` | /plugins list\|trust\|untrust\|enable\|disable\|reload | Manage plugins |
+| `/automate, /automation, /automations` | /automate add\|list\|enable\|disable\|remove\|run\|history | Manage automations |
+| `/projects, /project` | /projects add\|member\|open\|none\|status | Manage multi-repository projects |
+| `/forge, /gh` | /forge status\|prs\|pr-view\|checks\|issues\|create-pr\|comment\|merge | Work with pull requests and issues |
+| `/tasks` | /tasks [refresh] | Open tasks |
+| `/linear` | /linear status\|search\|create | Work with Linear |
+| `/jira` | /jira status\|search\|create | Work with Jira |
+| `/keys` | /keys | Show keyboard shortcuts |
+| `/help` | /help | List commands |
 
 Dynamic MCP prompt commands (`/mcp-prompts`, `/mcp-resources`, `/mcp-read`, `/mcp:<server>:<prompt>`) are added by connected MCP servers and are not static table rows.
 
 ## Notes
 
-- The router matches the first word exactly; an unrecognized `/word` is treated as text. Use `/help` to confirm usage.
+- The router matches the first word exactly. An unrecognized `/word` is not sent: Lumen says so and keeps your text in the message box. A CLI agent gets unknown commands as typed. A first word with a second `/`, such as `/usr/bin/env`, is ordinary text.
+- `/checkpoint` is the old name of `/status-note`. It saves no files; file restore points are made while the agent edits.
 - Commands that change persistent settings save immediately: `/approvals`, `/keepawake`, `/notify`, `/theme`, `/vim`, `/format-on-save`, `/workspace`, `/cwd`, `/mode`, `/model`, `/provider`, `/effort`.
 - `!command` in the composer runs a local shell command; slash commands do not.
 - Plugin aliases resolve before the built-in table for active trusted plugins.

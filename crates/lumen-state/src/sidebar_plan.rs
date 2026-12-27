@@ -24,6 +24,8 @@ pub const BOTS_RULE_H: f32 = 9.0;
 const BOTS_NOTE_H: f32 = 48.0;
 /// Height of the Sessions header band: 4px and the 32px header.
 const SESSIONS_HEAD_H: f32 = 36.0;
+/// One task row of the Tasks section.
+pub const TASK_SIDEBAR_ROW_H: f32 = 28.0;
 /// Height of the search field and of the checklist row, and the gap between them.
 const NAV_ROW_H: f32 = 31.5;
 const NAV_ROW_GAP: f32 = 1.0;
@@ -149,6 +151,16 @@ impl State {
         }
     }
 
+    /// Height of the Tasks section: its header and one row per task shown.
+    fn task_section_h(&self) -> f32 {
+        let rows = self.task_sidebar_rows().len();
+        if rows == 0 {
+            0.0
+        } else {
+            SESSIONS_HEAD_H + TASK_SIDEBAR_ROW_H * rows as f32 + 4.0 * (rows - 1) as f32
+        }
+    }
+
     /// Room the workspace rows may fill once the Bots section has taken its share.
     pub(crate) fn workspace_room(&self, height: f32) -> f32 {
         let bots = self.bots_section_h(height);
@@ -157,6 +169,7 @@ impl State {
         }
         let other = self.sidebar_top_h()
             + bots
+            + self.task_section_h()
             + WORKSPACE_HEADER_H
             + WORKSPACE_NOTE_H
             + SESSIONS_HEAD_H
@@ -209,9 +222,13 @@ impl State {
         let remote_children = if remote.is_empty() { 0 } else { 2 };
         let bots_h = self.bots_section_h(height);
         let bots_children = if bots_h > 0.0 { 3 } else { 0 };
-        let fixed_h = self.sidebar_top_h() + workspace_h + SESSIONS_HEAD_H + bots_h + remote_h;
+        let task_h = self.task_section_h();
+        let task_children = if task_h > 0.0 { 2 } else { 0 };
+        let fixed_h =
+            self.sidebar_top_h() + workspace_h + SESSIONS_HEAD_H + bots_h + remote_h + task_h;
         // Search block, Sessions header and the trailing spacer.
-        let base_children = 3 + remote_children + bots_children + workspace_children;
+        let base_children =
+            3 + remote_children + bots_children + workspace_children + task_children;
         let (row_h, overflow_h) = if compact_density {
             (
                 layout::SIDEBAR_SESSION_ROW_H_COMPACT,

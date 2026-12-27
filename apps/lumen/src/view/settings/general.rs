@@ -843,6 +843,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             sidebar_width_row(state, cols, kp),
         ),
     ];
+    rows.extend(super::experimental::appearance_flag_rows(state, cols, kp));
     if state.appearance_advanced() {
         rows.push(anchored(
             state,
@@ -1082,7 +1083,6 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         ..cols
     };
     let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
-    let _ = &agent_keys;
     let event_row = |icon: Option<AppIcon>,
                      title: &str,
                      desc: &str,
@@ -1123,6 +1123,14 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
         ),
         event_row(
+            Some(AppIcon::CircleCheck),
+            "settings.turn_complete",
+            "fixup.notify.turn_desc",
+            prefs.notifies(NotifyEvent::TurnComplete),
+            "notify-turn",
+            |s, on| s.set_notify_event(NotifyEvent::TurnComplete, on),
+        ),
+        event_row(
             Some(AppIcon::Bot),
             "settings_a.notify.agent_task_title",
             "settings_a.notify.agent_task_desc",
@@ -1137,6 +1145,22 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             prefs.notifies(NotifyEvent::ApprovalNeeded),
             "notify-approval",
             State::set_notify_approval,
+        ),
+        event_row(
+            Some(AppIcon::CircleAlert),
+            "settings.errors",
+            "fixup.notify.error_desc",
+            prefs.notifies(NotifyEvent::Error),
+            "notify-error",
+            |s, on| s.set_notify_event(NotifyEvent::Error, on),
+        ),
+        event_row(
+            Some(AppIcon::ListChecks),
+            "fixup.notify.job_title",
+            "fixup.notify.job_desc",
+            prefs.notifies(NotifyEvent::BackgroundJob),
+            "notify-job",
+            |s, on| s.set_notify_event(NotifyEvent::BackgroundJob, on),
         ),
         event_row(
             Some(AppIcon::Siren),
@@ -1168,19 +1192,42 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
     // Rows that would do nothing without a sound player are left out.
     let sound_ok = state.notification_status().sound_supported;
     if sound_ok {
+        rows.push(event_row(
+            Some(AppIcon::Play),
+            "settings.notification_sounds",
+            "fixup.notify.sounds_desc",
+            prefs.notify_sound,
+            "notify-sound",
+            State::set_notify_sound,
+        ));
         rows.push(anchored(
             state,
             kp,
-            "notify-sound",
+            "notify-turn-sound",
             settings_select_row(
                 state,
                 small,
                 "settings_a.notify.sound_title",
-                "settings_a.notify.sound_desc",
+                "fixup.notify.turn_sound_desc",
                 &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
                 "notify_default_sound",
                 kp,
-                |s, sound| s.set_default_notify_sound(sound),
+                |s, sound| s.set_turn_notify_sound(sound),
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-agent-sound",
+            settings_select_row(
+                state,
+                small,
+                "fixup.notify.agent_sound_title",
+                "fixup.notify.agent_sound_desc",
+                &sound_options(&agent_keys, prefs.sound_for_kind("agent")),
+                "notify_agent_sound",
+                kp,
+                |s, sound| s.set_agent_notify_sound(sound),
             ),
         ));
     }

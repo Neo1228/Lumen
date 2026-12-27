@@ -368,42 +368,56 @@ pub(crate) fn read_capped(mut reader: impl Read, limit: usize) -> String {
 
 /// Like [`read_capped`], but past `limit` bytes it keeps the first quarter and the last three
 /// quarters and says how much it dropped: a failing build reports at the end.
-pub(crate) fn read_ends(mut reader: impl Read, limit: usize) -> String {
-    let head_room = limit / 4;
-    let tail_room = limit - head_room;
-    let mut head: Vec<u8> = Vec::new();
-    let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
-    let mut omitted = 0usize;
-    let mut chunk = [0u8; 4096];
-    while let Ok(read) = reader.read(&mut chunk) {
-        if read == 0 {
-            break;
+pub(crate) struct Ends {
+    head_room: usize,
+    tail_room: usize,
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    omitted: usize,
+}
+
+impl Ends {
+    pub(crate) fn new(limit: usize) -> Self {
+        let head_room = limit / 4;
+        Self {
+            head_room,
+            tail_room: limit - head_room,
+            head: Vec::new(),
+            tail: std::collections::VecDeque::new(),
+            omitted: 0,
         }
-        let room = head_room.saturating_sub(head.len()).min(read);
-        head.extend_from_slice(&chunk[..room]);
-        tail.extend(&chunk[room..read]);
-        let excess = tail.len().saturating_sub(tail_room);
-        omitted += excess;
-        tail.drain(..excess);
     }
-    let (first, second) = tail.as_slices();
-    if omitted == 0 {
-        head.extend_from_slice(first);
-        head.extend_from_slice(second);
-        return String::from_utf8_lossy(&head).into_owned();
+
+    pub(crate) fn push(&mut self, chunk: &[u8]) {
+        let room = self
+            .head_room
+            .saturating_sub(self.head.len())
+            .min(chunk.len());
+        self.head.extend_from_slice(&chunk[..room]);
+        self.tail.extend(&chunk[room..]);
+        let excess = self.tail.len().saturating_sub(self.tail_room);
+        self.omitted += excess;
+        self.tail.drain(..excess);
     }
-    // Start the tail on a character.
-    let tail: Vec<u8> = [first, second].concat();
-    let start = tail
-        .iter()
-        .position(|byte| byte & 0xC0 != 0x80)
-        .unwrap_or(0);
-    format!(
-        "{}\n… [{} bytes omitted] …\n{}",
-        String::from_utf8_lossy(&head).trim_end_matches('\u{fffd}'),
-        omitted + start,
-        String::from_utf8_lossy(&tail[start..])
-    )
+
+    pub(crate) fn text(&self) -> String {
+        let tail: Vec<u8> = self.tail.iter().copied().collect();
+        if self.omitted == 0 {
+            let whole = [self.head.as_slice(), &tail].concat();
+            return String::from_utf8_lossy(&whole).into_owned();
+        }
+        // Start the tail on a character.
+        let start = tail
+            .iter()
+            .position(|byte| byte & 0xC0 != 0x80)
+            .unwrap_or(0);
+        format!(
+            "{}\n… [{} bytes omitted] …\n{}",
+            String::from_utf8_lossy(&self.head).trim_end_matches('\u{fffd}'),
+            self.omitted + start,
+            String::from_utf8_lossy(&tail[start..])
+        )
+    }
 }
 
 /// Consume the rest of an overlong line without buffering it.
@@ -540,16 +554,21 @@ mod tests {
     }
 
     #[test]
-    fn read_ends_keeps_both_ends_and_counts_the_rest() {
+    fn a_long_stream_keeps_both_ends_and_counts_the_rest() {
         let mut data = b"first\n".to_vec();
         data.extend("é".repeat(10_000).bytes());
         data.extend_from_slice(b"\nerror: X");
-        let text = read_ends(&data[..], 101);
+        let ends = |bytes: &[u8], limit: usize| {
+            let mut ends = Ends::new(limit);
+            ends.push(bytes);
+            ends.text()
+        };
+        let text = ends(&data[..], 101);
         assert!(text.starts_with("first\n"), "{text}");
         assert!(text.ends_with("error: X"), "{text}");
         assert!(text.contains("bytes omitted"));
         assert!(!text.contains('\u{fffd}'), "{text}");
-        assert_eq!(read_ends(&b"short"[..], 100), "short");
+        assert_eq!(ends(b"short", 100), "short");
     }
 
     #[test]

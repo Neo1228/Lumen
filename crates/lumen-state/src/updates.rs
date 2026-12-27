@@ -213,7 +213,7 @@ impl State {
                 return;
             }
         };
-        let channel = self.updates.settings.channel;
+        let channel = self.update_channel_in_force();
         let work = move || {
             let current = lumen_platform::version::Version::parse(current_version())
                 .map_err(|err| err.to_string())?;

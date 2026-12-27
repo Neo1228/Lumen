@@ -27,16 +27,62 @@ Open **New workspace** from the workspace list header, the board, the command pa
 
 1. Repository folder; multiple known repositories cycle with Left/Right.
 2. **Issue or PR** (optional): enter `#42`, a forge issue or pull-request URL, or `owner/repo#42` and press Enter or **Fetch**. Lumen reads the item from the repository's GitHub or GitLab forge and prefills the worktree name, branch, base branch and prompt. A pull request uses its head branch and target branch; an issue gets `issue-<number>-<slug>`.
-3. Worktree name; the new directory is created next to the repository as `<repo>-<name>`.
-4. Base branch, with a **Fetch** switch that fetches the branch from the remote before branching. It is on when the repository has a remote, and turning it off is remembered for that repository. When the fetch fails (offline, no access) the worktree is still created from the local base and a warning says so. With Fetch off, the dialog shows how many commits the local base is behind its remote.
-5. Optional first prompt prefilled in the composer.
-6. **Prompt queue**: type a prompt and press Enter to append it; queued prompts run one at a time, in order, after creation as each turn finishes.
-7. **Sparse checkout**: Full checkout or one of the repository's sparse-checkout presets (`sparsePresets` in `.lumen/repo.json`), chosen with Left/Right or Space.
-8. **Run setup**: copies `.worktreeinclude` entries and include globs, then runs trusted `on_worktree_created` hooks and the trusted repository setup script.
+3. Worktree name. The folder goes where **Settings → General → Workspace directory** says; by default next to the repository as `<repo>-<name>`.
+4. Under **Advanced**, the branch the worktree gets. Lumen suggests it from the name (the repository's `branchPrefix`, else the Git settings branch name pattern or prefix), and you can type another. A pull request uses its head branch.
+5. Base branch, with a **Fetch** switch that fetches the branch from the remote before branching. It is on when the repository has a remote, and turning it off is remembered for that repository. When the fetch fails (offline, no access) the worktree is still created from the local base and a warning says so. With Fetch off, the dialog shows how many commits the local base is behind its remote.
+6. Optional first prompt prefilled in the composer.
+7. **Prompt queue**: type a prompt and press Enter to append it; queued prompts run one at a time, in order, after creation as each turn finishes.
+8. **Sparse checkout**: Full checkout or one of the repository's sparse-checkout presets (`sparsePresets` in `.lumen/repo.json`), chosen with Left/Right or Space.
+9. **Run setup**: copies `.worktreeinclude` entries and include globs, then runs trusted `on_worktree_created` hooks and the trusted repository setup script.
 
 A workspace started from an issue or pull request keeps the link to it. From a Linear or Jira issue (Tasks page or the issue page) the prompt carries the issue's description and comments.
 
 Creation runs on a worker and keeps the dialog open with its progress step and a streaming output panel. **Cancel setup** (or Escape) stops the running command; the worktree is kept. Per-command timeouts come from `timeoutSeconds` in `.lumen/hooks.json`, or `setupTimeoutSeconds` for the repository setup script. The default is 300 seconds for `on_worktree_created` commands and 3 seconds for other events.
+
+## One task across several projects
+
+Use this when one change needs work in more than one repository, for example a server and its client.
+
+### Create
+
+1. Open **New workspace** and choose the first project.
+2. Open **Also in other projects** and select up to seven more.
+3. Enter a name and press **Create**.
+
+Each project gets a worktree on its own branch, named as a single worktree of that project would be; a branch you type is used for all of them. Each one keeps its own default base branch, workspace folder, included files and trusted setup. A plain folder cannot join.
+
+Lumen checks every project before it creates anything. It stops if a branch or folder already exists, if two projects would use the same folder, or if a task with that name exists.
+
+If one repository fails later, the others stay. The grouped view opens with **Retry missing** and **Remove task**. The task is saved before the first worktree is made, so you can also retry after a restart.
+
+### What the agent can reach
+
+A chat in any of the task's worktrees can read and change all of them, and nothing else outside its folder. The system prompt lists each project by name, path and branch. Approval modes apply to every repository, and each keeps its own protected `.git` and `.lumen` files.
+
+The built-in agent checks each tool call against one of these folders; one patch changes one repository. Claude Code receives `--add-dir`, Codex receives the folders as writable roots, and ACP agents receive them when they accept additional folders. An agent that does not accept them asks before using another repository. Shell commands start in the current worktree and follow the approval mode, as in any session.
+
+Rewind works per repository: open that worktree to rewind its files.
+
+### Review and finish
+
+The **Tasks** section of the sidebar opens the grouped view. It shows each repository's state, changed files and commits.
+
+- **Review diff** opens that repository in Source Control.
+- **Commit**, **Push** and **Create PR** act on one repository. **Commit all** stages every change, including new files, with one message.
+- **Remove task** removes the worktrees. It lists uncommitted and ignored files first and deletes them only after you confirm. A branch with commits that are not merged is kept.
+
+### Command line
+
+```text
+lumen worktree group create --name login --repo ../server --repo ../client
+lumen worktree group status --name login
+lumen worktree group resume --name login
+lumen worktree group remove --name login [--force]
+```
+
+`create` names the branch after the task unless a project or `--branch-prefix` sets a prefix.
+
+Remote (SSH) folders are not supported: a task creates worktrees with `git` on this computer.
 
 ## Repository settings
 
@@ -56,6 +102,7 @@ Creation runs on a worker and keeps the dialog open with its progress step and a
 ```
 
 - `defaultBase` prefills the base branch of new workspaces and the CLI when `--base` is not passed.
+- `branchPrefix` starts this repository's branch in a task across projects; empty uses the Git settings prefix.
 - `setupScript` runs inside each new worktree, bounded by `setupTimeoutSeconds` (1–3600, default 300). It only runs after **Settings → Repository** shows the file as trusted; editing the file withdraws trust.
 - `includeGlobs` are comma-separated globs of extra files copied into new worktrees beside `.worktreeinclude` entries (symlinks, `.git`, `target` and `node_modules` skipped, existing files kept, 500-file cap).
 - `sparsePresets` name path selections offered by the dialog and `--sparse <preset>` in the CLI.
@@ -103,10 +150,10 @@ When the trusted repository settings have a `runScript`, each workspace card has
 /worktree current                  show status and comment
 /worktree board                    open the workspace board
 /worktree set --comment <text> [--workspace-status <status>]
-/checkpoint [text]                 show or set checkpoint
+/status-note [text]                show or set the status note
 ```
 
-Workspace status values are `todo`, `in-progress`, `in-review`, and `completed`. Status and comment persist per workspace and appear in the sidebar and Settings. `/checkpoint <text>` is shorthand for setting the comment.
+Workspace status values are `todo`, `in-progress`, `in-review`, and `completed`. Status and comment persist per workspace and appear in the sidebar and Settings. `/status-note <text>` is shorthand for setting the comment. It saves no files. `/checkpoint` still works and says so.
 
 ## `.worktreeinclude`
 

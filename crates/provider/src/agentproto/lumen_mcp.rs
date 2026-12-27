@@ -85,6 +85,9 @@ pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<
             out.push(extra.clone());
         }
     }
+    // Agent CLIs start these themselves, so the policy is applied before they are handed over.
+    let policy = lumen_common::admin_policy::current();
+    out.retain(|server| policy.check_mcp(server.launch()).is_ok());
     // One sign-in serves every agent.
     for server in &mut out {
         if let Some(token) = crate::mcp::bearer_for(server) {

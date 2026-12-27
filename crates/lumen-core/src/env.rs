@@ -8,6 +8,8 @@ pub const USERPROFILE: &str = "USERPROFILE";
 pub const PATH: &str = "PATH";
 /// Base directory for user data on Linux/XDG systems.
 pub const XDG_DATA_HOME: &str = "XDG_DATA_HOME";
+/// Time zone override.
+pub const TZ: &str = "TZ";
 /// Time-zone database directory.
 pub const TZDIR: &str = "TZDIR";
 /// Host name reported by the OS (sometimes present).

@@ -112,6 +112,8 @@ pub enum PlanNote {
     ResumeUnavailable,
     /// Draft delivery asked for a prompt of an agent that can only paste; Enter is withheld.
     DraftByPaste,
+    /// The administrator policy took away arguments or lowered the permission preset.
+    RestrictedByAdmin,
 }
 
 /// What to type into the terminal once the TUI is ready.
@@ -173,6 +175,8 @@ pub struct LaunchPlan {
     pub env: Vec<(String, String)>,
     pub post_start: Option<PostStart>,
     pub notes: Vec<PlanNote>,
+    /// Why the administrator policy forbids this launch; nothing else is filled in then.
+    pub refused: Option<String>,
 }
 
 impl LaunchPlan {
@@ -297,6 +301,32 @@ fn merge_env(layers: &[Vec<(String, String)>]) -> Vec<(String, String)> {
 /// Plan one launch.
 #[must_use]
 pub fn plan(req: &LaunchRequest<'_>) -> LaunchPlan {
+    let policy = lumen_common::admin_policy::current();
+    match crate::admin::allowed(&policy, req) {
+        Ok(allowed) => {
+            let mut req = req.clone();
+            req.permission = allowed.permission;
+            req.prefix_args = &allowed.prefix_args;
+            req.user_args = &allowed.user_args;
+            req.user_env = &allowed.user_env;
+            let mut planned = plan_allowed(&req, &allowed.flags);
+            if allowed.restricted {
+                planned.notes.push(PlanNote::RestrictedByAdmin);
+            }
+            planned
+        }
+        Err(reason) => LaunchPlan {
+            program: String::new(),
+            args: Vec::new(),
+            env: Vec::new(),
+            post_start: None,
+            notes: Vec::new(),
+            refused: Some(reason),
+        },
+    }
+}
+
+fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
     let spec = req.spec;
     let mut notes: Vec<PlanNote> = Vec::new();
     let program = req.program.unwrap_or(spec.launch_program()).to_owned();
@@ -372,6 +402,8 @@ pub fn plan(req: &LaunchRequest<'_>) -> LaunchPlan {
         args.push(flag.to_owned());
         args.push(model.to_owned());
     }
+
+    args.extend(admin_flags.iter().cloned());
 
     // Environment layers: spec, permission preset, user (later wins).
     let spec_env: Vec<(String, String)> = spec
@@ -470,6 +502,7 @@ pub fn plan(req: &LaunchRequest<'_>) -> LaunchPlan {
         env,
         post_start,
         notes,
+        refused: None,
     }
 }
 

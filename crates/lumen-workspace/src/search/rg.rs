@@ -4,6 +4,8 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use super::glob::split_patterns;
 use super::{
@@ -13,11 +15,15 @@ use super::{
 
 /// Longest ripgrep stderr kept for an error message, in bytes.
 const MAX_STDERR_BYTES: usize = 16 * 1024;
+/// Output lines read ahead of the consumer.
+const LINE_QUEUE: usize = 256;
+/// How often a quiet scan looks at its cancel flag.
+const CANCEL_POLL: Duration = Duration::from_millis(20);
 
 pub(crate) fn spawn(
     root: &Path,
     options: &super::SearchOptions,
-    _prepared: &Prepared,
+    prepared: &Prepared,
 ) -> std::io::Result<Child> {
     let mut command = Command::new("rg");
     command
@@ -37,9 +43,12 @@ pub(crate) fn spawn(
     if options.whole_word {
         command.arg("--word-regexp");
     }
-    if !options.use_regex {
+    let pattern = if options.use_regex {
+        prepared.finder.source()
+    } else {
         command.arg("--fixed-strings");
-    }
+        &options.query
+    };
     for glob in include_globs(&options.include_pattern) {
         command.arg("--glob").arg(glob);
     }
@@ -50,7 +59,7 @@ pub(crate) fn spawn(
         .arg("--glob")
         .arg("!{.git,.jj}")
         .arg("--")
-        .arg(&options.query)
+        .arg(pattern)
         .arg(".")
         .current_dir(root)
         .stdin(Stdio::null())
@@ -149,24 +158,35 @@ pub(crate) fn stream(
             String::from_utf8_lossy(&buf).into_owned()
         })
     });
-    let mut reader = BufReader::new(stdout);
-    let mut line = String::new();
+    // Lines come over a channel so a scan that prints nothing for a while can still be stopped.
+    let (tx, lines) = mpsc::sync_channel::<String>(LINE_QUEUE);
+    let reader = std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) if tx.send(line).is_err() => break,
+                Ok(_) => {}
+            }
+        }
+    });
     let mut total = 0usize;
     let mut truncated = false;
     let mut cancelled = false;
     loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
         if cancel.load(Ordering::Relaxed) {
             cancelled = true;
             break;
         }
-        let trimmed = line.trim_end_matches(['\r', '\n']).to_owned();
+        let line = match lines.recv_timeout(CANCEL_POLL) {
+            Ok(line) => line,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        let trimmed = line.trim_end_matches(['\r', '\n']);
         if !trimmed.is_empty()
-            && let Some((path, matches)) = parse_match_line(&trimmed, root, prepared)
+            && let Some((path, matches)) = parse_match_line(trimmed, root, prepared)
         {
             let mut chunk = Vec::new();
             for item in matches {
@@ -188,8 +208,10 @@ pub(crate) fn stream(
             }
         }
     }
+    drop(lines);
     let _ = child.kill();
     let status = child.wait();
+    let _ = reader.join();
     let stderr_text = stderr
         .and_then(|handle| handle.join().ok())
         .unwrap_or_default();

@@ -263,7 +263,7 @@ impl ClaudeParser {
 
     fn mark_error(&mut self, message: String, emit: &mut dyn FnMut(ChatEvent)) {
         self.saw_error = true;
-        emit(ChatEvent::Error(message));
+        emit(ChatEvent::Error(message.into()));
     }
 
     /// Append assistant text under the shared response cap; returns false (and reports an error)
@@ -742,6 +742,7 @@ pub(crate) fn send_claude(
     );
     let mut cmd = Command::new(executable);
     cmd.args(command_args(request));
+    cmd.args(lumen_common::admin_policy::current().claude_flags());
     let child = match StreamingChild::spawn(cmd, Some(&prompt)) {
         Ok(child) => child,
         Err(err) => return fail(emit, err),

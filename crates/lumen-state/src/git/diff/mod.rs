@@ -12,6 +12,7 @@ use lumen_core::jobs::Job;
 use crate::editor::{Carry, Syntax};
 
 use super::notes::{NoteSide, ReviewNote};
+use crate::authorship::{AuthorFilter, LineAuthor};
 
 mod actions;
 mod all;
@@ -21,7 +22,7 @@ mod parse;
 
 pub use all::DiffFile;
 pub use compare::CompareText;
-pub(crate) use compare::unified_diff;
+pub(crate) use compare::{matched_pairs, unified_diff};
 pub(crate) use parse::{ParsedDiff, parse_diff};
 
 /// Height of a hunk header row.
@@ -267,6 +268,10 @@ pub struct DiffView {
     pub(crate) reveal_note: Option<u64>,
     /// Digits of the largest line number (width of the number gutters).
     pub number_digits: usize,
+    /// Who wrote each changed line, by line index; empty when nothing is known.
+    pub authors: HashMap<usize, LineAuthor>,
+    /// Which author's changes are shown.
+    pub author_filter: AuthorFilter,
 }
 
 impl std::fmt::Debug for DiffView {
@@ -326,6 +331,8 @@ impl DiffView {
             job: None,
             reveal_note: None,
             number_digits: 1,
+            authors: HashMap::new(),
+            author_filter: AuthorFilter::All,
         }
     }
 
@@ -356,6 +363,28 @@ impl DiffView {
         };
         view.rebuild(&[]);
         view
+    }
+
+    /// The author of changed line `line`, when the diff has any authorship to show.
+    pub fn author_of(&self, line: usize) -> Option<LineAuthor> {
+        self.authors.get(&line).copied()
+    }
+
+    /// Changed lines per author: agent, user, unknown.
+    pub fn author_counts(&self) -> (usize, usize, usize) {
+        self.authors
+            .values()
+            .fold((0, 0, 0), |(a, h, u), author| match author {
+                LineAuthor::Agent => (a + 1, h, u),
+                LineAuthor::Human => (a, h + 1, u),
+                LineAuthor::Unknown => (a, h, u + 1),
+            })
+    }
+
+    /// Whether changed line `line` passes the author filter.
+    pub fn filter_admits(&self, line: usize) -> bool {
+        self.author_of(line)
+            .is_none_or(|author| self.author_filter.admits(author))
     }
 
     /// The patch text the view was built from.
@@ -618,6 +647,12 @@ impl DiffView {
             while let Some((f, _)) = files.next_if(|(_, file)| file.first_hunk <= h) {
                 rows.push(DiffRow::File(f));
             }
+            let filtered = self.author_filter != AuthorFilter::All
+                && !(hunk.first..hunk.first + hunk.len)
+                    .any(|i| self.author_of(i).is_some() && self.filter_admits(i));
+            if filtered {
+                continue;
+            }
             rows.push(DiffRow::Hunk(h));
             let range = hunk.first..hunk.first + hunk.len;
             match self.shown_layout() {
@@ -843,7 +878,10 @@ impl DiffView {
 
     fn row_changed(&self, row: DiffRow) -> bool {
         let changed = |i: Option<usize>| {
-            i.is_some_and(|i| matches!(self.lines[i].kind, LineKind::Added | LineKind::Removed))
+            i.is_some_and(|i| {
+                matches!(self.lines[i].kind, LineKind::Added | LineKind::Removed)
+                    && self.filter_admits(i)
+            })
         };
         match row {
             DiffRow::Line(i) => changed(Some(i)),

@@ -671,6 +671,16 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_new_workspace();
     }),
+    ("new-task", |state| state.scene_new_task()),
+    ("ko-new-task", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_new_task();
+    }),
+    ("task-group", |state| state.scene_task_group()),
+    ("ko-task-group", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_task_group();
+    }),
     ("workspace-board", |state| state.scene_workspace_board()),
     ("cleanup", |state| state.scene_cleanup()),
     ("add-repo", |state| state.scene_add_repo()),
@@ -1714,13 +1724,13 @@ impl State {
         self.scene_multi_agent();
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "run_command".into(),
                 preview: None,
                 detail: "cargo test --offline --workspace -- --nocapture".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");
@@ -1814,13 +1824,13 @@ impl State {
         };
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "apply_patch".into(),
                 preview: Some(preview),
                 detail: "apply_patch 2 file section(s)".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");
@@ -1856,13 +1866,13 @@ impl State {
     pub(crate) fn scene_approval_full(&mut self) {
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "plan_review".into(),
                 preview: None,
                 detail: "Edit 3 files in apps/lumen/src and run cargo test".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info("Waiting for approval");

@@ -604,11 +604,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "artifacts.reveal",
-        source: "Reveal",
+        source: "Open",
     },
     Message {
         id: "artifacts.reveal_hint",
-        source: "Reveal opens the file in the inspector when it exists.",
+        source: "Open shows the file in the inspector when it exists.",
     },
     Message {
         id: "artifacts.search_clear",
@@ -6836,7 +6836,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "orchestration.empty_hint",
-        source: "Run `lumen orchestrate start --goal \"...\"` in a repository to decompose a goal and dispatch agents.",
+        source: "Run \"lumen orchestrate run\" with a goal and a repository to plan it and dispatch agents. Copy command fills in the open project.",
     },
     Message {
         id: "orchestration.empty_title",
@@ -6852,7 +6852,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "orchestration.gate_review_line",
-        source: "{task} is waiting on a review gate (lumen orchestrate gate --task {task} --approve)",
+        source: "{task} is waiting for a review",
     },
     Message {
         id: "orchestration.gate_tests_line",
@@ -8500,7 +8500,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "plugins.cap.appearance_write.desc",
-        source: "Publish and select application, editor and terminal colors",
+        source: "Publish and select application, editor and terminal colours",
     },
     Message {
         id: "plugins.cap.appearance_write.title",
@@ -9908,7 +9908,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.bold_text_in_bright_colors",
-        source: "Bold text in bright colors",
+        source: "Bold text in bright colours",
     },
     Message {
         id: "settings.branch",
@@ -10056,7 +10056,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.checkpoint",
-        source: "Checkpoint",
+        source: "Status note",
     },
     Message {
         id: "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
@@ -10100,11 +10100,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.color_contrast",
-        source: "Color contrast",
+        source: "Colour contrast",
     },
     Message {
         id: "settings.color_scheme",
-        source: "Color scheme",
+        source: "Colour scheme",
     },
     Message {
         id: "settings.colour_scheme_file_path",
@@ -11848,7 +11848,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.pane.workspaces_input",
-        source: "Workspaces & input",
+        source: "Workspaces",
     },
     Message {
         id: "settings.paper",
@@ -13056,7 +13056,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.use_brighter_versions_of_the_eight_base_ansi_colors_for",
-        source: "Use brighter versions of the eight base ANSI colors for bold text.",
+        source: "Use brighter versions of the eight base ANSI colours for bold text.",
     },
     Message {
         id: "settings.use_paper_on_light_themes_and_midnight_on_dark_themes_whichever_palett",
@@ -13564,7 +13564,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "shell.newtab.create_chat",
-        source: "New chat",
+        source: "New session",
     },
     Message {
         id: "shell.newtab.create_file",
@@ -13600,7 +13600,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "shell.newtab.new_chat",
-        source: "New chat",
+        source: "New session",
     },
     Message {
         id: "shell.newtab.new_file",
@@ -15108,7 +15108,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.msg.checkpoint_arg0_arg1",
-        source: "Checkpoint {arg0} · {arg1}",
+        source: "Status note {arg0} · {arg1}",
     },
     Message {
         id: "state.msg.checkpoint_path_has_a_file_as_a_parent_relative",
@@ -18392,7 +18392,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.msg.usage_grep_query",
-        source: "Usage: /grep <query>",
+        source: "Usage: /grep [-F] <pattern>",
     },
     Message {
         id: "state.msg.usage_layout_reset",

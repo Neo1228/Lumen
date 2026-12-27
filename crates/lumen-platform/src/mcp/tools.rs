@@ -334,6 +334,20 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "lumen_orchestration_retry",
+        description: "Run a failed or cancelled orchestration task again.",
+        method: "orchestration.retry",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "task": {"type": "string"}
+        }, "required": ["task"], "additionalProperties": false})
+        },
+    },
+    Tool {
         name: "lumen_orchestration_configure",
         description: "Replace the orchestration settings (concurrency, agents, gates, prompt).",
         method: "orchestration.configure",

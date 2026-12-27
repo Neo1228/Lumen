@@ -17,7 +17,7 @@ use crate::view::settings::metrics::{
 use crate::view::settings::rows::settings_label_col;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
-    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
@@ -272,20 +272,33 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 cols,
                 "settings.pair_a_phone",
                 "phone.pair_desc",
-                vec![action_button(
-                    state,
-                    kp,
-                    "mobile.generate_qr",
-                    if state
-                        .settings_ui()
-                        .confirm_armed(&crate::state::Confirm::MobileNetwork)
-                    {
-                        "phone.allow_network"
-                    } else {
-                        "settings.generate_qr_code"
-                    },
-                    State::mobile_pair_phone,
-                )],
+                vec![if state.companion_locked() {
+                    // Managed off: the button says so instead of refusing on press.
+                    let label = tr("settings.generate_qr_code");
+                    crate::view::widgets::controls::footer_button(
+                        state,
+                        &format!("{kp}settings.mobile.generate_qr"),
+                        &label,
+                        crate::view::widgets::controls::ButtonVariant::Outline,
+                        false,
+                        |_| {},
+                    )
+                } else {
+                    action_button(
+                        state,
+                        kp,
+                        "mobile.generate_qr",
+                        if state
+                            .settings_ui()
+                            .confirm_armed(&crate::state::Confirm::MobileNetwork)
+                        {
+                            "phone.allow_network"
+                        } else {
+                            "settings.generate_qr_code"
+                        },
+                        State::mobile_pair_phone,
+                    )
+                }],
             ),
         ),
     ]);
@@ -479,7 +492,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 },
             ),
         ),
-        settings_toggle_row(
+        settings_toggle_row_locked(
             state,
             small,
             "settings.network_access",
@@ -493,6 +506,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             ),
             kp,
             State::mobile_set_network,
+            &[state.companion_locked(); 2],
         ),
     ];
     if running {

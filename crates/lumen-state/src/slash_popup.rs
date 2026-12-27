@@ -296,16 +296,15 @@ impl State {
     }
 
     /// `/skill:<name> [request]`: expand an enabled skill into a prompt for the model.
-    pub(crate) fn try_skill_slash(&mut self, command: &str, rest: &str) -> bool {
-        let Some(name) = command.strip_prefix("/skill:") else {
-            return false;
-        };
+    /// `None` when `command` is not a skill command, else whether its prompt was sent.
+    pub(crate) fn try_skill_slash(&mut self, command: &str, rest: &str) -> Option<bool> {
+        let name = command.strip_prefix("/skill:")?;
         let Some(skill) = self.find_enabled_skill(name) else {
             self.push_system(crate::i18n::tr_with(
                 "korean.msg.unknown_skill_run_skills_to_list_enabled",
                 &[("name", &name)],
             ));
-            return true;
+            return Some(false);
         };
         let detail = if skill.description.trim().is_empty() {
             String::new()
@@ -321,8 +320,7 @@ impl State {
                 rest.trim()
             )
         };
-        self.send_prompt_text(&prompt);
-        true
+        Some(self.send_prompt_text(&prompt))
     }
 }
 

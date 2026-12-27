@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::types::{ChatEvent, ChatRequest, ProviderError};
+use crate::types::{ChatEvent, ChatRequest, Failure, ProviderError};
 
 const CANCELLED_MESSAGE: &str = "Request cancelled";
 
@@ -11,13 +11,13 @@ pub(crate) fn fail<T>(
     emit: &mut dyn FnMut(ChatEvent),
     err: ProviderError,
 ) -> Result<T, ProviderError> {
-    emit(ChatEvent::Error(err.to_string()));
+    emit(ChatEvent::Error(Failure::from(&err)));
     Err(err)
 }
 
 /// Emit the cancellation event and return [`ProviderError::Cancelled`].
 pub(crate) fn cancelled<T>(emit: &mut dyn FnMut(ChatEvent)) -> Result<T, ProviderError> {
-    emit(ChatEvent::Error(CANCELLED_MESSAGE.to_string()));
+    emit(ChatEvent::Error(CANCELLED_MESSAGE.into()));
     Err(ProviderError::Cancelled)
 }
 
