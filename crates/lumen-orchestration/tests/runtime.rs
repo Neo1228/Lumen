@@ -196,6 +196,14 @@ fn each_task_runs_in_its_own_git_worktree() {
     }
     assert_ne!(paths[0], paths[1], "tasks share a worktree");
     let _ = Duration::from_secs(0);
+
+    // Ids end in a per-process counter, so the first run of two app launches differs only
+    // earlier in the id. Their branches must not collide.
+    let mut first = done.clone();
+    let mut second = done.clone();
+    first.meta.id = "r-18f00000000-100-0".to_owned();
+    second.meta.id = "r-18f00000001-101-0".to_owned();
+    assert_ne!(first.short_id(), second.short_id());
 }
 
 #[test]

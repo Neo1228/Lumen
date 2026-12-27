@@ -52,6 +52,37 @@ fn section_count_is_flush_right() {
 }
 
 #[test]
+fn external_agents_card_keeps_padding_below_its_button() {
+    let runtime = scene("stats");
+    let text = runtime.tree_text();
+    let card = rect_of(line_with(text, "key=stats.external "));
+    let button = rect_of(line_with(text, "key=stats.agent.open_pane "));
+    let below = (card.1 + card.3) - (button.1 + button.3);
+    assert!(below >= 8.0, "button crowds the card edge: {below}");
+}
+
+#[test]
+fn external_agents_card_counts_indexed_sessions_once() {
+    let dir = temp_dir("stats-sources");
+    let mut state = State::desktop_in(dir.join("data"), Some(dir.to_path_buf()), true);
+    assert!(state.apply_scene("stats"));
+    state.set_agent_history_home(dir.join("home"));
+    state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
+    let text = runtime_for(state, (1512.0, 982.0)).tree_text().to_owned();
+    assert_eq!(text.matches("sessions indexed").count(), 1, "{text}");
+}
+
+#[test]
+fn a_scrolled_page_leaves_the_bottom_edge_of_its_surface() {
+    let runtime = scene("stats");
+    let text = runtime.tree_text();
+    let surface = rect_of(line_with(text, "key=page.surface.stats "));
+    let body = rect_of(line_with(text, "key=page.body "));
+    let below = (surface.1 + surface.3) - (body.1 + body.3);
+    assert!(below >= 1.0, "cards cover the edge: {below}");
+}
+
+#[test]
 fn empty_bots_card_uses_compact_xs_buttons() {
     // The card waits for a first project.
     let runtime = scene("workspaces");

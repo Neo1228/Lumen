@@ -29,7 +29,8 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let page_w = widths.main.max(320.0);
     let menu_h = crate::view::app_menu::menu_bar_height(state);
     let page_h = (height - state.status_bar_h() - menu_h).max(220.0);
-    let body_h = (page_h - PAGE_HEADER_H - 1.0).max(80.0);
+    // The header, its hairline and the surface's own bottom edge: scrolled cards stop above it.
+    let body_h = (page_h - PAGE_HEADER_H - 2.0).max(80.0);
     let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
     let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);
     let (body, content_h) = match kind {
@@ -75,6 +76,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         .align(align_start())
         .child(body);
     let mut viewport = col()
+        .key("page.body")
         .size(Size::Fixed(page_w), Size::Fixed(body_h))
         .clip()
         .child(inner.absolute(0.0, top - offset));

@@ -782,7 +782,14 @@ fn match_row(
         .on_press(move |s: &mut State| s.search_open_match(&open_path, line, column))
         .child(match_line);
     if let Some(preview) = preview {
-        body = body.child(preview_line(line_content, &preview, content_w, width));
+        body = body.child(preview_line(
+            line_content,
+            &preview,
+            display_column,
+            display_length,
+            content_w,
+            width,
+        ));
     }
     body
 }
@@ -794,26 +801,20 @@ fn indent_of(content: &str) -> u32 {
 
 /// The replaced line, under the matched one: the arrow sits in the line number column, the text
 /// starts where the code starts.
-fn preview_line(original: &str, preview: &str, content_w: f32, width: f32) -> El {
+fn preview_line(
+    original: &str,
+    preview: &str,
+    column: u32,
+    length: u32,
+    content_w: f32,
+    width: f32,
+) -> El {
     let arrow = tr_args(
         "inspector.search.preview_arrow",
         &[("preview", Arg::Str(""))],
     );
-    let (old, new) = (original.trim_start(), preview.trim_start());
-    // The replaced stretch is what is left between the two lines' common start and end.
-    let head = old
-        .chars()
-        .zip(new.chars())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let tail = old
-        .chars()
-        .rev()
-        .zip(new.chars().rev())
-        .take_while(|(a, b)| a == b)
-        .count()
-        .min(new.chars().count().saturating_sub(head));
-    let changed = new.chars().count().saturating_sub(head + tail);
+    let new = preview.trim_start();
+    let (start, changed) = replaced_stretch(original, preview, column, length);
     row()
         .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
         .padding(edges(4.0, 0.0, 2.0, 0.0))
@@ -823,12 +824,15 @@ fn preview_line(original: &str, preview: &str, content_w: f32, width: f32) -> El
             El::mono(arrow.trim().to_owned(), FS_TINY, dim())
                 .size(Size::Fixed(SEARCH_LINE_NO_W_PX), Size::Fixed(LINE_H_SMALL)),
         )
-        .child(highlighted_line(
-            new,
-            u32::try_from(head + 1).unwrap_or(u32::MAX),
-            u32::try_from(changed).unwrap_or(u32::MAX),
-            content_w,
-        ))
+        .child(highlighted_line(new, start, changed, content_w))
+}
+
+/// Where the replacement sits in the trimmed preview line, as a char column and length: it starts
+/// where the match did and takes what the rest of the line leaves.
+fn replaced_stretch(original: &str, preview: &str, column: u32, length: u32) -> (u32, u32) {
+    let chars = |text: &str| u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
+    let changed = (chars(preview) + length).saturating_sub(chars(original));
+    (column.saturating_sub(indent_of(original)), changed)
 }
 
 /// Split the match line into before / match / after segments at the match's char column and length.
@@ -885,4 +889,17 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
         );
     }
     row_el
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The replacement shares its end with the match: all of it is marked, not only what differs.
+    #[test]
+    fn the_preview_marks_the_whole_replacement() {
+        let old = "    let delay = retry_delay(attempt);";
+        let new = "    let delay = backoff_delay(attempt);";
+        assert_eq!(replaced_stretch(old, new, 17, 11), (13, 13));
+    }
 }

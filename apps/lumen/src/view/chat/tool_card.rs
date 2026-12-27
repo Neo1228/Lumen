@@ -326,7 +326,7 @@ pub(in crate::view) fn tool_card(
             state,
             format!("tool.copy.cmd.{key}"),
             tr("chat.tool.copy_command"),
-            tool.detail.clone(),
+            lumen_core::session::tool_target(&tool.name, &tool.detail).to_owned(),
             "command",
         ));
     }

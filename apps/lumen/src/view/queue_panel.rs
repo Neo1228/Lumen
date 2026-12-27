@@ -4,9 +4,10 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::i18n::Arg;
+use crate::view::chat::tools::{ToolPhase, tool_row_target, tool_row_verb};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
 use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
@@ -67,7 +68,7 @@ pub(in crate::view) fn turn_line_height(state: &State) -> f32 {
     }
 }
 
-/// "Working 2m 10s · run_command cargo test": how long the turn has run and its current step.
+/// "Working 2m 10s · cargo test": how long the turn has run and its current step.
 pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
     let width = chat_w.max(160.0);
     let Some((secs, step)) = state.turn_activity() else {
@@ -80,9 +81,9 @@ pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
             Arg::Str(&crate::view::text::format_duration(secs.max(1))),
         )],
     );
-    if let Some(step) = step {
+    if let Some((name, detail)) = step {
         text.push_str(" · ");
-        text.push_str(&step);
+        text.push_str(&step_text(&name, &detail));
     }
     let shown = fit_text(&text, FS_SMALL, width - 16.0, false);
     row()
@@ -97,6 +98,26 @@ pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         )
+}
+
+/// The running call as its tool row words it: a command alone, else what is being done to what.
+/// Internal tool names never show.
+fn step_text(name: &str, detail: &str) -> String {
+    let category = icons::tool_category(name);
+    let target = tool_row_target(category, name, detail);
+    if category == icons::ToolCategory::Command && !target.is_empty() {
+        return target;
+    }
+    let verb = tool_row_verb(category, ToolPhase::Running).unwrap_or_else(|| {
+        match name
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+        {
+            Some((server, tool)) => [server, tool].join(" / "),
+            None => humanize_tool(name),
+        }
+    });
+    [verb, target].join(" ").trim_end().to_owned()
 }
 
 /// Whether the pointer is over row `index` or one of its tool buttons.
@@ -444,4 +465,26 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .align(Align::Start)
         .justify(Justify::Center)
         .child(tray)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_running_step_names_no_internal_tool() {
+        assert_eq!(
+            step_text("run_command", "run_command cargo test"),
+            "cargo test"
+        );
+        for (name, detail) in [
+            ("read_file", "read_file src/retry.rs"),
+            ("search_files", "search_files reset_delay"),
+            ("edit", "edit src/retry.rs"),
+            ("mcp__files__stat", "mcp__files__stat {}"),
+        ] {
+            let text = step_text(name, detail);
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+    }
 }

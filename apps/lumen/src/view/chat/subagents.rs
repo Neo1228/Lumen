@@ -114,7 +114,8 @@ fn stop_button(state: &State, call: &str, key: &str) -> (f32, El) {
 }
 
 /// The rows of one assistant message's tool run, with their total height. With `running_only`
-/// (a folded run that is still working) they are the running subagents and nothing else.
+/// (a folded run that is still working) they are the subagents and nothing else, the finished ones
+/// included while any still runs, so the rows match the header's count.
 pub(in crate::view) fn tool_rows(
     state: &State,
     key: &str,
@@ -139,6 +140,7 @@ pub(in crate::view) fn tool_rows(
             activity_row_from_note(state, tool, width, &row_key, &detail_key, has_detail, open);
         (row_el, card_key, open)
     };
+    let delegating = delegating_while_running(tools);
     for (index, tool) in tools.iter().enumerate() {
         if is_nested(tools, tool) {
             continue;
@@ -146,7 +148,7 @@ pub(in crate::view) fn tool_rows(
         let mut children = descendants(tools, &tool.id);
         children.retain(|(_, child)| child.name != SUBAGENT_USAGE);
         let running = streaming && tool_phase(&tool.status) == ToolPhase::Running;
-        if running_only && !(running && delegates(tool, !children.is_empty())) {
+        if running_only && !(streaming && delegating.contains(&index)) {
             continue;
         }
         // What the subagent spent and its stop button share the call's line.
@@ -207,21 +209,32 @@ pub(in crate::view) fn tool_rows(
     (height, rows)
 }
 
+/// The calls that hand work to a subagent, by index, while at least one of them is running.
+fn delegating_while_running(tools: &[ToolNote]) -> Vec<usize> {
+    let calls: Vec<usize> = tools
+        .iter()
+        .enumerate()
+        .filter(|(_, tool)| !is_nested(tools, tool))
+        .filter(|(_, tool)| delegates(tool, !descendants(tools, &tool.id).is_empty()))
+        .map(|(index, _)| index)
+        .collect();
+    let running = calls
+        .iter()
+        .any(|&index| tool_phase(&tools[index].status) == ToolPhase::Running);
+    if running { calls } else { Vec::new() }
+}
+
 /// Height a transcript estimate gives a folded run for its running subagents.
 pub(in crate::view) fn estimated_running_height(tools: &[ToolNote]) -> f32 {
-    top_level(tools)
-        .iter()
-        .filter(|tool| tool_phase(&tool.status) == ToolPhase::Running)
-        .map(|tool| {
-            let children = descendants(tools, &tool.id);
-            let steps = children
-                .iter()
-                .any(|(_, child)| child.name != SUBAGENT_USAGE);
-            match (delegates(tool, !children.is_empty()), steps) {
-                (false, _) => 0.0,
-                (true, false) => ROW_H,
-                (true, true) => 2.0 * ROW_H,
-            }
+    delegating_while_running(tools)
+        .into_iter()
+        .map(|index| {
+            let tool = &tools[index];
+            let steps = tool_phase(&tool.status) == ToolPhase::Running
+                && descendants(tools, &tool.id)
+                    .iter()
+                    .any(|(_, child)| child.name != SUBAGENT_USAGE);
+            if steps { 2.0 * ROW_H } else { ROW_H }
         })
         .sum()
 }
@@ -272,5 +285,19 @@ mod tests {
             .collect();
         assert_eq!(under, ["b", "d", "e"]);
         assert!(matches!(top_level(&tools[2..3]), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_running_batch_lists_every_subagent_the_header_counts() {
+        let mut tools = vec![
+            note("a", "", "task"),
+            note("b", "", "task"),
+            note("c", "", "Bash"),
+        ];
+        tools[0].status = "running".to_owned();
+        assert_eq!(delegating_while_running(&tools), [0, 1]);
+        assert_eq!(estimated_running_height(&tools), 2.0 * ROW_H);
+        tools[0].status = "done".to_owned();
+        assert!(delegating_while_running(&tools).is_empty());
     }
 }

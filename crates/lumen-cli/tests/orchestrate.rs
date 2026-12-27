@@ -56,6 +56,9 @@ fn run_live(
         .args(args)
         .arg("--data-dir")
         .arg(data);
+    // The CLI sends its folder to the app, which makes task worktrees there. Never run it inside
+    // this repository.
+    command.current_dir(data);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().expect("spawn CLI");
     let deadline = Instant::now() + Duration::from_secs(20);
