@@ -135,7 +135,7 @@ fn managed_controls_look_locked() {
     #[cfg(windows)]
     {
         let script = format!(
-            "$all = Get-CimInstance Win32_Process; $ids = @({}); 1..3 | ForEach-Object {{ $ids += ($all | Where-Object {{ $ids -contains $_.ParentProcessId }}).ProcessId }}; $all | Where-Object {{ $ids -contains $_.ParentProcessId }} | ForEach-Object {{ $_.Name + ' ' + $_.CommandLine }}",
+            "$me = {}; $since = (Get-Date).AddSeconds(-40); Get-CimInstance Win32_Process | Where-Object {{ $_.CreationDate -gt $since }} | ForEach-Object {{ '{{0}} <- {{1}} me={{2}} {{3}} {{4}}' -f $_.ProcessId, $_.ParentProcessId, $me, $_.Name, $_.CommandLine }}",
             std::process::id()
         );
         let out = std::process::Command::new("powershell")
