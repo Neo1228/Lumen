@@ -761,7 +761,12 @@ fn preview_from_files(
         return Err(ShareError::Import("bundle has no skills".to_owned()));
     }
     let total_bytes = files.iter().map(|file| file.data.len()).sum();
+    let content_warnings = files
+        .iter()
+        .flat_map(|file| crate::content_scan::scan_file(&file.path, &file.data))
+        .collect();
     Ok(ImportPreview {
+        content_warnings,
         bundle_name: String::new(),
         description: String::new(),
         source_kind: source_kind.to_owned(),
@@ -893,6 +898,9 @@ pub struct ImportPreview {
     pub scripts: Vec<String>,
     pub executables: Vec<String>,
     pub secret_warnings: Vec<String>,
+    /// Static check findings by file and line, see [`crate::content_scan`].
+    #[serde(default)]
+    pub content_warnings: Vec<crate::content_scan::FileFinding>,
     pub total_bytes: usize,
     /// Verified archive bytes kept for installation; never serialised with the preview.
     #[serde(skip)]
@@ -903,7 +911,10 @@ impl ImportPreview {
     /// Show any presence of scripts, executables or secret findings needing attention.
     #[must_use]
     pub fn needs_attention(&self) -> bool {
-        !self.scripts.is_empty() || !self.executables.is_empty() || !self.secret_warnings.is_empty()
+        !self.scripts.is_empty()
+            || !self.executables.is_empty()
+            || !self.secret_warnings.is_empty()
+            || !self.content_warnings.is_empty()
     }
 
     /// Human summary of freshness (for the dialog and registry).

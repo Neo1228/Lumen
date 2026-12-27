@@ -20,6 +20,9 @@ mod acp_tests;
 mod ask;
 pub(crate) mod catalog;
 pub(crate) mod claude;
+#[cfg(unix)]
+#[cfg(test)]
+mod claude_gate_tests;
 #[cfg(test)]
 mod claude_tests;
 pub(crate) mod codex;

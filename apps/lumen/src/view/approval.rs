@@ -20,6 +20,7 @@ use crate::view::text::{
 use crate::view::theme::{
     FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted, wash,
 };
+use crate::view::user_input_card;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
@@ -96,7 +97,7 @@ impl ApprovalKind {
 /// The card kind of a pending request: what the agent backend declared, else read off the tool.
 fn kind_of(state: &State, id: u64, tool: &str, detail: &str) -> ApprovalKind {
     match agent_card_kind(state, id) {
-        Some(AgentCardKind::Question) => ApprovalKind::Question,
+        Some(AgentCardKind::Question | AgentCardKind::UserInput) => ApprovalKind::Question,
         Some(AgentCardKind::Plan(_)) => ApprovalKind::Plan,
         None => ApprovalKind::of(tool, detail),
     }
@@ -417,6 +418,15 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
                 card_h: m.card_h,
                 outer_h: 8.0 + m.card_h + 4.0,
                 detail: m.announce,
+            };
+        }
+        Some(AgentCardKind::UserInput) => {
+            let (card_h, detail) =
+                user_input_card::metrics(state, item.id, chat_w, pending.len() > 1);
+            return ApprovalMetrics {
+                card_h,
+                outer_h: 8.0 + card_h + 4.0,
+                detail,
             };
         }
         Some(AgentCardKind::Plan(markdown)) => {
@@ -741,6 +751,14 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
     let card = if let Some(agent_kind) = agent_card_kind(state, id) {
         match agent_kind {
             AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
+            AgentCardKind::UserInput => user_input_card::card(
+                card,
+                state,
+                chat_w,
+                id,
+                &extra,
+                approval_cancel(state, false),
+            ),
             AgentCardKind::Plan(markdown) => plan_card(
                 card,
                 state,

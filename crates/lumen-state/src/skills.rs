@@ -11,6 +11,7 @@ use lumen_input::KeyInput;
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+use crate::content_pins::{self, Snapshot};
 use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 
@@ -29,6 +30,32 @@ const ROOTS: [&str; 3] = [".claude", ".agents", ".lumen"];
 pub enum SkillKind {
     Skill,
     Command,
+    /// A project instructions file (LUMEN.md, AGENTS.md, CLAUDE.md), sent with every turn.
+    Instructions,
+}
+
+/// When an entry's text reaches the model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LoadMode {
+    /// Its name and description are listed (skills) and the text is read when it is used.
+    #[default]
+    OnDemand,
+    /// The whole text is part of every request.
+    Always,
+}
+
+/// Cost, warnings and approval state of an entry's current contents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ContentReview {
+    pub load: LoadMode,
+    /// Estimated tokens of the text.
+    pub tokens: usize,
+    /// Estimated tokens of its line in the skills list sent with every request.
+    pub index_tokens: usize,
+    /// Changed since it was approved: not used until reviewed.
+    pub held: bool,
+    /// Static check findings.
+    pub warnings: usize,
 }
 
 impl SkillKind {
@@ -36,6 +63,7 @@ impl SkillKind {
         match self {
             Self::Skill => "Skill",
             Self::Command => "Command",
+            Self::Instructions => "Instructions",
         }
     }
 }
@@ -340,6 +368,9 @@ pub struct SkillEntry {
     pub enabled: bool,
     /// Whether this entry came from an install source and how fresh it is.
     pub freshness: SkillFreshness,
+    /// Key of its approval in the content pins.
+    pub pin_key: String,
+    pub review: ContentReview,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -367,6 +398,10 @@ pub(crate) struct SkillsState {
     install_source: lumen_core::textfield::TextField,
     pub(crate) share_path: Option<String>,
     remove_armed: Option<String>,
+    /// The open review of one entry.
+    pub(crate) review: Option<crate::skill_review::SkillReview>,
+    /// Held items the chat was already told about.
+    pub(crate) announced_held: Option<Vec<String>>,
     /// Import preview awaiting the trust decision, with its verified archive.
     pub(crate) import_preview: Option<lumen_share::ImportPreview>,
     pub(crate) import_error: Option<String>,
@@ -390,6 +425,8 @@ impl Default for SkillsState {
             install_source: crate::workspaces::dialog::field(""),
             share_path: None,
             remove_armed: None,
+            review: None,
+            announced_held: None,
             import_preview: None,
             import_error: None,
         }
@@ -491,6 +528,10 @@ fn entry_from_file(
             .to_owned()
     });
     let argument_hint = frontmatter_value(&front, "argument-hint").unwrap_or_default();
+    let pin_key = match (kind, path.parent()) {
+        (SkillKind::Skill, Some(dir)) => content_pins::skill_key(dir),
+        _ => content_pins::file_key(path),
+    };
     Some(SkillEntry {
         name: name.trim().to_owned(),
         description: clip_description(&description),
@@ -502,6 +543,8 @@ fn entry_from_file(
         display,
         enabled: true,
         freshness: SkillFreshness::Local,
+        pin_key,
+        review: ContentReview::default(),
     })
 }
 
@@ -762,6 +805,13 @@ impl State {
                 entry.freshness = SkillFreshness::Local;
             }
         }
+        entries.splice(0..0, self.instruction_entries());
+        self.inspect_entries(&mut entries);
+        if let Some(review) = &self.pages.skills.review
+            && !entries.iter().any(|entry| entry.path == review.path)
+        {
+            self.pages.skills.review = None;
+        }
         self.pages.skills.entries = entries;
         self.pages.skills.loaded_for = Some(self.cwd.clone());
         self.pages.skills.selected = 0;
@@ -811,6 +861,11 @@ impl State {
         self.pages.skills.selected = 0;
     }
 
+    /// Leave the user's home out of the list: captures must not show this machine's skills.
+    pub(crate) fn skills_ignore_user(&mut self) {
+        self.pages.skills.ignore_user = true;
+    }
+
     /// True when the Remove button of the skill at `path` waits for its confirming press.
     pub fn skills_remove_armed(&self, path: &str) -> bool {
         self.pages.skills.remove_armed.as_deref() == Some(path)
@@ -850,6 +905,8 @@ impl State {
         let target = match entry.kind {
             SkillKind::Skill => entry.path.parent().map(Path::to_path_buf),
             SkillKind::Command => Some(entry.path.clone()),
+            // Project instructions are the repository's own files, not something installed.
+            SkillKind::Instructions => None,
         }
         .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
         let trash = self
@@ -880,7 +937,12 @@ impl State {
         let entries = self.skills_visible();
         let path = entries
             .get(self.pages.skills.selected)
-            .or_else(|| entries.first())
+            .filter(|entry| entry.kind != SkillKind::Instructions)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .find(|entry| entry.kind != SkillKind::Instructions)
+            })
             .map(|entry| entry.path.to_string_lossy().into_owned())?;
         self.skills_share_path(&path)
     }
@@ -919,9 +981,20 @@ impl State {
             .collect()
     }
 
-    /// Every entry found, unfiltered (the Settings list).
+    /// Every skill and command found, unfiltered (the Settings list).
     pub fn skills_all(&self) -> Vec<SkillEntry> {
-        self.pages.skills.entries.clone()
+        self.pages
+            .skills
+            .entries
+            .iter()
+            .filter(|entry| entry.kind != SkillKind::Instructions)
+            .cloned()
+            .collect()
+    }
+
+    /// Everything the page lists, instruction files included.
+    pub(crate) fn skills_listed(&self) -> &[SkillEntry] {
+        &self.pages.skills.entries
     }
 
     /// Enabled skill entries (not custom commands) for slash suggestions.
@@ -930,7 +1003,7 @@ impl State {
             .skills
             .entries
             .iter()
-            .filter(|entry| entry.kind == SkillKind::Skill && entry.enabled)
+            .filter(|entry| entry.kind == SkillKind::Skill && entry.enabled && !entry.review.held)
             .cloned()
             .collect()
     }
@@ -951,15 +1024,17 @@ impl State {
     }
 
     pub fn skills_count_enabled(&self) -> (usize, usize) {
-        let total = self.pages.skills.entries.len();
-        let enabled = self
-            .pages
-            .skills
-            .entries
-            .iter()
-            .filter(|entry| entry.enabled)
-            .count();
-        (enabled, total)
+        let installed = || {
+            self.pages
+                .skills
+                .entries
+                .iter()
+                .filter(|entry| entry.kind != SkillKind::Instructions)
+        };
+        (
+            installed().filter(|entry| entry.enabled).count(),
+            installed().count(),
+        )
     }
 
     /// Select the visible entry at `index` (keyboard and click highlight).
@@ -990,6 +1065,11 @@ impl State {
     /// Enable or disable the entry at absolute path `path`.
     pub fn skills_toggle_path(&mut self, path: &str) {
         self.skills_ensure_loaded();
+        if self.pages.skills.entries.iter().any(|entry| {
+            entry.kind == SkillKind::Instructions && entry.path.to_string_lossy() == path
+        }) {
+            return;
+        }
         let key = path.to_owned();
         if self.pages.skills.disabled.contains(&key) {
             self.pages.skills.disabled.remove(&key);
@@ -1028,6 +1108,7 @@ impl State {
         self.skills_ensure_disabled();
         let base = self.cwd.join(lumen_core::paths::LUMEN_DIR);
         let (target, text) = match kind {
+            SkillKind::Instructions => return None,
             SkillKind::Skill => {
                 let (name, path) = unique_skill_path(&base.join("skills"));
                 let text = skill_template(&name);
@@ -1218,6 +1299,8 @@ impl State {
             let _ = fs::remove_dir_all(staging);
         }
         copy_result?;
+        // A new install: an approval left by a skill removed from this folder does not apply.
+        let _ = self.content_pins().forget(&content_pins::skill_key(&dest));
         let target = dest.join("SKILL.md");
         let key = target.to_string_lossy().into_owned();
         let entry = InstalledSkill {
@@ -1413,6 +1496,11 @@ impl State {
                 .join("skill-backups")
                 .join(format!("{name}-{}", lumen_core::timeutil::now_secs()))
         });
+        // Approve what is installed now if it was never seen, so the new contents are compared.
+        let pin_key = content_pins::skill_key(&dest);
+        if let Some(installed) = Snapshot::of_dir(&dest) {
+            let _ = self.content_pins().check(pin_key.clone(), installed, &dest);
+        }
         let copied = replace_skill_dir(&skill_dir, &dest, backup.as_deref());
         let commit = if fetch.staging.is_some() {
             fetch.commit
@@ -1442,11 +1530,14 @@ impl State {
             .insert(path.to_owned(), SkillFreshness::UpToDate);
         self.skills_save_disabled();
         self.skills_refresh();
+        let held = Snapshot::of_dir(&dest)
+            .is_none_or(|now| self.content_pins().check(pin_key, now, &dest).held());
         self.status = StatusMessage::success(match &backup {
             Some(kept) => crate::i18n::tr_with(
                 "state_fix.skill.updated_backup",
                 &[("path", &kept.display())],
             ),
+            None if held => crate::i18n::tr("sidebar_home.pins.updated_review"),
             None => crate::i18n::tr("state.msg.skill_updated"),
         });
         self.save();

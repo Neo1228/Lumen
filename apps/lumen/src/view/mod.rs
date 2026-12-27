@@ -101,6 +101,7 @@ mod text;
 mod theme;
 mod toasts;
 mod todo_panel;
+mod user_input_card;
 mod widgets;
 mod worker;
 

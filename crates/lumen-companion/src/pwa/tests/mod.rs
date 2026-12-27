@@ -5,6 +5,7 @@ mod cookies_events;
 mod harness;
 mod http_features;
 mod lifecycle;
+mod secrets;
 mod security;
 mod tls;
 mod wire;

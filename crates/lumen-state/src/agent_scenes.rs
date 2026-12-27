@@ -144,8 +144,27 @@ impl State {
                     description: Some("Run the unit tests before opening the pull request".into()),
                     reason: Some("The command writes build output outside the workspace".into()),
                     blocked_path: Some("/var/cache/lumen/target/debug/deps".into()),
-                    subagent: None,
-                    withdrawn: None,
+                    ..Default::default()
+                },
+            },
+        );
+    }
+
+    /// A saved "always allow" that no longer applies, on the card that asks again.
+    pub(crate) fn scene_approval_rule_stale(&mut self) {
+        let reason = crate::approval_rules::stale_reason(&[
+            lumen_workspace::command_binding::Change::File("scripts/build.sh".into()),
+            lumen_workspace::command_binding::Change::Destination,
+        ]);
+        self.scene_agent_request(
+            "run_command",
+            "run_command sh scripts/build.sh --release",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some(crate::i18n::tr("chat_agents.approval.always_command")),
+                context: lumen_provider::ApprovalContext {
+                    reason: Some(reason),
+                    ..Default::default()
                 },
             },
         );
@@ -165,6 +184,60 @@ impl State {
         if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
             self.set_approval_reply(id, "make the new line say \"goodbye\"");
         }
+    }
+
+    /// The masked field for a secret, with a value typed in it.
+    pub(crate) fn scene_agent_secret(&mut self) {
+        let reason = "The staging API needs a deploy token. I will run scripts/deploy.sh with it once and check the health endpoint.";
+        self.scene_agent_request(
+            "request_secret",
+            "request_secret DEPLOY_TOKEN",
+            ApprovalExtra {
+                kind: ApprovalKind::Secret(lumen_provider::SecretAsk {
+                    name: "DEPLOY_TOKEN".into(),
+                    reason: reason.into(),
+                    as_file: false,
+                    slot: lumen_provider::SecretSlot::default(),
+                }),
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+            self.secret_field_edit(id, "not-a-real-token-0000");
+        }
+    }
+
+    /// A step only the user can do.
+    pub(crate) fn scene_agent_step(&mut self) {
+        let instructions = "Open the sign-in link your identity provider just sent you and approve the request on your phone. Then I will rerun the deploy check.";
+        self.scene_agent_request(
+            "wait_for_user",
+            "wait_for_user",
+            ApprovalExtra {
+                kind: ApprovalKind::ManualStep {
+                    instructions: instructions.into(),
+                },
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+    }
+
+    /// The command about to receive the secret just typed.
+    pub(crate) fn scene_agent_secret_command(&mut self) {
+        self.scene_agent_request(
+            "run_command",
+            "run_command sh scripts/deploy.sh --target staging",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: lumen_provider::ApprovalContext {
+                    secrets: vec!["DEPLOY_TOKEN".into()],
+                    ..Default::default()
+                },
+            },
+        );
     }
 
     pub(crate) fn scene_agent_always(&mut self) {

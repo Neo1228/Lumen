@@ -38,7 +38,15 @@ impl State {
                 let lines: Vec<String> = rules
                     .iter()
                     .enumerate()
-                    .map(|(index, command)| format!("{}. `{command}`", index + 1))
+                    .map(|(index, rule)| {
+                        let bound = crate::approval_rules::bound_to(&rule.binding);
+                        let line = format!("{}. `{}`", index + 1, rule.command);
+                        if bound.is_empty() {
+                            line
+                        } else {
+                            format!("{line} — {bound}")
+                        }
+                    })
                     .collect();
                 self.push_system(format!(
                     "{}\n{}",

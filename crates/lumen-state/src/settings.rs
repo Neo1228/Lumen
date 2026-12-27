@@ -57,7 +57,9 @@ pub use prefs::{
 };
 #[cfg(test)]
 pub(crate) use system::parse_doctor;
-pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, RepoEnvRow, ToolProbe};
+pub use system::{
+    DoctorState, GitFacts, PrivacySecrets, PrivacyUi, RepoEnvRow, SavedApproval, ToolProbe,
+};
 pub use themes::{
     LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,

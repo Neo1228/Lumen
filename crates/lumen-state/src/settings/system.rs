@@ -141,6 +141,8 @@ pub struct GitFacts {
     pub(crate) worktrees: usize,
     pub(crate) changed: usize,
     pub(crate) hooks: Option<WorkspaceMcpTrust>,
+    /// Commands the user chose to always allow in this workspace.
+    pub(crate) approvals: Vec<SavedApproval>,
     /// Entries of the workspace's `.worktreeinclude`; `None` when there is no such file.
     pub(crate) include_entries: Option<usize>,
     /// Trust state of the repository's `.lumen/repo.json`.
@@ -149,6 +151,14 @@ pub struct GitFacts {
     pub(crate) repo_root: String,
     /// Project variables: the shared ones, then the ones kept on this computer.
     pub(crate) repo_env: Vec<RepoEnvRow>,
+}
+
+/// One remembered command as the Repository pane lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedApproval {
+    pub command: String,
+    /// The scripts, variables and destinations it is bound to; empty for the text alone.
+    pub bound_to: String,
 }
 
 /// One project variable as the Repository pane lists it.
@@ -197,6 +207,11 @@ impl GitFacts {
 
     pub fn hooks(&self) -> WorkspaceMcpTrust {
         self.hooks.unwrap_or(WorkspaceMcpTrust::NoFile)
+    }
+
+    /// Commands remembered for this workspace, in revoke order.
+    pub fn approvals(&self) -> &[SavedApproval] {
+        &self.approvals
     }
 
     pub const fn include_entries(&self) -> Option<usize> {
@@ -374,6 +389,7 @@ impl State {
             WorkspaceMcpTrust::NoFile
         };
         self.settings_ui.git.hooks = Some(hooks);
+        self.refresh_saved_approvals();
         self.settings_ui.git.include_entries =
             std::fs::read_to_string(self.cwd.join(lumen_core::paths::WORKTREE_INCLUDE_FILE))
                 .ok()
@@ -406,6 +422,24 @@ impl State {
                 git.loaded = true;
             },
         );
+    }
+
+    fn refresh_saved_approvals(&mut self) {
+        self.settings_ui.git.approvals = crate::approval_rules::list(&self.data_dir, &self.cwd)
+            .into_iter()
+            .map(|rule| SavedApproval {
+                bound_to: crate::approval_rules::bound_to(&rule.binding),
+                command: rule.command,
+            })
+            .collect();
+    }
+
+    /// Revoke the remembered command at `index` of [`GitFacts::approvals`].
+    pub fn revoke_saved_approval(&mut self, index: usize) {
+        if crate::approval_rules::forget(&self.data_dir, &self.cwd, index) {
+            self.settings_note(crate::i18n::tr("chat_agents.approval.forgot"));
+        }
+        self.refresh_saved_approvals();
     }
 
     /// Hooks trust for the Repository pane.

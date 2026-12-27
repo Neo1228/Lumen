@@ -20,10 +20,12 @@ use super::{CANCEL_GRACE, TICK};
 use crate::claude::ClaudeParser;
 use crate::config::{APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
+use crate::native::gate::{self, Gates, StopGate};
 use crate::types::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalPreview,
     ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode, ProviderError,
 };
+use lumen_workspace::hook_gate::GateCall;
 
 const PROMPT_HISTORY: usize = 12;
 /// Largest file read to build an edit preview.
@@ -164,6 +166,10 @@ pub(crate) fn run_collecting(
 }
 
 enum PendingAsk {
+    /// A gate hook wants the user to decide before the call runs.
+    Gate {
+        request_id: Value,
+    },
     Tool {
         request_id: Value,
         tool: String,
@@ -220,6 +226,13 @@ struct Turn<'a> {
     next_req: u64,
     cancel_at: Option<Instant>,
     got_result: bool,
+    /// The workspace's gate hooks, offered to the CLI through its hook protocol.
+    gates: Gates,
+    stop: StopGate,
+    /// The CLI called the hooks, so a permission prompt was already screened.
+    hooked: bool,
+    /// The stop checks ran out of retries; the turn fails with this.
+    unmet: Option<ProviderError>,
 }
 
 /// Run one turn over `wire` (also the entry point for in-process fakes).
@@ -244,6 +257,14 @@ pub(crate) fn run(
         next_req: 0,
         cancel_at: None,
         got_result: false,
+        gates: if request.side {
+            Gates::default()
+        } else {
+            Gates::load(&request.cwd, &request.extra_roots)
+        },
+        stop: StopGate::default(),
+        hooked: false,
+        unmet: None,
     };
     let outcome = turn.drive(resumed);
     turn.wire.kill();
@@ -341,7 +362,11 @@ impl Turn<'_> {
     }
 
     fn drive(&mut self, resumed: bool) -> Result<(), ProviderError> {
-        self.control_request(json!({"subtype": "initialize"}))?;
+        let mut initialize = json!({"subtype": "initialize"});
+        if let Some(hooks) = self.gates.cli_hooks() {
+            initialize["hooks"] = hooks;
+        }
+        self.control_request(initialize)?;
         let message = user_message(self.request, resumed);
         self.send(&message)?;
         loop {
@@ -401,6 +426,9 @@ impl Turn<'_> {
             return Err(ProviderError::Cancelled);
         }
         self.wire.close_input();
+        if let Some(error) = self.unmet.take() {
+            return Err(error);
+        }
         if self.parser.saw_error {
             return Err(ProviderError::Api("claude reported an error".to_string()));
         }
@@ -418,6 +446,7 @@ impl Turn<'_> {
                 PendingAsk::Tool { request_id, .. }
                 | PendingAsk::Questions { request_id, .. }
                 | PendingAsk::Plan { request_id, .. }
+                | PendingAsk::Gate { request_id }
                 | PendingAsk::Elicitation { request_id, .. } => request_id.clone(),
             };
             let payload = if matches!(ask, PendingAsk::Elicitation { .. }) {
@@ -456,6 +485,7 @@ impl Turn<'_> {
                         PendingAsk::Tool { request_id, .. }
                         | PendingAsk::Questions { request_id, .. }
                         | PendingAsk::Plan { request_id, .. }
+                        | PendingAsk::Gate { request_id }
                         | PendingAsk::Elicitation { request_id, .. } => {
                             let kept = request_id != id;
                             if !kept {
@@ -513,10 +543,7 @@ impl Turn<'_> {
             .unwrap_or_default();
         match subtype {
             "can_use_tool" => {}
-            // Hook callbacks only arrive for hooks the client registered in `initialize`; Lumen
-            // registers none, so a stray one gets the "carry on" answer a hook with no opinion
-            // gives.
-            "hook_callback" => return self.respond(&request_id, Ok(json!({}))),
+            "hook_callback" => return self.on_hook(request_id, &body),
             "elicitation" => return self.on_elicitation(request_id, &body),
             other => {
                 return self.respond(
@@ -542,9 +569,20 @@ impl Turn<'_> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        // A CLI that does not call hooks still gets the pre-tool gates on what it asks about.
+        let mut required = None;
+        if !self.hooked && !matches!(tool.as_str(), "AskUserQuestion" | "ExitPlanMode") {
+            match self.screen(&tool, &input, false) {
+                Ok(reason) => required = reason,
+                Err(reason) => {
+                    let payload = json!({"behavior": "deny", "message": reason});
+                    return self.respond(&request_id, Ok(payload));
+                }
+            }
+        }
         let Some(hook) = self.request.approval.clone() else {
             // Without a hook nobody can be asked: Full mode runs, everything else is refused.
-            let payload = if self.request.mode == HarnessMode::Full {
+            let payload = if self.request.mode == HarnessMode::Full && required.is_none() {
                 json!({"behavior": "allow", "updatedInput": input})
             } else {
                 json!({"behavior": "deny", "message": "No approval channel is available for this request"})
@@ -625,7 +663,14 @@ impl Turn<'_> {
                         preview,
                         kind: ApprovalKind::Tool,
                         always_label,
-                        context: approval_context(&body),
+                        context: {
+                            let mut context = approval_context(&body);
+                            if let Some(reason) = required.take() {
+                                context.explicit = true;
+                                context.reason = Some(reason);
+                            }
+                            context
+                        },
                     },
                 )
             }
@@ -633,6 +678,105 @@ impl Turn<'_> {
         self.asks.insert(token, ask);
         self.wire.ask(token, &hook, approval);
         Ok(())
+    }
+
+    /// The pre-tool gates on one call of the CLI: the reason the user has to approve it, or the
+    /// denial.
+    fn screen(
+        &mut self,
+        tool: &str,
+        input: &Value,
+        subagent: bool,
+    ) -> Result<Option<String>, String> {
+        let root = lumen_common::paths::canonicalize(&self.request.cwd)
+            .unwrap_or_else(|_| self.request.cwd.clone());
+        let call = GateCall {
+            tool,
+            arguments: input,
+            agent: crate::claude::PROVIDER_ID,
+            subagent,
+        };
+        gate::screened(self.gates.before(call, &root, &self.request.cancel))
+    }
+
+    /// One hook of the CLI's protocol, registered in `initialize`.
+    fn on_hook(&mut self, request_id: Value, body: &Value) -> Result<(), ProviderError> {
+        self.hooked = true;
+        let input = body.get("input").cloned().unwrap_or_else(|| json!({}));
+        let tool = input
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let arguments = input.get("tool_input").cloned().unwrap_or(Value::Null);
+        let subagent = input.get("agent_id").is_some_and(|id| !id.is_null());
+        let pre = |decision: &str, reason: &str| {
+            json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": decision,
+                "permissionDecisionReason": reason,
+            }})
+        };
+        let payload = match input.get("hook_event_name").and_then(Value::as_str) {
+            Some("PreToolUse") => match self.screen(&tool, &arguments, subagent) {
+                Ok(None) => json!({}),
+                Err(reason) => pre("deny", &reason),
+                Ok(Some(reason)) => {
+                    // Decided by a person here, whatever the CLI's permission mode would do.
+                    let Some(hook) = self.request.approval.clone() else {
+                        return self.respond(&request_id, Ok(pre("deny", &reason)));
+                    };
+                    self.next_token += 1;
+                    let token = self.next_token;
+                    let mut approval =
+                        ApprovalRequest::tool(tool.clone(), tool_detail(&tool, &arguments, None));
+                    approval.context.explicit = true;
+                    approval.context.reason = Some(reason);
+                    self.asks.insert(token, PendingAsk::Gate { request_id });
+                    self.wire.ask(token, &hook, approval);
+                    return Ok(());
+                }
+            },
+            Some("PostToolUse") => {
+                let root = lumen_common::paths::canonicalize(&self.request.cwd)
+                    .unwrap_or_else(|_| self.request.cwd.clone());
+                let result = input
+                    .get("tool_response")
+                    .map(Value::to_string)
+                    .unwrap_or_default();
+                let call = GateCall {
+                    tool: &tool,
+                    arguments: &arguments,
+                    agent: crate::claude::PROVIDER_ID,
+                    subagent,
+                };
+                self.gates
+                    .after(call, &result, false, &root, &self.request.cancel)
+                    .map_or_else(
+                        || json!({}),
+                        |report| json!({"decision": "block", "reason": report}),
+                    )
+            }
+            Some("Stop") => {
+                match self.stop.check(
+                    &self.gates,
+                    self.request,
+                    false,
+                    &crate::native::Vault::default(),
+                    &mut *self.emit,
+                ) {
+                    Ok(None) => json!({}),
+                    Ok(Some(feedback)) => json!({"decision": "block", "reason": feedback}),
+                    // Let the CLI end, then fail the turn.
+                    Err(error) => {
+                        self.unmet = Some(error);
+                        json!({})
+                    }
+                }
+            }
+            _ => json!({}),
+        };
+        self.respond(&request_id, Ok(payload))
     }
 
     /// An MCP server asks the user for input. Forms become the question card, a form without
@@ -727,6 +871,19 @@ impl Turn<'_> {
             return Ok(());
         };
         match ask {
+            PendingAsk::Gate { request_id } => {
+                let (word, reason) = if decision.is_approved() {
+                    ("allow", "approved by the user")
+                } else {
+                    ("deny", decision.feedback().unwrap_or("denied by the user"))
+                };
+                let payload = json!({"hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": word,
+                    "permissionDecisionReason": reason,
+                }});
+                self.respond(&request_id, Ok(payload))
+            }
             PendingAsk::Questions {
                 request_id,
                 input,
@@ -954,6 +1111,7 @@ fn approval_context(body: &Value) -> ApprovalContext {
         blocked_path: text("blocked_path"),
         subagent: None,
         withdrawn: None,
+        ..ApprovalContext::default()
     }
 }
 

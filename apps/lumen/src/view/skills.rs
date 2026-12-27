@@ -3,15 +3,18 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, SkillTab, State};
+use crate::state::{
+    FileFinding, FindingKind, LoadMode, ReviewLineKind, SkillEntry, SkillFreshness, SkillKind,
+    SkillReview, SkillScope, SkillTab, State, format_context_tokens,
+};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, pill_button, pill_toolbar, pill_width};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider,
-    edges, fg_text, muted, yellow,
+    edges, fg_text, green, muted, red, yellow,
 };
 use crate::view::theme::{ICON_MD, RADIUS_LG};
 use crate::view::widgets::{
@@ -120,6 +123,14 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
         for (index, entry) in entries.iter().enumerate() {
             blocks.push(skill_row(state, width, index, entry));
             total_h += ROW_H + GAP;
+            if let Some(review) = state
+                .skills_review()
+                .filter(|review| review.path == entry.path)
+            {
+                let (block, height) = review_block(state, width, entry, review);
+                blocks.push(block);
+                total_h += height + GAP;
+            }
         }
     }
     total_h += 8.0;
@@ -242,6 +253,201 @@ fn scope_badge(scope: SkillScope, source: &str) -> String {
     format!("{place} · {source}")
 }
 
+fn kind_label(kind: SkillKind) -> String {
+    if kind == SkillKind::Instructions {
+        tr("sidebar_home.pins.kind_instructions")
+    } else {
+        crate::state::i18n::tr_source(kind.label())
+    }
+}
+
+fn finding_label(finding: &FileFinding) -> String {
+    let what = tr(match finding.kind {
+        FindingKind::HiddenText => "sidebar_home.pins.hidden_text",
+        FindingKind::RemoteExecution => "sidebar_home.pins.remote_execution",
+        FindingKind::CredentialAccess => "sidebar_home.pins.credential_access",
+        FindingKind::EncodedBlob => "sidebar_home.pins.encoded_blob",
+    });
+    format!(
+        "{}:{}  {}",
+        lumen_core::visible::reveal(&finding.file),
+        finding.line,
+        what
+    )
+}
+
+/// Load mode and approximate token cost of an entry.
+fn cost_label(entry: &SkillEntry) -> String {
+    let review = entry.review;
+    let load = tr(match review.load {
+        LoadMode::Always => "sidebar_home.pins.always",
+        LoadMode::OnDemand => "sidebar_home.pins.on_demand",
+    });
+    let tokens = format_context_tokens(review.tokens);
+    let tokens = if review.index_tokens > 0 {
+        tr_args(
+            "sidebar_home.pins.tokens_listed",
+            &[
+                ("n", Arg::Str(&tokens)),
+                (
+                    "listed",
+                    Arg::Str(&format_context_tokens(review.index_tokens)),
+                ),
+            ],
+        )
+    } else {
+        tr_args("sidebar_home.pins.tokens", &[("n", Arg::Str(&tokens))])
+    };
+    [load, tokens].join(" · ")
+}
+
+/// `text` cut into lines of at most `columns` monospace cells; wide characters take two.
+fn code_lines(text: &str, columns: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let (ch, cells) = match ch {
+            '\t' => (' ', 1),
+            ch if ch.is_ascii() => (ch, 1),
+            ch => (ch, 2),
+        };
+        if used + cells > columns && !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+            used = 0;
+        }
+        current.push(ch);
+        used += cells;
+    }
+    lines.push(current);
+    lines
+}
+
+/// The warnings and unapproved difference of one entry, under its row.
+fn review_block(state: &State, width: f32, entry: &SkillEntry, review: &SkillReview) -> (El, f32) {
+    const PAD: f32 = 12.0;
+    const LINE: f32 = 16.0;
+    let inner = width - 2.0 * PAD - 2.0;
+    let mut rows: Vec<El> = Vec::new();
+    let mut height = 0.0_f32;
+    let mut prose = |rows: &mut Vec<El>, text: &str, color: Color| {
+        for part in wrap_to_width(text, FS_SMALL, inner, false) {
+            rows.push(fixed_label(&part, FS_SMALL, color, LINE));
+            height += LINE;
+        }
+    };
+    if review.changed {
+        let id = if entry.kind == SkillKind::Instructions {
+            "sidebar_home.pins.review_changed_file"
+        } else {
+            "sidebar_home.pins.review_changed"
+        };
+        prose(&mut rows, &tr(id), yellow());
+    }
+    if let Some(error) = &review.error {
+        prose(
+            &mut rows,
+            &tr_args("sidebar_home.pins.unreadable", &[("err", Arg::Str(error))]),
+            red(),
+        );
+    }
+    let short = |commit: &str| commit.chars().take(8).collect::<String>();
+    if !review.approved_commit.is_empty() && review.approved_commit != review.commit {
+        prose(
+            &mut rows,
+            &tr_args(
+                "sidebar_home.pins.review_commit",
+                &[
+                    ("from", Arg::Str(&short(&review.approved_commit))),
+                    ("to", Arg::Str(&short(&review.commit))),
+                ],
+            ),
+            muted(),
+        );
+    }
+    for finding in &review.findings {
+        prose(&mut rows, &finding_label(finding), yellow());
+    }
+    let columns = ((inner / mono_width("0", FS_TINY).max(1.0)).floor() as usize).max(8);
+    for line in &review.lines {
+        let (color, text) = match line.kind {
+            ReviewLineKind::File => (fg_text(), line.text.clone()),
+            ReviewLineKind::Hunk => (cyan(), line.text.clone()),
+            ReviewLineKind::Added => (green(), line.text.clone()),
+            ReviewLineKind::Removed => (red(), line.text.clone()),
+            ReviewLineKind::Context => (muted(), line.text.clone()),
+            ReviewLineKind::Unshown => (
+                yellow(),
+                tr_args(
+                    "sidebar_home.pins.unshown",
+                    &[("name", Arg::Str(&line.text))],
+                ),
+            ),
+        };
+        for part in code_lines(&text, columns) {
+            rows.push(El::mono(part.clone(), FS_TINY, color).size(
+                Size::Fixed((mono_width(&part, FS_TINY) + 1.0).min(inner)),
+                Size::Fixed(LINE),
+            ));
+            height += LINE;
+        }
+    }
+    if review.omitted > 0 {
+        let note = tr_args(
+            "sidebar_home.pins.omitted",
+            &[("n", Arg::Usize(review.omitted))],
+        );
+        for part in wrap_to_width(&note, FS_SMALL, inner, false) {
+            rows.push(fixed_label(&part, FS_SMALL, yellow(), LINE));
+            height += LINE;
+        }
+    }
+    let close = tr("sidebar_home.pins.close");
+    let approve = tr("sidebar_home.pins.approve");
+    let mut actions = row()
+        .size(Size::Fixed(inner), Size::Fixed(30.0))
+        .align(Align::Center)
+        .justify(Justify::End)
+        .gap(8.0);
+    let toggle = review.path.to_string_lossy().into_owned();
+    actions = actions.child(
+        pill_button(
+            state,
+            &close,
+            "skills.review.close",
+            pill_width(&close, 56.0),
+            false,
+        )
+        .on_press(move |s: &mut State| s.skills_review_toggle(&toggle)),
+    );
+    if review.changed {
+        actions = actions.child(
+            pill_button(
+                state,
+                &approve,
+                "skills.review.approve",
+                pill_width(&approve, 72.0),
+                true,
+            )
+            .on_press(|s: &mut State| {
+                s.skills_review_approve();
+            }),
+        );
+    }
+    rows.push(actions);
+    let height = height + 30.0 + 2.0 * PAD;
+    let block = col()
+        .key("skills.review")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(t().background)
+        .border(t().panel_border, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(PAD, PAD, PAD, PAD))
+        .gap(0.0)
+        .children(rows);
+    (block, height)
+}
+
 fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El {
     let selected = index == state.skills_selected();
     let path_text = entry.path.to_string_lossy().into_owned();
@@ -259,6 +465,23 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     let kind_color = match entry.kind {
         SkillKind::Skill => accent(),
         SkillKind::Command => cyan(),
+        SkillKind::Instructions => fg_text(),
+    };
+    // Project instructions belong to the repository: nothing to switch off, share or remove.
+    let installable = entry.kind != SkillKind::Instructions;
+    let review_open = state
+        .skills_review()
+        .is_some_and(|review| review.path == entry.path);
+    let reviewable = entry.review.held || entry.review.warnings > 0 || review_open;
+    let review_label = tr(if review_open {
+        "sidebar_home.pins.close"
+    } else {
+        "sidebar_home.pins.review"
+    });
+    let review_w = if reviewable {
+        pill_width(&review_label, 56.0)
+    } else {
+        0.0
     };
     let toggle_label = if entry.enabled {
         tr("skills.disable")
@@ -275,7 +498,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         0.0
     };
     // A plugin owns its skills; anything else can go to the Trash.
-    let removable = !compact && entry.scope != SkillScope::Plugin;
+    let removable = !compact && installable && entry.scope != SkillScope::Plugin;
     let armed = state.skills_remove_armed(&path_text);
     let remove_label = tr(if armed {
         "fixup.skills.remove_confirm"
@@ -290,21 +513,60 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     };
     let cluster_w = update_w
         + remove_w
-        + pill_width(&toggle_label, 62.0)
+        + review_w
+        + if installable {
+            pill_width(&toggle_label, 62.0)
+        } else {
+            0.0
+        }
         + if compact {
             0.0
-        } else {
+        } else if installable {
             pill_width(&open_label, 48.0) + pill_width(&share_label, 48.0) + 2.0 * 4.0
+        } else {
+            pill_width(&open_label, 48.0)
         }
         + cluster_actions * 4.0;
     let text_budget = (width - 20.0 - 56.0 - 8.0 - cluster_w - 4.0 * 8.0).max(12.0);
-    let name = fit_text(&entry.name, FS_BODY, text_budget, false);
+    let changed_badge = entry
+        .review
+        .held
+        .then(|| tr("sidebar_home.pins.badge_changed"));
+    let warning_badge = (entry.review.warnings > 0).then(|| {
+        tr_args(
+            "sidebar_home.pins.badge_warnings",
+            &[("n", Arg::Usize(entry.review.warnings))],
+        )
+    });
+    let badges_w: f32 = changed_badge
+        .iter()
+        .chain(&warning_badge)
+        .map(|text| text_width_px(text, FS_TINY, false) + 6.0)
+        .sum();
+    // Names and descriptions come from files: hidden characters are shown.
+    let shown_name = lumen_core::visible::reveal_prose(&entry.name);
+    let name = fit_text(
+        &shown_name,
+        FS_BODY,
+        (text_budget - badges_w).max(40.0),
+        false,
+    );
     let description = if entry.description.is_empty() {
         tr("skills.no_description")
     } else {
-        fit_text(&entry.description, FS_SMALL, text_budget, false)
+        fit_text(
+            &lumen_core::visible::reveal_prose(&entry.description),
+            FS_SMALL,
+            text_budget,
+            false,
+        )
     };
-    let badge = scope_badge(entry.scope, entry.source);
+    let badge = if installable {
+        scope_badge(entry.scope, entry.source)
+    } else {
+        scope_badge(entry.scope, &tr("sidebar_home.pins.source_project"))
+    };
+    let badge = [badge, cost_label(entry)].join(" · ");
     let badge_w = text_width_px(&badge, FS_TINY, false);
     let detail = if badge_w + 40.0 >= text_budget {
         fit_text(&badge, FS_TINY, text_budget, false)
@@ -327,10 +589,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         .label(tr_args(
             "skills.row_aria",
             &[
-                (
-                    "kind",
-                    Arg::Str(&crate::state::i18n::tr_source(entry.kind.label())),
-                ),
+                ("kind", Arg::Str(&kind_label(entry.kind))),
                 ("name", Arg::Str(&entry.name)),
             ],
         ))
@@ -358,7 +617,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                 .radius(RADIUS_LG)
                 .center()
                 .child(fixed_label(
-                    &crate::state::i18n::tr_source(entry.kind.label()),
+                    &kind_label(entry.kind),
                     FS_TINY,
                     kind_color,
                     15.0,
@@ -377,6 +636,14 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                         .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
                         .then_if(!entry.enabled, |el| {
                             el.child(fixed_label(&tr("skills.disabled"), FS_TINY, yellow(), 15.0))
+                        })
+                        .then_if(changed_badge.is_some(), |el| {
+                            let text = changed_badge.as_deref().unwrap_or_default();
+                            el.child(fixed_label(text, FS_TINY, red(), 15.0))
+                        })
+                        .then_if(warning_badge.is_some(), |el| {
+                            let text = warning_badge.as_deref().unwrap_or_default();
+                            el.child(fixed_label(text, FS_TINY, yellow(), 15.0))
                         })
                         .then_if(!entry.argument_hint.is_empty(), |el| {
                             el.child(fixed_label(
@@ -445,16 +712,31 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                         }),
                     )
                 })
-                .child(
-                    pill_button(
-                        state,
-                        &toggle_label,
-                        &format!("skills.toggle.{index}"),
-                        62.0,
-                        false,
+                .then_if(reviewable, |el| {
+                    let review_path = path_text.clone();
+                    el.child(
+                        pill_button(
+                            state,
+                            &review_label,
+                            &format!("skills.review.{index}"),
+                            56.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| s.skills_review_toggle(&review_path)),
                     )
-                    .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_b)),
-                )
+                })
+                .then_if(installable, |el| {
+                    el.child(
+                        pill_button(
+                            state,
+                            &toggle_label,
+                            &format!("skills.toggle.{index}"),
+                            62.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_b)),
+                    )
+                })
                 .then_if(!compact, |el| {
                     el.child(
                         pill_button(
@@ -468,18 +750,20 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                             s.skills_open_path(&open_path);
                         }),
                     )
-                    .child({
+                    .then_if(installable, |el| {
                         let share_path = path_text.clone();
-                        pill_button(
-                            state,
-                            &tr("skills.share"),
-                            &format!("skills.share.{index}"),
-                            48.0,
-                            false,
+                        el.child(
+                            pill_button(
+                                state,
+                                &tr("skills.share"),
+                                &format!("skills.share.{index}"),
+                                48.0,
+                                false,
+                            )
+                            .on_press(move |s: &mut State| {
+                                s.skills_share_path(&share_path);
+                            }),
                         )
-                        .on_press(move |s: &mut State| {
-                            s.skills_share_path(&share_path);
-                        })
                     })
                 })
                 .then_if(removable, |el| {
@@ -636,11 +920,31 @@ fn import_preview_dialog(
     width: f32,
     height: f32,
 ) -> El {
+    const WARNINGS_SHOWN: usize = 5;
     let dialog_w = 600.0_f32.min(width - 48.0);
-    let dialog_h = 420.0_f32.min(height - 32.0);
+    let inner = dialog_w - 40.0;
+    let mut warnings: Vec<String> = preview
+        .content_warnings
+        .iter()
+        .take(WARNINGS_SHOWN)
+        .map(finding_label)
+        .collect();
+    if preview.content_warnings.len() > WARNINGS_SHOWN {
+        warnings.push(tr_args(
+            "skills.import_more",
+            &[(
+                "n",
+                Arg::Usize(preview.content_warnings.len() - WARNINGS_SHOWN),
+            )],
+        ));
+    }
+    if !warnings.is_empty() {
+        warnings.insert(0, tr("sidebar_home.pins.import_warnings"));
+    }
+    let warnings_h = warnings.len() as f32 * 21.0;
+    let dialog_h = (420.0 + warnings_h).min(height - 32.0);
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 40.0;
     let title = tr("skills.import_preview_title");
     let source = tr_args(
         "a11y_i18n.plural.skills.import_source_summary",
@@ -770,6 +1074,19 @@ fn import_preview_dialog(
             },
             17.0,
         ))
+        .children(
+            warnings
+                .iter()
+                .map(|text| {
+                    fixed_label(
+                        &fit_text(text, FS_TINY, inner, false),
+                        FS_TINY,
+                        yellow(),
+                        15.0,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )
         .child(files)
         .child(spacer())
         .child(

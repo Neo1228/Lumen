@@ -84,6 +84,8 @@ ChatAgents	crates/lumen-state/src/dictation/models.rs
 ChatAgents	apps/lumen/src/view/history_cli.rs
 SidebarHome	crates/lumen-state/src/stats.rs
 SidebarHome	crates/lumen-state/src/skills.rs
+SidebarHome	crates/lumen-state/src/skill_review.rs
+SidebarHome	crates/lumen-state/src/content_pins.rs
 SidebarHome	crates/lumen-state/src/artifacts.rs
 SidebarHome	crates/lumen-state/src/kanban.rs
 SidebarHome	crates/lumen-state/src/pet.rs
@@ -139,6 +141,7 @@ ChatAgents	apps/lumen/src/view/composer_chrome.rs
 ChatAgents	apps/lumen/src/view/approval.rs
 ChatAgents	apps/lumen/src/view/approval_context.rs
 ChatAgents	apps/lumen/src/view/approval_reply.rs
+ChatAgents	apps/lumen/src/view/user_input_card.rs
 ChatAgents	apps/lumen/src/view/agent_cards.rs
 ChatAgents	apps/lumen/src/view/agents_catalog.rs
 ChatAgents	apps/lumen/src/view/queue_panel.rs
@@ -182,6 +185,7 @@ ChatAgents	crates/lumen-state/src/agent_surface.rs
 ChatAgents	crates/lumen-state/src/agents.rs
 ChatAgents	crates/lumen-state/src/approval_reply.rs
 ChatAgents	crates/lumen-state/src/approvals.rs
+ChatAgents	crates/lumen-state/src/user_input_cards.rs
 ChatAgents	crates/lumen-state/src/attach_picker.rs
 ChatAgents	crates/lumen-state/src/attachments.rs
 ChatAgents	crates/lumen-state/src/automation.rs
@@ -230,6 +234,7 @@ ChatAgents	crates/lumen-workspace/src/folder_review.rs
 ChatAgents	crates/lumen-state/src/tests/agent_maintain.rs
 ChatAgents	crates/lumen-state/src/tests/agents_approvals.rs
 ChatAgents	crates/lumen-state/src/tests/approval_attention.rs
+ChatAgents	crates/lumen-state/src/tests/user_input_cards.rs
 ChatAgents	crates/lumen-state/src/tests/background_tasks.rs
 ChatAgents	crates/lumen-state/src/tests/bench.rs
 ChatAgents	crates/lumen-state/src/tests/bots.rs
@@ -263,6 +268,8 @@ ChatAgents	crates/lumen-bots/*
 ChatAgents	crates/lumen-orchestration/*
 ChatAgents	crates/lumen-workspace/src/automations/*
 ChatAgents	crates/lumen-workspace/src/hooks.rs
+ChatAgents	crates/lumen-workspace/src/hook_gate.rs
+ChatAgents	crates/lumen-workspace/src/command_binding.rs
 ChatAgents	!crates/provider/src/mcp/*
 ChatAgents	docs/guide/agent-chat.md
 ChatAgents	docs/guide/agent-clis.md

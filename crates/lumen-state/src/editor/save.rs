@@ -188,6 +188,8 @@ impl State {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
+        let before =
+            crate::skill_review::may_be_pinned(&editor.path).then(|| editor.original_text.clone());
         let result = if force {
             editor.force_save(&self.cwd)
         } else {
@@ -216,6 +218,9 @@ impl State {
                 // Saving keeps editing: the buffer, caret and undo history stay.
                 self.notify_lsp_saved();
                 let saved = editor_path;
+                if let Some(before) = before {
+                    self.content_saved_in_editor(&saved, &before);
+                }
                 self.remote_after_save(&saved);
                 self.save();
                 self.run_after_save();

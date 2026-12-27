@@ -659,6 +659,9 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                         "kind": format!("{:?}", entry.kind).to_lowercase(),
                         "path": entry.path.display().to_string(),
                         "enabled": entry.enabled,
+                        "needsReview": entry.review.held,
+                        "warnings": entry.review.warnings,
+                        "tokens": entry.review.tokens,
                     })
                 })
                 .collect();

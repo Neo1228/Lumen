@@ -561,6 +561,8 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Ok(meta) = fs::metadata(target) {
         let _ = fs::set_permissions(&temp_path, meta.permissions());
     }
+    // The user's own save: a tool call running meanwhile did not write it.
+    lumen_core::guarded::wrote(target);
     if let Err(err) = fs::rename(&temp_path, target) {
         let _ = fs::remove_file(&temp_path);
         return Err(format!("could not replace file: {err}"));

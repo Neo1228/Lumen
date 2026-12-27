@@ -917,12 +917,15 @@ pub(super) fn plan_card(
 pub(super) enum AgentCardKind {
     Question,
     Plan(String),
+    /// A secret or a manual step (`user_input_card`).
+    UserInput,
 }
 
 pub(super) fn agent_card_kind(state: &State, id: u64) -> Option<AgentCardKind> {
     match state.approval_extra(id).kind {
         ApprovalKind::Questions(_) => Some(AgentCardKind::Question),
         ApprovalKind::PlanReview { markdown } => Some(AgentCardKind::Plan(markdown)),
+        ApprovalKind::Secret(_) | ApprovalKind::ManualStep { .. } => Some(AgentCardKind::UserInput),
         ApprovalKind::Tool => None,
     }
 }

@@ -11,6 +11,7 @@
 #![warn(missing_debug_implementations, redundant_imports)]
 
 pub mod bundle;
+pub mod content_scan;
 pub mod destinations;
 mod error;
 pub mod redact;
