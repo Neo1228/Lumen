@@ -73,6 +73,22 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_settings_provider_key();
     }),
+    ("settings-saved-approvals", |state| {
+        state.scene_settings_saved_approvals();
+    }),
+    ("ko-settings-saved-approvals", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_settings_saved_approvals();
+    }),
+    ("approval-rule-stale", |state| {
+        state.scene_approval_rule_stale();
+    }),
+    ("ko-approval-rule-stale", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_approval_rule_stale();
+    }),
 ];
 
 impl State {
@@ -196,6 +212,23 @@ impl State {
             self.scene_subagent_approval();
         }
         self.simulate_turn(Some((index, 1)));
+    }
+
+    /// Scene: the commands a project always allows, with what each is bound to.
+    pub(crate) fn scene_settings_saved_approvals(&mut self) {
+        self.show_settings_anchor(crate::SettingsPane::Repository, "repo-approvals");
+        let saved = |command: &str, bound_to: &str| crate::settings::SavedApproval {
+            command: command.to_owned(),
+            bound_to: bound_to.to_owned(),
+        };
+        self.settings_ui.git.approvals = vec![
+            saved("cargo test --workspace", ""),
+            saved(
+                "sh scripts/build.sh --release",
+                "scripts/build.sh (4f1c09ae)",
+            ),
+            saved("git push origin main", "https://git.invalid/team/app.git"),
+        ];
     }
 
     /// Scene: MCP servers waiting for, running and past their browser sign-in.

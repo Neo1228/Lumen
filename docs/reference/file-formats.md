@@ -56,6 +56,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `model-catalog.json` | JSON | Models and commands the CLIs and endpoints reported, reported context windows, and typed model ids; no secrets |
 | `tool-oauth.json` | JSON, mode 0600 | Sign-in tokens of HTTP MCP servers |
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
+| `content-pins.json` | JSON | Approved contents of skills, commands and instruction files: per item the SHA-256, commit, approval time, earlier approved hashes and file texts for the difference view |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
 | `review-notes/<hash>.json` | JSON | Per-repository diff review notes |
 | `authorship/<workspace>/<file>.json` | JSON | Who wrote each line: line hashes and author letters, no file contents (up to 500 files per workspace and 32 workspaces; dropped after 180 idle days) |
@@ -428,7 +429,13 @@ Statuses are `pending`, `in_progress`, or `completed`. Missing or malformed file
 }
 ```
 
-Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` commands and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` and `on_stop` commands, 30 seconds for `on_pre_tool_use` and `on_post_tool_use`, and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+
+Entries of the [gate events](../guide/extensions.md#gate-hooks) take two more keys: `tools` (tool names or `prefix*` patterns; absent means every tool) and, for `on_stop`, `retries` (0–10, default 3). `<data dir>/hook-gates.json` records which workspaces have trusted gates.
+
+### `approval-rules.json`
+
+In the data directory: per workspace path, the commands the user chose to always allow. An entry holds `command` and, when there is something to bind, `files` (`path`, `sha256`, `target` for a symlink), `env` (`name`, `sha256` of the value) and `hosts`. A bare string is an entry written by an earlier version; it holds only while the command has nothing to bind.
 
 ### `.lumen/repo.json`
 

@@ -306,6 +306,13 @@ impl State {
             ));
             return Some(false);
         };
+        if self.entry_held(&skill) {
+            self.push_system(crate::i18n::tr_with(
+                "sidebar_home.pins.skill_held",
+                &[("name", &skill.name)],
+            ));
+            return Some(false);
+        }
         let detail = if skill.description.trim().is_empty() {
             String::new()
         } else {

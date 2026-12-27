@@ -185,6 +185,45 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
     settings_action_row(cols, spec.title, &text, buttons)
 }
 
+/// The commands the user always allows here, each with what it is bound to and Revoke.
+fn approval_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "chat_agents.approval.saved_title",
+        "chat_agents.approval.saved_detail",
+    )];
+    let approvals = state.settings_ui().git().approvals();
+    if approvals.is_empty() {
+        rows.push(anchored(
+            state,
+            kp,
+            "repo-approvals",
+            settings_info_row("chat_agents.approval.saved_none", String::new()),
+        ));
+    }
+    for (index, approval) in approvals.iter().enumerate() {
+        let revoke = action_button(
+            state,
+            kp,
+            &format!("repo.approval.revoke.{index}"),
+            "chat_agents.approval.saved_forget",
+            move |s: &mut State| s.revoke_saved_approval(index),
+        );
+        let width = (cols.content_w - 160.0).max(120.0);
+        let row = settings_action_row(
+            cols,
+            &fit_text(&approval.command, FS_BODY, width, false),
+            &approval.bound_to,
+            vec![revoke],
+        );
+        rows.push(if index == 0 {
+            anchored(state, kp, "repo-approvals", row)
+        } else {
+            row
+        });
+    }
+    rows
+}
+
 /// The project variables: one row each with Remove, then the field that adds one.
 fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(
@@ -747,6 +786,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
     ]);
+    rows.extend(approval_rows(state, cols, kp));
     rows.extend(env_rows(state, cols, kp));
     rows.extend(super::git_extra::repository_git_rows(state, cols, kp));
     rows

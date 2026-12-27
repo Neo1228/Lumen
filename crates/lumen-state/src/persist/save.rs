@@ -562,13 +562,13 @@ impl State {
     }
 
     /// `companion-state.json`: what the PWA and remote clients poll.
-    fn companion_json(&self) -> Option<String> {
+    pub(crate) fn companion_json(&self) -> Option<String> {
         let approvals = self
             .pending_approvals()
             .into_iter()
             .map(|item| {
                 let diff = item.preview.as_ref().and_then(phone_diff);
-                serde_json::json!({
+                let mut card = serde_json::json!({
                     "diff": diff.as_ref().map(|(text, _)| text),
                     "diff_truncated": diff.as_ref().is_some_and(|(_, cut)| *cut),
                     "id": item.id,
@@ -576,7 +576,26 @@ impl State {
                     "detail": item.detail,
                     "session": self.approval_session(&item),
                     "subagent": self.approval_subagent(item.id).map(|who| who.label),
-                })
+                });
+                let extra = self.approval_extra(item.id);
+                match extra.kind {
+                    lumen_provider::ApprovalKind::Secret(ask) => {
+                        card["kind"] = "secret".into();
+                        card["secret"] = ask.name.into();
+                        card["reason"] = ask.reason.into();
+                        card["as_file"] = ask.as_file.into();
+                    }
+                    lumen_provider::ApprovalKind::ManualStep { instructions } => {
+                        card["kind"] = "step".into();
+                        card["instructions"] = instructions.into();
+                    }
+                    _ => {
+                        if !extra.context.secrets.is_empty() {
+                            card["gets_secrets"] = extra.context.secrets.into();
+                        }
+                    }
+                }
+                card
             })
             .collect::<Vec<_>>();
         let companion = serde_json::json!({

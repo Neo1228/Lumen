@@ -2933,6 +2933,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "ureq",
+ "zeroize",
 ]
 
 [[package]]
@@ -3003,6 +3004,7 @@ dependencies = [
  "rand",
  "serde",
  "serde_json",
+ "sha2",
  "toml_edit",
  "unicode-segmentation",
 ]

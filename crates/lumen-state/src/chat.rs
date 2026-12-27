@@ -108,19 +108,6 @@ fn is_stopped_reply(msg: &Msg) -> bool {
 /// slows the stream down instead of letting an unbounded queue grow.
 const CHAT_EVENT_QUEUE: usize = 512;
 
-/// Run `request` on a worker thread and return the stream of its events. The stream always ends with
-/// `Done` or `Error`; dropping the receiver ends the worker at its next event.
-pub(super) fn spawn_provider_turn(
-    providers: Arc<ProviderRegistry>,
-    request: ChatRequest,
-) -> mpsc::Receiver<ChatEvent> {
-    let language = crate::i18n::current();
-    stream_events(move |emit| {
-        crate::i18n::set_current(language);
-        let _ = providers.send(&request, emit);
-    })
-}
-
 /// What a turn prepares on its own thread: the workspace instructions and `@file` attachments are
 /// read there, never on the UI thread, and bounded ([`crate::chat_context`]).
 pub(super) struct TurnPrep {
@@ -130,6 +117,8 @@ pub(super) struct TurnPrep {
     pub(super) images: Vec<lumen_provider::ImageAttachment>,
     /// Skills and commands the user disabled on the Skills page.
     pub(super) disabled_skills: Vec<String>,
+    /// Approvals that instruction files and skills are checked against.
+    pub(super) pins: crate::content_pins::ContentPins,
     /// Automatic compaction to summarize with the active model before this turn is sent.
     pub(super) compaction: Option<CompactionPlan>,
 }
@@ -188,8 +177,10 @@ fn compact_before_turn(
     true
 }
 
-/// [`spawn_provider_turn`] for a chat prompt: `request.messages` holds the earlier conversation; the
-/// worker adds the system prompt and the prompt with its attachments before sending.
+/// Run a prompt on a worker thread and return the stream of its events, which always ends with
+/// `Done` or `Error`; dropping the receiver ends the worker at its next event.
+/// `request.messages` holds the earlier conversation; the worker adds the system prompt and the
+/// prompt with its attachments before sending.
 pub(super) fn spawn_chat_turn(
     providers: Arc<ProviderRegistry>,
     mut request: ChatRequest,
@@ -199,7 +190,7 @@ pub(super) fn spawn_chat_turn(
     stream_events(move |emit| {
         crate::i18n::set_current(language);
         request.system = crate::skills::filter_disabled_skills(
-            compose_system_prompt(&prep.base_system, &prep.cwd),
+            compose_system_prompt(&prep.base_system, &prep.cwd, &prep.pins),
             &prep.cwd,
             &prep.disabled_skills,
         );
@@ -619,6 +610,7 @@ impl State {
         } else {
             placeholder_index
         };
+        let placeholder_index = self.note_held_content(session_index, &cwd, placeholder_index);
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
         let (cancel, turn_id) = (Arc::new(AtomicBool::new(false)), self.turn.next_id());
@@ -653,6 +645,7 @@ impl State {
             cwd: cwd.clone(),
             images,
             disabled_skills: self.disabled_skill_paths(),
+            pins: self.content_pins(),
             compaction,
         };
         let rx = spawn_chat_turn(Arc::clone(&self.providers), request, prep);
@@ -669,7 +662,7 @@ impl State {
         if cwd == self.cwd {
             self.memory_files()
         } else {
-            crate::chat_context::load_memory_files(cwd)
+            crate::chat_context::pinned_memory_files(cwd, &self.content_pins())
         }
     }
 

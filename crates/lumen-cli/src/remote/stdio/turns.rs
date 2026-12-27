@@ -387,6 +387,7 @@ impl Turn {
                     "preview": approval.preview,
                     "questions": (!questions.is_empty()).then_some(questions),
                     "plan": plan,
+                    "step": state.approval_step(approval.id),
                     "always_label": extra.always_label,
                 }));
             }

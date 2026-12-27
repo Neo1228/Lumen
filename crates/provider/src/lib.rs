@@ -98,8 +98,8 @@ pub use types::{
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
     ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
     ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
-    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SubagentRef, TokenBudget, ToolActivity,
-    ToolKind, Withdrawal, auto_approve_hook, deny_all_hook,
+    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot, SubagentRef,
+    TokenBudget, ToolActivity, ToolKind, Withdrawal, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

@@ -140,6 +140,10 @@ fn serve(
     state.set_session_only_writer(true);
     state.set_approval_mode(ApprovalMode::Deny);
     state.set_headless_workspace(workspace);
+    // A value would have to cross the link and the turn's control file.
+    state.refuse_secrets(
+        "a secret cannot be typed for a chat on a remote host; it has to be set on that machine",
+    );
     run(state, reader, writer, data_dir, shell)
 }
 

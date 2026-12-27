@@ -64,11 +64,8 @@ impl State {
             }
             // Commands the agent runs itself go to it as typed.
             if self.agent_runs_command(command) {
-                if self.command_is_disabled(command) {
-                    self.push_system(crate::i18n::tr_with(
-                        "korean.msg.command_is_disabled_on_the_skills_page_e",
-                        &[("command", &command)],
-                    ));
+                if let Some(refusal) = self.command_refusal(command) {
+                    self.push_system(refusal);
                     return false;
                 }
                 return self.send_prompt_text(raw);
@@ -78,11 +75,8 @@ impl State {
             {
                 match expanded {
                     Ok(prompt) => {
-                        if self.command_is_disabled(command) {
-                            self.push_system(crate::i18n::tr_with(
-                                "korean.msg.command_is_disabled_on_the_skills_page_e",
-                                &[("command", &command)],
-                            ));
+                        if let Some(refusal) = self.command_refusal(command) {
+                            self.push_system(refusal);
                             return false;
                         }
                         return self.send_prompt_text(&prompt);

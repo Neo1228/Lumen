@@ -46,6 +46,10 @@
 - `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
 - When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
 
+## Secrets typed for a command
+
+A value entered for [`request_secret`](../guide/agent-chat.md#secrets-and-steps-by-hand) is not part of the approval decision: the card hands it to the waiting call directly. It is held in memory only, set in the environment of one `run_command` (or a mode 0600 temporary file), masked in that command's output before anything is buffered or saved, masked again in every later tool result of the turn, and overwritten when the turn ends. A command that receives it is always shown for approval. Unattended hooks cannot supply a value, and a phone can send one only over an encrypted or loopback connection, never through the file-based approvals queue. Masking cannot follow a value a command transforms or transmits.
+
 ## What an approval shows
 
 Commands, paths, tool arguments, source lines and diffs can carry characters that are not drawn: direction overrides and isolates, zero-width characters, control characters, tag characters. A right-to-left override can make a program whose name ends in `.exe` read as a text file, and other characters can hide part of a command. Lumen draws each one as `‹U+202E›` and the approval card says so. Only the display changes: what runs, opens or is copied by a code block's copy button keeps the original characters.

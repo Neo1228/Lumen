@@ -114,6 +114,25 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
+    let waiting = state.skills_held_count();
+    if waiting > 0 {
+        rows.push(anchored(
+            state,
+            kp,
+            "skills-changed",
+            settings_action_row(
+                cols,
+                &crate::view::i18n::tr("sidebar_home.pins.settings_title"),
+                &crate::view::i18n::tr_args(
+                    "sidebar_home.pins.settings_desc",
+                    &[("n", crate::state::i18n::Arg::Usize(waiting))],
+                ),
+                vec![action_button(state, kp, "skills.changed", "Open", |s| {
+                    s.open_skills_page();
+                })],
+            ),
+        ));
+    }
     rows.push(settings_group_marker_desc(
         "Installed from links",
         "Skills installed from bundles, URLs or git, with their source and digest.",

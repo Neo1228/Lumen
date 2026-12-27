@@ -79,6 +79,9 @@ pub struct HookOutcome {
 /// commands just because Lumen was opened in it. Until then every entry point here returns nothing and
 /// [`pending_trust`] says what is waiting for a decision.
 ///
+/// The events that gate the agent (`on_pre_tool_use`, `on_post_tool_use`, `on_stop`) are applied
+/// by [`crate::hook_gate`].
+///
 /// Accepted JSON forms: flat `{ "on_turn_complete": ["cmd", ...] }` or wrapped `{ "hooks": { ... } }`.
 /// Max config 64 KiB, max 8 hooks per event, max 16 events, each command max 512 chars, entries must be strings.
 pub fn hooks_file(cwd: &Path) -> PathBuf {
@@ -96,16 +99,20 @@ pub fn pending_trust(data_dir: &Path, cwd: &Path) -> Option<Pending> {
 
 /// Trust the hook file as it is on disk now (refused if it changed since `pending` was shown).
 pub fn trust(data_dir: &Path, pending: &Pending) -> Result<(), WorkspaceError> {
-    Ok(trust::grant(
-        data_dir,
-        pending,
-        &[hooks_file(&pending.workspace)],
-    )?)
+    trust::grant(data_dir, pending, &[hooks_file(&pending.workspace)])?;
+    let gates = pending
+        .files
+        .iter()
+        .any(|(_, text)| crate::hook_gate::declares_gates(text));
+    crate::hook_gate::remember(data_dir, &pending.workspace, gates);
+    Ok(())
 }
 
 /// Withdraw the workspace's hook trust.
 pub fn untrust(data_dir: &Path, cwd: &Path) -> Result<(), WorkspaceError> {
-    Ok(trust::revoke(data_dir, cwd, Kind::Hooks)?)
+    trust::revoke(data_dir, cwd, Kind::Hooks)?;
+    crate::hook_gate::remember(data_dir, cwd, false);
+    Ok(())
 }
 
 fn trusted_hooks(data_dir: &Path, cwd: &Path, event: &str) -> Vec<HookConfig> {
@@ -138,7 +145,7 @@ fn valid_command(command: &str) -> bool {
     !command.trim().is_empty() && command.chars().count() <= MAX_COMMAND_CHARS
 }
 
-fn parse_entry(entry: &Value, default_timeout: Duration) -> Option<HookConfig> {
+pub(crate) fn parse_entry(entry: &Value, default_timeout: Duration) -> Option<HookConfig> {
     match entry {
         Value::String(command) => valid_command(command).then(|| HookConfig {
             command: command.clone(),
@@ -478,7 +485,7 @@ fn spawn_stream_reader<R: Read + Send + 'static>(
     })
 }
 
-fn parse_hooks(text: &str) -> Option<Map<String, Value>> {
+pub(crate) fn parse_hooks(text: &str) -> Option<Map<String, Value>> {
     if text.len() as u64 > MAX_CONFIG_BYTES {
         return None;
     }

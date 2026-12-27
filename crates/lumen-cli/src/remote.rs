@@ -437,6 +437,10 @@ impl Repl {
         // queue or automations, and must not overwrite desktop settings when it saves.
         state.set_external_polling(false);
         state.set_session_only_writer(true);
+        // This terminal echoes what is typed.
+        state.refuse_secrets(
+            "a secret cannot be typed in the SSH terminal; it has to be set on that machine",
+        );
         if workspace.is_dir() {
             let workspace = lumen_core::paths::canonicalize(workspace)
                 .unwrap_or_else(|_| workspace.to_path_buf());

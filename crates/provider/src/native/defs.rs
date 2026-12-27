@@ -263,6 +263,8 @@ pub(crate) fn tool_definitions_for(
     };
     if include_task {
         defs.push(task_tool_definition());
+        // Only the main agent talks to the user.
+        defs.extend(super::user_input::definitions());
     }
     defs.extend(super::agent_tools::definitions());
     defs.retain(|def| scope.allows(def["function"]["name"].as_str().unwrap_or_default()));
@@ -490,6 +492,17 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
             let url = arg_str(args, "url").unwrap_or("(missing url)");
             format!("web_fetch {}", truncate_chars(url, SUMMARY_CHARS))
         }
+        "request_secret" => format!(
+            "request_secret {}",
+            truncate_chars(arg_str(args, "name").unwrap_or(""), SUMMARY_SHORT_CHARS)
+        ),
+        "wait_for_user" => format!(
+            "wait_for_user {}",
+            truncate_chars(
+                arg_str(args, "instructions").unwrap_or(""),
+                SUMMARY_SHORT_CHARS
+            )
+        ),
         "todo" => {
             let count = args
                 .get("todos")

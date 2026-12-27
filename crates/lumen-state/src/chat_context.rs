@@ -11,6 +11,7 @@ use lumen_provider::{ChatMessage, HarnessMode, ImageAttachment, Role};
 #[cfg(test)]
 use lumen_provider::{ModelFamily, estimate_for_family};
 
+use crate::content_pins::{self, ContentPins, Listing, Snapshot, Verdict};
 use crate::files::{is_secret_component, is_secret_path};
 use crate::model::{Msg, RoleKind, ToolNote, is_compact_summary};
 use crate::util::truncate_output;
@@ -336,6 +337,9 @@ pub(crate) struct MemoryFile {
     pub(crate) truncated: bool,
     /// Bytes in the source file (bounded read may be smaller).
     pub(crate) bytes: usize,
+    /// The file differs from the approved one: `text` is the approved version (empty when that
+    /// was not kept) until the user reviews the change.
+    pub(crate) changed: bool,
 }
 
 /// The text of the instructions file `name` in `root`, or `None`. Only a regular file that
@@ -401,23 +405,39 @@ fn memory_dirs(cwd: &Path) -> Vec<PathBuf> {
     chain
 }
 
-/// Bounded project memory files from the repository root down to the workspace (inclusive).
-/// LUMEN.md, AGENTS.md and CLAUDE.md are all read when present; symlinks and escapes are ignored.
-pub(crate) fn load_memory_files(cwd: &Path) -> Vec<MemoryFile> {
+/// One instructions file found for a workspace, as it is on disk (bounded read).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InstructionFile {
+    pub(crate) name: &'static str,
+    /// Path relative to the repository root (or the file name outside a repository).
+    pub(crate) display: String,
+    pub(crate) path: PathBuf,
+    pub(crate) text: String,
+}
+
+impl InstructionFile {
+    fn pin_item(&self) -> (String, Snapshot, PathBuf) {
+        (
+            content_pins::file_key(&self.path),
+            Snapshot::of_text(self.name, &self.text),
+            self.path.clone(),
+        )
+    }
+}
+
+/// The instructions files from the repository root down to the workspace (inclusive).
+/// LUMEN.md, AGENTS.md and CLAUDE.md are all read when present; symlinks, escapes and blank
+/// files are ignored.
+pub(crate) fn instruction_files(cwd: &Path) -> Vec<InstructionFile> {
     let cwd = lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let root = repo_root_for(&cwd);
     let mut files = Vec::new();
-    let mut remaining = MEMORY_TOTAL_CHAR_CAP;
     for dir in memory_dirs(&cwd) {
         for name in INSTRUCTION_FILES {
-            if remaining == 0 {
-                return files;
-            }
             let Some(text) = read_instructions(&dir, name) else {
                 continue;
             };
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
+            if text.trim().is_empty() {
                 continue;
             }
             let path = dir.join(name);
@@ -427,37 +447,115 @@ pub(crate) fn load_memory_files(cwd: &Path) -> Vec<MemoryFile> {
                 .and_then(|relative| relative.to_str())
                 .map(|relative| relative.replace('\\', "/"))
                 .unwrap_or_else(|| name.to_owned());
-            let total_chars = trimmed.chars().count();
-            let cap = INSTRUCTION_CHAR_CAP.min(remaining);
-            let truncated = total_chars > cap;
-            let bounded = if truncated {
-                truncate_output(trimmed, cap)
-            } else {
-                trimmed.to_owned()
-            };
-            remaining = remaining.saturating_sub(bounded.chars().count());
-            files.push(MemoryFile {
-                name: name.to_owned(),
+            files.push(InstructionFile {
+                name,
                 display,
-                path: path.to_string_lossy().into_owned(),
-                text: bounded,
-                truncated,
-                bytes: text.len(),
+                path,
+                text,
             });
         }
     }
     files
 }
 
-pub(crate) fn compose_system_prompt(base: &str, cwd: &Path) -> String {
+/// Cut each `(file, text to send, changed)` to the per-file and total caps.
+fn bounded_memory_files(
+    files: impl Iterator<Item = (InstructionFile, String, bool)>,
+) -> Vec<MemoryFile> {
+    let mut out = Vec::new();
+    let mut remaining = MEMORY_TOTAL_CHAR_CAP;
+    for (file, text, changed) in files {
+        if remaining == 0 {
+            break;
+        }
+        let trimmed = text.trim();
+        let cap = INSTRUCTION_CHAR_CAP.min(remaining);
+        let truncated = trimmed.chars().count() > cap;
+        let bounded = if truncated {
+            truncate_output(trimmed, cap)
+        } else {
+            trimmed.to_owned()
+        };
+        remaining = remaining.saturating_sub(bounded.chars().count());
+        out.push(MemoryFile {
+            name: file.name.to_owned(),
+            display: file.display,
+            path: file.path.to_string_lossy().into_owned(),
+            bytes: text.len(),
+            text: bounded,
+            truncated,
+            changed,
+        });
+    }
+    out
+}
+
+/// The instructions files as they are on disk, approved or not.
+#[cfg(test)]
+pub(crate) fn load_memory_files(cwd: &Path) -> Vec<MemoryFile> {
+    bounded_memory_files(instruction_files(cwd).into_iter().map(|file| {
+        let text = file.text.clone();
+        (file, text, false)
+    }))
+}
+
+/// Bounded project memory files to send: a file that changed since it was approved contributes
+/// its approved text.
+pub(crate) fn pinned_memory_files(cwd: &Path, pins: &ContentPins) -> Vec<MemoryFile> {
+    let files = instruction_files(cwd);
+    let items: Vec<_> = files.iter().map(InstructionFile::pin_item).collect();
+    let verdicts = pins.check_all(&items);
+    bounded_memory_files(files.into_iter().zip(verdicts).map(|(file, verdict)| {
+        let (text, changed) = match verdict {
+            Verdict::Approved => (file.text.clone(), false),
+            Verdict::Changed(pin) => (
+                pin.files
+                    .first()
+                    .and_then(|approved| approved.text.clone())
+                    .unwrap_or_default(),
+                true,
+            ),
+            Verdict::Unreadable(_) => (String::new(), true),
+        };
+        (file, text, changed)
+    }))
+}
+
+/// Names of the instructions files and indexed skills of `cwd` that are held back for review.
+/// At most `budget` bytes of skills are hashed: a skill that does not fit is not named here
+/// (the turn's own thread still checks it before it offers it).
+pub(crate) fn held_content(cwd: &Path, pins: &ContentPins, budget: u64) -> Vec<String> {
+    let files = instruction_files(cwd);
+    let items: Vec<_> = files.iter().map(InstructionFile::pin_item).collect();
+    let mut held: Vec<String> = files
+        .into_iter()
+        .zip(pins.check_all(&items))
+        .filter(|(_, verdict)| verdict.held())
+        .map(|(file, _)| file.display)
+        .collect();
+    let (skills, items) = index_candidates(cwd, budget);
+    held.extend(
+        skills
+            .into_iter()
+            .zip(pins.check_all(&items))
+            .filter(|(_, verdict)| verdict.held())
+            .map(|(skill, _)| skill.name),
+    );
+    held
+}
+
+pub(crate) fn compose_system_prompt(base: &str, cwd: &Path, pins: &ContentPins) -> String {
     let mut prompt = base.to_owned();
-    for file in load_memory_files(cwd) {
+    for file in pinned_memory_files(cwd, pins) {
+        if file.text.is_empty() {
+            continue;
+        }
         prompt = format!(
             "{prompt}\n\nWorkspace instructions from {}:\n{}",
             file.display, file.text
         );
     }
-    if let Some(index) = skills_index(cwd) {
+    if let Some(index) = skills_index(cwd, pins) {
         prompt.push_str("\n\n");
         prompt.push_str(&index);
     }
@@ -486,6 +584,8 @@ pub(crate) struct CustomCommand {
     pub(crate) description: String,
     pub(crate) argument_hint: String,
     pub(crate) body: String,
+    /// The command file.
+    pub(crate) path: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -627,6 +727,7 @@ fn collect_command_files(
             description,
             argument_hint,
             body,
+            path: child,
         });
     }
 }
@@ -727,12 +828,13 @@ pub(crate) fn expand_custom_command(
     Some(Ok(prompt))
 }
 
-/// Skills are `SKILL.md` files under `.claude/skills` and `.agents/skills`; only the name and
-/// description are injected, and the model reads the body with `read_file` when a task matches.
+/// Skills are `SKILL.md` files under `.claude/skills`, `.agents/skills` and `.lumen/skills`
+/// (where installs go); only the name and description are injected, and the model reads the body
+/// with `read_file` when a task matches.
 fn load_skills(cwd: &Path) -> Vec<AgentSkill> {
     let mut skills: Vec<AgentSkill> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    for relative in [".claude/skills", ".agents/skills"] {
+    for relative in [".claude/skills", ".agents/skills", ".lumen/skills"] {
         let base = cwd.join(relative);
         let Ok(meta) = fs::symlink_metadata(&base) else {
             continue;
@@ -846,6 +948,7 @@ pub(crate) fn plugin_skill_entries() -> Vec<crate::skills::SkillEntry> {
         .into_iter()
         .map(|skill| crate::skills::SkillEntry {
             display: format!("{}: {}", skill.plugin, skill.path.display()),
+            pin_key: content_pins::plugin_key(&skill.plugin, &skill.name),
             name: skill.name,
             description: skill.description,
             argument_hint: String::new(),
@@ -855,12 +958,60 @@ pub(crate) fn plugin_skill_entries() -> Vec<crate::skills::SkillEntry> {
             path: skill.path,
             enabled: true,
             freshness: crate::skills::SkillFreshness::Local,
+            review: crate::skills::ContentReview::default(),
         })
         .collect()
 }
 
-fn skills_index(cwd: &Path) -> Option<String> {
-    let mut skills = load_skills(cwd);
+/// The text of the skills index line of each skill, for its always-loaded cost.
+pub(crate) fn skill_index_line(name: &str, description: &str, path: &str) -> String {
+    let description: String = description
+        .chars()
+        .take(SKILL_DESCRIPTION_CHAR_CAP)
+        .collect();
+    let mut line = format!("- {name}");
+    if !description.is_empty() {
+        line.push_str(": ");
+        line.push_str(&description);
+    }
+    line.push_str(" [");
+    line.push_str(path);
+    line.push(']');
+    line
+}
+
+/// Whether the skills index of a turn names the skill file at `path`.
+pub(crate) fn in_skills_index(cwd: &Path, path: &Path) -> bool {
+    load_skills(cwd)
+        .iter()
+        .any(|skill| cwd.join(&skill.path) == path)
+        || plugin_skills().iter().any(|skill| skill.path == path)
+}
+
+type PinItem = (String, Snapshot, PathBuf);
+
+/// The skills the index can name, each with what pins it. A skill that cannot be read, or whose
+/// bytes do not fit in `budget`, is left out.
+fn index_candidates(cwd: &Path, mut budget: u64) -> (Vec<AgentSkill>, Vec<PinItem>) {
+    let mut skills = Vec::new();
+    let mut items = Vec::new();
+    for skill in load_skills(cwd) {
+        let file = cwd.join(&skill.path);
+        let Some(dir) = file.parent() else { continue };
+        let Some(listing) = Listing::of(dir) else {
+            continue;
+        };
+        let Some(left) = budget.checked_sub(listing.cost()) else {
+            continue;
+        };
+        budget = left;
+        items.push((
+            content_pins::skill_key(dir),
+            listing.snapshot(),
+            dir.to_path_buf(),
+        ));
+        skills.push(skill);
+    }
     for plugin in plugin_skills() {
         if skills.len() >= MAX_SKILLS {
             break;
@@ -871,6 +1022,19 @@ fn skills_index(cwd: &Path) -> Option<String> {
         {
             continue;
         }
+        let size = fs::symlink_metadata(&plugin.path).map_or(0, |meta| meta.len());
+        let Some(left) = budget.checked_sub(size) else {
+            continue;
+        };
+        budget = left;
+        let Some(snapshot) = Snapshot::of_file(&plugin.path) else {
+            continue;
+        };
+        items.push((
+            content_pins::plugin_key(&plugin.plugin, &plugin.name),
+            snapshot,
+            plugin.path.clone(),
+        ));
         skills.push(AgentSkill {
             name: plugin.name,
             description: plugin
@@ -881,6 +1045,18 @@ fn skills_index(cwd: &Path) -> Option<String> {
             path: plugin.path.to_string_lossy().into_owned(),
         });
     }
+    (skills, items)
+}
+
+fn skills_index(cwd: &Path, pins: &ContentPins) -> Option<String> {
+    let (candidates, items) = index_candidates(cwd, u64::MAX);
+    // A skill that changed since it was approved is not offered.
+    let skills: Vec<AgentSkill> = candidates
+        .into_iter()
+        .zip(pins.check_all(&items))
+        .filter(|(_, verdict)| !verdict.held())
+        .map(|(skill, _)| skill)
+        .collect();
     if skills.is_empty() {
         return None;
     }
@@ -892,15 +1068,12 @@ fn skills_index(cwd: &Path) -> Option<String> {
             out.push_str("\n- … more skills not listed");
             break;
         }
-        out.push_str("\n- ");
-        out.push_str(&skill.name);
-        if !skill.description.is_empty() {
-            out.push_str(": ");
-            out.push_str(&skill.description);
-        }
-        out.push_str(" [");
-        out.push_str(&skill.path);
-        out.push(']');
+        out.push('\n');
+        out.push_str(&skill_index_line(
+            &skill.name,
+            &skill.description,
+            &skill.path,
+        ));
     }
     Some(out)
 }

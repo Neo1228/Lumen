@@ -224,7 +224,9 @@ fn parent_memory_files_are_bounded_and_symlinks_are_ignored() {
     let files = chat_context::load_memory_files(&nested);
     let displays: Vec<&str> = files.iter().map(|f| f.display.as_str()).collect();
     assert_eq!(displays, ["LUMEN.md", "a/CLAUDE.md", "a/b/AGENTS.md"]);
-    let prompt = chat_context::compose_system_prompt("base", &nested);
+    let data = fresh_dir("ctx-memory-pins");
+    let pins = content_pins::ContentPins::new(data.to_path_buf());
+    let prompt = chat_context::compose_system_prompt("base", &nested, &pins);
     assert!(prompt.contains("ROOT-LUMEN"));
     assert!(prompt.contains("MID-CLAUDE"));
     assert!(prompt.contains("NESTED-AGENTS"));

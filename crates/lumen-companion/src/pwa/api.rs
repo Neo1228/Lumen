@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use lumen_common::secrets::Secret;
 use lumen_platform::ipc::Client;
 use serde::Serialize;
 
@@ -10,6 +11,7 @@ use super::auth::clearing_cookie;
 use super::auth::token::hash_token;
 use super::http::{Header, HttpError, Request, Response};
 use super::inner::Inner;
+use super::secret_inbox::submit_secret;
 use super::store::snapshot::Sessions;
 use super::store::{Decision, append_approval, state_body};
 use super::types::{CompanionAction, PairedDevice};
@@ -214,11 +216,19 @@ pub(crate) fn diff(inner: &Inner, req: &Request) -> ApiResult {
 }
 
 pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
-    let value = json_body(req)?;
+    let mut value = json_body(req)?;
     let id = value
         .get("id")
         .and_then(serde_json::Value::as_u64)
         .ok_or(HttpError::bad_request("missing id"))?;
+    // Moved, not copied, out of the parsed body, so the one copy kept is wiped with it.
+    let typed = match value.get_mut("secret").map(serde_json::Value::take) {
+        Some(serde_json::Value::String(typed)) => Some(Secret::new(typed)),
+        _ => None,
+    };
+    if let Some(secret) = typed {
+        return provide_secret(inner, id, secret);
+    }
     let raw = str_field(&value, "decision").ok_or(HttpError::bad_request("missing decision"))?;
     let decision = Decision::from_request(raw)
         .ok_or(HttpError::bad_request("decision must be approve or deny"))?;
@@ -227,6 +237,21 @@ pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
         id,
         decision: decision.as_str().to_owned(),
     });
+    Ok(Response::json_ok())
+}
+
+/// A secret typed on the phone. It is accepted only where nothing on the way can read it, and
+/// only by the process that asked: it is never queued in a file.
+fn provide_secret(inner: &Inner, id: u64, secret: Secret) -> ApiResult {
+    if !inner.private_channel() {
+        return Err(HttpError::new(
+            403,
+            "a secret can only be sent over HTTPS or from this computer",
+        ));
+    }
+    if !submit_secret(&inner.config.data_dir, id, secret) {
+        return Err(HttpError::new(409, "enter this secret on the computer"));
+    }
     Ok(Response::json_ok())
 }
 
