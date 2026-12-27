@@ -71,6 +71,9 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 | `on_worktree_checkpoint` | Checkpoint metadata changes |
 | `on_git_output` | A Git command completes |
 | `on_worktree_created` | A new workspace worktree is created |
+| `on_pre_tool_use` | Before an agent's tool call; may deny it or require your approval |
+| `on_post_tool_use` | After an agent's tool call; may report a failed check to the agent |
+| `on_stop` | When an agent wants to finish its turn; may send it back |
 
 ### Execution rules
 
@@ -81,6 +84,57 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 - Limits: 64 KiB file, 16 events, 8 commands per event, 512 characters per command.
 - `LUMEN_NOTIFY_CMD` names an additional command that receives the completion payload for turn and agent events.
 - Hooks use `/bin/sh -lc` on Unix and `cmd /C` on Windows with the workspace as working directory.
+
+## Gate hooks
+
+The last three events are policy, not notifications. They run under the same trust as every other hook, and they fail closed.
+
+```json
+{
+  "on_pre_tool_use": [
+    { "command": "./scripts/deny-deploy.sh", "tools": ["run_command"] }
+  ],
+  "on_post_tool_use": [
+    { "command": "cargo fmt --check", "tools": ["write_file", "edit", "apply_patch"] }
+  ],
+  "on_stop": [
+    { "command": "cargo test", "timeoutSeconds": 900, "retries": 2 }
+  ]
+}
+```
+
+Each command receives JSON on stdin: `event`, `cwd`, `agent` (`lumen` or the provider id), `subagent`, and for tool events `tool` and `arguments` (`on_post_tool_use` also gets `result` and `failed`).
+
+| Event | Exit 0 | Exit 2 | Any other exit, a timeout or a crash |
+| --- | --- | --- | --- |
+| `on_pre_tool_use` | Allowed, unless it printed a decision | Denied; the output is the reason | Denied |
+| `on_post_tool_use` | Nothing | The output is reported to the agent | The output is reported to the agent |
+| `on_stop` | May finish | Sent back with the output | Sent back with the output |
+
+A command may print `{"decision": "allow" | "ask" | "deny", "reason": "…"}` (Claude Code's `hookSpecificOutput.permissionDecision` form is read too). Deny wins over ask, and ask over allow. The administrator policy is checked first and a hook cannot loosen it. `ask` is answered by a person in every mode: `auto` approvals, full access, saved commands and unattended runs do not answer it, and without anyone to ask the call is denied. Output that starts like JSON and cannot be read counts as a denial.
+
+A turn that still fails its `on_stop` check after `retries` attempts ends with an error. `on_stop` is skipped in Plan mode.
+
+Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with.
+
+A linked worktree without trust of its own takes over the main checkout's `on_pre_tool_use` gates, run in the main checkout; trust the worktree to run its `on_post_tool_use` and `on_stop` checks there.
+
+### Protected files
+
+A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json` and `hook-gates.json`. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
+
+For a file edit, only the files the edit names are looked at. A command, a tool server or an agent CLI turn can write anything, so every protected file that changed while it ran is put to you, including one you changed yourself in another program meanwhile: allow it then. A save in Lumen's editor is never counted, and a file that changes again while the question is open is left as it is.
+
+### Which agents the gates reach
+
+| Agent | `on_pre_tool_use` | `on_post_tool_use` | `on_stop` | Protected files |
+| --- | --- | --- | --- | --- |
+| Built-in agent and its subagents (also bots, CLI and unattended runs) | Every call | Yes | Yes | After each call |
+| Claude Code chats | Every call, through its hook protocol | Yes | Main turn only, not its subagents | After the turn |
+| Codex and ACP chats | Only calls the agent asks permission for | No: the protocol has no such event | No: the protocol has no such event | After the turn |
+| Agent CLIs you start in a terminal | No | No | No | No |
+
+A Codex or ACP agent in full access asks about nothing, so no gate sees its calls. Terminal agents are not gated because Lumen's status hooks there only observe: a gate that failed closed while Lumen is closed would block your own CLI. Tool names differ per agent; `tools` patterns written for the built-in names also match Claude Code's (`Bash`, `Write`, `Edit`, `Read`, `Grep`, `Glob`, `WebFetch`, `Task`).
 
 ## MCP servers
 

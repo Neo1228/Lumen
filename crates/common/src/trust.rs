@@ -193,6 +193,7 @@ fn update(data_dir: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Resu
     change(&mut store);
     let body = serde_json::to_string_pretty(&Value::Object(store))
         .map_err(|err| format!("cannot encode trust store: {err}"))?;
+    crate::guarded::wrote(&data_dir.join(STORE_FILE));
     write_private(&data_dir.join(STORE_FILE), body.as_bytes())
 }
 

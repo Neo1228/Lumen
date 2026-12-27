@@ -39,6 +39,10 @@ pub(crate) enum Tool {
     RunCommand,
     WebFetch,
     Todo,
+    /// Asks the user to type a secret for the next command.
+    RequestSecret,
+    /// Waits for a step only the user can do.
+    WaitForUser,
     Agent(AgentTool),
 }
 
@@ -58,6 +62,8 @@ impl Tool {
             "run_command" => Self::RunCommand,
             "web_fetch" => Self::WebFetch,
             "todo" => Self::Todo,
+            "request_secret" => Self::RequestSecret,
+            "wait_for_user" => Self::WaitForUser,
             other => Self::Agent(AgentTool::parse(other)?),
         })
     }
@@ -71,7 +77,10 @@ impl Tool {
             | Self::Glob
             | Self::WebFetch
             // The task list is the plan itself.
-            | Self::Todo => Effect::Reads,
+            | Self::Todo
+            | Self::WaitForUser => Effect::Reads,
+            // Its card is the question; refused in Plan mode, where no command runs.
+            Self::RequestSecret => Effect::Observes,
             Self::WriteFile
             | Self::ReplaceInFile
             | Self::ApplyPatch
@@ -113,6 +122,8 @@ pub(crate) fn plan_denial_detail(name: &str) -> String {
         )
     } else if crate::mcp::is_mcp_tool_name(name) {
         format!("{name} not permitted in Plan mode; MCP tools are disabled in Plan mode")
+    } else if name == "request_secret" {
+        format!("{name} not permitted in Plan mode; no command runs in Plan mode")
     } else if AgentTool::parse(name).is_some() {
         format!(
             "{name} not permitted in Plan mode; browser and computer actions are disabled in Plan mode"
@@ -155,6 +166,8 @@ pub(crate) fn preview_for_call(
 /// Ask the approval hook (when one is installed) for a decision. Returns `Ok(None)` for a full
 /// approval, `Ok(Some(ids))` for a hunk selection, and an error with the model-facing detail on
 /// denial. `preview` is the same structure the UI showed; selected ids refer to its hunk ids.
+/// `required` is why a gate hook wants a person to decide: the call is then asked about in every
+/// mode.
 pub(crate) fn request_approval(
     mode: HarnessMode,
     name: &str,
@@ -162,17 +175,26 @@ pub(crate) fn request_approval(
     detail: String,
     preview: Option<ApprovalPreview>,
     hook: Option<&ApprovalHook>,
+    required: Option<String>,
 ) -> Result<Option<Vec<String>>, ToolError> {
     // Refused before anyone is asked; `execute_untraced` checks again with the raw arguments.
     lumen_common::admin_policy::current().check_tool(name, None)?;
-    if !asks_first(mode) || !requires_approval(name, args) {
-        return Ok(None);
-    }
-    if name.starts_with("computer_")
-        && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
-            .computer_ask_each_action
-    {
-        return Ok(None);
+    // A command about to receive a secret the user typed is shown to them first, in every mode.
+    let secrets = if name == "run_command" {
+        super::user_input::current().pending_names()
+    } else {
+        Vec::new()
+    };
+    if required.is_none() && secrets.is_empty() {
+        if !asks_first(mode) || !requires_approval(name, args) {
+            return Ok(None);
+        }
+        if name.starts_with("computer_")
+            && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
+                .computer_ask_each_action
+        {
+            return Ok(None);
+        }
     }
     // Fail closed: no hook means nobody can approve. Unattended callers pass `auto_approve_hook`.
     let Some(hook) = hook else {
@@ -181,10 +203,13 @@ pub(crate) fn request_approval(
         );
     };
     let has_preview = preview.is_some();
-    let request = ApprovalRequest {
+    let mut request = ApprovalRequest {
         preview,
         ..ApprovalRequest::tool(name, detail)
     };
+    request.context.explicit = required.is_some() || !secrets.is_empty();
+    request.context.reason = required;
+    request.context.secrets = secrets;
     match hook(request) {
         ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),
         ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),
@@ -253,7 +278,8 @@ pub(crate) fn check_tool_approval(
     detail: &str,
     hook: Option<&ApprovalHook>,
 ) -> Result<(), ToolError> {
-    request_approval(mode, name, &Value::Null, detail.to_string(), None, hook).map(|_| ())
+    let detail = detail.to_string();
+    request_approval(mode, name, &Value::Null, detail, None, hook, None).map(|_| ())
 }
 
 fn execute_untraced(
@@ -340,6 +366,11 @@ fn execute_untraced(
         }
         Tool::WebFetch => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
         Tool::Todo => (crate::todo::tool_todo(root, args), Vec::new()),
+        // They need the person at the screen; the agent loop answers them before this.
+        Tool::RequestSecret | Tool::WaitForUser => (
+            ToolOutcome::Error(format!("{name} is only available to the main agent")),
+            Vec::new(),
+        ),
         Tool::Agent(_) => (super::agent_tools::execute(root, name, args), Vec::new()),
     }
 }

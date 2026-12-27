@@ -6,6 +6,7 @@ mod context;
 mod defs;
 mod error;
 mod fs_tools;
+pub(crate) mod gate;
 mod patch;
 mod paths;
 mod posix;
@@ -16,9 +17,12 @@ mod stream;
 mod subagents;
 mod tool_json;
 mod tool_server;
+mod user_input;
 mod web_fetch;
 mod workspace_snapshot;
 
+#[cfg(test)]
+mod gate_tests;
 #[cfg(test)]
 mod leak_tests;
 #[cfg(test)]
@@ -59,6 +63,10 @@ pub use posix::run_posix_bounded;
 pub use shell::{run_shell_bounded, run_user_shell_bounded};
 pub(crate) use tool_json::parse_tool_arguments;
 pub use tool_server::serve_agent_tools;
+pub(crate) use user_input::{
+    Vault, definitions as user_input_definitions, is_user_input, run as run_user_input,
+    scope as vault_scope,
+};
 
 #[cfg(test)]
 pub(crate) use paths::{is_within, resolve_tool_path};

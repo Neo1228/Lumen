@@ -527,9 +527,15 @@ impl State {
                 self.question_advance(item.id);
                 true
             }
-            ApprovalKind::PlanReview { .. } => {
+            ApprovalKind::PlanReview { .. } | ApprovalKind::ManualStep { .. } => {
                 self.decide_approval(item.id, ApprovalDecision::DenyWith(text.to_string()));
                 true
+            }
+            // Composer text may be the secret itself: it goes nowhere, and stays where it is.
+            ApprovalKind::Secret(_) => {
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("chat_agents.secret.not_in_composer"));
+                return true;
             }
             ApprovalKind::Tool => false,
         };

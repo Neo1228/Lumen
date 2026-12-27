@@ -15,7 +15,9 @@
 mod error;
 pub use error::WorkspaceError;
 pub mod automations;
+pub mod command_binding;
 pub mod folder_review;
+pub mod hook_gate;
 pub mod hooks;
 pub mod open_in;
 pub mod placement;

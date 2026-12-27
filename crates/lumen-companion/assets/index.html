@@ -228,7 +228,7 @@ body.chat #back{margin-inline-end:42px}
 .ask-rows{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:none;border-radius:0}
 .ask-rows button,.ask-rows button:active,.composer .ask-rows button{min-height:46px;border-radius:14px;text-align:center;font-weight:600;background:var(--raised);border:0}
 .ask-rows button+button{border:0}
-.ask-rows button[data-approve]{order:2;background:var(--primary);color:var(--on-primary)}
+.ask-rows button[data-approve],.ask-rows button[data-send-secret]{order:2;background:var(--primary);color:var(--on-primary)}
 .ask-rows button:active{opacity:.7}
 .ask-card>.link{min-height:28px;padding:0 8px}
 /* Markdown: tables scroll instead of breaking words; the copy row stays short. */
@@ -333,6 +333,8 @@ const SERVER_ERRORS = {
   'workspace not found': 'error.workspace',
   'Lumen is not running': 'error.not_running',
   'session not found': 'session.gone',
+  'a secret can only be sent over HTTPS or from this computer': 'secret.need_https',
+  'enter this secret on the computer': 'secret.on_computer',
 };
 async function api(path, opts) {
   const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
@@ -544,7 +546,11 @@ function renderApprovals() {
   $('approvals-card').hidden = !approvals.length;
   $('approvals-title').textContent = _t('approvals.title') + (approvals.length > 1 ? ' · ' + approvals.length : '');
   $('approvals-title').classList.toggle('single', approvals.length < 2);
-  paint($('approvals'), approvals.map((pending) => {
+  // What is half typed into a secret field survives a repaint.
+  const fields = () => Array.from($('approvals').querySelectorAll('[data-secret-input]'));
+  const typed = new Map(fields().map((field) => [field.dataset.secretInput, field.value]));
+  const focused = document.activeElement && document.activeElement.dataset.secretInput;
+  const repainted = paint($('approvals'), approvals.map((pending) => {
     let item = pending;
     const owner = route.view === 'session' ? null : sessionOf(item.session);
     const tool = String(item.tool || '');
@@ -561,10 +567,29 @@ function renderApprovals() {
       (diff ? diffHtml({ diff: item.diff, truncated: item.diff_truncated, blocked: item.blocked }) : '') ||
       '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
     const asker = item.subagent ? '<div class="muted">' + esc(_t('approvals.from_subagent', { name: item.subagent })) + '</div>' : '';
-    return '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(title) + '</span></div>' + asker + detail +
-      '<div class="ask-rows"><button data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="deny" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div>' +
+    const card = (heading, body, buttons) => '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(heading) + '</span></div>' + asker + body +
+      '<div class="ask-rows">' + buttons + '</div>' +
       (owner ? '<button class="link" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + '</div>';
+    const button = (kind, label, deny) => '<button' + (deny ? ' class="deny"' : '') + ' data-' + kind + '="' + esc(item.id) + '">' + esc(label) + '</button>';
+    if (item.kind === 'secret') {
+      return card(_t('secret.title', { name: item.secret }),
+        '<div class="muted">' + esc(item.reason) + '</div>' +
+        '<input type="password" data-secret-input="' + esc(item.id) + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(_t('secret.placeholder')) + '" aria-label="' + esc(item.secret) + '">' +
+        '<div class="muted">' + esc(_t('secret.note')) + '</div>',
+        button('send-secret', _t('secret.send')) + button('deny', _t('secret.decline'), true));
+    }
+    if (item.kind === 'step') {
+      return card(_t('step.title'), '<pre class="detail">' + esc(item.instructions) + '</pre>',
+        button('approve', _t('step.done')) + button('deny', _t('step.cannot'), true));
+    }
+    const secrets = Array.isArray(item.gets_secrets) ? '<div class="muted">' + esc(_t('approvals.gets_secrets', { names: item.gets_secrets.join(', ') })) + '</div>' : '';
+    return card(title, secrets + detail, button('approve', _t('approvals.approve')) + button('deny', _t('approvals.deny'), true));
   }).join(''));
+  if (!repainted) return;
+  for (const field of fields()) {
+    field.value = typed.get(field.dataset.secretInput) || '';
+    if (field.dataset.secretInput === focused) field.focus();
+  }
 }
 let filterBy = 'all';
 const closedGroups = new Set();
@@ -895,7 +920,17 @@ document.addEventListener('click', async (event) => {
   } else if (el.dataset.tab) go('/?session=' + encodeURIComponent(el.dataset.tab), true);
   else if (el.dataset.session) go('/?session=' + encodeURIComponent(el.dataset.session));
   else if (el.dataset.file) toggleDiff(el);
-  else if (el.dataset.approve || el.dataset.deny) {
+  else if (el.dataset.sendSecret) {
+    const field = $('approvals').querySelector('[data-secret-input="' + el.dataset.sendSecret + '"]');
+    const secret = field ? field.value : '';
+    if (Array.from(secret).length < 4) { alert(_t('secret.too_short')); return; }
+    el.disabled = true;
+    try {
+      await post('/api/approval', { id: Number(el.dataset.sendSecret), secret });
+      field.value = '';
+      refresh();
+    } catch (err) { el.disabled = false; alert(err.message); }
+  } else if (el.dataset.approve || el.dataset.deny) {
     el.disabled = true;
     try { await post('/api/approval', { id: Number(el.dataset.approve || el.dataset.deny), decision: el.dataset.approve ? 'approve' : 'deny' }); refresh(); }
     catch (err) { alert(err.message); }

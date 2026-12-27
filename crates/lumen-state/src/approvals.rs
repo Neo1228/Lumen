@@ -103,6 +103,8 @@ fn instance_id_base() -> u64 {
 
 /// How long a tool call waits for a human decision before it is denied.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
+/// Finding a key or doing a step by hand takes longer than reading a command.
+const USER_INPUT_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// Wake-up interval while a request waits, so deadline checks never stall.
 const APPROVAL_WAIT_SLICE: Duration = Duration::from_millis(250);
@@ -130,6 +132,8 @@ pub(crate) struct ApprovalGate {
     pub(super) inner: Mutex<GateInner>,
     pub(super) cond: Condvar,
     pub(super) next_id: AtomicU64,
+    /// Why no secret can be typed in this session; `None` where a card can be answered.
+    pub(super) no_secrets: std::sync::OnceLock<&'static str>,
 }
 
 impl ApprovalGate {
@@ -143,10 +147,14 @@ impl ApprovalGate {
             }),
             cond: Condvar::new(),
             next_id: AtomicU64::new(instance_id_base()),
+            no_secrets: std::sync::OnceLock::new(),
         }
     }
 
     pub(super) fn request(&self, owner: Owner, request: ApprovalRequest) -> ApprovalDecision {
+        if let (ApprovalKind::Secret(_), Some(why)) = (&request.kind, self.no_secrets.get()) {
+            return ApprovalDecision::DenyWith((*why).to_owned());
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let risky = request.kind == ApprovalKind::Tool
             && classify_request(
@@ -157,6 +165,10 @@ impl ApprovalGate {
             )
             .is_some();
         let withdrawn = request.context.withdrawn.clone();
+        let timeout = match request.kind {
+            ApprovalKind::Secret(_) | ApprovalKind::ManualStep { .. } => USER_INPUT_TIMEOUT,
+            _ => APPROVAL_TIMEOUT,
+        };
         let Ok(mut inner) = self.inner.lock() else {
             return ApprovalDecision::Deny;
         };
@@ -177,7 +189,7 @@ impl ApprovalGate {
             preview: request.preview,
             owner,
         }));
-        let deadline = Instant::now() + APPROVAL_TIMEOUT;
+        let deadline = Instant::now() + timeout;
         loop {
             if let Some(decision) = inner.decisions.remove(&id) {
                 return decision;
@@ -419,6 +431,10 @@ impl State {
         let Some(id) = pending.first().map(|item| item.id) else {
             return;
         };
+        if approve && self.approval_secret(id).is_some() {
+            self.secret_submit(id);
+            return;
+        }
         let decision = if approve {
             ApprovalDecision::Approve
         } else {
@@ -428,6 +444,9 @@ impl State {
     }
 
     pub fn decide_approval(&mut self, id: u64, decision: ApprovalDecision) {
+        let Some(decision) = self.user_input_decision(id, decision) else {
+            return;
+        };
         // "Always" is not offered for a risky call, so no surface may answer it that way.
         let decision =
             if decision == ApprovalDecision::ApproveAlways && self.approval_risk(id).is_some() {
@@ -449,6 +468,7 @@ impl State {
         self.approval.ui.denied.remove(&id);
         self.approval.ui.layouts.remove(&id);
         self.approval.ui.replies.remove(&id);
+        self.drop_typed_secret(id);
         self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
@@ -606,7 +626,7 @@ impl State {
             return Some(match self.approval_mode {
                 ApprovalMode::Ask => Arc::new(move |request| gate.request(owner, request)),
                 ApprovalMode::Auto => Arc::new(move |request| match request.kind {
-                    ApprovalKind::Tool => ApprovalDecision::Approve,
+                    ApprovalKind::Tool if !request.context.explicit => ApprovalDecision::Approve,
                     _ => gate.request(owner, request),
                 }),
                 ApprovalMode::Deny => Arc::new(move |request| match request.kind {
@@ -620,19 +640,23 @@ impl State {
         {
             return Some(accept_edits_hook(gate, owner));
         }
-        match self.approval_mode {
-            ApprovalMode::Auto => Some(lumen_provider::auto_approve_hook()),
-            ApprovalMode::Deny => Some(Arc::new(|_| ApprovalDecision::Deny)),
-            ApprovalMode::Ask => {
-                let gate = Arc::clone(&self.approval.gate);
-                Some(Arc::new(move |request| gate.request(owner, request)))
-            }
-        }
+        Some(match self.approval_mode {
+            // A gate hook or a change to a protected file is for a person, also in Auto mode.
+            ApprovalMode::Auto => Arc::new(move |request| match request.kind {
+                ApprovalKind::Tool if !request.context.explicit => ApprovalDecision::Approve,
+                _ => gate.request(owner, request),
+            }),
+            ApprovalMode::Deny => Arc::new(move |request| match request.kind {
+                ApprovalKind::Tool => ApprovalDecision::Deny,
+                _ => gate.request(owner, request),
+            }),
+            ApprovalMode::Ask => Arc::new(move |request| gate.request(owner, request)),
+        })
     }
 
     pub(super) fn poll_companion_approvals(&mut self) -> bool {
         let decisions = lumen_companion::pwa::take_approvals(&self.data_dir);
-        let mut changed = false;
+        let mut changed = self.poll_secret_cards();
         for (id, decision) in decisions {
             let pending = self
                 .pending_approvals()
@@ -647,6 +671,10 @@ impl State {
                 "approve" => ApprovalDecision::Approve,
                 _ => ApprovalDecision::Deny,
             };
+            // A phone sends a secret with its value, never as a bare approval.
+            if decision.is_approved() && self.approval_secret(id).is_some() {
+                continue;
+            }
             self.decide_approval(id, decision);
             changed = true;
         }
@@ -672,6 +700,7 @@ pub(crate) struct ApprovalState {
 fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> ApprovalHook {
     Arc::new(move |request| {
         let ordinary_edit = request.kind == ApprovalKind::Tool
+            && !request.context.explicit
             && request.preview.is_some()
             && classify_request(
                 &request.tool,
@@ -698,6 +727,10 @@ pub(crate) struct ApprovalUi {
     pub(crate) replies: HashMap<u64, String>,
     /// A single-choice pick waiting to move its question card on: card id and due time.
     pub(crate) advance: Option<(u64, Instant)>,
+    /// What is typed in the masked field, and for which card.
+    pub(crate) secret: Option<(u64, lumen_common::secrets::Secret)>,
+    /// The secret card whose field was last given the keyboard.
+    pub(crate) secret_focused: Option<u64>,
 }
 
 impl ApprovalState {

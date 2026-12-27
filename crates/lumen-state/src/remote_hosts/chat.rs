@@ -207,6 +207,10 @@ impl RemoteLink {
                         request.kind = ApprovalKind::PlanReview {
                             markdown: plan.to_owned(),
                         };
+                    } else if let Some(step) = message.get("step").and_then(Value::as_str) {
+                        request.kind = ApprovalKind::ManualStep {
+                            instructions: step.to_owned(),
+                        };
                     }
                     request.always_label = message
                         .get("always_label")

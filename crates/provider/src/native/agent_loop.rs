@@ -10,6 +10,7 @@ use crate::native::context::{
 };
 use crate::native::defs::{approval_detail, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
+use crate::native::gate::{self, Gates, StopGate};
 use crate::native::roots::{absolute_changes, absolute_preview, label_output, root_for_call};
 use crate::native::stream;
 use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
@@ -208,6 +209,8 @@ struct StepContext<'a> {
     depth: usize,
     /// Set in a subagent: how it shares the workspace and the provider with its siblings.
     sibling: Option<&'a Sibling>,
+    /// The turn's gate hooks and protected files.
+    gates: &'a std::sync::Arc<Gates>,
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
@@ -237,7 +240,9 @@ fn run_reads_together(
     turn: usize,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Vec<Option<Traced>> {
+    // Gate hooks see each call before it runs, so screened turns take them one by one.
     if pending.len() < 2
+        || ctx.gates.screens_calls()
         || !pending
             .iter()
             .all(|call| PARALLEL_TOOLS.contains(&call.name.as_str()))
@@ -402,6 +407,28 @@ fn run_call(
             return true;
         }
     };
+    let subagent = ctx.sibling.is_some();
+    let verdict = ctx
+        .gates
+        .before(gate::call(name, &args, subagent), root, &request.cancel);
+    // What a hook prints may quote a file a command wrote the secret into.
+    let secrets = super::user_input::current();
+    let required = match gate::screened(verdict) {
+        Ok(required) => required.map(|reason| secrets.scrub(reason)),
+        Err(detail) => {
+            let detail = secrets.scrub(detail);
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: bounded_tool_result(&detail),
+            }));
+            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+            return true;
+        }
+    };
     // What changes the workspace, the desktop or the browser; siblings take turns at these.
     let changes_something = requires_approval(name, &args) || name == "todo";
     let sibling = ctx.sibling.filter(|_| changes_something);
@@ -421,8 +448,12 @@ fn run_call(
     let preview =
         if asks_first(request.mode) && requires_approval(name, &args) && request.approval.is_some()
         {
+            // A required approval shows the same diff.
             match preview_for_call(root, request.mode, name, &args) {
-                Ok(preview) => absolute_preview(ctx.root, root, preview),
+                Ok(preview) => absolute_preview(ctx.root, root, preview).map(|mut preview| {
+                    super::user_input::current().scrub_preview(&mut preview);
+                    preview
+                }),
                 Err(message) => {
                     emit(ChatEvent::Tool(ToolActivity {
                         id: row_id.to_owned(),
@@ -446,6 +477,7 @@ fn run_call(
         approval_detail(name, &args),
         preview,
         request.approval.as_ref(),
+        required,
     ) {
         Ok(selection) => selection,
         Err(detail) => {
@@ -472,11 +504,29 @@ fn run_call(
             result: String::new(),
         }));
     }
-    let (result, status) = if crate::mcp::runs_on_mcp(name) {
-        match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args)) {
-            Ok(text) => (text, ToolStatus::Done),
-            Err(err) => (err.to_string(), ToolStatus::Error),
+    // Only a call that can change something can touch the protected files.
+    let watches = requires_approval(name, &args);
+    let mut undone = None;
+    let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
+        // Siblings take turns here too: one must not watch the files while another writes them.
+        let turn = sibling.map(Sibling::take_turn);
+        if matches!(turn, Some(None)) {
+            ("stopped before the tool ran".to_string(), ToolStatus::Error)
+        } else {
+            let watch = watches.then(|| ctx.gates.watch());
+            let answer = match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args))
+            {
+                Ok(text) => (text, ToolStatus::Done),
+                Err(err) => (err.to_string(), ToolStatus::Error),
+            };
+            undone = watch.and_then(|watch| {
+                let vault = super::user_input::current();
+                watch.settle(name, None, request.approval.as_ref(), &vault)
+            });
+            answer
         }
+    } else if super::user_input::is_user_input(name) {
+        super::user_input::run(name, &args, request)
     } else {
         if let Some(sibling) = ctx.sibling
             && reads_one_file(name)
@@ -493,6 +543,10 @@ fn run_call(
         if let Some(message) = refusal {
             (message, ToolStatus::Error)
         } else {
+            let watch = watches.then(|| ctx.gates.watch());
+            let targets = watches
+                .then(|| gate::file_tool_targets(root, name, &args))
+                .flatten();
             let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
                 super::cancel::scope(&request.cancel, || {
                     let (outcome, changes) =
@@ -500,12 +554,26 @@ fn run_call(
                     (labelled(ctx.root, root, name, outcome), changes)
                 })
             });
+            undone = watch.and_then(|watch| {
+                let written = gate::written(targets, root, &changes);
+                let vault = super::user_input::current();
+                watch.settle(name, written.as_deref(), request.approval.as_ref(), &vault)
+            });
+            if let Some(reverted) = &undone {
+                changes.retain(|change| {
+                    !reverted
+                        .paths
+                        .iter()
+                        .any(|path| path.ends_with(&change.path))
+                });
+            }
             if let Some(sibling) = sibling
                 && (matches!(outcome, ToolOutcome::Done(_)) || !changes.is_empty())
             {
                 sibling.note_changes(root, name, &args, &changes);
             }
             absolute_changes(ctx.root, root, &mut changes);
+            super::user_input::current().scrub_changes(&mut changes);
             // Sent while the turn is held, so changes are recorded in the order they happened.
             for change in changes {
                 emit(ChatEvent::FileChange(change));
@@ -517,21 +585,40 @@ fn run_call(
             }
         }
     };
-    let (shown_result, image) = super::agent_tools::split_image_result(&result);
+    // Everything hooks, the model, the transcript and the logs get from here on.
+    let vault = super::user_input::current();
+    result = vault.scrub(result);
+    if let Some(reverted) = undone {
+        result.push_str(&reverted.note);
+        status = ToolStatus::Error;
+    }
+    let (shown, image) = super::agent_tools::split_image_result(&result);
+    let mut shown_result = shown.to_owned();
+    if status != ToolStatus::Denied
+        && let Some(report) = ctx.gates.after(
+            gate::call(name, &args, subagent),
+            shown,
+            status == ToolStatus::Error,
+            root,
+            &request.cancel,
+        )
+    {
+        shown_result = format!("{shown_result}\n{}", vault.scrub(report));
+    }
     emit(ChatEvent::Tool(ToolActivity {
         id: row_id.to_owned(),
         parent: String::new(),
         name: name.clone(),
         detail: summary,
         status,
-        result: bounded_tool_result(shown_result),
+        result: bounded_tool_result(&shown_result),
     }));
     let tool_content = match image {
         Some((mime, data)) => json!([
             {"type": "text", "text": shown_result},
             {"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}}
         ]),
-        None => json!(result),
+        None => json!(shown_result),
     };
     messages.push(json!({"role": "tool", "tool_call_id": id, "content": tool_content}));
     status == ToolStatus::Error
@@ -618,6 +705,10 @@ pub(crate) fn send_native(
     send_native_depth(agent, base, key, request, emit, 0, None)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "transport, request, subagent context and the sink are all explicit"
+)]
 pub(super) fn send_native_depth(
     agent: &ureq::Agent,
     base: &str,
@@ -625,8 +716,10 @@ pub(super) fn send_native_depth(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
     depth: usize,
-    sibling: Option<&Sibling>,
+    // A subagent gets its link to the batch and the gates the turn started with.
+    child: Option<(&Sibling, &std::sync::Arc<Gates>)>,
 ) -> Result<(), ProviderError> {
+    let sibling = child.map(|(sibling, _)| sibling);
     if request.cwd.as_os_str().is_empty() {
         return fail(
             emit,
@@ -646,22 +739,36 @@ pub(super) fn send_native_depth(
         }
     };
     check_cancel(request, emit)?;
+    let gates = match child {
+        Some((_, gates)) => std::sync::Arc::clone(gates),
+        None if request.side => std::sync::Arc::default(),
+        None => std::sync::Arc::new(Gates::load(&root, &request.extra_roots)),
+    };
 
     let mut totals = Totals {
         live: sibling.is_some(),
         ..Totals::default()
     };
-    let ended = run_steps(
-        agent,
-        base,
-        key,
-        request,
-        &root,
-        depth,
-        sibling,
-        &mut totals,
-        emit,
-    );
+    // One vault per turn, shared with its subagents and overwritten when the turn ends.
+    let vault = if depth == 0 {
+        super::user_input::Vault::default()
+    } else {
+        super::user_input::current()
+    };
+    let ended = super::user_input::scope(&vault, || {
+        run_steps(
+            agent,
+            base,
+            key,
+            request,
+            &root,
+            depth,
+            sibling,
+            &gates,
+            &mut totals,
+            emit,
+        )
+    });
     // Every exit reports what was billed, and before the event that ends the turn.
     totals.emit(emit);
     match ended {
@@ -687,6 +794,7 @@ fn run_steps(
     root: &std::path::Path,
     depth: usize,
     sibling: Option<&Sibling>,
+    gates: &std::sync::Arc<Gates>,
     totals: &mut Totals,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<String, ProviderError> {
@@ -701,7 +809,9 @@ fn run_steps(
         root,
         depth,
         sibling,
+        gates,
     };
+    let mut stop = StopGate::default();
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
     let mut last_content = String::new();
     let mut streamed_text = false;
@@ -725,7 +835,7 @@ fn run_steps(
                 status: ToolStatus::Done,
                 result: String::new(),
             }));
-            return Ok(last_content);
+            return stop.unmet().map_or(Ok(last_content), Err);
         }
         let tools = if request.side {
             Value::Array(Vec::new())
@@ -853,7 +963,17 @@ fn run_steps(
             .unwrap_or_default();
         // A side request offers no tools: whatever the model asks for is not run.
         if tool_calls.is_empty() || request.side {
-            return Ok(content);
+            // Siblings take turns: a check must not run over another subagent's half-done edit.
+            let turn_held = sibling.map(Sibling::take_turn);
+            let vault = super::user_input::current();
+            let feedback = stop.check(gates, request, sibling.is_some(), &vault, emit)?;
+            drop(turn_held);
+            let Some(feedback) = feedback else {
+                return Ok(content);
+            };
+            messages.push(json!({"role": "assistant", "content": content}));
+            messages.push(json!({"role": "user", "content": feedback}));
+            continue;
         }
 
         let (sanitized_calls, pending) = collect_calls(&tool_calls, turn);
@@ -885,7 +1005,9 @@ fn run_steps(
                     .iter()
                     .map(|(index, call)| TaskCall {
                         row_id: row_id(&ctx, turn, *index, &call.name),
-                        args: parse_args(call).map_err(|err| err.to_string()),
+                        args: parse_args(call)
+                            .map_err(|err| err.to_string())
+                            .and_then(|args| screen_task(&ctx, args)),
                     })
                     .collect();
                 let transport = Transport {
@@ -893,7 +1015,7 @@ fn run_steps(
                     base: base.to_owned(),
                     key: key.to_owned(),
                 };
-                let results = run_batch(tasks, request, root, &transport, emit);
+                let results = run_batch(tasks, request, root, &transport, ctx.gates, emit);
                 for ((_, call), result) in batch.into_iter().zip(results) {
                     messages.push(
                         json!({"role": "tool", "tool_call_id": call.id, "content": result.text}),
@@ -933,6 +1055,10 @@ fn run_steps(
         lift_tool_images(&mut messages, before);
     }
 
+    // Running out of turns must not pass for finishing while a check still fails.
+    if let Some(error) = stop.unmet() {
+        return Err(error);
+    }
     if last_content.is_empty() {
         Err(ProviderError::Api(format!(
             "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
@@ -943,6 +1069,31 @@ fn run_steps(
         )));
         Ok(last_content)
     }
+}
+
+/// Gate a `task` call: the delegation itself may be denied or need the user.
+fn screen_task(ctx: &StepContext<'_>, args: Value) -> Result<Value, String> {
+    let request = ctx.request;
+    super::approval::admin_check("task", &args)?;
+    let call = gate::call("task", &args, false);
+    let secrets = super::user_input::current();
+    let required = gate::screened(ctx.gates.before(call, ctx.root, &request.cancel))
+        .map_err(|detail| secrets.scrub(detail))?
+        .map(|reason| secrets.scrub(reason));
+    if required.is_some() {
+        let detail = approval_detail("task", &args);
+        request_approval(
+            request.mode,
+            "task",
+            &args,
+            detail,
+            None,
+            request.approval.as_ref(),
+            required,
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    Ok(args)
 }
 
 /// Count the call just answered by the last message; true when the turn must stop.

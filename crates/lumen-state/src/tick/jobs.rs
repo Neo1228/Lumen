@@ -182,6 +182,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "poll_external_sessions",
             "poll_cli_queue",
             "poll_companion_approvals",
+            "poll_secret_cards",
         ],
         Some(external_pending),
         poll_external,

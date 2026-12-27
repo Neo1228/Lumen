@@ -334,6 +334,12 @@ fn run_turns(
         }
         // A side request offers no tools: whatever the model asks for is not run.
         if tool_calls.is_empty() || request.side {
+            if let Some(feedback) = runtime.stop_check(request, emit)? {
+                messages.push(json!({"role": "assistant", "content": assistant_content}));
+                messages.push(json!({"role": "user", "content": feedback}));
+                mark_cache(&mut messages);
+                continue;
+            }
             return Ok(LoopEnd {
                 status: (stop_reason.as_deref() == Some("max_tokens"))
                     .then(|| "response stopped at the output token limit".to_string()),
@@ -361,6 +367,9 @@ fn run_turns(
         if turn + 1 == max_turns {
             break;
         }
+    }
+    if let Some(error) = runtime.unmet_stop() {
+        return Err(error);
     }
     if last_text.is_empty() {
         Err(ProviderError::Api(format!(

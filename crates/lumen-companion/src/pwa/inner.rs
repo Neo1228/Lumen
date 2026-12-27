@@ -70,6 +70,14 @@ impl Inner {
                 .is_some_and(|scheme| scheme.trim().eq_ignore_ascii_case("https"))
     }
 
+    /// Whether what a phone sends is unreadable on the way: TLS here or at a declared proxy, or
+    /// a listener only this computer reaches.
+    pub(crate) fn private_channel(&self) -> bool {
+        self.config.tls_proxy
+            || self.tls.mode == TlsMode::Https
+            || crate::companion::is_loopback(&self.config.bind)
+    }
+
     /// HTTP Basic is offered only on loopback, or after the explicit `--insecure-http` opt-in.
     /// Everywhere else a network observer could replay the password, so browsers get no Basic challenge.
     pub(crate) fn basic_auth_allowed(&self) -> bool {

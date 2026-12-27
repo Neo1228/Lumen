@@ -17,6 +17,7 @@ mod http;
 mod inner;
 mod push;
 mod routes;
+mod secret_inbox;
 mod server;
 mod share;
 mod store;
@@ -28,6 +29,7 @@ mod webhook;
 mod tests;
 
 pub use push::push_notify;
+pub use secret_inbox::{offer_secrets, take_secrets};
 pub use server::{CompanionServer, start};
 pub use store::take_approvals;
 pub use tls::TlsMode;

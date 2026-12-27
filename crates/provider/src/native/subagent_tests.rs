@@ -26,6 +26,9 @@ pub(super) struct Seen {
     pub(super) task: String,
     /// The tool results so far, oldest first.
     pub(super) results: Vec<String>,
+    /// The newest user message.
+    #[cfg(unix)]
+    pub(super) last_user: String,
 }
 
 pub(super) enum Answer {
@@ -91,6 +94,13 @@ pub(super) fn serve(model: impl Fn(&Seen) -> Answer + Send + Sync + 'static) -> 
                 let seen = Seen {
                     task: messages
                         .iter()
+                        .find(|message| message["role"] == "user")
+                        .map(text)
+                        .unwrap_or_default(),
+                    #[cfg(unix)]
+                    last_user: messages
+                        .iter()
+                        .rev()
                         .find(|message| message["role"] == "user")
                         .map(text)
                         .unwrap_or_default(),

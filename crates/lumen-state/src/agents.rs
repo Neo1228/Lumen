@@ -7,11 +7,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
-use lumen_provider::{ChatEvent, ChatMessage, ChatRequest, HarnessMode, Role};
+use lumen_provider::{ChatEvent, ChatRequest, HarnessMode};
 
 use crate::State;
-use crate::chat::spawn_provider_turn;
-use crate::chat_context::{compose_system_prompt, expand_mentions};
+use crate::chat::{TurnPrep, spawn_chat_turn};
 use crate::plugins::plugin_mcp_servers;
 use crate::status::StatusMessage;
 use crate::util::{shorten, truncate_output};
@@ -312,7 +311,6 @@ impl State {
             ));
             return None;
         }
-        let expanded = expand_mentions(prompt, &cwd);
         let base_system = format!(
             "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.{}",
             role.system_prompt(),
@@ -320,12 +318,16 @@ impl State {
             mode.label(),
             self.task_prompt_section(&cwd)
         );
-        let disabled = self.disabled_skill_paths();
-        let system = crate::skills::filter_disabled_skills(
-            compose_system_prompt(&base_system, &cwd),
-            &cwd,
-            &disabled,
-        );
+        // Instructions, skills and `@file` attachments are read and hashed on the run's thread.
+        let prep = TurnPrep {
+            base_system,
+            prompt: prompt.to_owned(),
+            cwd: cwd.clone(),
+            images: Vec::new(),
+            disabled_skills: self.disabled_skill_paths(),
+            pins: self.content_pins(),
+            compaction: None,
+        };
         self.agent_counter = self.agent_counter.saturating_add(1);
         let id = self.agent_counter;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -338,12 +340,8 @@ impl State {
             mode,
             extra_roots: self.task_extra_roots(&cwd),
             cwd,
-            system,
-            messages: vec![ChatMessage {
-                role: Role::User,
-                content: expanded,
-                images: Vec::new(),
-            }],
+            system: String::new(),
+            messages: Vec::new(),
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
@@ -351,7 +349,7 @@ impl State {
             agent_session: None,
             side: false,
         };
-        let rx = spawn_provider_turn(providers, request);
+        let rx = spawn_chat_turn(providers, request, prep);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);
         let session_id = self
             .active_session()

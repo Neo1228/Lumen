@@ -1,12 +1,15 @@
 //! "Always allow" rules of the built-in agent: one exact command in one project, kept in the data
-//! directory so that a cloned repository cannot grant itself anything. A risky command is never
-//! offered, saved or matched.
+//! directory so that a cloned repository cannot grant itself anything. A rule is bound to what
+//! the command runs and reaches ([`lumen_workspace::command_binding`]): a changed script,
+//! variable or destination asks again. A risky command is never offered, saved or matched.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest};
+use lumen_workspace::command_binding::{Binding, Change, bind};
+use serde::{Deserialize, Serialize};
 
 use crate::approval_risk::classify_request;
 
@@ -19,7 +22,43 @@ const MAX_RULES_BYTES: u64 = 16 * 1024 * 1024;
 /// Serializes read-modify-write of the rules file between turns.
 static WRITE: Mutex<()> = Mutex::new(());
 
-type Rules = BTreeMap<String, Vec<String>>;
+/// One remembered command and what it was bound to when the user allowed it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Rule {
+    pub(crate) command: String,
+    #[serde(flatten)]
+    pub(crate) binding: Binding,
+}
+
+/// Rules written before bindings are the bare command: they still hold while there is nothing
+/// to bind.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Entry {
+    Command(String),
+    Bound(Rule),
+}
+
+impl Entry {
+    fn command(&self) -> &str {
+        match self {
+            Self::Command(command) => command,
+            Self::Bound(rule) => &rule.command,
+        }
+    }
+
+    fn rule(&self) -> Rule {
+        match self {
+            Self::Command(command) => Rule {
+                command: command.clone(),
+                binding: Binding::default(),
+            },
+            Self::Bound(rule) => rule.clone(),
+        }
+    }
+}
+
+type Rules = BTreeMap<String, Vec<Entry>>;
 
 fn project_key(cwd: &Path) -> String {
     lumen_common::paths::canonicalize(cwd)
@@ -40,12 +79,18 @@ fn store(data_dir: &Path, rules: &Rules) -> std::io::Result<()> {
     let temporary = data_dir.join(format!("{RULES_FILE}.tmp"));
     std::fs::create_dir_all(data_dir)?;
     std::fs::write(&temporary, text)?;
+    lumen_common::guarded::wrote(&data_dir.join(RULES_FILE));
     std::fs::rename(&temporary, data_dir.join(RULES_FILE))
 }
 
 /// The commands remembered for the project at `cwd`.
-pub(crate) fn list(data_dir: &Path, cwd: &Path) -> Vec<String> {
-    load(data_dir).remove(&project_key(cwd)).unwrap_or_default()
+pub(crate) fn list(data_dir: &Path, cwd: &Path) -> Vec<Rule> {
+    load(data_dir)
+        .remove(&project_key(cwd))
+        .unwrap_or_default()
+        .iter()
+        .map(Entry::rule)
+        .collect()
 }
 
 /// Remove rule `index` (from [`list`]) of the project at `cwd`.
@@ -62,15 +107,52 @@ pub(crate) fn forget(data_dir: &Path, cwd: &Path, index: usize) -> bool {
     store(data_dir, &rules).is_ok()
 }
 
-fn remember(data_dir: &Path, project: &str, command: &str) {
+fn remember(data_dir: &Path, project: &str, rule: Rule) {
     let _guard = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut rules = load(data_dir);
     let commands = rules.entry(project.to_owned()).or_default();
-    if commands.len() < MAX_RULES && !commands.iter().any(|known| known == command) {
-        commands.push(command.to_owned());
+    commands.retain(|known| known.command() != rule.command);
+    if commands.len() < MAX_RULES {
+        commands.push(Entry::Bound(rule));
         // A rule that cannot be saved only means the user is asked again.
         let _ = store(data_dir, &rules);
     }
+}
+
+/// What a rule is bound to beyond its text, for the list the user reviews.
+pub(crate) fn bound_to(binding: &Binding) -> String {
+    let mut parts: Vec<String> = binding
+        .files
+        .iter()
+        .map(|file| {
+            let hash = file.sha256.get(..8).unwrap_or(&file.sha256);
+            if file.target.is_empty() {
+                format!("{} ({hash})", file.path)
+            } else {
+                format!("{} → {} ({hash})", file.path, file.target)
+            }
+        })
+        .collect();
+    parts.extend(binding.env.iter().map(|variable| variable.name.clone()));
+    parts.extend(binding.hosts.iter().cloned());
+    parts.join(", ")
+}
+
+/// Why a saved rule no longer applies.
+pub(crate) fn stale_reason(changes: &[Change]) -> String {
+    let what = changes
+        .iter()
+        .map(|change| match change {
+            Change::File(path) => path.clone(),
+            Change::Environment => crate::i18n::tr("chat_agents.approval.changed_environment"),
+            Change::Destination => crate::i18n::tr("chat_agents.approval.changed_destination"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::i18n::tr_args(
+        "chat_agents.approval.rule_stale",
+        &[("what", crate::i18n::Arg::Str(&what))],
+    )
 }
 
 /// The command of `request` when it may be remembered. The detail shows control characters as
@@ -96,7 +178,7 @@ fn rememberable(request: &ApprovalRequest) -> Option<String> {
 }
 
 /// `ask`, answered from the rules of the project at `cwd` first. `label` names the choice that
-/// saves a new rule.
+/// saves a new rule. A request a person has to decide never touches the rules.
 pub(crate) fn wrap(
     ask: ApprovalHook,
     data_dir: PathBuf,
@@ -104,22 +186,36 @@ pub(crate) fn wrap(
     label: String,
 ) -> ApprovalHook {
     let project = project_key(cwd);
+    let folder = cwd.to_path_buf();
     Arc::new(move |mut request| {
-        let command = rememberable(&request);
-        if let Some(command) = &command {
-            let known = load(&data_dir)
+        // Bound before asking: what the user reads is what gets saved.
+        let rule = (!request.context.explicit)
+            .then(|| rememberable(&request))
+            .flatten()
+            .and_then(|command| {
+                let binding = bind(&folder, &command)?;
+                Some(Rule { command, binding })
+            });
+        if let Some(rule) = &rule {
+            let saved = load(&data_dir)
                 .get(&project)
-                .is_some_and(|commands| commands.contains(command));
-            if known {
-                return ApprovalDecision::Approve;
+                .and_then(|rules| rules.iter().find(|known| known.command() == rule.command))
+                .map(Entry::rule);
+            match saved {
+                Some(saved) if saved.binding == rule.binding => return ApprovalDecision::Approve,
+                Some(saved) => {
+                    request.context.reason =
+                        Some(stale_reason(&saved.binding.changes(&rule.binding)));
+                }
+                None => {}
             }
             request.always_label = Some(label.clone());
         }
         let decision = ask(request);
         if decision == ApprovalDecision::ApproveAlways
-            && let Some(command) = &command
+            && let Some(rule) = rule
         {
-            remember(&data_dir, &project, command);
+            remember(&data_dir, &project, rule);
         }
         decision
     })
@@ -213,5 +309,65 @@ mod tests {
         }
         assert_eq!(asked.load(Ordering::SeqCst), 12);
         assert!(list(&dir, &dir.join("project")).is_empty());
+    }
+
+    #[test]
+    fn a_changed_script_argument_or_chain_asks_again() {
+        let dir = scratch("bound");
+        let project = dir.join("project");
+        std::fs::write(project.join("gen.sh"), "echo one\n").unwrap();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let approve = hook(&dir, &asked);
+        run(&approve, "sh gen.sh --fast");
+        run(&approve, "sh gen.sh --fast");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        for command in [
+            "sh gen.sh --slow",
+            "sh gen.sh --fast && touch x",
+            "A=1 sh gen.sh --fast",
+        ] {
+            run(&approve, command);
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 4);
+        std::fs::write(project.join("gen.sh"), "echo two\n").unwrap();
+        run(&approve, "sh gen.sh --fast");
+        assert_eq!(asked.load(Ordering::SeqCst), 5);
+        // Allowed again, the rule now holds for the new contents only.
+        run(&approve, "sh gen.sh --fast");
+        assert_eq!(asked.load(Ordering::SeqCst), 5);
+        let rules = list(&dir, &project);
+        let rule = rules
+            .iter()
+            .find(|rule| rule.command == "sh gen.sh --fast")
+            .unwrap();
+        assert!(bound_to(&rule.binding).starts_with("gen.sh ("));
+    }
+
+    #[test]
+    fn a_call_a_person_must_decide_skips_the_rules() {
+        let dir = scratch("explicit");
+        let asked = Arc::new(AtomicUsize::new(0));
+        let approve = hook(&dir, &asked);
+        run(&approve, "cargo test");
+        let mut request = ApprovalRequest::tool("run_command", "run_command cargo test");
+        request.context.explicit = true;
+        approve(request.clone());
+        approve(request);
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn rules_from_before_bindings_hold_only_without_anything_to_bind() {
+        let dir = scratch("legacy");
+        let project = dir.join("project");
+        std::fs::write(project.join("gen.sh"), "echo one\n").unwrap();
+        let file = serde_json::json!({project_key(&project): ["cargo test", "sh gen.sh"]});
+        std::fs::write(dir.join(RULES_FILE), file.to_string()).unwrap();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let approve = hook(&dir, &asked);
+        run(&approve, "cargo test");
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        run(&approve, "sh gen.sh");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 }

@@ -20,6 +20,7 @@ use crate::config::truncate_chars;
 use crate::native::approval::preview_for_call;
 use crate::native::context::head_tail;
 use crate::native::defs::{arg_str, tool_summary};
+use crate::native::gate::Gates;
 use crate::native::paths::resolve_tool_path;
 use crate::types::{
     ApprovalDecision, ApprovalHook, ChatEvent, ChatMessage, ChatRequest, FileChange, HarnessMode,
@@ -121,7 +122,7 @@ impl Ledger {
 }
 
 /// One spelling per file. The default file systems of macOS and Windows ignore case.
-fn file_key(path: &Path) -> String {
+pub(super) fn file_key(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(any(target_os = "macos", windows)) {
         text.to_lowercase()
@@ -131,7 +132,7 @@ fn file_key(path: &Path) -> String {
 }
 
 /// The files a call is about to change, as far as its arguments tell.
-fn targets(root: &Path, name: &str, args: &Value) -> Vec<String> {
+pub(super) fn targets(root: &Path, name: &str, args: &Value) -> Vec<String> {
     let resolve = |path: &str| {
         resolve_tool_path(root, path, true)
             .ok()
@@ -524,6 +525,7 @@ fn run_child(
     transport: &Transport,
     request: &ChatRequest,
     sibling: &Sibling,
+    gates: &Arc<Gates>,
     reports: &Sender<Report>,
 ) -> Result<String, String> {
     let mut text = String::new();
@@ -547,7 +549,7 @@ fn run_child(
             }
         },
         1,
-        Some(sibling),
+        Some((sibling, gates)),
     );
     if let Err(err) = result {
         return Err(format!("subagent failed: {err}"));
@@ -664,6 +666,7 @@ pub(super) fn run_batch(
     request: &ChatRequest,
     root: &Path,
     transport: &Transport,
+    gates: &Arc<Gates>,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Vec<TaskResult> {
     let cap = match request.budget.parallel {
@@ -684,7 +687,15 @@ pub(super) fn run_batch(
     let cancelled = || request.cancel.load(Ordering::Relaxed);
     loop {
         while next < count && !cancelled() && batch.running.iter().flatten().count() < cap {
-            start(&mut batch, next, &shared, root, transport, &tx, emit);
+            start(
+                &mut batch,
+                next,
+                &shared,
+                (root, gates),
+                transport,
+                &tx,
+                emit,
+            );
             next += 1;
         }
         if cancelled() || batch.running.iter().all(Option::is_none) {
@@ -722,7 +733,7 @@ fn start(
     batch: &mut Batch<'_>,
     index: usize,
     shared: &Arc<Shared>,
-    root: &Path,
+    (root, gates): (&Path, &Arc<Gates>),
     transport: &Transport,
     reports: &Sender<Report>,
     emit: &mut dyn FnMut(ChatEvent),
@@ -784,16 +795,19 @@ fn start(
             )
         });
         let (transport, reports) = (transport.clone(), reports.clone());
+        let gates = Arc::clone(gates);
         std::thread::Builder::new()
             .name(format!("lumen-{}-{index}", job.role))
-            .spawn(lumen_common::admin_policy::carried(move || {
-                let mut finish = Finish {
-                    index,
-                    reports: reports.clone(),
-                    sent: false,
-                };
-                finish.send(run_child(&transport, &request, &sibling, &reports));
-            }))
+            .spawn(super::user_input::carried(
+                lumen_common::admin_policy::carried(move || {
+                    let mut finish = Finish {
+                        index,
+                        reports: reports.clone(),
+                        sent: false,
+                    };
+                    finish.send(run_child(&transport, &request, &sibling, &gates, &reports));
+                }),
+            ))
             .map(|_| ())
             .map_err(|err| format!("subagent failed to start: {err}"))
     });

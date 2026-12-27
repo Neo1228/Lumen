@@ -50,7 +50,7 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 - Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
 - Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
-- Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency. `search_files` reads its query as a [regular expression](search.md#regular-expressions); `literal: true` searches the text as written.
+- Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, [`request_secret` and `wait_for_user`](#secrets-and-steps-by-hand), and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency. `search_files` reads its query as a [regular expression](search.md#regular-expressions); `literal: true` searches the text as written.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
 
 ## External agents
@@ -74,12 +74,36 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 - Add your own ACP agent in `<data dir>/acp_agents.json`: `[{"id": "my-agent", "label": "My agent", "command": "my-agent", "args": ["--acp"], "env": {"KEY": "value"}}]` (ids are lower-case letters, digits, `-` and `_`; an entry with a built-in id replaces it).
 
 - **Lumen's MCP servers** (the user's `mcp.json`, the trusted workspace file and plugin servers; none in Plan mode) are handed to the agent: ACP `mcpServers` of the session calls, Claude Code `--mcp-config <private temp file>` removed after the turn, Codex `config` overrides `mcp_servers.<name>` of `thread/start|resume` (the agent's own configured servers stay).
-- **MCP elicitation** from an MCP server inside Claude Code uses the question card: a form becomes one question per field, a request without fields becomes Accept / Decline, a link request shows the URL and asks Accept / Decline (open the link yourself). No approval channel or an unknown mode answers decline; dismissing the card cancels. Claude `hook_callback` requests (only sent for hooks a client registered; Lumen registers none) get the no-op answer.
+- **MCP elicitation** from an MCP server inside Claude Code uses the question card: a form becomes one question per field, a request without fields becomes Accept / Decline, a link request shows the URL and asks Accept / Decline (open the link yourself). No approval channel or an unknown mode answers decline; dismissing the card cancels. Claude Code receives the workspace's [gate hooks](extensions.md#gate-hooks) as `hook_callback`s registered in `initialize`; without gates Lumen registers none.
 - **Codex file changes** show the diff of every file with one toggle per hunk. Codex applies a change as a whole, so a partial pick accepts it and then, once Codex reports it done, writes the accepted hunks back (declined hunks reverted) when the file is still exactly as Codex left it, and tells the agent through `turn/steer`. Declining with a typed reason sends the reason the same way. A diff Lumen cannot apply to the file as it is now falls back to a plain yes/no card.
 - **Per-agent ACP behaviour**: Grok runs `grok agent [--always-approve] stdio` and signs in with `XAI_API_KEY` when set and offered, else its cached login (it never opens an interactive sign-in); OpenCode gets `OPENCODE_CLIENT=acp` and `OPENCODE_ENABLE_QUESTION_TOOL=false`; Droid gets its updater switched off and its autonomy option (`category: mode`) set to `normal` (ask) or `auto-high` (full access) and checked in the reply; Antigravity (`agy acp`) gets `--dangerously-skip-permissions` in full access and its self-update switched off.
 - **Cost of resumed sessions**: ACP agents report the cost of the whole session. Lumen records the figure after each turn (`agent_sessions.json`) and charges a resumed turn only the difference; a replayed `session/load` does not count, and a session whose earlier cost was never recorded charges nothing for that turn instead of the whole session again.
 
 Limits: a denial reason is delivered to Claude Code (permission `message`) and Codex (steering message); ACP's permission reply has no field for it. The ACP `terminal/*` and `fs/*` methods are offered but many agents ignore them and use their own tools.
+
+## Always-allowed commands
+
+In `ask` approvals the built-in agent's card can save a command for this project (**Always allow this exact command here**). The saved entry is bound to the exact command and arguments, the content of the workspace scripts it runs (including `Makefile`, `package.json` and `justfile` for their runners, and where a symlink points), the variables Lumen adds for the folder, and its network destinations (URLs in the command and, for git network commands, the repository's remotes). Any difference asks again and the card says what changed. Scripts that a bound script calls in turn are not followed.
+
+Risky commands, commands with variables or substitutions, and commands whose script cannot be pinned down (such as a glob) are never saved. **Settings → Repository → Always-allowed commands** lists the entries with what each is bound to and **Revoke**; `/approvals rules` and `/approvals forget N` do the same. [Gate hooks](extensions.md#gate-hooks) and protected files are decided before saved commands.
+
+## Secrets and steps by hand
+
+Lumen Native and the direct providers have two tools that only you can answer. Their cards stay up for 30 minutes.
+
+**`request_secret`** asks for a named value (an API key, a token, a password) and says why. Type or paste it into the masked field, on the computer or on a paired phone, and press **Send**; **Decline** tells the agent you did not give it.
+
+- The value goes to the agent's next `run_command` only, as the environment variable it named. With `as_file` the variable holds the path of a file only you can read (mode 0600 on macOS and Linux), which is overwritten and deleted when the command ends.
+- That command is shown for approval first, whatever the approval policy, mode or saved commands say, and the card names the secret it receives.
+- The model never sees the value. For the rest of the turn it is masked in what commands print (also in hex, base64 and percent encoding, and when only part of it is shown) and in what later tools return. A file that contains it is recorded without content, so no checkpoint keeps it.
+- Lumen keeps it only in memory and overwrites its copy when the turn ends. The operating system's copy in the command's environment is outside that.
+- Words typed in the composer are never taken as the secret and are not sent while the card is up.
+
+Masking covers plain and encoded text. It cannot recognise a value a command encrypts, reorders or sends somewhere else, and a command that writes it to a file leaves it there. Read the command before you allow it. Values shorter than 4 characters are refused.
+
+**`wait_for_user`** pauses for a step only you can do, such as approving a sign-in. Press **Done**, press **I can't**, or type a reply in the composer to send it to the agent instead.
+
+Runs nobody watches (headless, automations without an approval channel, bots) get an error that tells the agent no one can answer. Chats on a [remote host](remote-companion.md#chats-on-a-host) and the SSH REPL cannot take a secret, because it would have to cross the link or be echoed; set it on that machine. Steps work there. Subagents and external agents do not have these tools.
 
 ## Diff approval cards
 
@@ -168,6 +192,32 @@ The **Skills & commands** page (`/skills`, or palette `Open skills & commands`) 
 - **Open** opens the file in the inspector editor; **New skill** and **New command** create templated files under `.lumen/skills/<name>/SKILL.md` and `.lumen/commands/<name>.md` without overwriting existing ones.
 - **Remove** (press twice) moves a user or workspace skill folder, or a command file, to the Trash; `/undelete` brings it back. `lumen skills remove --skill NAME` does the same. A plugin's skills go with the plugin.
 - `/skills new` and `/skills command` open the page and create the respective template.
+- The project instruction files (`LUMEN.md`, `AGENTS.md`, `CLAUDE.md`) are listed too. They cannot be switched off, shared or removed there.
+- Each row shows when its text reaches the model and about how many tokens it costs. Instruction files are **always loaded**. Skills and commands are **on demand**: a listed skill adds only its name and description to every request (the `+N always` figure), and its text is read when it is used.
+
+### Approved contents
+
+Lumen records the SHA-256 of every skill folder (the skill file and everything beside it), command file and project instruction file in `<data dir>/content-pins.json`, with the commit of the repository it was in. The first time Lumen sees an item it approves it without asking. When the contents change afterwards (a `git pull`, a plugin update, **Update** on an installed skill, another program or the agent writing to it):
+
+- A changed skill is left out of the skills list sent to the model, and `/skill:<name>` refuses it. A changed command is refused.
+- A changed instruction file is replaced in the prompt by the version you approved.
+- The chat says once which items are held back. The Context panel marks a changed instruction file.
+- A skill folder too large to check (over 32 MB, 512 files or 12 levels deep) is held back and cannot be approved until it is smaller. When a turn starts, very large skills may be left out of the chat's note; they are still checked before the model is offered them.
+
+On the Skills page, **Review** shows the difference (with hidden characters written out) and **Approve** accepts exactly what was shown; if the files changed again meanwhile, the new difference is shown first. Going back to a version approved earlier, as a branch switch does, asks nothing. An edit you save in Lumen's editor over approved contents stays approved. If `content-pins.json` cannot be read, everything it covers is held back; delete the file to start over with what is on disk.
+
+Agent programs that run on their own (Claude Code, Codex and ACP agents) read their instruction files and skills themselves; Lumen cannot hold those back.
+
+### Warnings
+
+The page and the skill import preview point out, with file and line:
+
+- invisible or direction-changing characters,
+- commands that download code and run it,
+- commands that read or copy a credential file,
+- long encoded data.
+
+These are pattern checks to help a reading, not a guarantee. A warning does not switch anything off.
 
 ## Subagents
 
@@ -227,7 +277,7 @@ The context indicator, Context panel and `/usage` all read the same summary.
 - **Tool history across turns** — completed tool calls keep bounded results (2,000 characters with a truncation note) and are replayed as a tool-activity block on later turns, so the model sees what it already ran.
 - **Re-reading files** — within a turn, Lumen Native and the direct Anthropic and Gemini providers do not send a file the model can still see. Reading the same path and range again returns a short note when nothing changed, or only the changed lines when that is shorter. The whole content is sent again when the earlier result has been cleared, in a new or compacted turn, in a subagent and for another range. External agent CLIs manage their own context.
 - **Stuck turns** — a turn stops with the reason when the same reads are answered 12 times with nothing new in between, or when old tool results have to be cleared 4 times while the model only re-reads. Send `continue` with guidance, or choose a model with a larger context window.
-- **Project memory files** — `LUMEN.md`, `AGENTS.md` and `CLAUDE.md` are read from the repository root down through every parent to the workspace (inclusive), from regular files only, with an 8,000-character per-file cap and a 16,000-character total cap. They are appended to the system prompt and listed in the Context panel.
+- **Project memory files** — `LUMEN.md`, `AGENTS.md` and `CLAUDE.md` are read from the repository root down through every parent to the workspace (inclusive), from regular files only, with an 8,000-character per-file cap and a 16,000-character total cap. They are appended to the system prompt and listed in the Context panel with their approximate token cost. A file that changed since it was approved is sent in its approved version until reviewed (see [Approved contents](#approved-contents)).
 - **Cost accounting** — usage events carry prompt, cached-prompt and completion tokens. When a provider omits a cost, the model table's input/cached-input/output prices compute it; `/usage` reports cached tokens.
 - **Context indicator** — the composer footer shows `used / window · exact` or `used / window · estimated` (yellow near the budget). Click it or run `/context` to open the Context panel with the input budget, output reserve, breakdown, transcript tool count, session usage and memory files.
 

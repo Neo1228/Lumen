@@ -1,5 +1,6 @@
 use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
+use crate::native::user_input::{Exposed, Patterns, Scrubber};
 use serde_json::Value;
 use std::fs;
 use std::io::Read;
@@ -94,17 +95,50 @@ struct Captured {
 /// Added to a stream whose pipe a surviving process still holds: more may have followed.
 const PIPE_HELD_NOTE: &str = "[output may be incomplete: a background process kept the pipe open]";
 
+/// What one pipe delivered, with the turn's secrets masked before anything is kept.
+struct Sink {
+    ends: crate::process::Ends,
+    patterns: Option<Arc<Patterns>>,
+    scrubber: Scrubber,
+}
+
+impl Sink {
+    fn push(&mut self, chunk: &[u8]) {
+        match &self.patterns {
+            Some(patterns) => {
+                let clean = self.scrubber.push(patterns, chunk);
+                self.ends.push(&clean);
+            }
+            None => self.ends.push(chunk),
+        }
+    }
+
+    fn text(&mut self) -> String {
+        let held = self.scrubber.finish();
+        self.ends.push(&held);
+        self.ends.text()
+    }
+}
+
 /// One pipe read on its own thread. What arrived stays readable even if the pipe never closes.
 struct PipeReader {
-    ends: Arc<Mutex<crate::process::Ends>>,
+    sink: Arc<Mutex<Sink>>,
     closed: mpsc::Receiver<()>,
     handle: JoinHandle<()>,
 }
 
 impl PipeReader {
-    fn start(mut pipe: impl Read + Send + 'static, limit: usize) -> Self {
-        let ends = Arc::new(Mutex::new(crate::process::Ends::new(limit)));
-        let sink = Arc::clone(&ends);
+    fn start(
+        mut pipe: impl Read + Send + 'static,
+        limit: usize,
+        patterns: Option<Arc<Patterns>>,
+    ) -> Self {
+        let sink = Arc::new(Mutex::new(Sink {
+            ends: crate::process::Ends::new(limit),
+            patterns,
+            scrubber: Scrubber::default(),
+        }));
+        let writer = Arc::clone(&sink);
         let (done, closed) = mpsc::channel();
         let handle = spawn_reader(move || {
             let mut chunk = [0u8; 4096];
@@ -112,14 +146,15 @@ impl PipeReader {
                 if read == 0 {
                     break;
                 }
-                sink.lock()
+                writer
+                    .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(&chunk[..read]);
             }
             let _ = done.send(());
         });
         Self {
-            ends,
+            sink,
             closed,
             handle,
         }
@@ -128,7 +163,7 @@ impl PipeReader {
     fn finish(self) -> String {
         let closed = self.closed.recv_timeout(READER_RECV).is_ok();
         let mut text = self
-            .ends
+            .sink
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .text();
@@ -222,7 +257,12 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         .map_or(COMMAND_TIMEOUT, |secs| {
             Duration::from_secs(secs.clamp(1, COMMAND_TIMEOUT_MAX_SECS))
         });
-    match run_command_bounded(&mut cmd, root, timeout, SAVED_OUTPUT_LIMIT) {
+    // What the user typed for this command; its files are wiped when `exposed` drops.
+    let exposed = match Exposed::new(&super::user_input::current().take_pending()) {
+        Ok(exposed) => exposed,
+        Err(err) => return ToolOutcome::Error(err),
+    };
+    match run_command_bounded(&mut cmd, root, timeout, SAVED_OUTPUT_LIMIT, &exposed) {
         Ok(captured) => {
             let body = bounded_output(&captured.stdout, &captured.stderr);
             let text = format!("exit code: {}\n{body}", captured.end.label());
@@ -252,6 +292,7 @@ pub fn run_shell_bounded(
         &root,
         timeout,
         COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
+        &Exposed::default(),
     )
     .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
@@ -280,7 +321,7 @@ pub fn run_user_shell_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(&mut cmd, timeout, USER_OUTPUT_LIMIT)
+    spawn_and_wait_command(&mut cmd, timeout, USER_OUTPUT_LIMIT, &Exposed::default())
         .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
 
@@ -305,6 +346,7 @@ fn run_command_bounded(
     root: &Path,
     timeout: Duration,
     read_limit: usize,
+    exposed: &Exposed,
 ) -> Result<Captured, String> {
     cmd.current_dir(root)
         .stdin(Stdio::null())
@@ -344,16 +386,21 @@ fn run_command_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(cmd, timeout, read_limit)
+    spawn_and_wait_command(cmd, timeout, read_limit, exposed)
 }
 
 fn spawn_and_wait_command(
     cmd: &mut Command,
     timeout: Duration,
     read_limit: usize,
+    exposed: &Exposed,
 ) -> Result<Captured, String> {
     // After any `env_clear`: the worktree's port block and project variables.
     lumen_common::proc::apply_cwd_env(cmd);
+    // Last, so no project variable replaces what the user just typed.
+    cmd.envs(exposed.env.iter().map(|(name, value)| (name, value)));
+    // Masked while it is read: the saved full output must never hold a secret either.
+    let patterns = super::user_input::current().patterns();
     let mut child = cmd
         .spawn()
         .map_err(|err| format!("run_command failed to spawn: {err}"))?;
@@ -368,8 +415,8 @@ fn spawn_and_wait_command(
         let _ = child.wait();
         return Err("run_command stderr not piped".to_string());
     };
-    let out = PipeReader::start(stdout, read_limit);
-    let err = PipeReader::start(stderr, read_limit);
+    let out = PipeReader::start(stdout, read_limit, patterns.clone());
+    let err = PipeReader::start(stderr, read_limit, patterns);
     let deadline = Instant::now() + timeout;
     let cancel = super::cancel::current();
     let mut wait_error = None;
@@ -442,7 +489,7 @@ mod end_tests {
             .stdout(Stdio::piped())
             .spawn()
             .expect("spawn");
-        let reader = PipeReader::start(child.stdout.take().expect("stdout"), 100);
+        let reader = PipeReader::start(child.stdout.take().expect("stdout"), 100, None);
         let text = reader.finish();
         let _ = child.kill();
         let _ = child.wait();

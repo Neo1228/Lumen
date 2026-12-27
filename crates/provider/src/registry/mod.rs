@@ -13,6 +13,8 @@ use lumen_common::secrets::Secret;
 
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
+use crate::native::Vault;
+use crate::native::gate::{self, Gates};
 use crate::types::{
     ChatEvent, ChatRequest, Effort, Failure, FailureCause, ModelSpec, ProviderError,
 };
@@ -584,9 +586,40 @@ impl ProviderRegistry {
         }
 
         let pricing = spec.model_info().pricing;
+        // An agent CLI runs its own tools: the workspace's gates and the protected files are
+        // applied around it. Claude Code also takes the gates through its hook protocol; the
+        // others only show the calls they ask about.
+        let gates = (crate::admin::is_agent_cli(&request.provider) && !request.side)
+            .then(|| std::sync::Arc::new(Gates::load(&request.cwd, &request.extra_roots)));
+        let screening;
+        let request = match &gates {
+            Some(gates) if gates.screens_calls() && request.provider != "claude-cli" => {
+                screening = gate::screening(std::sync::Arc::clone(gates), request);
+                &screening
+            }
+            _ => request,
+        };
+        let mut watch = gates.as_deref().map(Gates::watch);
+        let mut guarded = |event: ChatEvent| {
+            // Asked before the turn ends, while there is still a chat to ask in.
+            if matches!(event, ChatEvent::Done { .. } | ChatEvent::Error(_))
+                // An agent CLI is never handed a secret, so there is none to mask.
+                && let Some(reverted) = watch.take().and_then(|watch| {
+                    watch.settle(
+                        &request.provider,
+                        None,
+                        request.approval.as_ref(),
+                        &Vault::default(),
+                    )
+                })
+            {
+                emit(ChatEvent::Status(reverted.note.trim().to_owned()));
+            }
+            emit(event);
+        };
         let (result, buffered_error) = {
             let mut state = EmitState {
-                emit,
+                emit: &mut guarded,
                 output_emitted: false,
                 buffered_error: None,
                 pricing,
@@ -600,13 +633,13 @@ impl ProviderRegistry {
         };
         if is_cancelled(request) || matches!(err, ProviderError::Cancelled) {
             let message = buffered_error.unwrap_or_else(|| cancelled_message().into());
-            emit(ChatEvent::Error(message));
+            guarded(ChatEvent::Error(message));
             return Err(ProviderError::Cancelled);
         }
 
         // Never answer from a model the person did not pick: show the error and let them choose.
         let message = buffered_error.unwrap_or_else(|| Failure::from(&err));
-        emit(ChatEvent::Error(message));
+        guarded(ChatEvent::Error(message));
         Err(err)
     }
 
