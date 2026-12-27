@@ -909,4 +909,18 @@ fn managed_settings_are_labelled_and_fit() {
             "{name} has no managed note"
         );
     }
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "$all = Get-CimInstance Win32_Process; $ids = @({}); 1..3 | ForEach-Object {{ $ids += ($all | Where-Object {{ $ids -contains $_.ParentProcessId }}).ProcessId }}; $all | Where-Object {{ $ids -contains $_.ParentProcessId }} | ForEach-Object {{ $_.Name + ' ' + $_.CommandLine }}",
+            std::process::id()
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output();
+        eprintln!(
+            "LEAKDIAG {:?}",
+            out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        );
+    }
 }

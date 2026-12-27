@@ -132,6 +132,20 @@ fn managed_controls_look_locked() {
     }
     assert!(disabled(&runtime, "remote.test.0"));
     assert!(!disabled(&runtime, "remote.edit.0"));
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "$all = Get-CimInstance Win32_Process; $ids = @({}); 1..3 | ForEach-Object {{ $ids += ($all | Where-Object {{ $ids -contains $_.ParentProcessId }}).ProcessId }}; $all | Where-Object {{ $ids -contains $_.ParentProcessId }} | ForEach-Object {{ $_.Name + ' ' + $_.CommandLine }}",
+            std::process::id()
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output();
+        eprintln!(
+            "LEAKDIAG {:?}",
+            out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        );
+    }
 }
 
 #[test]
