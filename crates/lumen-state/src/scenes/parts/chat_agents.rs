@@ -22,6 +22,25 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_chat_subagents();
     }),
+    ("chat-subagents-running", |state| {
+        state.scene_chat_subagents_running(false);
+    }),
+    ("dark-chat-subagents-running", |state| {
+        state.set_theme(true);
+        state.scene_chat_subagents_running(false);
+    }),
+    ("ko-chat-subagents-running", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_subagents_running(false);
+    }),
+    ("chat-subagents-approval", |state| {
+        state.scene_chat_subagents_running(true);
+    }),
+    ("ko-chat-subagents-approval", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_chat_subagents_running(true);
+    }),
     ("settings-mcp-sign-in", |state| {
         state.scene_settings_mcp_sign_in()
     }),

@@ -33,6 +33,22 @@ fn settle(runtime: &mut Runtime<State>, mut done: impl FnMut(&State) -> bool) {
 }
 
 #[test]
+fn an_invalid_pattern_is_explained_in_the_panel() {
+    let (_dir, mut state) = fresh("panel-bad-pattern");
+    state.toggle_search_panel();
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    click(&mut runtime, "search.toggle.regex");
+    click(&mut runtime, "search.field.query");
+    runtime
+        .state_mut()
+        .handle_key(KeyInput::Text("(old".into()));
+    settle(&mut runtime, |state| !state.search().is_running());
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("Invalid pattern: unclosed group"), "{tree}");
+    assert!(!has_key(&runtime, "search.file.a.txt"));
+}
+
+#[test]
 fn search_panel_renders_controls_and_click_opens_match() {
     let (_dir, mut state) = fresh("panel");
     state.toggle_search_panel();

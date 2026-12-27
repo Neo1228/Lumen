@@ -221,6 +221,29 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             State::set_subagent_token_budget,
         ),
     ));
+    rows.push(anchored(
+        state,
+        kp,
+        "subagent-parallel",
+        settings_select_row(
+            state,
+            cols,
+            "chat_agents.subagent.parallel_title",
+            "chat_agents.subagent.parallel_desc",
+            &choice_options(
+                state.subagent_parallel(),
+                &[
+                    ("chat_agents.subagent.parallel_1", "1", 1),
+                    ("chat_agents.subagent.parallel_2", "2", 2),
+                    ("chat_agents.subagent.parallel_4", "4", 4),
+                    ("chat_agents.subagent.parallel_8", "8", 8),
+                ],
+            ),
+            "subagent-parallel",
+            kp,
+            State::set_subagent_parallel,
+        ),
+    ));
     rows
 }
 
@@ -1149,6 +1172,26 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 ),
                 kp,
                 State::set_diff_collapse_unchanged,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "diff-authorship",
+            settings_toggle_row(
+                state,
+                small,
+                "git.authorship.setting",
+                "git.authorship.setting_hint",
+                &choice_options(
+                    prefs.diff_authorship,
+                    &[
+                        ("settings.off", "settings.diff-authorship.off", false),
+                        ("settings.on", "settings.diff-authorship.on", true),
+                    ],
+                ),
+                kp,
+                State::set_diff_authorship,
             ),
         ),
         settings_group_marker("settings.markdown"),

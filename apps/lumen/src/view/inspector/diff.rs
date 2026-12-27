@@ -13,6 +13,7 @@ use crate::view::theme::{ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
+use super::diff_author;
 use super::fit_path::text_width;
 use super::source_control::{git_color, glyph_button};
 use super::source_control_field::scm_text_field;
@@ -47,6 +48,14 @@ use lumen_framework::ScrollbarStyle;
 const HEADER_H: f32 = 64.0;
 const CODE_SIZE: f32 = 12.0;
 
+fn author_width(diff: &DiffView) -> f32 {
+    if diff.authors.is_empty() {
+        0.0
+    } else {
+        diff_author::MARK_W
+    }
+}
+
 pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
     let Some(diff) = state.diff() else {
         return col().size(Size::Fixed(width), Size::Fixed(height));
@@ -56,7 +65,8 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
     } else {
         20.0
     };
-    let body_h = (height - HEADER_H - 1.0 - summary_h).max(40.0);
+    let header_h = header_height(diff, width);
+    let body_h = (height - header_h - 1.0 - summary_h).max(40.0);
     let mut panel = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(crate::view::theme::viewer_host_surface(state))
@@ -364,9 +374,14 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         );
     }
     col()
-        .size(Size::Fixed(width), Size::Fixed(HEADER_H))
+        .size(Size::Fixed(width), Size::Fixed(header_height(diff, width)))
         .child(row1)
         .child(row2)
+        .children(diff_author::bar(state, diff, width))
+}
+
+fn header_height(diff: &DiffView, width: f32) -> f32 {
+    HEADER_H + diff_author::bar_height(diff, width)
 }
 
 fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
@@ -437,9 +452,10 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     }
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
     let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
-    let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
+    let author_w = author_width(diff);
+    let inline_budget = (width - (gutter * 2.0 + 16.0 + author_w) - 8.0).max(20.0);
     let half_w = ((width - 1.0) / 2.0).floor();
-    let half_budget = (half_w - gutter - 12.0).max(20.0);
+    let half_budget = (half_w - gutter - author_w - 12.0).max(20.0);
     let inline_cols = (inline_budget / char_w).floor().max(8.0) as usize;
     let half_cols = (half_budget / char_w).floor().max(8.0) as usize;
     diff.report_wrap_metrics(inline_cols, half_cols);
@@ -460,6 +476,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
         width,
         char_w,
         gutter,
+        author_w,
         cols,
         wrap,
         notes: state.diff_notes(),
@@ -500,7 +517,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             state.report_scm_field_rect(
                 ScmField::Note,
                 16.0,
-                HEADER_H + 1.0 + summary_h + y + 27.0 + diff.draft_extra,
+                header_height(diff, width) + 1.0 + summary_h + y + 27.0 + diff.draft_extra,
                 (width - 32.0).max(40.0),
                 46.0,
             );
@@ -532,6 +549,8 @@ struct Ctx<'a> {
     width: f32,
     char_w: f32,
     gutter: f32,
+    /// Width of the authorship marker column.
+    author_w: f32,
     cols: usize,
     wrap: bool,
     notes: Vec<&'a crate::state::ReviewNote>,
@@ -606,6 +625,7 @@ impl Ctx<'_> {
                 .size(Size::Fixed(width), Size::Fixed(LINE_H));
             return self.in_row(text, width);
         }
+        let filtered = !self.diff.filter_admits(line);
         let lang = file_lang(self.diff.line_path(line));
         let mut el = code_line_el_carried(chunk, lang, carry, CODE_SIZE, LINE_H)
             .size(Size::Fixed(width), Size::Fixed(LINE_H));
@@ -640,6 +660,15 @@ impl Ctx<'_> {
                     .absolute(left, 1.0),
             );
         }
+        if filtered {
+            // Left in place for context, faded so the chosen author's lines stand out.
+            el = el.child(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(LINE_H))
+                    .fill(mix_alpha(inspector_surface(), 65.0, 255))
+                    .absolute(0.0, 0.0),
+            );
+        }
         self.in_row(el, width)
     }
 
@@ -665,15 +694,19 @@ impl Ctx<'_> {
         // (name, x, width) of each column of code.
         let columns: Vec<(&str, f32, f32)> = if split {
             vec![
-                ("old", self.gutter + 8.0, half_w - self.gutter - 8.0),
+                (
+                    "old",
+                    self.gutter + self.author_w + 8.0,
+                    half_w - self.gutter - self.author_w - 8.0,
+                ),
                 (
                     "new",
-                    half_w + 1.0 + self.gutter + 8.0,
-                    self.width - half_w - 1.0 - self.gutter - 8.0,
+                    half_w + 1.0 + self.gutter + self.author_w + 8.0,
+                    self.width - half_w - 1.0 - self.gutter - self.author_w - 8.0,
                 ),
             ]
         } else {
-            let x = self.gutter * 2.0 + 16.0;
+            let x = self.gutter * 2.0 + 16.0 + self.author_w;
             vec![("all", x, self.width - x - 8.0)]
         };
         // Lines longer than this are cut: shaping a minified file's single line costs a frame.
@@ -804,12 +837,20 @@ impl Ctx<'_> {
         tr_args(id, &[("text", Arg::Str(&text))])
     }
 
+    /// The author of a changed line, when the diff has authorship to show.
+    fn author(&self, line: usize) -> Option<LineAuthor> {
+        self.diff.author_of(line)
+    }
+
     fn row_shell(&self, index: usize, line: Option<usize>, height: f32) -> El {
         let key = format!("{}{index}", self.key_prefix);
         let mut shell = row()
             .size(Size::Fixed(self.width), Size::Fixed(height))
             .key(key)
-            .label(self.row_label(line));
+            .label(diff_author::row_label(
+                self.row_label(line),
+                line.and_then(|line| self.author(line)),
+            ));
         if let Some(line) = line.filter(|_| !self.readonly) {
             shell = shell
                 .role("button")
@@ -954,8 +995,9 @@ impl Ctx<'_> {
 
     fn inline_row(&self, index: usize, line_index: usize) -> El {
         let line = &self.diff.lines[line_index];
-        let (bg, gutter_bg) = self.tint(Some(line.kind));
-        let text_x = self.gutter * 2.0 + 16.0;
+        let shown = self.diff.filter_admits(line_index);
+        let (bg, gutter_bg) = self.tint(shown.then_some(line.kind));
+        let text_x = self.gutter * 2.0 + 16.0 + self.author_w;
         let chunks = self.wrap_chunks(Some(line_index));
         let height = chunks.as_deref().map_or(self.diff.line_h, |chunks| {
             chunks.len().max(1) as f32 * self.diff.line_h
@@ -970,12 +1012,17 @@ impl Ctx<'_> {
             LineKind::Removed => self.removed(),
             _ => dim(),
         };
+        let marker_color = if shown { marker_color } else { dim() };
         let mut el = self
             .row_shell(index, Some(line_index), height)
             .fill(bg)
             .clip()
             .child(self.number(line.old, gutter_bg, height))
             .child(self.number(line.new, gutter_bg, height))
+            .children((self.author_w > 0.0).then(|| {
+                let key = format!("{}{index}", self.key_prefix);
+                diff_author::mark(self.author(line_index), &key, "new", height)
+            }))
             .child(
                 self.in_row(
                     El::mono(marker, CODE_SIZE, marker_color)
@@ -1001,6 +1048,7 @@ impl Ctx<'_> {
         line_index: Option<usize>,
         chunks: Option<Vec<String>>,
         side: NoteSide,
+        index: usize,
         w: f32,
         height: f32,
     ) -> El {
@@ -1017,7 +1065,9 @@ impl Ctx<'_> {
             }
             _ => None,
         };
-        let (bg, gutter_bg) = self.tint(kind);
+        // Context sits on both sides; only a changed line has an author.
+        let author = kind.and_then(|_| self.author(i));
+        let (bg, gutter_bg) = self.tint(kind.filter(|_| self.diff.filter_admits(i)));
         let number = match side {
             NoteSide::Old => line.old,
             NoteSide::New => line.new,
@@ -1027,10 +1077,15 @@ impl Ctx<'_> {
             .fill(bg)
             .clip()
             .child(self.number(number, gutter_bg, height))
+            .children((self.author_w > 0.0).then(|| {
+                let key = format!("{}{index}", self.key_prefix);
+                let side = if side == NoteSide::Old { "old" } else { "new" };
+                diff_author::mark(author, &key, side, height)
+            }))
             .child(
                 row()
                     .size(
-                        Size::Fixed((w - self.gutter).max(10.0)),
+                        Size::Fixed((w - self.gutter - self.author_w).max(10.0)),
                         Size::Fixed(height),
                     )
                     .clip()
@@ -1052,7 +1107,7 @@ impl Ctx<'_> {
         let height = row_height(left_chunks.as_deref()).max(row_height(right_chunks.as_deref()));
         let mut el = self
             .row_shell(index, line, height)
-            .child(self.half(left, left_chunks, NoteSide::Old, half_w, height))
+            .child(self.half(left, left_chunks, NoteSide::Old, index, half_w, height))
             .child(
                 row()
                     .size(Size::Fixed(1.0), Size::Fixed(height))
@@ -1062,6 +1117,7 @@ impl Ctx<'_> {
                 right,
                 right_chunks,
                 NoteSide::New,
+                index,
                 self.width - half_w - 1.0,
                 height,
             ));
@@ -1387,8 +1443,9 @@ pub(in crate::view) fn embedded_rows(
 ) -> El {
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
     let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
-    let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
-    let half_budget = (((width - 1.0) / 2.0).floor() - gutter - 12.0).max(20.0);
+    let author_w = author_width(diff);
+    let inline_budget = (width - (gutter * 2.0 + 16.0 + author_w) - 8.0).max(20.0);
+    let half_budget = (((width - 1.0) / 2.0).floor() - gutter - author_w - 12.0).max(20.0);
     let cols = match diff.layout {
         DiffLayout::Inline => (inline_budget / char_w).floor().max(8.0) as usize,
         DiffLayout::Split => (half_budget / char_w).floor().max(8.0) as usize,
@@ -1399,6 +1456,7 @@ pub(in crate::view) fn embedded_rows(
         width,
         char_w,
         gutter,
+        author_w,
         cols,
         wrap: false,
         notes: Vec::new(),

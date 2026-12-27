@@ -213,6 +213,17 @@ fn controls(state: &State, panel: &RemotePanel, width: f32) -> Vec<(El, f32)> {
                         .checked(on),
                     );
                 }
+                buttons.push(
+                    button(
+                        state,
+                        "remote.panel.word",
+                        &tr("inspector.search.match_whole_word"),
+                        panel.whole_word,
+                        true,
+                        |s: &mut State| s.remote_panel_toggle_word(),
+                    )
+                    .checked(panel.whole_word),
+                );
             }
             vec![
                 (input, FIELD_BLOCK_H),

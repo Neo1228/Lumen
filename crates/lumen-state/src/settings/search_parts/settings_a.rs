@@ -68,6 +68,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Editor,
+        "diff-authorship",
+        "Line authorship in diffs",
+        "agent human written by attribution provenance",
+    ),
+    entry(
+        P::Editor,
         "diff-collapse",
         "Collapse unchanged lines",
         "fold context diff",

@@ -8,6 +8,8 @@ use crate::State;
 mod commands;
 mod conflict;
 mod diff;
+pub(crate) use diff::{ParsedDiff, matched_pairs};
+pub(crate) use scm::git_text;
 mod notes;
 mod review;
 mod scm;

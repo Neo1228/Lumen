@@ -50,7 +50,7 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 - Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
 - Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
-- Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency.
+- Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency. `search_files` reads its query as a [regular expression](search.md#regular-expressions); `literal: true` searches the text as written.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
 
 ## External agents
@@ -186,6 +186,17 @@ The **Skills & commands** page (`/skills`, or palette `Open skills & commands`) 
 | `tester` | Verification and test work |
 
 The sidebar and transcript roster show live status, elapsed time, tokens, and a stop control. Select an agent to open the bottom sheet with its output and state.
+
+### Subagents the built-in agent starts
+
+The built-in agent can also delegate by itself with its `task` tool, using the same four roles. When it asks for several subagents in one reply, they work at the same time:
+
+- **How many at once.** Four by default. Change it with **Settings → Agent → Subagents at once** (1, 2, 4 or 8). The others wait their turn, and the results reach the model in the order it asked.
+- **Progress.** Each running subagent has its own line with its latest step, what it has spent so far (tokens and cost) and a **Stop this subagent** button, also while the run is folded. Open the line to see everything it did.
+- **Permissions.** A subagent has the same permission mode as the turn that started it, and `scout` and `reviewer` stay in Plan scope. Approvals arrive one at a time, and each card names the subagent that asks, also on the phone.
+- **Changing files.** Edits and commands of sibling subagents take turns. If one subagent changed a file after another last read it, the second one's edit is refused and it has to read the file again, so no edit is silently overwritten. A shell command is not checked before it runs.
+- **Failures and stops.** A subagent that fails or is stopped reports that to the model; the others carry on. A rate-limited request is retried after a pause that all of them respect. **Stop** ends every subagent of the turn.
+- **Cost.** Each subagent's usage counts toward the reply and the chat totals. **Subagent token budget** caps each one.
 
 ## Timeline and rendering
 

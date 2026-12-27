@@ -17,6 +17,11 @@ impl State {
     }
 
     pub(super) fn start_format_job(&mut self, save_after: Option<bool>) {
+        self.tools.typed_before_format = self
+            .editor
+            .as_ref()
+            .filter(|_| save_after.is_some())
+            .map(|editor| (editor.path.clone(), editor.text.clone()));
         if self.lsp_can_format() {
             self.lsp_format(save_after);
             return;

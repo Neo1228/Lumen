@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use lumen_core::textfield::{Lines, TextField};
 use lumen_workspace::search::{
-    DEFAULT_MAX_RESULTS, SearchBackend, SearchDone, SearchEngineKind, SearchEvent,
+    DEFAULT_MAX_RESULTS, LinePattern, SearchBackend, SearchDone, SearchEngineKind, SearchEvent,
     SearchFileResult, SearchMatch, SearchOptions,
 };
 
@@ -140,6 +140,10 @@ pub struct SearchPanel {
     pub(crate) replace_job: Option<replace::ReplaceJob>,
     pub(crate) checkpoint: Option<ReplaceCheckpoint>,
     pub(crate) notice: Option<String>,
+    /// The `Error` phase is about the query itself, not about reading files.
+    bad_pattern: bool,
+    /// The compiled query behind the replacement preview, with the options it was made from.
+    preview_pattern: std::cell::RefCell<Option<(SearchOptions, Option<LinePattern>)>>,
 }
 
 impl fmt::Debug for SearchPanel {
@@ -181,6 +185,8 @@ impl Default for SearchPanel {
             replace_job: None,
             checkpoint: None,
             notice: None,
+            bad_pattern: false,
+            preview_pattern: std::cell::RefCell::new(None),
         }
     }
 }
@@ -195,6 +201,12 @@ impl SearchPanel {
     #[must_use]
     pub fn query(&self) -> &str {
         self.query.text()
+    }
+
+    /// Whether the query was refused as a pattern; the summary line says why.
+    #[must_use]
+    pub fn pattern_invalid(&self) -> bool {
+        self.bad_pattern && matches!(self.phase, SearchPhase::Error(_))
     }
 
     #[must_use]
@@ -281,7 +293,12 @@ impl SearchPanel {
                 )
             }
             SearchPhase::Error(error) => {
-                crate::i18n::tr_with("inspector.search.failed", &[("error", error)])
+                let id = if self.bad_pattern {
+                    "editor_files.search.invalid_pattern"
+                } else {
+                    "inspector.search.failed"
+                };
+                crate::i18n::tr_with(id, &[("error", error)])
             }
             SearchPhase::Done => {
                 let matches = self.match_count();
@@ -558,6 +575,13 @@ impl State {
     /// Start the scan for the current fields on a worker thread.
     fn start_search_scan(&mut self) {
         let options = self.search_options();
+        self.search_panel.bad_pattern = false;
+        if let Err(error) = LinePattern::new(&options) {
+            self.report_invalid_pattern(&error);
+            self.search_panel.bad_pattern = true;
+            self.search_panel.phase = SearchPhase::Error(crate::error_text::localize(&error));
+            return;
+        }
         let root =
             lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         let (tx, rx) = mpsc::channel();
@@ -582,6 +606,14 @@ impl State {
             );
         }));
         self.search_panel.job = Some(SearchJob { rx, cancel, root });
+    }
+
+    /// Say in the status line why the query cannot be used.
+    fn report_invalid_pattern(&mut self, error: &str) {
+        self.status = StatusMessage::error(crate::i18n::tr_with(
+            "editor_files.search.invalid_pattern",
+            &[("error", &crate::error_text::localize(error))],
+        ));
     }
 
     fn cancel_search_job(&mut self) {

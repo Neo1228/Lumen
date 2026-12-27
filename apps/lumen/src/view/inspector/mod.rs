@@ -3,6 +3,8 @@
 mod agent_sessions;
 pub(super) mod debug;
 pub(super) mod diff;
+mod diff_author;
+pub(in crate::view) use diff_author::tooltip as diff_author_tooltip;
 mod diff_image;
 pub(super) mod diff_preview;
 pub(super) mod files;

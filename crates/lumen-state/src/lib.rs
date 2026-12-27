@@ -53,6 +53,7 @@ mod chat_extras;
 mod chat_mention;
 mod chat_options;
 mod chat_queue;
+mod authorship;
 mod checkpoints;
 mod cli_accounts;
 mod clipboard;
@@ -294,13 +295,13 @@ pub use self::dictation::{
 pub use self::editor::CellEditView;
 pub use self::editor::{
     BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
-    CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
-    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, EditorStatusPicker,
-    EditorTabInfo, Frame, FunctionBp, HoverPopup, InlayHintSpan, LineSpan, LspMenuRow, LspMenuView,
-    MENU_ROWS, MdBlock, MdLine, MdLineKind, MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS,
-    PendingAction, Phase, ProblemRow, PromptChoice, Section, SemanticClass, SemanticSpan,
-    SignaturePopup, SplitView, Squiggle, SymbolPicker, SymbolRow, ThreadRow, VarRow, WatchRow,
-    layout_markdown,
+    CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_ERROR_H, EDITOR_BAR_H,
+    EDITOR_FOOTER_H, EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks,
+    EditorStatusPicker, EditorTabInfo, Frame, FunctionBp, HoverPopup, InlayHintSpan, LineSpan,
+    LspMenuRow, LspMenuView, MENU_ROWS, MdBlock, MdLine, MdLineKind, MdSpan, MdStyle,
+    PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase, ProblemRow, PromptChoice, Section,
+    SemanticClass, SemanticSpan, SignaturePopup, SplitView, Squiggle, SymbolPicker, SymbolRow,
+    ThreadRow, VarRow, WatchRow, layout_markdown,
 };
 pub use self::extents::ScrollRegion;
 pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
@@ -316,6 +317,7 @@ pub use self::git::{
     FailureKind, GraphRow, HistoryLoad, LANE_COLORS, OperationKind, OperationStep, PrDialog,
     PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView, StashEntry, TopPiece,
 };
+pub use self::authorship::{AuthorFilter, LineAuthor};
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
     ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffFile, DiffLayout,

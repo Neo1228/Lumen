@@ -574,6 +574,7 @@ impl State {
                     "tool": item.tool,
                     "detail": item.detail,
                     "session": self.approval_session(&item),
+                    "subagent": self.approval_subagent(item.id).map(|who| who.label),
                 })
             })
             .collect::<Vec<_>>();

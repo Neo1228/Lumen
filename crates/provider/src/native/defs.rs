@@ -31,7 +31,7 @@ fn task_tool_definition() -> Value {
         "type": "function",
         "function": {
             "name": "task",
-            "description": "Delegate a focused subtask to a subagent and return its report. Roles: scout and reviewer are read-only; worker may edit files; tester runs checks. Use for research or verification that would clutter this conversation.",
+            "description": "Delegate a focused subtask to a subagent and return its report. Roles: scout and reviewer are read-only; worker may edit files; tester runs checks. Use for research or verification that would clutter this conversation. Several task calls in one reply run at the same time: make each self-contained and give writers separate files.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -164,11 +164,12 @@ fn native_tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "search_files",
-                "description": "Search text files under the workspace for a literal query and return path:line matches.",
+                "description": "Search workspace text files line by line and return path:line matches.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": {"type": "string", "description": "Literal text to find."},
+                        "query": {"type": "string", "description": "Regex (Rust syntax, no look-around or backreferences)."},
+                        "literal": {"type": "boolean", "description": "Match query as plain text."},
                         "path": {"type": "string", "description": "Directory or file path. Defaults to '.'."},
                         "ignore_case": {"type": "boolean", "description": "Case-insensitive search. Defaults to false."},
                         "max_results": {"type": "integer", "description": "Result limit (1-200). Defaults to 50."}

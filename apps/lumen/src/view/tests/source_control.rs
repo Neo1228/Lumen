@@ -79,3 +79,40 @@ fn the_scope_menu_lists_scopes_and_commits_and_narrows_the_list() {
     assert_eq!(runtime.state().scm_scope(), &crate::state::ChangeScope::All);
     assert!(first_key(&runtime, "scm.scope.clear").is_none());
 }
+
+#[test]
+fn authorship_marks_are_named_and_the_filter_reaches_the_diff() {
+    let (_dir, mut runtime) = scene("scm-diff-authors", "scm-authors");
+    for row in 1..40 {
+        for kind in ["agent", "mine", "unknown"] {
+            let key = format!("scm.diff.row.{row}|author.{kind}.new");
+            if first_key(&runtime, &key).is_some() {
+                assert!(
+                    crate::view::widgets::tooltip::label(runtime.state(), &key).is_some(),
+                    "{key} has no tooltip"
+                );
+            }
+        }
+    }
+    for kind in ["agent", "mine", "unknown"] {
+        assert!(
+            (1..40).any(|row| first_key(
+                &runtime,
+                &format!("scm.diff.row.{row}|author.{kind}.new")
+            )
+            .is_some()),
+            "no {kind} marker"
+        );
+    }
+    click(&mut runtime, "scm.diff.author-filter.mine");
+    assert_eq!(
+        runtime.state().diff().map(|d| d.author_filter),
+        Some(crate::state::AuthorFilter::Human)
+    );
+
+    let (_dir, runtime) = scene("scm-diff-inline", "scm-no-authors");
+    assert!(
+        first_key(&runtime, "scm.diff.author-filter.").is_none(),
+        "a diff with nothing known shows no authorship controls"
+    );
+}

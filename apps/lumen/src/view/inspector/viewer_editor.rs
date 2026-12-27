@@ -433,14 +433,7 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
             BarKind::GotoLine => tr("inspector.editor.go_to_line"),
             BarKind::Rename => tr("inspector.editor.rename_symbol"),
         })
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(if bar.kind == BarKind::Replace {
-                EDITOR_BAR_H * 2.0 - 4.0
-            } else {
-                EDITOR_BAR_H
-            }),
-        )
+        .size(Size::Grow(1.0), Size::Fixed(bar.height()))
         .padding(Edges::xy(10.0, 0.0))
         .fill(fg_u8(ALPHA_SOFT))
         .child(first);

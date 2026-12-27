@@ -11,6 +11,7 @@ mod paths;
 mod posix;
 mod shell;
 mod stream;
+mod subagents;
 mod tool_json;
 mod tool_server;
 mod web_fetch;
@@ -22,6 +23,8 @@ mod leak_tests;
 mod patch_tests;
 #[cfg(test)]
 mod security_tests;
+#[cfg(test)]
+mod subagent_tests;
 #[cfg(test)]
 mod tests;
 

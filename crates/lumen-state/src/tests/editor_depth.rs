@@ -112,12 +112,32 @@ fn a_bad_regex_shows_the_reason_instead_of_matching_nothing_silently() {
     let (mut state, _dir) = editing_state("depth-badre", "abc\n");
     state.handle_chord(chord('f', false, false));
     state.handle_chord(chord('r', false, true));
+    let plain = state.editor_chrome_height();
     type_text(&mut state, "(");
     assert!(
         state
             .editor_bar()
-            .is_some_and(|b| b.bar.error.as_deref() == Some("unclosed `(`"))
+            .is_some_and(|b| b.bar.error.as_deref() == Some("unclosed group"))
     );
+    assert!(
+        state.editor_chrome_height() > plain,
+        "the bar makes room for the reason"
+    );
+    state.handle_key(KeyInput::Backspace);
+    type_text(&mut state, "b");
+    assert!(state.editor_bar().is_some_and(|b| b.bar.error.is_none()));
+    assert!((state.editor_chrome_height() - plain).abs() < f32::EPSILON);
+}
+
+#[test]
+fn replacing_in_a_file_fills_groups_only_for_a_regex() {
+    let (mut state, _dir) = editing_state("depth-literal", "a.b a.b\n");
+    state.handle_chord(chord('f', false, true));
+    type_text(&mut state, "a.b");
+    state.handle_key(KeyInput::Tab);
+    type_text(&mut state, "$1&\\n");
+    state.bar_action(BarAction::ReplaceAll);
+    assert_eq!(text(&state), "$1&\\n $1&\\n\n");
 }
 
 #[test]

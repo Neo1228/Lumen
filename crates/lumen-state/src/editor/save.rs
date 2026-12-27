@@ -184,6 +184,7 @@ impl State {
         if self.queue_editor_save(force) {
             return;
         }
+        let trace = self.editor_save_trace();
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -195,6 +196,9 @@ impl State {
         let editor_path = editor.path.clone();
         match result {
             Ok(()) => {
+                if let Some(trace) = trace {
+                    trace.finish();
+                }
                 if let Some(viewer) = self.viewer.as_mut() {
                     viewer.lines = std::sync::Arc::new(editor_plain_lines(&editor.text));
                     viewer.truncated = false;
