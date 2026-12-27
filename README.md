@@ -32,9 +32,9 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 
 ## Screenshots
 
-| Workspace | Chat and subagents |
+| Workspace | Chat with background tasks |
 | --- | --- |
-| ![Workspace](docs/screenshots/home.png) | ![Chat and subagents](docs/screenshots/chat.png) |
+| ![Workspace](docs/screenshots/home.png) | ![Chat with background tasks](docs/screenshots/chat.png) |
 
 | Diff approval | Editor tabs |
 | --- | --- |
@@ -52,9 +52,21 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 | --- | --- |
 | ![Live browser](docs/screenshots/browser-live.png) | ![Chat beside a diff](docs/screenshots/split-diff.png) |
 
-| Chat on a remote host | |
+| Chat on a remote host | Regex search and replace |
 | --- | --- |
-| ![Chat on a remote host](docs/screenshots/remote-chat.png) | |
+| ![Chat on a remote host](docs/screenshots/remote-chat.png) | ![Workspace search with a regular expression and a replacement preview](docs/screenshots/search.png) |
+
+| Parallel subagents | Who wrote each changed line |
+| --- | --- |
+| ![Three subagents working at the same time](docs/screenshots/subagents.png) | ![Diff with agent, own and unknown line markers](docs/screenshots/diff-authors.png) |
+
+| One task in several repositories | Orchestration |
+| --- | --- |
+| ![Task dialog for three repositories](docs/screenshots/tasks.png) | ![Orchestration task graph with gates and messages](docs/screenshots/orchestration.png) |
+
+| Settings managed by an administrator | |
+| --- | --- |
+| ![Mobile settings locked by the administrator](docs/screenshots/managed-settings.png) | |
 
 The screenshots are rendered at 2x from deterministic scenes with `scripts/screenshots.sh`.
 

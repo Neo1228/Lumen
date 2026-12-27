@@ -192,6 +192,8 @@ The sidebar and transcript roster show live status, elapsed time, tokens, and a 
 
 The built-in agent can also delegate by itself with its `task` tool, using the same four roles. When it asks for several subagents in one reply, they work at the same time:
 
+![Three subagents working at the same time, each with its latest step, token and cost total and a stop button](../screenshots/subagents.png)
+
 - **How many at once.** Four by default. Change it with **Settings → Agent → Subagents at once** (1, 2, 4 or 8). The others wait their turn, and the results reach the model in the order it asked.
 - **Progress.** Each running subagent has its own line with its latest step, what it has spent so far (tokens and cost) and a **Stop this subagent** button, also while the run is folded. Open the line to see everything it did.
 - **Permissions.** A subagent has the same permission mode as the turn that started it, and `scout` and `reviewer` stay in Plan scope. Approvals arrive one at a time, and each card names the subagent that asks, also on the phone.

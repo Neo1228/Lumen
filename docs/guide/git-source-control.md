@@ -96,6 +96,8 @@ Changed lines in the diff viewer can say whether the agent or you wrote them. Ea
 
 When a diff has at least one known line, the header adds an **All / Agent / Mine** filter and a count per author. Filtering hides the hunks without a matching line and fades the other changed lines in the hunks that remain.
 
+![Diff view with the All, Agent and Mine filter, a count per author and a marker on each changed line](../screenshots/diff-authors.png)
+
 Lumen records authorship at the moment of a write and never guesses afterwards:
 
 | Write | Marked as |

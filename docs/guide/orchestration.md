@@ -10,6 +10,8 @@ lumen orchestrate run --goal "Ship the 0.2 release notes" --repo ~/code/project 
 lumen orchestrate status --json
 ```
 
+![Orchestration page with a task graph, task states, a waiting review gate, a permission request and a message](../screenshots/orchestration.png)
+
 `--plan plan.json` skips the coordinator and loads a graph directly:
 
 ```json

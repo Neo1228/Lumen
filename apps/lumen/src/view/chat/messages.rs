@@ -920,6 +920,7 @@ pub(in crate::view) fn assistant_items(
             top.last().and_then(|last| {
                 let target = crate::view::chat::tools::tool_row_target(
                     icons::tool_category(&last.name),
+                    &last.name,
                     &last.detail,
                 );
                 (!target.is_empty()).then_some(target)

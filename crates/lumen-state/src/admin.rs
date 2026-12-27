@@ -1,6 +1,8 @@
 //! The administrator policy as the window shows it: the notes on managed settings and the
 //! controls that are locked. Enforcement lives with each concern, not here.
 
+use std::sync::Arc;
+
 use lumen_common::admin_policy::{AdminPolicy, MODES, Rules};
 use lumen_platform::updater::Channel;
 use lumen_provider::HarnessMode;
@@ -14,7 +16,7 @@ impl State {
     /// Why `mode` cannot be selected.
     #[must_use]
     pub fn mode_lock(&self, mode: HarnessMode) -> Option<String> {
-        lumen_common::admin_policy::current()
+        self.shown_policy()
             .check_mode(mode.as_str())
             .is_err()
             .then(|| tr_args("admin.mode_locked", &[("value", Arg::Str(mode.label()))]))
@@ -23,17 +25,32 @@ impl State {
     /// True when the administrator pins the update channel.
     #[must_use]
     pub fn update_channel_locked(&self) -> bool {
-        lumen_common::admin_policy::current()
-            .update_channel()
-            .is_some()
+        self.shown_policy().update_channel().is_some()
     }
 
     /// True when the administrator turned the phone companion off.
     #[must_use]
     pub fn companion_locked(&self) -> bool {
-        lumen_common::admin_policy::current()
-            .check_companion()
-            .is_err()
+        self.shown_policy().check_companion().is_err()
+    }
+
+    /// The policy the controls show: the one in force, or a scene's when this machine has none.
+    fn shown_policy(&self) -> Arc<AdminPolicy> {
+        let live = lumen_common::admin_policy::current();
+        match &self.scene_policy {
+            Some(shown) if !live.is_managed() => Arc::clone(shown),
+            _ => live,
+        }
+    }
+
+    /// Scene: Settings > Mobile on a machine whose administrator turned the phone companion off.
+    pub(crate) fn scene_settings_managed(&mut self) {
+        let policy = AdminPolicy::parse(
+            std::path::Path::new("/etc/lumen/policy.json"),
+            r#"{"version":1,"companion":false}"#,
+        );
+        self.scene_policy = Some(Arc::new(policy));
+        self.show_settings_pane(SettingsPane::Mobile);
     }
 
     /// The update channel to check: the pinned one, else the user's choice.
@@ -81,7 +98,7 @@ impl State {
     /// The notes to show at the top of a settings pane, empty when nothing there is managed.
     #[must_use]
     pub fn admin_notes(&self, pane: SettingsPane) -> Vec<String> {
-        notes(&lumen_common::admin_policy::current(), pane)
+        notes(&self.shown_policy(), pane)
     }
 }
 
@@ -214,6 +231,19 @@ mod tests {
         assert!(state.mode_lock(HarnessMode::Build).is_some());
         assert!(state.admin_notes(SettingsPane::Agent).len() >= 2);
         assert!(state.admin_notes(SettingsPane::Appearance).is_empty());
+    }
+
+    #[test]
+    fn the_managed_settings_scene_locks_the_screen_and_never_loosens_the_system_policy() {
+        let dir = TestDir::with_prefix("lumen-admin", "scene");
+        let mut shown = state(&dir);
+        assert!(shown.apply_scene("settings-managed"));
+        assert!(shown.companion_locked());
+        assert!(shown.admin_notes(SettingsPane::Mobile).len() >= 2);
+
+        let _policy = scoped(policy(r#"{"version":1,"permissionModes":["plan"]}"#));
+        assert!(!shown.companion_locked());
+        assert!(shown.mode_lock(HarnessMode::Build).is_some());
     }
 
     #[test]

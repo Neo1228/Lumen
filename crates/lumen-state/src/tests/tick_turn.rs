@@ -125,7 +125,10 @@ fn a_running_turn_reports_its_step_and_a_finished_one_keeps_its_duration() {
     let _ = tx.send(tool("run_command", "cargo test", ToolStatus::Running));
     state.tick();
     let (_, step) = state.turn_activity().expect("running turn");
-    assert_eq!(step.as_deref(), Some("run_command cargo test"));
+    assert_eq!(
+        step,
+        Some(("run_command".to_owned(), "cargo test".to_owned()))
+    );
     let _ = tx.send(tool("run_command", "cargo test", ToolStatus::Done));
     let _ = tx.send(ChatEvent::Done { text: "ok".into() });
     state.tick();

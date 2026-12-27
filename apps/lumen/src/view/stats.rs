@@ -213,6 +213,8 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
     let prefs = state.agent_history_prefs();
     let sessions = state.agent_history_sessions().len();
     let mut lines: Vec<El> = Vec::new();
+    // Height of rows that are taller than a text line.
+    let mut extra = 0.0;
     let push = |lines: &mut Vec<El>, text: String, color: Color| {
         lines.push(line(
             fit_text(&text, FS_SMALL, inner_w, false),
@@ -231,6 +233,7 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             24.0,
         ) {
             lines.push(open);
+            extra = 24.0 - 18.0;
         }
     } else {
         push(
@@ -310,14 +313,6 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
                 muted(),
             );
         }
-        push(
-            &mut lines,
-            tr_args(
-                "a11y_i18n.plural.stats.agent_sessions_indexed",
-                &[("n", Arg::Usize(sessions))],
-            ),
-            muted(),
-        );
         for limits in state.agent_history_limits() {
             let plan = limits.plan.as_deref().unwrap_or("plan");
             let text = if limits.status == "ok" {
@@ -348,7 +343,7 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         }
     }
     let count = lines.len().max(1);
-    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP);
+    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP) + extra;
     let mut rows: Vec<El> = vec![
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))

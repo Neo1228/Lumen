@@ -588,8 +588,8 @@ impl State {
     pub(crate) fn seed_scene_task(&mut self) {
         let member = |label: &str, state: MemberState| Member {
             label: label.to_owned(),
-            repo: PathBuf::from(format!("/Users/ada/projects/{label}")),
-            path: PathBuf::from(format!("/Users/ada/projects/{label}-login-redirect")),
+            repo: PathBuf::from(format!("/srv/code/{label}")),
+            path: PathBuf::from(format!("/srv/code/{label}-login-redirect")),
             branch: "wt/login-redirect".to_owned(),
             base: "main".to_owned(),
             state,
