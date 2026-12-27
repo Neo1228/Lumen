@@ -51,6 +51,8 @@ export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 \
   GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
   GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1="$GUARD/bin/git-credential-store"
 unset LUMEN_TEST_REAL_HOST
+# The Linux graphics driver caches compiled shaders under HOME; that is not the suite's write.
+export MESA_SHADER_CACHE_DISABLE=true
 
 status=0
 cargo nextest run "$@" || status=$?
