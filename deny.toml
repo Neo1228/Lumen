@@ -3,7 +3,12 @@ all-features = false
 
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+  # zbus 5.x has no patched release: accesskit_unix 0.24.2 and keepawake 0.6.1 (the latest) require it.
+  # Effect is limited to a D-Bus peer cutting off this program's accessibility or keep-awake
+  # connection on Linux. Remove once those crates move to zbus >= 6.9.
+  { id = "RUSTSEC-2026-0724", reason = "no patched zbus 5.x; denial of service of a client connection only" },
+]
 
 [licenses]
 confidence-threshold = 0.9
