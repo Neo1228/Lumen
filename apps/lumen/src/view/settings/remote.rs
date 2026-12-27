@@ -6,7 +6,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, locked_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
@@ -38,10 +38,16 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     }
     for (index, host) in hosts.iter().enumerate() {
         // An idle host's status sits under its address; a session has rows of its own.
+        let blocked = state.remote_host_blocked(host);
         let address = if state.remote_session(index).is_some() {
             host.ssh_command()
         } else {
-            format!("{} \u{b7} {}", host.ssh_command(), tr("Not connected"))
+            let status = tr(if blocked {
+                "fixup.admin.not_allowed"
+            } else {
+                "Not connected"
+            });
+            format!("{} \u{b7} {status}", host.ssh_command())
         };
         let icon = |action: &str, verb: &str, icon: AppIcon, press: fn(&mut State, usize)| {
             let key = format!("{kp}remote.{action}.{index}");
@@ -52,27 +58,47 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 move |s| press(s, index),
             )
         };
+        let connect = if blocked {
+            // Managed off: the controls say so instead of refusing on press.
+            locked_button(
+                state,
+                &format!("{kp}settings.remote.connect.{index}"),
+                "Connect",
+            )
+        } else {
+            named_button(
+                state,
+                kp,
+                &format!("remote.connect.{index}"),
+                "Connect",
+                format!("{} {}", tr("Connect"), host.label),
+                move |s| s.settings_remote_connect(index),
+            )
+        };
         let row = settings_action_row(
             cols,
             &host.label,
             &address,
             vec![
-                named_button(
-                    state,
-                    kp,
-                    &format!("remote.connect.{index}"),
-                    "Connect",
-                    format!("{} {}", tr("Connect"), host.label),
-                    move |s| s.settings_remote_connect(index),
-                ),
-                icon(
-                    "test",
-                    "terminal_browser.remote.test",
-                    AppIcon::Plug,
-                    |s, at| {
-                        s.remote_panel_open(at, RemoteTab::Setup);
-                    },
-                ),
+                connect,
+                if blocked {
+                    let key = format!("{kp}remote.test.{index}");
+                    let name = format!("{} {}", tr("terminal_browser.remote.test"), host.label);
+                    icon_button(
+                        state,
+                        IconButtonSpec::new(&key, &name, icons::svg(AppIcon::Plug)).enabled(false),
+                        |_| {},
+                    )
+                } else {
+                    icon(
+                        "test",
+                        "terminal_browser.remote.test",
+                        AppIcon::Plug,
+                        |s, at| {
+                            s.remote_panel_open(at, RemoteTab::Setup);
+                        },
+                    )
+                },
                 icon(
                     "edit",
                     "terminal_browser.ssh.edit",

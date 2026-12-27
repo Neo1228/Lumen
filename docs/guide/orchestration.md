@@ -44,4 +44,6 @@ Settings → Agents (Orchestration section) edits `<data>/orchestration/config.j
 
 ## Recovery
 
+`lumen orchestrate retry --task ID`, or **Retry** on the Orchestration page, runs a failed or cancelled task again.
+
 All run state is the JSONL log `<data>/orchestration/runs/<run>/events.jsonl`. After a crash or restart, `lumen orchestrate recover --run ID` (or starting `run`/`tick --wait` in a new process) marks interrupted dispatches as `interrupted`, refunds the attempt and returns those tasks to `ready`. A trailing line without a newline is dropped on replay.

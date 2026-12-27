@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_workspace::search::{LinePattern, SearchOptions};
 
 use super::*;
 use crate::State;
@@ -21,13 +22,43 @@ const SNIPPET_CHARS: usize = 140;
 /// Lines between cancellation checks during the scan.
 const CANCEL_CHECK_LINES: usize = 64;
 
-/// Case-insensitive line search over the indexed files of `root`; `needle` is lowercase.
+/// What `/grep` looks for in each line.
+enum Needle {
+    /// A lowercased literal (`-F`).
+    Text(String),
+    Pattern(LinePattern),
+}
+
+impl Needle {
+    /// Read `/grep`'s argument: a regular expression, as in the Search panel with its regex
+    /// toggle on, or plain text after `-F` / `--literal`. Case is ignored either way.
+    fn parse(query: &str) -> Result<Self, String> {
+        let literal = ["-F ", "--literal "]
+            .iter()
+            .find_map(|flag| query.strip_prefix(flag));
+        if let Some(text) = literal {
+            return Ok(Self::Text(text.trim().to_lowercase()));
+        }
+        let mut options = SearchOptions::new(query);
+        options.use_regex = true;
+        LinePattern::new(&options).map(Self::Pattern)
+    }
+
+    fn matches(&self, line: &str) -> bool {
+        match self {
+            Self::Text(needle) => line_matches(line, needle),
+            Self::Pattern(pattern) => pattern.is_match(line),
+        }
+    }
+}
+
+/// Line search over the indexed files of `root`.
 /// Stops soon after `cancel` is set, so a superseded `/find` stops reading files instead of
 /// running its full scan beside the new one.
 fn grep_workspace_cancellable(
     root: &Path,
     index: &lumen_workspace::quick::QuickIndex,
-    needle: &str,
+    needle: &Needle,
     limit: usize,
     cancel: Option<&AtomicBool>,
 ) -> Vec<String> {
@@ -75,7 +106,7 @@ fn grep_workspace_cancellable(
 fn grep_file_range(
     root: &Path,
     files: &[String],
-    needle: &str,
+    needle: &Needle,
     limit: usize,
     cancel: Option<&AtomicBool>,
 ) -> Vec<String> {
@@ -121,7 +152,7 @@ fn grep_file_range(
             if results.len() >= limit || (index % CANCEL_CHECK_LINES == 0 && cancelled()) {
                 break;
             }
-            if line_matches(line, needle) {
+            if needle.matches(line) {
                 let snippet = lumen_core::textutil::head(line.trim(), SNIPPET_CHARS);
                 results.push(format!("{}:{}: {}", relative, index + 1, snippet));
             }
@@ -224,13 +255,23 @@ impl State {
 impl State {
     /// Search workspace text on a worker thread; the result lands as a system message.
     pub(crate) fn start_grep(&mut self, query: &str, limit: usize) {
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
+        let query = query.trim();
+        if query.is_empty() {
             return;
         }
+        let needle = match Needle::parse(query) {
+            Ok(needle) => needle,
+            Err(error) => {
+                self.status = StatusMessage::error(crate::i18n::tr_with(
+                    "editor_files.search.invalid_pattern",
+                    &[("error", &crate::error_text::localize(&error))],
+                ));
+                return;
+            }
+        };
         let root =
             lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        let display = query.trim().to_owned();
+        let display = query.to_owned();
         if self
             .grep_job
             .as_ref()

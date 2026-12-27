@@ -579,6 +579,23 @@ impl AdminPolicy {
             })
     }
 
+    /// [`Self::check_ssh`], asking `program` itself with `ssh -G`. That only reads the SSH
+    /// configuration, and only happens when the policy limits hosts.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::check_ssh`].
+    pub fn check_ssh_with(&self, program: &str, args: &[String]) -> Result<(), Denied> {
+        self.check_ssh(args, |query| {
+            let output = std::process::Command::new(program)
+                .args(query)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())?;
+            Some(String::from_utf8_lossy(&output.stdout).into_owned())
+        })
+    }
+
     /// The channel the policy pins updates to.
     #[must_use]
     pub fn update_channel(&self) -> Option<&str> {

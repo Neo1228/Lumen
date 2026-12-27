@@ -74,7 +74,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/find"], "/find <query>", |s, rest| {
         s.find_in_viewer(rest)
     }),
-    slash(&["/grep"], "/grep <query>", State::slash_grep),
+    slash(&["/grep"], "/grep [-F] <pattern>", State::slash_grep),
     slash(&["/preview"], "/preview", |s, _| s.toggle_viewer_preview()),
     slash(&["/edit"], "/edit", |s, _| s.enter_edit_mode()),
     slash(&["/save", "/save!"], "/save[!]", |s, rest| {

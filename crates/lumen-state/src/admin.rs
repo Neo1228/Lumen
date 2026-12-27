@@ -176,14 +176,7 @@ fn pane_notes(rules: &Rules, pane: SettingsPane, out: &mut Vec<String>) {
 
 /// Whether the administrator lets `program` run with these `ssh` arguments.
 pub(crate) fn check_ssh(program: &str, args: &[String]) -> Result<(), String> {
-    lumen_common::admin_policy::current().check_ssh(args, |query| {
-        let output = std::process::Command::new(program)
-            .args(query)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        Some(String::from_utf8_lossy(&output.stdout).into_owned())
-    })
+    lumen_common::admin_policy::current().check_ssh_with(program, args)
 }
 
 #[cfg(test)]

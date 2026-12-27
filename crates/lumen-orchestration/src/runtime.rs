@@ -1451,6 +1451,33 @@ impl Orchestrator {
         })
     }
 
+    /// Run a failed or cancelled task again. The next [`Orchestrator::tick`] dispatches it.
+    pub fn retry(&mut self, run_id: &str, task_id: &str) -> Result<Run, OrchestrationError> {
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if run.task(task_id).is_none() {
+                return Err(unknown_task(task_id));
+            }
+            let changed =
+                graph::retry_task(&mut run, task_id).map_err(OrchestrationError::Invalid)?;
+            store.clear_cancelled(run_id, task_id)?;
+            for id in &changed {
+                if let Some(task) = run.task(id) {
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+                }
+            }
+            store.append_event(
+                run_id,
+                &Event::RunUpdated {
+                    state: run.state,
+                    cancelled: run.cancelled,
+                    at: now_secs(),
+                },
+            )?;
+            Ok(run)
+        })
+    }
+
     /// Requeue tasks left active by a previous process (restart recovery from the store).
     pub fn recover(&mut self, run_id: &str) -> Result<Vec<String>, OrchestrationError> {
         self.store.with_lock(|store| {

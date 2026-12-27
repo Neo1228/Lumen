@@ -1,6 +1,6 @@
 //! `lumen orchestrate …`: multi-agent orchestration from the CLI.
 //!
-//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, permission, cancel,
+//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, permission, cancel, retry,
 //! recover, wait, config, serve, api, mcp. Agents use send/inbox/done to talk to the coordinator and report
 //! results; the driver (`run` / `tick --wait`) dispatches tasks into worktrees and evaluates
 //! gates. `--data-dir <dir>` selects the store (also `LUMEN_HOME`).
@@ -25,7 +25,7 @@ use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
-const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|recover|wait|config|serve|api|mcp> [options]";
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|serve|api|mcp> [options]";
 
 /// Parsed flags of one orchestration verb.
 #[derive(Default)]
@@ -201,6 +201,7 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         "gate" => cmd_gate(rest, &dir),
         "permission" | "permissions" => cmd_permission(rest, &dir),
         "cancel" => cmd_cancel(rest, &dir),
+        "retry" => cmd_retry(rest, &dir),
         "recover" => cmd_recover(rest, &dir),
         "wait" => cmd_wait(rest, &dir),
         "config" => cmd_config(rest, &dir),
@@ -1044,6 +1045,28 @@ fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let run = orchestrator
         .cancel(&run_id, args.value("--task"))
         .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+    }
+    Ok(0)
+}
+
+fn cmd_retry(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
+    let task = args.required("--task")?;
+    let mut live_params = json!({ "task": task });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    let run = if let Some(value) = live(dir, "orchestration.retry", live_params)? {
+        live_run(value)?
+    } else {
+        let mut orchestrator = Orchestrator::open(dir);
+        let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+        orchestrator.retry(&run_id, task).map_err(runtime)?
+    };
     if args.json() {
         print_json(&json!(run))?;
     } else {
