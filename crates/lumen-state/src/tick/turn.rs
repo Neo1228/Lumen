@@ -14,6 +14,9 @@ use crate::status::StatusMessage;
 use crate::turn_machine::PhaseKind;
 use crate::util::shorten;
 
+/// The elapsed time every scene shows for a running turn.
+const SCENE_TURN_SECS: u64 = 1;
+
 /// What one tick learned from the turn's channel. Status, tool and usage events are applied as they
 /// arrive; text is batched so the streaming message is touched once per tick.
 #[derive(Default)]
@@ -184,7 +187,12 @@ impl State {
     pub fn turn_activity(&self) -> Option<(u64, Option<(String, String)>)> {
         let id = self.active_session_id();
         let machine = self.turn.chat(&id).filter(|machine| machine.busy())?;
-        let secs = self.store.clock.since(machine.started()?).as_secs();
+        // A scene must not show how long this machine took to render it.
+        let secs = if self.scene_fixed {
+            SCENE_TURN_SECS
+        } else {
+            self.store.clock.since(machine.started()?).as_secs()
+        };
         let step = self
             .turn_slot(&id)
             .and_then(|(session, message)| self.sessions.get(session)?.messages.get(message))
