@@ -14,7 +14,7 @@ The catalog of agent CLIs Lumen launches in terminal tabs, and the pure logic ar
 
 ## Dependencies
 
-`lumen-core`, `serde`, `serde_json`, `toml_edit`, `sha2`.
+`lumen-core`, `serde`, `serde_json`, `toml_edit`, `sha2`. Also `lumen-common`, `ureq`.
 
 ## Test
 

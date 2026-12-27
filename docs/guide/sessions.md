@@ -31,13 +31,15 @@ Session history persists across restarts. Open tabs and the active session retur
 /rewind cancel         drop the pending file restore
 /clear                 clear messages (/rewind restore brings them back)
 /copy                  copy the last answer
-/export [path]         export as Markdown
+/export [--raw] [path] export as Markdown
 ```
 
 - `/fork [title]` forks the current session into a new session with `parent_id`.
 - `/tree` prints the session fork tree.
 - `/compact [focus]` summarizes older turns with the active model into a pinned system message while keeping recent messages (deterministic local fallback when no model is available). It requires more than 6 messages. Automatic compaction runs the same path when the conversation no longer fits the model window.
 - `/export` writes a Markdown file under `exports/` in the data directory by default, or to the path you give. Palette **Export session…** opens a card with the session title, message and character counts, and the exact destination path before **Export Markdown** writes it.
+- Exports hide secrets and home folder paths, from the card, `/export` and the Session history page alike. To keep the original text, turn off **Hide secrets and home folder paths** on the card or use `/export --raw`. Redaction matches known credential shapes, so read a file before you share it.
+- **Jump to a prompt…** in the palette lists your prompts in the open chat, newest selected. Type to narrow the list and press `Enter` to scroll to that turn.
 
 ## Confirmation and recovery dialogs
 
@@ -45,9 +47,23 @@ The palette and context actions use the same dialog shell: a centred panel over 
 
 - **Rename current session…** and **Rename current workspace…** show the current title in a text field; **Enter** saves, **Esc** cancels, and an empty title is refused with an inline message.
 - **Delete current session…**, **Remove current workspace…** and **Discard unsaved changes…** focus **Cancel** first, so a stray `Enter` does not confirm. **Tab** moves to the destructive button.
-- **Review workspace trust** previews the exact `.lumen/hooks.json` and `mcp.json` files waiting for approval; **Trust project** grants both, **Not now** leaves them inactive.
+- **Review workspace trust** lists everything the folder can run or redirect. See [Folder review](#folder-review).
 - **Discard unsaved changes…** restores the open file from disk after confirmation; with a clean buffer it reports that there is nothing to discard.
 - Rewinding the transcript also checks the file checkpoints of the removed turns and prepares a file restore when files changed; `/rewind confirm` applies it (or use the **Restore files** button and **Confirm restore** on the turn's changed-files list). Restores always ask for confirmation and include files the agent created or deleted.
+
+## Folder review
+
+**Review workspace trust** shows one row per file, with what decides whether it runs:
+
+| Listed | Who decides |
+| --- | --- |
+| `.lumen/hooks.json`, `.lumen/mcp.json`, `mcp.json`, `.lumen/repo.json` | Off until you press **Trust project** |
+| `.lumen/plugins/*` | Off until approved in plugin settings |
+| Tasks and launch configurations under `.lumen` or `.vscode` | Runs only when you start it |
+| Git hooks, including a moved `core.hooksPath` | Git runs them during Git commands |
+| `.envrc`, dev container files, agent CLI settings, and endpoint or proxy lines (also from `.env` files) | Read by other tools; Lumen cannot block them |
+
+Press a row to read the file. Secrets and home paths are hidden, and only the endpoint and proxy lines of `.env` files are read into the screen. Rows marked **New**, **Changed** or **Removed** differ from the last time you accepted this screen. **Trust project** grants exactly the text shown, so a file edited while the screen is open is refused. When nothing waits for trust, the button reads **Mark reviewed**. The record is kept in `folder-review.json` in the data directory.
 
 ## Session history page
 

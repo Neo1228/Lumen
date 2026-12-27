@@ -395,6 +395,8 @@ pub(super) fn fit_text_owned(text: String, size: f32, max_width: f32, bold: bool
 
 /// Truncate `text` to `max_width` px of monospace at `size`, keeping the head and adding `…`.
 pub(super) fn fit_mono_head(text: &str, size: f32, max_width: f32) -> String {
+    // Commands, paths and output lines: hidden characters are shown.
+    let text = &*lumen_core::visible::reveal(text);
     let char_w = mono_width("0", size).max(1.0);
     let max_chars = (max_width / char_w).floor().max(1.0) as usize;
     if text.chars().count() <= max_chars {
@@ -440,6 +442,7 @@ pub(super) fn fit_mono_text(text: &str, size: f32, max_width: f32) -> String {
 }
 
 pub(super) fn fit_mono_left(text: &str, size: f32, max_width: f32) -> String {
+    let text = &*lumen_core::visible::reveal(text);
     if max_width <= 1.0 {
         return String::new();
     }

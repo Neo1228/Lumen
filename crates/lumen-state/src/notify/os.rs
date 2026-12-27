@@ -140,7 +140,7 @@ pub(super) fn set_badge(count: usize) -> bool {
         };
         let visible = if count > 0 { "true" } else { "false" };
         let status = if helper == "gdbus" {
-            run(Command::new("gdbus").args([
+            run(Command::new(lumen_common::host::program("gdbus")).args([
                 "call",
                 "--session",
                 "--dest",
@@ -153,7 +153,7 @@ pub(super) fn set_badge(count: usize) -> bool {
                 &format!("{{'count': <int64 {count}>, 'count-visible': <{visible}>}}"),
             ]))
         } else {
-            run(Command::new("dbus-send").args([
+            run(Command::new(lumen_common::host::program("dbus-send")).args([
                 "--session",
                 "--type=method_call",
                 "--dest=com.canonical.Unity.LauncherEntry",
@@ -190,7 +190,8 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> b
         if let Some(name) = sound.filter(|name| !name.is_empty()) {
             script.push_str(&format!(" sound name {}", apple_script_string(name)));
         }
-        run(Command::new("osascript").args(["-e", &script])).is_ok_and(|status| status.success())
+        run(Command::new(lumen_common::host::program("osascript")).args(["-e", &script]))
+            .is_ok_and(|status| status.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -198,8 +199,9 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> b
         if !linux_notification_service_ready() {
             return false;
         }
-        run(Command::new("notify-send").args([title.as_str(), body.as_str()]))
-            .is_ok_and(|status| status.success())
+        run(Command::new(lumen_common::host::program("notify-send"))
+            .args([title.as_str(), body.as_str()]))
+        .is_ok_and(|status| status.success())
     }
     #[cfg(windows)]
     {
@@ -226,7 +228,7 @@ fn linux_notification_service_ready() -> bool {
             continue;
         }
         let mut command = if program == "gdbus" {
-            let mut command = Command::new("gdbus");
+            let mut command = Command::new(lumen_common::host::program("gdbus"));
             command.args([
                 "call",
                 "--session",
@@ -239,7 +241,7 @@ fn linux_notification_service_ready() -> bool {
             ]);
             command
         } else {
-            let mut command = Command::new("dbus-send");
+            let mut command = Command::new(lumen_common::host::program("dbus-send"));
             command.args([
                 "--session",
                 "--dest=org.freedesktop.Notifications",

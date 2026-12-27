@@ -61,11 +61,28 @@ pub struct Session {
     outbox: Vec<Value>,
     command: String,
     exit_reported: bool,
+    /// The JSON and YAML servers may download schemas a document or the server's catalog names.
+    remote_schemas: bool,
 }
 
+/// Where the YAML server's downloads are sent while remote schemas are off: nothing listens.
+const CLOSED_PROXY: &str = "http://127.0.0.1:9";
+
 impl Session {
-    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows.
+    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The
+    /// server downloads no schemas.
     pub fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
+        Self::spawn_with(command, args, root, false)
+    }
+
+    /// [`Self::spawn`], with the user's choice whether the JSON and YAML servers may download
+    /// schemas.
+    pub fn spawn_with(
+        command: &Path,
+        args: &[String],
+        root: &Path,
+        remote_schemas: bool,
+    ) -> Result<Self, String> {
         let name = command.file_name().map_or_else(
             || command.to_string_lossy().into_owned(),
             |n| n.to_string_lossy().into_owned(),
@@ -144,6 +161,7 @@ impl Session {
             outbox: Vec::new(),
             command: name,
             exit_reported: false,
+            remote_schemas,
         };
         session.send_initialize();
         Ok(session)
@@ -304,6 +322,11 @@ impl Session {
         // `json!` serializes an interpolated variable by reference (a deep copy); assign it instead.
         let mut message = json!({"jsonrpc": "2.0", "id": self.init_id, "method": "initialize"});
         message["params"] = params;
+        // The JSON server then asks us for `http(s)` schemas, and we have none to give.
+        if !self.remote_schemas && self.command.starts_with("vscode-json-language-server") {
+            message["params"]["initializationOptions"] =
+                json!({"handledSchemaProtocols": ["file"]});
+        }
         self.send_raw(&message);
     }
 
@@ -651,7 +674,14 @@ impl Session {
                 });
             }
             (Some(method), Some(id)) => {
-                let reply = match server_request_result(method, message.get("params"), &self.root) {
+                let offline_yaml =
+                    !self.remote_schemas && self.command.starts_with("yaml-language-server");
+                let reply = match server_request_result(
+                    method,
+                    message.get("params"),
+                    &self.root,
+                    offline_yaml,
+                ) {
                     Some(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
                     None => {
                         json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("method not supported: {method}")}})
@@ -687,6 +717,12 @@ impl Session {
                     self.send_raw(
                         &json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
                     );
+                    // Make the YAML server read the offline settings before any document.
+                    if !self.remote_schemas && self.command.starts_with("yaml-language-server") {
+                        self.send_raw(&json!({"jsonrpc": "2.0",
+                            "method": "workspace/didChangeConfiguration",
+                            "params": {"settings": {}}}));
+                    }
                     for queued in std::mem::take(&mut self.outbox) {
                         self.send_raw(&queued);
                     }
@@ -766,14 +802,28 @@ fn is_ignored(value: &Value) -> bool {
 }
 
 /// Answers to requests the server makes of us.
-fn server_request_result(method: &str, params: Option<&Value>, root: &Path) -> Option<Value> {
+pub(super) fn server_request_result(
+    method: &str,
+    params: Option<&Value>,
+    root: &Path,
+    offline_yaml: bool,
+) -> Option<Value> {
     match method {
         "workspace/configuration" => {
             let items = params
                 .and_then(|p| p.get("items"))
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
-            Some(Value::Array(vec![Value::Null; items]))
+                .and_then(Value::as_array);
+            let answers = items.into_iter().flatten().map(|item| {
+                match item.get("section").and_then(Value::as_str) {
+                    // No schema catalog, and `$schema` addresses lead to a closed proxy.
+                    Some("yaml") if offline_yaml => json!({"schemaStore": {"enable": false}}),
+                    Some("http") if offline_yaml => {
+                        json!({"proxy": CLOSED_PROXY, "proxyStrictSSL": true})
+                    }
+                    _ => Value::Null,
+                }
+            });
+            Some(Value::Array(answers.collect()))
         }
         "client/registerCapability"
         | "client/unregisterCapability"

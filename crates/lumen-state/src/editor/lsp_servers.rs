@@ -243,7 +243,8 @@ impl State {
             parked.due = None;
             let reopen = std::mem::take(&mut parked.reopen);
             let name = parked.name().to_owned();
-            match Session::spawn(&parked.plan.binary, &parked.plan.args, &self.cwd) {
+            let remote = self.remote_schemas;
+            match Session::spawn_with(&parked.plan.binary, &parked.plan.args, &self.cwd, remote) {
                 Ok(mut session) => {
                     for (path, language, text) in reopen {
                         session.did_open(&path, &language, &text);

@@ -271,12 +271,21 @@ impl State {
             scope: crate::QuickScope::Workspace,
             action: crate::QuickAction::AgentPrompt,
             agent: "claude".to_owned(),
+            model: "sonnet".to_owned(),
+            permission: Some(crate::AgentPermission::Auto),
             new_tab: true,
             workspace,
         });
         self.close_nav_overlay();
         self.open_quick_menu();
         self.handle_key(KeyInput::Down);
+    }
+
+    /// The add form filled in as an agent preset.
+    pub(crate) fn scene_agent_preset_editor(&mut self) {
+        self.scene_terminal_quick_menu();
+        let last = self.quick_commands().len().saturating_sub(1);
+        self.quick_editor_edit(last);
     }
 
     /// The status bar with blame, ports and usage; the ports panel open over it.

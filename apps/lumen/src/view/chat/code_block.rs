@@ -71,7 +71,9 @@ pub(super) fn code_block_items(
     let code_chars = (((scroll_w - pad.left - pad.right) / (code_size * CODE_CHAR_WIDTH_RATIO))
         .max(CODE_MIN_CHARS)) as usize;
     let mut code_lines: Vec<String> = Vec::new();
-    for line in source.lines() {
+    // Shown before wrapping so the rows are sized for what is drawn; copy keeps `source`.
+    let shown = lumen_core::visible::reveal(source);
+    for line in shown.lines() {
         if wrapped {
             code_lines.extend(wrap_code_line(line, code_chars));
         } else {
@@ -107,7 +109,7 @@ pub(super) fn code_block_items(
     // Selection geometry: a line is addressable only while the block is not scrolled sideways.
     if select::enabled() && (wrapped || !overflows) {
         let code_item = usize::from(prev_margin < margin);
-        let mut aligner = Aligner::new(source, true);
+        let mut aligner = Aligner::new(&shown, true);
         let cell = mono_width("0", code_size);
         for (n, line) in code_lines.iter().enumerate() {
             let ascii = line.is_ascii();

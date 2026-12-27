@@ -40,5 +40,5 @@ Input is refused unless the target app is frontmost; Lumen brings it back first 
 
 - Unit tests use fake helpers and never post input.
 - Linux is verified end to end on a real X server and a headless sway compositor: `docker run --rm -v "$PWD":/src:ro -v lumen-linux-target:/target rust:1 bash /src/scripts/linux_computer_live.sh`. GNOME and KDE Wayland are not verified.
-- macOS manual checks: `cargo test -p lumen-computer live_ -- --ignored --nocapture`. A screenshot takes about 0.1–0.2 s.
+- macOS manual checks: `LUMEN_TEST_REAL_HOST=1 cargo test -p lumen-computer live_ -- --ignored --nocapture`. A screenshot takes about 0.1–0.2 s.
 - Windows is compile-checked only.

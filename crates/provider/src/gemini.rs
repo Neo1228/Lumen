@@ -204,7 +204,7 @@ fn run_turns(
             runtime.definitions()
         };
         let fixed = tools.iter().map(crate::native::chars).sum::<usize>() + request.system.len();
-        crate::native::trim(&mut contents, fixed, limits);
+        runtime.trim(&mut contents, fixed, limits)?;
         let body = request_body(request, &contents, &tools);
         let outcome = match stream_turn(agent, base, key, &body, request, emit) {
             Err(err)

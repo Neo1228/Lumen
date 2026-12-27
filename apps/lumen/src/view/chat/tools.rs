@@ -165,9 +165,9 @@ pub(in crate::view) fn tool_row_target(
         && detail.contains('/')
         && let Some(base) = detail.rsplit('/').find(|part| !part.is_empty())
     {
-        return base.to_owned();
+        return lumen_core::visible::reveal(base).into_owned();
     }
-    detail.to_owned()
+    lumen_core::visible::reveal(detail).into_owned()
 }
 
 /// Tool activity line: `min-h-6.5 gap-1.5 text-sm`, a
@@ -207,7 +207,9 @@ pub(in crate::view) fn activity_row_from_note(
     let label_text = if command_alone || mcp_parts.is_some() {
         None
     } else {
-        Some(verb_text.unwrap_or_else(|| humanize_tool(&tool.name)))
+        Some(verb_text.unwrap_or_else(|| {
+            lumen_core::visible::reveal(&humanize_tool(&tool.name)).into_owned()
+        }))
     };
     let exit_text = if category == icons::ToolCategory::Command {
         tool.result
@@ -238,7 +240,7 @@ pub(in crate::view) fn activity_row_from_note(
         .size(Size::Grow(1.0), Size::Fixed(26.0))
         .gap(6.0)
         .align(Align::Center)
-        .label(tool.name.clone())
+        .label(lumen_core::visible::reveal(&tool.name).into_owned())
         .child(El::icon(
             icons::svg(category.icon()),
             ICON_MD,
@@ -253,11 +255,21 @@ pub(in crate::view) fn activity_row_from_note(
     if let Some((server, tool_name)) = mcp_parts {
         let room = (chat_w - used - exit_w - 4.0).max(60.0);
         let server_max = (room * 0.45).max(32.0);
-        let server_shown = fit_text(server, FS_BODY, server_max, false);
+        let server_shown = fit_text(
+            &lumen_core::visible::reveal(server),
+            FS_BODY,
+            server_max,
+            false,
+        );
         let server_w = text_width_px(&server_shown, FS_BODY, false).ceil() + 1.0;
         let slash_w = text_width_px("/", FS_BODY, false).ceil() + 1.0;
         let tool_room = (room - server_w - slash_w - 12.0).max(24.0);
-        let tool_shown = fit_text(tool_name, FS_BODY, tool_room, false);
+        let tool_shown = fit_text(
+            &lumen_core::visible::reveal(tool_name),
+            FS_BODY,
+            tool_room,
+            false,
+        );
         let tool_w = text_width_px(&tool_shown, FS_BODY, false).ceil() + 1.0;
         used += server_w + 6.0 + slash_w + 6.0 + tool_w + 6.0;
         row_el = row_el
@@ -296,7 +308,7 @@ pub(in crate::view) fn activity_row_from_note(
                 crate::view::widgets::press::Pressable::new(key, path_detail.to_owned()).build(
                     row()
                         .role("link")
-                        .label(path_detail.to_owned())
+                        .label(lumen_core::visible::reveal(path_detail).into_owned())
                         .size(Size::Fixed(target_w.min(room)), Size::Fixed(24.0))
                         .align(Align::Center)
                         .child(fixed_label(

@@ -1,6 +1,5 @@
 use crate::config::paths::{home_dir, omp_agent_dir};
 use crate::config::provider_config::provider_config;
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 
@@ -138,12 +137,8 @@ pub(super) fn model_file_candidates_from(
 /// `~/.config/lumen/models.yml`, `~/.omp/agent/models.yml`.
 pub(crate) fn models_file_candidates() -> Vec<PathBuf> {
     model_file_candidates_from(
-        env::var_os("LUMEN_MODELS_FILE")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from),
-        env::var_os("XDG_CONFIG_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from),
+        lumen_common::host::dir_var("LUMEN_MODELS_FILE"),
+        lumen_common::host::dir_var("XDG_CONFIG_HOME"),
         home_dir(),
         omp_agent_dir(),
     )

@@ -12,7 +12,7 @@ Lumen foundation: pure text, layout, tab, dock and workbench models plus shared 
 
 ## Dependencies
 
-`lumen-common`, `serde`, `unicode-segmentation`; dev: `serde_json`.
+`lumen-common`, `serde`, `unicode-segmentation`; dev: `serde_json`. Also `signal-hook`.
 
 ## Test
 

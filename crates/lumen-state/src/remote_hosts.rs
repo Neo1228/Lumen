@@ -408,7 +408,7 @@ fn piped_command(
     env: &[(String, String)],
 ) -> Result<Command, String> {
     crate::admin::check_ssh(program, args)?;
-    let mut command = Command::new(program);
+    let mut command = Command::new(lumen_common::host::program(program));
     command
         .args(args)
         .envs(env.iter().map(|(key, value)| (key, value)))
@@ -1694,7 +1694,7 @@ impl State {
             self.status = StatusMessage::error(reason);
             return;
         }
-        let child = match Command::new(&program)
+        let child = match Command::new(lumen_common::host::program(&program))
             .args(&args)
             .envs(env)
             .stdin(Stdio::null())

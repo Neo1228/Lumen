@@ -15,6 +15,7 @@
 mod file;
 mod native;
 mod plaintext;
+mod value;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ pub use native::{
     WindowsCredBackend,
 };
 pub use plaintext::{MigrationCandidate, MigrationReport, apply_migration, scan_provider_config};
+pub use value::Secret;
 
 /// Keychain service / attribute name every Lumen secret is filed under.
 pub const SERVICE: &str = "lumen";

@@ -84,6 +84,8 @@ Workspace directory (`cwd`) is the shell startup directory unless the terminal s
 
 Save reusable terminal command snippets from the command palette **Quick commands**. They live in `quick-commands.json` in the data directory, up to 40 entries, and can be edited or removed from the manage view.
 
+A quick command can also be an agent preset. In the add or edit form, turn on **Start an agent with these instructions**, then choose the agent, model and permission mode. Choosing **Agent setting** keeps what the agent is set to. One press in the quick menu starts the agent in the terminal with those instructions. An administrator policy still limits the permission mode.
+
 ## Related pages
 
 - [Settings keys and panes](../reference/settings.md)

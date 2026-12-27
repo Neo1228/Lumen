@@ -214,7 +214,7 @@ fn launch_inner(
     // A new browser process has lost its session cookies: the stored ones are due again.
     let _ = fs::remove_file(profile_dir.join(super::cookies::SEEDED_MARKER));
 
-    let mut command = Command::new(&browser_path);
+    let mut command = Command::new(lumen_common::host::program(&browser_path));
     command
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .args(BROWSER_FLAGS)

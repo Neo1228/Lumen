@@ -95,6 +95,15 @@ impl State {
         }
     }
 
+    /// Replace the command of the first request waiting for approval (the `approval` scene).
+    pub fn set_waiting_command(&mut self, command: &str) {
+        if let Ok(mut inner) = self.approval.gate.inner.lock()
+            && let Some(pending) = inner.pending.first_mut()
+        {
+            std::sync::Arc::make_mut(pending).detail = command.to_owned();
+        }
+    }
+
     /// Open `tab` in a new split along `axis` (dock tests).
     pub fn split_tab(&mut self, tab: TabKind, axis: lumen_core::dock::SplitAxis) {
         self.open_tab_in_split(tab, axis);

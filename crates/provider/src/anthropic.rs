@@ -2,7 +2,7 @@
 //! (`cache_control`) and extended thinking.
 
 use crate::native::{
-    Limits, chars, images_to_drop, is_context_overflow, send_with_retry, split_image_result, trim,
+    Limits, chars, images_to_drop, is_context_overflow, send_with_retry, split_image_result,
     trim_after_overflow,
 };
 use std::io::BufReader;
@@ -301,7 +301,7 @@ fn run_turns(
             runtime.definitions()
         };
         let fixed = tools.iter().map(chars).sum::<usize>() + request.system.len();
-        if trim(&mut messages, fixed, limits) > 0 {
+        if runtime.trim(&mut messages, fixed, limits)? > 0 {
             mark_cache(&mut messages);
         }
         let body = request_body(request, &messages, &tools);

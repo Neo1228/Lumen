@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 /// the child exits: call only from a worker thread. `None` when the program cannot be started.
 #[must_use]
 pub fn stdout_of(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program)
+    let output = Command::new(lumen_common::host::program(program))
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())

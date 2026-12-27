@@ -11,6 +11,7 @@ use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::model::{Msg, RoleKind, Session};
+use crate::session::shareable_text;
 use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 
@@ -518,13 +519,13 @@ impl State {
         else {
             return false;
         };
-        let path = self
-            .data_dir
-            .join(EXPORTS_DIR)
-            .join(format!("{}-transcript.md", slug_for(&session.title)));
+        let path = self.data_dir.join(EXPORTS_DIR).join(format!(
+            "{}-transcript.md",
+            slug_for(&shareable_text(&session.title))
+        ));
         let Some(body) = self
             .transcript(session)
-            .map(|messages| session_markdown(&session.title, &messages))
+            .map(|messages| shareable_text(&session_markdown(&session.title, &messages)))
         else {
             let title = session.title.clone();
             self.history_unreadable(&title);
@@ -594,8 +595,11 @@ impl State {
         for (_, session) in self.history_selected_shown() {
             match self.transcript(session) {
                 Some(messages) => files.push((
-                    dir.join(format!("{}-transcript.md", slug_for(&session.title))),
-                    session_markdown(&session.title, &messages),
+                    dir.join(format!(
+                        "{}-transcript.md",
+                        slug_for(&shareable_text(&session.title))
+                    )),
+                    shareable_text(&session_markdown(&session.title, &messages)),
                 )),
                 None => unreadable = Some(session.title.clone()),
             }

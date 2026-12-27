@@ -48,8 +48,8 @@ pub fn count_remote_provider(
             .timeout_global(Some(REQUEST_TIMEOUT))
     });
     match provider {
-        "anthropic" => count_anthropic_at(&agent, &base, key, model, system, messages),
-        "gemini" => count_gemini_at(&agent, &base, key, model, system, messages),
+        "anthropic" => count_anthropic_at(&agent, &base, key.expose(), model, system, messages),
+        "gemini" => count_gemini_at(&agent, &base, key.expose(), model, system, messages),
         _ => Err(TokenError::new(format!(
             "provider {provider} has no token count endpoint"
         ))),

@@ -69,6 +69,6 @@ These are known limitations, not hidden:
 
 - Policy path checks are lexical; symlink resolution belongs to the OS sandbox.
 - Remote `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
-- The companion server has no built-in TLS; put a TLS proxy in front for non-loopback use.
+- On a non-loopback bind the companion server serves HTTPS with its own local CA; phones verify the certificate fingerprint when pairing. `--insecure-http` turns this off and `--tls-proxy` leaves TLS to a reverse proxy. See [Companion TLS](docs/architecture/companion-tls.md).
 - Real-device PWA, real TLS proxy, VoiceOver, and Windows/Linux runtime paths are not fully verified.
 - The secondary agent platform uses a simulated sandbox; OS isolation is not implemented.

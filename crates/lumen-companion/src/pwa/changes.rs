@@ -66,8 +66,10 @@ impl FileDiff {
         if self.diff.contains("PRIVATE KEY-----") {
             return Self::blocked();
         }
+        let diff = lumen_share::redact_text(&self.diff, None).0;
         Self {
-            diff: lumen_share::redact_text(&self.diff, None).0,
+            // Hidden and direction-changing characters are shown, as in the desktop's diff.
+            diff: lumen_common::visible::reveal(&diff).into_owned(),
             ..self
         }
     }

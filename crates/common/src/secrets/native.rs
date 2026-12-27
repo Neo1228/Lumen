@@ -52,7 +52,7 @@ impl CommandRunner for SystemRunner {
         stdin: Option<&[u8]>,
         env: &[(&str, &str)],
     ) -> Result<CommandOutput, SecretError> {
-        let mut command = Command::new(program);
+        let mut command = Command::new(crate::host::program(program));
         command
             .args(args)
             .envs(env.iter().copied())
@@ -612,7 +612,7 @@ mod tests {
     /// Talks to the real login keychain with a throwaway item; run with `--ignored` on a Mac.
     #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "uses the real macOS login keychain"]
+    #[ignore = "uses the real macOS login keychain; run with LUMEN_TEST_REAL_HOST=1"]
     fn real_keychain_round_trip() {
         let backend = KeychainBackend::new(
             Box::new(SystemRunner),

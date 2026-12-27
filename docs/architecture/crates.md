@@ -87,7 +87,15 @@ flowchart BT
   INPUT["lumen-input"]
   ACORE["lumen-agent-core"]
   REMOTE["lumen-remote"]
-  COMPUTER["lumen-computer"]
+  COMPUTER["lumen-computer"] --> COMMON
+  AGENTS["lumen-agents"] --> COMMON
+  CLI["lumen-cli"] --> COMMON
+  CLI["lumen-cli"] --> INT
+  COMP["lumen-companion"] --> COMMON
+  COMP["lumen-companion"] --> PLATFORM
+  ORCH["lumen-orchestration"] --> COMMON
+  ORCH["lumen-orchestration"] --> CORE
+  PROV["lumen-provider"] --> WS
 ```
 
 Dev-dependencies are omitted; several crates reference each other only in tests.
@@ -127,7 +135,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 ## Layering rules
 
 1. Dependencies point down only. UI crates (`lumen-ui`, `lumen-render`, `lumen-framework`, `lumen-input`) never depend on `lumen-*` domain crates.
-2. `lumen-provider` depends on `lumen-common`, `lumen-computer` (desktop helper process controller) and `lumen-integrations` (CDP browser client for the agent browser tools). Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
+2. `lumen-provider` depends on `lumen-common`, `lumen-workspace`, `lumen-computer` (desktop helper process controller) and `lumen-integrations` (CDP browser client for the agent browser tools). Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
 3. `lumen-state` does not depend on `lumen-framework`, so state test binaries link neither winit nor wgpu nor accesskit. `apps/lumen/src/main.rs` wires framework hooks.
 4. Only `lumen-state` and `lumen-cli` read `State`. Fields are private; the view uses borrowed views (`reads.rs`), getters, and intent methods.
 5. `lumen-cli` exposes `dispatch(&[String]) -> Option<i32>` and `help_text()`. The `ssh` feature (on by default) gates `lumen-remote` and `lumen remote`.

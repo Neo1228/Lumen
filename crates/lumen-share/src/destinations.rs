@@ -683,7 +683,7 @@ fn error_detail(body: &[u8]) -> String {
 }
 
 fn run_cli(program: &str, args: &[String]) -> Result<std::process::Output, ShareError> {
-    let mut child = std::process::Command::new(program)
+    let mut child = std::process::Command::new(lumen_common::host::program(program))
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())

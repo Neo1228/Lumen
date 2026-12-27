@@ -50,11 +50,7 @@ pub fn lumen_data_dir_for(env: &DataDirEnv) -> PathBuf {
 }
 
 pub fn lumen_data_dir() -> PathBuf {
-    let var = |name: &str| {
-        env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
+    let var = lumen_common::host::dir_var;
     let lumen_home =
         var(crate::config::LUMEN_HOME_ENV).or_else(|| var(crate::config::HEARTH_LUMEN_HOME_ENV));
     lumen_data_dir_for(&DataDirEnv {
@@ -73,4 +69,5 @@ pub(crate) fn omp_agent_dir() -> Option<PathBuf> {
 /// Search PATH manually for an executable without invoking a shell.
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     lumen_common::proc::find_on_path(name, &env::var_os("PATH")?)
+        .filter(|path| lumen_common::host::allows(path))
 }

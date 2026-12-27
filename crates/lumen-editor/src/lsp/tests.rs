@@ -130,6 +130,74 @@ fn the_handshake_negotiates_capabilities_and_answers_the_servers_own_requests() 
     assert!(answered, "the configuration request got an answer");
 }
 
+/// The server is told apart by its file name, so the stub runs behind a script of that name.
+#[cfg(unix)]
+#[test]
+fn json_and_yaml_servers_download_no_schemas_unless_allowed() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(python) = python() else {
+        return;
+    };
+    let dir = lumen_core::testutil::temp_dir("schemas");
+    let initialize = |name: &str, remote: bool| {
+        let server = dir.join(name);
+        std::fs::write(&server, format!("#!/bin/sh\nexec {python} \"$@\"\n")).expect("script");
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let log = dir.join(format!("{name}-{remote}.log"));
+        let args = vec![STUB.to_owned(), log.to_string_lossy().into_owned()];
+        let mut session = Session::spawn_with(&server, &args, &dir, remote).expect("spawn");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        // The stub asks for configuration after the handshake; wait for our answer to it.
+        let answered = loop {
+            session.poll();
+            let logged = std::fs::read_to_string(&log).unwrap_or_default();
+            let messages: Vec<Value> = logged
+                .lines()
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect();
+            if messages.iter().any(|m| m["id"] == 9001) || Instant::now() > deadline {
+                break messages;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        session.shutdown();
+        answered
+            .into_iter()
+            .find(|m| m["method"] == "initialize")
+            .expect("initialize logged")["params"]["initializationOptions"]
+            .clone()
+    };
+    assert_eq!(
+        initialize("vscode-json-language-server", false),
+        json!({"handledSchemaProtocols": ["file"]})
+    );
+    assert_eq!(initialize("vscode-json-language-server", true), Value::Null);
+    assert_eq!(initialize("yaml-language-server", false), Value::Null);
+    let _ = std::fs::remove_dir_all(&*dir);
+}
+
+#[test]
+fn the_yaml_server_is_configured_offline() {
+    let items = json!({"items": [{"section": "yaml"}, {"section": "http"}, {"section": "editor"}]});
+    let answer = |offline| {
+        session::server_request_result(
+            "workspace/configuration",
+            Some(&items),
+            Path::new("/w"),
+            offline,
+        )
+    };
+    assert_eq!(
+        answer(true),
+        Some(json!([
+            {"schemaStore": {"enable": false}},
+            {"proxy": "http://127.0.0.1:9", "proxyStrictSSL": true},
+            null
+        ]))
+    );
+    assert_eq!(answer(false), Some(json!([null, null, null])));
+}
+
 #[test]
 fn hover_definition_completion_resolve_and_rename_round_trip() {
     let Some(mut rig) = Rig::start("features") else {

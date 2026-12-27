@@ -17,7 +17,7 @@ Providers read keys from `ANTHROPIC_API_KEY`/`ANTHROPIC_API_KEYS`, `GEMINI_API_K
 
 ## Dependencies
 
-`lumen-common`, `serde`, `serde_json`, `thiserror`, `ureq`; dev: `lumen-core`.
+`lumen-common`, `serde`, `serde_json`, `thiserror`, `ureq`; dev: `lumen-core`. Also `lumen-computer`, `lumen-integrations`, `lumen-workspace`.
 
 ## Test
 

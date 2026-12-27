@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lumen_common::admin_policy::AdminPolicy;
+use lumen_common::secrets::Secret;
 
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
@@ -97,11 +98,11 @@ impl EmitState<'_> {
 
 pub struct ProviderRegistry {
     models: Vec<ModelSpec>,
-    opengateway_keys: Vec<String>,
+    opengateway_keys: Vec<Secret>,
     opengateway_bases: Vec<String>,
-    anthropic_keys: Vec<String>,
+    anthropic_keys: Vec<Secret>,
     anthropic_base: String,
-    gemini_keys: Vec<String>,
+    gemini_keys: Vec<Secret>,
     gemini_base: String,
     openai: openai_compat::Endpoint,
     ollama_base: String,
@@ -355,7 +356,11 @@ impl ProviderRegistry {
                 openai: self.openai_for_discovery().then(|| {
                     (
                         self.openai.base.clone(),
-                        self.openai.keys.first().cloned().unwrap_or_default(),
+                        self.openai
+                            .keys
+                            .first()
+                            .map(|key| key.expose().to_owned())
+                            .unwrap_or_default(),
                     )
                 }),
             },
@@ -725,7 +730,7 @@ impl ProviderRegistry {
                 anthropic::send_anthropic_at(
                     &self.stream_agent,
                     &self.anthropic_base,
-                    key,
+                    key.expose(),
                     request,
                     &mut forward,
                 )
@@ -738,7 +743,7 @@ impl ProviderRegistry {
                 gemini::send_gemini_at(
                     &self.stream_agent,
                     &self.gemini_base,
-                    key,
+                    key.expose(),
                     request,
                     &mut forward,
                 )
@@ -757,7 +762,7 @@ impl ProviderRegistry {
         if !self.openai.connected() {
             return Err(ProviderError::MissingKey("openai".to_string()));
         }
-        let keyless = [String::new()];
+        let keyless = [Secret::default()];
         let keys = if self.openai.keys.is_empty() {
             &keyless[..]
         } else {
@@ -775,7 +780,7 @@ impl ProviderRegistry {
                 native::send_native(
                     &self.stream_agent,
                     &self.openai.base,
-                    secret,
+                    secret.expose(),
                     &request,
                     &mut forward,
                 )
@@ -847,8 +852,10 @@ impl ProviderRegistry {
             let result = {
                 let mut forward = |event| state.handle(event);
                 if native_mode {
+                    let key = key.expose();
                     native::send_native(&self.stream_agent, base, key, request, &mut forward)
                 } else {
+                    let key = key.expose();
                     openai::send_opengateway(&self.stream_agent, base, key, request, &mut forward)
                 }
             };

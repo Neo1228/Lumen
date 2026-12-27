@@ -578,19 +578,19 @@ pub(crate) fn reveal_in_file_manager(path: &Path) -> bool {
     use std::process::{Command, Stdio};
     #[cfg(target_os = "macos")]
     let mut command = {
-        let mut c = Command::new("open");
+        let mut c = Command::new(lumen_common::host::program("open"));
         c.arg("-R").arg(path);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
-        let mut c = Command::new("xdg-open");
+        let mut c = Command::new(lumen_common::host::program("xdg-open"));
         c.arg(path.parent().unwrap_or(path));
         c
     };
     #[cfg(windows)]
     let mut command = {
-        let mut c = Command::new("explorer");
+        let mut c = Command::new(lumen_common::host::program("explorer"));
         c.arg(format!("/select,{}", path.display()));
         c
     };

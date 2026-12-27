@@ -46,6 +46,32 @@
 - `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
 - When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
 
+## What an approval shows
+
+Commands, paths, tool arguments, source lines and diffs can carry characters that are not drawn: direction overrides and isolates, zero-width characters, control characters, tag characters. A right-to-left override can make a program whose name ends in `.exe` read as a text file, and other characters can hide part of a command. Lumen draws each one as `‹U+202E›` and the approval card says so. Only the display changes: what runs, opens or is copied by a code block's copy button keeps the original characters.
+
+Ordinary writing is left alone: emoji sequences and flags, Persian and Indic joiners, variation selectors and decomposed Hangul. Sentences on a card in right-to-left scripts keep their direction marks, but not overrides. Chat prose outside code is shown as written.
+
+The same applies to tool rows, file names in the explorer and Source Control, tooltips and code blocks. The editor itself shows the file as written.
+
+## Remote content
+
+Text from a model or a file never fetches anything by being shown:
+
+- Markdown images are not loaded.
+- Mermaid diagrams are drawn by `mmdc` in a browser with no network. A diagram that names remote images or styles offers **Load remote content**, which draws that one diagram again with network access.
+- The JSON and YAML language servers download no schemas unless **Settings → Editor → Download JSON and YAML schemas** is on. Local `file:` schemas always work.
+
+## What child processes inherit
+
+| Process | Environment |
+| --- | --- |
+| Terminal panes | Yours, unchanged. Only a status-hook token or SSH prompt channel inherited from an outer Lumen is dropped; each pane gets the ones meant for it |
+| Agent CLIs and the commands they start through ACP | Yours, with provider keys, minus `LUMEN_REMOTE_PASSWORD`, `LUMEN_GITEA_TOKEN` and the two inherited values above |
+| Built-in agent tool commands, MCP servers | A scrubbed environment |
+
+Keys Lumen reads from its provider config or the credential store are never put into a child's environment. `LUMEN_IPC_TOKEN` stays, because the `lumen` command an agent runs signs in with it. API keys held by the provider layer are wrapped in a type that prints nothing and is overwritten when dropped.
+
 ## Policy engine and scope checks
 
 `lumen-agent-policy` is a pure engine with no file, network, or credential access. The runtime enforces its decision and fails closed if evaluation fails.

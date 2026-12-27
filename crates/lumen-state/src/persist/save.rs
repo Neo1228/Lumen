@@ -357,6 +357,7 @@ impl State {
             vim_mode: self.vim_mode,
             format_on_save: self.format_on_save,
             hide_turn_diffs: self.hide_turn_diffs,
+            remote_schemas: self.remote_schemas,
             tool_models: self.chat_only_picked && self.provider == "opengateway",
         }
     }

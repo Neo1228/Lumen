@@ -11,7 +11,7 @@ Lumen desktop application: a native GPU-rendered coding-agent workspace with a t
 
 ## Dependencies
 
-`lumen-framework`, `lumen-cli`, `lumen-core`, `lumen-state`, `lumen-terminal`, `lumen-provider`, `lumen-integrations`, `unicode-segmentation`; dev: `accesskit`, `roxmltree`.
+`lumen-framework`, `lumen-cli`, `lumen-core`, `lumen-state`, `lumen-terminal`, `lumen-provider`, `lumen-integrations`, `unicode-segmentation`; dev: `accesskit`, `roxmltree`. Also `lumen-editor`, `lumen-computer`, `lumen-platform`, `lumen-agent-history`, `lumen-render`.
 
 ## Test
 

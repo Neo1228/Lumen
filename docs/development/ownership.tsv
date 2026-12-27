@@ -53,6 +53,7 @@ SidebarHome	apps/lumen/src/view/plugin_page.rs
 SidebarHome	apps/lumen/src/view/about_dialog.rs
 SidebarHome	apps/lumen/src/view/worker.rs
 Fixup	apps/lumen/src/view/tests/perf_budget.rs
+Fixup	apps/lumen/src/view/tests/hidden_text.rs
 SidebarHome	apps/lumen/src/view/tests/shell.rs
 SidebarHome	apps/lumen/src/view/tests/shell_features.rs
 SidebarHome	apps/lumen/src/view/tests/app_menu.rs
@@ -224,6 +225,8 @@ ChatAgents	crates/lumen-state/src/tick/turn.rs
 ChatAgents	crates/lumen-state/src/tests/agent_backend.rs
 ChatAgents	crates/lumen-state/src/tests/agent_history.rs
 ChatAgents	crates/lumen-state/src/tests/agent_launch.rs
+ChatAgents	crates/lumen-state/src/tests/ux_items.rs
+ChatAgents	crates/lumen-workspace/src/folder_review.rs
 ChatAgents	crates/lumen-state/src/tests/agent_maintain.rs
 ChatAgents	crates/lumen-state/src/tests/agents_approvals.rs
 ChatAgents	crates/lumen-state/src/tests/approval_attention.rs
@@ -611,6 +614,8 @@ PlatformCli	crates/lumen-integrations/src/lib.rs
 PlatformCli	crates/lumen-integrations/src/oauth.rs
 PlatformCli	crates/lumen-integrations/src/rest.rs
 PlatformCli	.github/*
+PlatformCli	scripts/check_licenses.sh
+PlatformCli	scripts/install_notices.sh
 PlatformCli	scripts/package_linux.sh
 PlatformCli	scripts/package_macos.sh
 PlatformCli	scripts/package_windows.sh

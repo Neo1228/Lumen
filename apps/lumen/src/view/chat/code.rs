@@ -132,6 +132,8 @@ pub(in crate::view) fn highlight_with_carry(
     lang: &str,
     carry: Carry,
 ) -> Vec<(String, Color)> {
+    // Source lines, diffs and fenced blocks all draw through here: hidden characters are shown.
+    let line = &*lumen_core::visible::reveal(line);
     let Some((closer, comment)) = carry.closer() else {
         return highlight_code_line(line, lang);
     };
@@ -170,7 +172,7 @@ pub(in crate::view) fn code_line_el_carried(
 
 /// Width `code_line_el_sized` lays `line` out at: the highlighted segments side by side.
 pub(in crate::view) fn code_line_width(line: &str, lang: &str, size: f32) -> f32 {
-    highlight_code_line(line, lang)
+    highlight_code_line(&lumen_core::visible::reveal(line), lang)
         .iter()
         .filter(|(text, _)| !text.is_empty())
         .map(|(text, _)| (mono_width(text, size) + 0.35).max(1.0))

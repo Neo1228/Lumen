@@ -3,11 +3,10 @@ use crate::mcp::jsonrpc::{
     Incoming, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES, encode_line, read_message,
 };
 use crate::mcp::names::{
-    MAX_TOOL_NAME_CHARS, is_mcp_tool_name, mcp_tool_name, parse_mcp_tool_name,
-    sanitize_tool_component, unique_tool_name,
+    MAX_TOOL_NAME_CHARS, disambiguated_name, is_mcp_tool_name, mcp_tool_name, parse_mcp_tool_name,
+    sanitize_tool_component,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::io::BufReader;
 
 use std::io::Cursor;
@@ -147,11 +146,21 @@ fn sanitizes_and_parses_tool_names() {
     assert_eq!(parse_mcp_tool_name("mcp__bad"), None);
     assert_eq!(parse_mcp_tool_name("read_file"), None);
 
-    let used = BTreeSet::from(["mcp__a__b".to_string()]);
+    let first = disambiguated_name("mcp__a__b", "a", "b");
+    let second = disambiguated_name("mcp__a__b", "a", "b.");
+    assert!(first.starts_with("mcp__a__b_") && first != second);
+    assert_eq!(first, disambiguated_name("mcp__a__b", "a", "b"));
+}
+
+#[test]
+fn reads_a_batch_of_messages_and_still_skips_bracketed_log_lines() {
+    let text = "[info] starting\n[1,2]\n[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}]\n";
+    let mut reader = BufReader::new(text.as_bytes());
     assert_eq!(
-        unique_tool_name("mcp__a__b", &used).as_deref(),
-        Some("mcp__a__b_2")
+        read_message(&mut reader).ok().flatten(),
+        msg(json!([{"jsonrpc": "2.0", "id": 1, "result": {}}]))
     );
+    assert_eq!(read_message(&mut reader).ok().flatten(), None);
 }
 
 fn msg(value: Value) -> Option<Incoming> {

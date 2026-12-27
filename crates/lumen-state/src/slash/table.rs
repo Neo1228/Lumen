@@ -50,7 +50,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/tree"], "/tree", |s, _| {
         s.push_system(s.session_tree_text())
     }),
-    slash(&["/export"], "/export [path]", |s, rest| {
+    slash(&["/export"], "/export [--raw] [path]", |s, rest| {
         s.export_markdown(rest)
     }),
     slash(&["/newfile"], "/newfile <path>", State::slash_newfile),

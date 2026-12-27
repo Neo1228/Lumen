@@ -147,9 +147,7 @@ fn scrub_user_paths(text: &str) -> String {
 /// The current user's home directory from the environment.
 #[must_use]
 pub fn home_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
+    lumen_core::proc::home_dir()
 }
 
 /// Full redaction for text that leaves the process or lands in a report.

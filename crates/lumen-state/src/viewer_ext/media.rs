@@ -26,7 +26,7 @@ impl AudioPlayer {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let child = std::process::Command::new("afplay")
+        let child = std::process::Command::new(lumen_common::host::program("afplay"))
             .arg(path)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

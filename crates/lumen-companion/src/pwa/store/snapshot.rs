@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use lumen_common::visible::{reveal, reveal_prose};
 use serde_json::Value;
 
 use super::MAX_STATE_BYTES;
@@ -22,7 +23,8 @@ pub(crate) fn state_body(data_dir: &Path) -> Option<Vec<u8>> {
     serde_json::to_vec(&value).ok()
 }
 
-/// Mask credentials in what a pending tool call would do. A call on a credential file shows its
+/// Mask credentials in what a pending tool call would do, and show its hidden and
+/// direction-changing characters as the desktop does. A call on a credential file shows its
 /// first line only, and a private key is never shown.
 fn redact_approvals(state: &mut Value) {
     let Some(approvals) = state.get_mut("approvals").and_then(Value::as_array_mut) else {
@@ -45,22 +47,21 @@ fn redact_approvals(state: &mut Value) {
         if blocked {
             detail = first.to_owned();
         }
-        approval.insert(
-            "detail".to_owned(),
-            Value::from(lumen_share::redact_text(&detail, None).0),
-        );
+        let detail = lumen_share::redact_text(&detail, None).0;
+        approval.insert("detail".to_owned(), Value::from(reveal(&detail)));
+        if let Some(Value::String(tool)) = approval.get_mut("tool") {
+            *tool = reveal(tool).into_owned();
+        }
         // The label starts with the words of the subagent's task.
         if let Some(Value::String(label)) = approval.get_mut("subagent") {
-            *label = lumen_share::redact_text(label, None).0;
+            *label = reveal_prose(&lumen_share::redact_text(label, None).0).into_owned();
         }
         if blocked {
             approval.remove("diff");
             approval.insert("blocked".to_owned(), Value::from(!diff.is_empty()));
         } else if !diff.is_empty() {
-            approval.insert(
-                "diff".to_owned(),
-                Value::from(lumen_share::redact_text(&diff, None).0),
-            );
+            let diff = lumen_share::redact_text(&diff, None).0;
+            approval.insert("diff".to_owned(), Value::from(reveal(&diff)));
         }
     }
 }
@@ -312,6 +313,28 @@ mod tests {
                 .is_some_and(|d| d.contains("-k = 1"))
         );
         assert_eq!(value["approvals"][1]["blocked"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn approval_cards_show_hidden_characters() -> Result<(), String> {
+        let dir = scratch("hidden")?;
+        let state = serde_json::json!({"approvals": [{
+            "id": 1,
+            "tool": "run\u{200B}command",
+            "detail": "run_command cat \u{202E}txt.sh",
+            "subagent": "tidy \u{2066}up",
+            "diff": "@@ -1 +1 @@ a.sh\n+ls\u{200B} -l\n",
+        }]});
+        std::fs::write(dir.join(STATE_FILE), state.to_string()).map_err(|e| e.to_string())?;
+        let body = state_body(&dir).ok_or("no body")?;
+        let value: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        let card = &value["approvals"][0];
+        assert_eq!(card["tool"], "run‹U+200B›command");
+        assert_eq!(card["detail"], "run_command cat ‹U+202E›txt.sh");
+        assert_eq!(card["subagent"], "tidy ‹U+2066›up");
+        assert_eq!(card["diff"], "@@ -1 +1 @@ a.sh\n+ls‹U+200B› -l\n");
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

@@ -5,7 +5,7 @@ Lumen records the microphone itself and transcribes the clip with a local whispe
 ## Start and stop
 
 - **Hold to talk**: hold **Ctrl+Space** while you speak and release to finish. The binding is the **Hold to dictate** row in **Settings → Keyboard shortcuts**; record a new key combination there to change it. A press shorter than 300 ms is rejected with a reminder so a stray tap never sends an empty clip; a 60 ms release grace absorbs keyboard auto-repeat.
-- **Toggle**: press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS) or press the microphone button in the composer control row to start; press it again or press the stop button to finish and transcribe.
+- **Toggle**: press **Ctrl+E** (**Cmd+E** on macOS) or press the microphone button in the composer control row to start; press it again or press the stop button to finish and transcribe.
 - While recording, the control row shows a red dot, elapsed time, a live input level meter and a cancel button. The microphone button becomes a stop button. For local Whisper the row shows the latest live partial transcript as you speak.
 - Press **Esc**, press the cancel button, or press the microphone button while transcribing to discard the clip. Releasing the hold shortcut also ends a recording started by the hold shortcut; the toggle recording keeps running until stopped.
 

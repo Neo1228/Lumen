@@ -408,6 +408,8 @@ fn command_lines(card: &DashboardCard, width: f32) -> Vec<String> {
     } else {
         format!("{} {}", call.tool, call.detail)
     };
+    // Approved from this card without opening it: hidden characters are shown.
+    let text = lumen_core::visible::reveal(&text);
     wrap_to_width(text.trim(), FS_TINY, width - 4.0, false)
 }
 

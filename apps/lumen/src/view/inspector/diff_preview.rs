@@ -77,6 +77,8 @@ fn number_cell(n: Option<u32>, digits: usize, bg: Color, width: f32) -> El {
 }
 
 fn clip_line(text: &str, budget: f32, char_w: f32) -> String {
+    // Before cutting, so the ellipsis stands for what is really left off.
+    let text = &*lumen_core::visible::reveal(text);
     let expanded = if text.contains('\t') {
         text.replace('\t', "    ")
     } else {
@@ -267,6 +269,7 @@ pub(in crate::view) fn hunk_header(
     let counts_w = PREVIEW_COUNTS_W;
     let budget = (width - counts_w - action_w - GAP * 2.0 - PAD_LEFT - PAD_RIGHT - 2.0).max(40.0);
     let shown = crate::view::text::fit_mono_head(header, 11.0, budget);
+    // (`fit_mono_head` shows hidden characters.)
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_HUNK_H))
         .fill(mix_alpha(t().callout_note, 12.0, 255))

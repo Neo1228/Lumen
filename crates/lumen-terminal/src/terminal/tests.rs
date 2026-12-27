@@ -14,6 +14,29 @@ fn spawn_shell(rows: u16, cols: u16) -> TerminalSession {
 }
 
 #[test]
+fn a_pane_keeps_the_users_environment_but_not_an_outer_lumens_token() {
+    let mut cmd = CommandBuilder::new("shell");
+    // What this process might have inherited: the user's own keys, and an outer Lumen's tokens.
+    cmd.env("ANTHROPIC_API_KEY", "user-key");
+    cmd.env("LUMEN_IPC_TOKEN", "user-token");
+    cmd.env("LUMEN_AGENT_HOOK_TOKEN", "outer-hook");
+    cmd.env("LUMEN_ASKPASS", "127.0.0.1:1#outer");
+    set_pane_env(&mut cmd, &[("LUMEN_PANE_KEY", "pane:1")]);
+    let get = |name: &str| cmd.get_env(name).and_then(std::ffi::OsStr::to_str);
+    assert_eq!(get("ANTHROPIC_API_KEY"), Some("user-key"));
+    assert_eq!(get("LUMEN_IPC_TOKEN"), Some("user-token"));
+    assert_eq!(get("LUMEN_AGENT_HOOK_TOKEN"), None);
+    assert_eq!(get("LUMEN_ASKPASS"), None);
+    assert_eq!(get("LUMEN_PANE_KEY"), Some("pane:1"));
+    set_pane_env(&mut cmd, &[("LUMEN_AGENT_HOOK_TOKEN", "this-app")]);
+    assert_eq!(
+        cmd.get_env("LUMEN_AGENT_HOOK_TOKEN")
+            .and_then(std::ffi::OsStr::to_str),
+        Some("this-app")
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn pty_echoes_command_output() {
     let mut session = spawn_shell(20, 80);
