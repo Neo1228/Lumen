@@ -12,7 +12,7 @@ Lumen application state: sessions, persistence, slash commands, provider request
 
 ## Dependencies
 
-`lumen-core`, `lumen-terminal`, `lumen-editor`, `lumen-workspace`, `lumen-integrations`, `lumen-companion`, `lumen-input`, `lumen-common`, `lumen-provider`, `serde`, `serde_json`, `unicode-segmentation`; dev: `lumen-core` with `test-support`.
+`lumen-core`, `lumen-terminal`, `lumen-editor`, `lumen-workspace`, `lumen-integrations`, `lumen-companion`, `lumen-input`, `lumen-common`, `lumen-provider`, `serde`, `serde_json`, `unicode-segmentation`; dev: `lumen-core` with `test-support`. Also `lumen-share`, `lumen-orchestration`, `lumen-computer`, `lumen-agent-history`, `lumen-agents`, `lumen-bots`, `lumen-platform`, `rand`, `toml_edit`, `cpal`.
 
 ## Test
 

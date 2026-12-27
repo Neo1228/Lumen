@@ -637,7 +637,13 @@ impl DiffView {
         self.max_cols = self
             .lines
             .iter()
-            .map(|l| l.text.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum())
+            .map(|l| {
+                // Hidden characters are drawn spelled out, so they take more columns.
+                lumen_core::visible::reveal(&l.text)
+                    .chars()
+                    .map(|c| if c == '\t' { 4 } else { 1 })
+                    .sum()
+            })
             .max()
             .unwrap_or(0);
         let mut rows = Vec::with_capacity(self.lines.len() + self.hunks.len());
@@ -755,15 +761,29 @@ impl DiffView {
         if chars.is_empty() {
             return vec![String::new()];
         }
+        // Columns each character is drawn in: more than one where a hidden one is spelled out.
+        let widths = lumen_core::visible::shown_widths(&expanded);
+        let fit = |start: usize| match &widths {
+            None => (start + cols).min(chars.len()),
+            Some(widths) => {
+                let mut used = 0;
+                let mut end = start;
+                while end < chars.len() && (used + widths[end] <= cols || end == start) {
+                    used += widths[end];
+                    end += 1;
+                }
+                end
+            }
+        };
         let mut out = Vec::new();
         let mut start = 0;
         while start < chars.len() {
-            let end = (start + cols).min(chars.len());
+            let end = fit(start);
             if end == chars.len() {
                 out.push(chars[start..end].iter().collect());
                 break;
             }
-            let half = start + cols / 2;
+            let half = start + (end - start) / 2;
             let cut = (half..end)
                 .rev()
                 .find(|&index| chars[index].is_whitespace())
@@ -1007,6 +1027,13 @@ mod tests {
         );
         split.go_to_change(false);
         assert_eq!(split.change_position(), Some(2), "and back to the last");
+    }
+
+    #[test]
+    fn hidden_characters_wrap_at_the_width_they_are_drawn_in() {
+        // Each override is drawn as `‹U+202E›`, eight columns.
+        let chunks = DiffView::chunks("ab\u{202E}\u{202E}cd", 10);
+        assert_eq!(chunks, ["ab\u{202E}", "\u{202E}cd"]);
     }
 
     #[test]

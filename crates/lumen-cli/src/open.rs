@@ -340,9 +340,7 @@ fn hex_value(byte: u8) -> Option<u8> {
 fn expand_tilde(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if text == "~" || text.starts_with("~/") || text.starts_with("~\\") {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from);
+        let home = lumen_core::proc::home_dir();
         if let Some(home) = home {
             let tail = text.trim_start_matches('~').trim_start_matches(['/', '\\']);
             return if tail.is_empty() {

@@ -3,6 +3,7 @@
 #   docker run --rm -v "$PWD":/src:ro -v lumen-linux-target:/target rust:1 bash /src/scripts/linux_computer_live.sh
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive CARGO_TARGET_DIR=/target CARGO_BUILD_JOBS=2 LANG=C.UTF-8
+export LUMEN_TEST_REAL_HOST=1 # the live tests drive the real helpers
 
 apt-get update -qq >/dev/null
 apt-get install -y -qq pkg-config libclang-dev libpipewire-0.3-dev libxkbcommon-dev libwayland-dev \

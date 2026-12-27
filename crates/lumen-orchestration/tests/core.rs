@@ -619,3 +619,23 @@ fn a_retried_task_runs_again_with_what_it_had_blocked() {
     );
     assert_eq!(run.task("a").map(|task| task.attempts), Some(0));
 }
+
+#[test]
+fn mcp_stdio_answers_a_batch_with_a_batch() {
+    let dir = TestDir::new("mcp-batch");
+    let batch = serde_json::json!([
+        {"jsonrpc":"2.0","method":"notifications/initialized"},
+        {"jsonrpc":"2.0","id":1,"method":"ping"},
+        {"jsonrpc":"2.0","id":2,"method":"tools/list"},
+    ]);
+    let mut output = Vec::new();
+    mcp::serve(&dir, format!("{batch}\n").as_bytes(), &mut output).expect("serve");
+    let reply: serde_json::Value = serde_json::from_slice(&output).expect("one line");
+    let ids: Vec<i64> = reply
+        .as_array()
+        .expect("array")
+        .iter()
+        .filter_map(|response| response["id"].as_i64())
+        .collect();
+    assert_eq!(ids, [1, 2]);
+}

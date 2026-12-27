@@ -17,6 +17,9 @@ FLAGS=()
 if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then OFFLINE="${OFFLINE:-1}"; fi
 [ "${OFFLINE:-0}" = 1 ] && FLAGS+=(--offline)
 
+# These groups drive installed tools, which test builds otherwise refuse to start.
+export LUMEN_TEST_REAL_HOST=1
+
 ran=0; skipped=0
 run() {
   local label="$1"; shift

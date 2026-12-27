@@ -63,11 +63,7 @@ mkdir -p "$STAGE"
 cp "$BINARY" "$STAGE/lumen.exe"
 cp "$ICON_SRC" "$STAGE/lumen.png"
 printf '%s\n' "$VERSION" > "$STAGE/version.txt"
-mkdir -p "$STAGE/licenses/fonts"
-install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$STAGE/licenses/"
-for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
-  if [ -f "$license" ]; then install -m 644 "$license" "$STAGE/licenses/fonts/"; fi
-done
+"$ROOT/scripts/install_notices.sh" "$STAGE/licenses"
 cat > "$STAGE/lumen.cmd" <<'CMDSHIM'
 @echo off
 "%~dp0lumen.exe" %*

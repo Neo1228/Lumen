@@ -104,6 +104,8 @@ cpal = "0.18.2"
 # terminal emulation core (grid, reflow, scrollback, modes, SGR incl. underline styles, OSC 8); the PTY and event loop stay ours (portable-pty)
 alacritty_terminal = { version = "0.26.0", default-features = false }
 sha2 = "0.11"
+# Overwrites API keys in memory when dropped (`lumen_common::secrets::Secret`); already in the lock through native-tls.
+zeroize = "1"
 accesskit = "0.25.2"
 accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
 rand = "0.10"

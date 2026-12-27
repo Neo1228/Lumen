@@ -713,9 +713,7 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                     .join(".lumen")
                     .join("skills")
             } else {
-                let home = std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+                let home = lumen_core::proc::home_dir()
                     .ok_or_else(|| CliError::coded("io", "cannot find home directory"))?;
                 let dir_name = match agent.map(str::to_ascii_lowercase).as_deref() {
                     Some("claude" | "claude-code") => ".claude",

@@ -290,7 +290,7 @@ pub fn launch(app: &OpenInApp, path: &Path, home: Option<&Path>) -> Result<(), S
     let bundle = preset_of(app).is_some_and(|preset| mac_bundle(preset.mac_app, home));
     let spec = launch_spec(app, path, cfg!(target_os = "macos"), bundle)
         .ok_or_else(|| format!("{} has no terminal command", app.label))?;
-    let mut child = Command::new(&spec.program)
+    let mut child = Command::new(lumen_common::host::program(&spec.program))
         .args(&spec.args)
         .current_dir(if path.is_dir() {
             path

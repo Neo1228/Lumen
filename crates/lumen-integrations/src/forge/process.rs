@@ -62,7 +62,7 @@ pub(super) fn run_bounded(
     timeout: Duration,
     cap: usize,
 ) -> Result<BoundedOutput, IntegrationsError> {
-    let mut command = Command::new(program);
+    let mut command = Command::new(lumen_common::host::program(program));
     command
         .args(args)
         .stdin(Stdio::null())

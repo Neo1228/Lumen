@@ -8,9 +8,11 @@ Lumen uses one data directory and one `.lumen/` directory per workspace. The des
 | --- | --- | --- |
 | 1 | `LUMEN_HOME` is set | `$LUMEN_HOME` |
 | 2 | `XDG_DATA_HOME` is set | `$XDG_DATA_HOME/lumen/lumen` |
-| 3 | macOS | `~/.lumen/lumen` |
+| 3 | macOS | `~/.lumen` |
 | 4 | Windows (`APPDATA`) | `%APPDATA%\lumen\lumen` |
 | 5 | Other (Linux) | `~/.local/share/lumen/lumen` |
+
+When the directory from this table does not exist but one left by an earlier release does, Lumen keeps using the earlier one in place (see `LUMEN_HOME` in [Environment variables](../reference/environment.md)).
 
 For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DATA=1` to seed the starter conversation on a fresh data directory.
 
@@ -27,6 +29,7 @@ For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DA
 | `keybindings.json` | User keybinding overrides |
 | `mcp.json` | User MCP server definitions |
 | `workspace-trust.json` | Workspace hook and MCP trust grants |
+| `mcp-tools.json` | Approved MCP tool definitions |
 | `plugin-state.json` | Plugin trust and enable state |
 | `automations.json`, `automations.runs.jsonl` | Automation definitions and run history |
 | `projects.json` | Multi-repository projects |

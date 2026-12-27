@@ -1,9 +1,9 @@
 //! MCP servers pane: the user's servers with add, edit, enable and remove, the add/edit form, and
 //! the trust state of the servers the workspace brings.
 
-use crate::state::i18n::Arg;
+use crate::state::i18n::{Arg, relative_time};
 use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
-use crate::view::i18n::tr_args;
+use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
     action_button, action_button_width, column_button, danger_button, locked_button, muted_line,
@@ -15,10 +15,11 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
     settings_group_marker_desc, settings_info_row,
 };
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_XL};
 use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD};
-use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
+use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, muted, yellow};
+use lumen_provider::{McpDiffKind, McpToolChange};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let name = entry.name.clone();
@@ -217,6 +218,169 @@ const AUTH_ACTIONS: [&str; 3] = [
     "settings.cancel",
 ];
 
+/// Under a server's row: what its tools cost, when they were last used, and a launch that fetches
+/// whatever is newest.
+fn note_lines(state: &State, cols: SettingsCols, name: &str) -> Vec<El> {
+    let ui = state.settings_ui().mcp();
+    let Some(note) = ui.note(name) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    if let Some(stats) = note.stats {
+        let last = stats.last_call.map_or_else(
+            || tr("settings_a.mcp.never_called").to_string(),
+            |then| {
+                let then = i64::try_from(then).unwrap_or(i64::MAX);
+                tr_args(
+                    "settings_a.mcp.last_call",
+                    &[("when", Arg::Str(&relative_time(lang(), then, ui.read_at())))],
+                )
+            },
+        );
+        let cost = tr_args(
+            "settings_a.mcp.tool_cost",
+            &[
+                ("tools", Arg::Usize(stats.tools)),
+                ("tokens", Arg::Usize(stats.tokens)),
+            ],
+        );
+        lines.push(BlockLine::plain([cost, last].join(" \u{b7} "), muted()));
+    }
+    if let Some(package) = &note.unpinned {
+        let warning = tr_args("settings_a.mcp.unpinned", &[("package", Arg::Str(package))]);
+        lines.push(BlockLine::plain(warning, yellow()));
+    }
+    if lines.is_empty() {
+        Vec::new()
+    } else {
+        vec![text_block(&lines, cols.content_w - 32.0)]
+    }
+}
+
+/// One line of a [`text_block`].
+struct BlockLine {
+    /// Change marker in the margin. Kept apart from the text, which is shown as the server sent it.
+    mark: Option<&'static str>,
+    text: String,
+    color: Color,
+}
+
+impl BlockLine {
+    fn plain(text: String, color: Color) -> Self {
+        Self {
+            mark: None,
+            text,
+            color,
+        }
+    }
+}
+
+/// Wrapped lines, each in its own colour, as one block of the card: no rules between them, and a
+/// line keeps its indentation.
+fn text_block(lines: &[BlockLine], budget: f32) -> El {
+    const INDENT_PX: f32 = 6.0;
+    const MARK_PX: f32 = 12.0;
+    const PAD_PX: f32 = 6.0;
+    let marked = lines.iter().any(|line| line.mark.is_some());
+    let margin = if marked { MARK_PX } else { 0.0 };
+    let mut rows = Vec::new();
+    for line in lines {
+        let body = line.text.trim_start_matches(' ');
+        let indent = (line.text.len() - body.len()) as f32 * INDENT_PX;
+        let width = (budget - margin - indent).max(80.0);
+        let wrapped = wrap_to_width(body, FS_LABEL, width, false);
+        for (index, piece) in wrapped.into_iter().enumerate() {
+            let mut el = row()
+                .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                .padding(Edges {
+                    left: indent,
+                    top: 0.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                });
+            if marked {
+                let mark = line.mark.filter(|_| index == 0).unwrap_or_default();
+                el = el.child(
+                    El::text(mark, FS_LABEL, line.color)
+                        .size(Size::Fixed(MARK_PX), Size::Fixed(DESC_LINE_H_PX)),
+                );
+            }
+            rows.push(
+                el.child(
+                    El::text(piece, FS_LABEL, line.color)
+                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
+                ),
+            );
+        }
+    }
+    let height = rows.len() as f32 * DESC_LINE_H_PX + 2.0 * PAD_PX;
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(Edges::xy(20.0, PAD_PX))
+        .children(rows)
+}
+
+/// Every tool that is off because it changed: what changed, then the button that accepts it.
+fn change_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
+    let changes = state.settings_ui().mcp().changes();
+    if changes.is_empty() {
+        return Vec::new();
+    }
+    let mut rows = vec![settings_group_marker_desc(
+        "settings_a.mcp.changed_group",
+        "settings_a.mcp.changed_group_desc",
+    )];
+    for (index, change) in changes.iter().enumerate() {
+        rows.push(settings_action_row(
+            cols,
+            &change.title(),
+            &tr("settings_a.mcp.changed_tool"),
+            vec![approve_button(state, kp, index, change)],
+        ));
+        let lines: Vec<BlockLine> = change
+            .diff()
+            .into_iter()
+            .map(|line| {
+                let (mark, color) = match line.kind {
+                    McpDiffKind::Same | McpDiffKind::Gap => (None, dim()),
+                    McpDiffKind::Removed => (Some("\u{2212}"), t().destructive),
+                    McpDiffKind::Added => (Some("+"), green()),
+                    McpDiffKind::Section => (None, fg_body()),
+                };
+                BlockLine {
+                    mark,
+                    text: line.text,
+                    color,
+                }
+            })
+            .collect();
+        rows.push(text_block(&lines, cols.content_w - 32.0));
+    }
+    rows
+}
+
+fn approve_button(state: &State, kp: &str, index: usize, change: &McpToolChange) -> El {
+    let (server, tool, hash) = (
+        change.server_id.clone(),
+        change.tool.clone(),
+        change.hash.clone(),
+    );
+    named_button(
+        state,
+        kp,
+        &format!("mcp.approve.{index}"),
+        "settings_a.mcp.approve",
+        tr_args(
+            "settings_a.mcp.approve_named",
+            &[
+                ("tool", Arg::Str(&change.tool)),
+                ("name", Arg::Str(&change.server)),
+            ],
+        ),
+        move |s| s.mcp_approve_tool(&server, &tool, &hash),
+    )
+}
+
 fn field_row(
     state: &State,
     kp: &str,
@@ -322,7 +486,9 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             ("enabled", Arg::Usize(enabled)),
         ],
     );
-    let mut rows = vec![
+    // Changed tools come first: something the user relied on is off until they act.
+    let mut rows = change_rows(state, kp, cols);
+    rows.extend([
         settings_group_marker_desc(
             "settings.yours",
             "settings.mcp_servers_configured_on_this_computer",
@@ -341,12 +507,13 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 settings_info_row("overlay.trust.mcp", summary)
             },
         ),
-    ];
+    ]);
     if let Some(error) = ui.file_error() {
         rows.push(muted_line(error.to_owned(), cols.content_w - 32.0));
     }
     for entry in ui.entries() {
         rows.push(entry_row(state, kp, cols, entry));
+        rows.extend(note_lines(state, cols, &entry.name));
     }
     rows.push(anchored(
         state,
@@ -360,6 +527,20 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state.pane_prefs().mcp_share_process,
             &format!("{kp}settings.mcp.shared"),
             State::set_mcp_share_process,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "mcp-defer",
+        crate::view::settings::rows::settings_switch_row(
+            state,
+            cols,
+            "settings_a.mcp.defer_title",
+            "settings_a.mcp.defer_desc",
+            state.pane_prefs().mcp_defer_tools,
+            &format!("{kp}settings.mcp.defer"),
+            State::set_mcp_defer_tools,
         ),
     ));
     rows.push(anchored(
@@ -439,6 +620,12 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "mcp-workspace",
         settings_action_row(cols, "settings.workspace_mcp_servers", &status, buttons),
     ));
+    // Servers only the workspace has; the user's own are annotated above.
+    for name in names {
+        if !ui.entries().iter().any(|entry| &entry.name == name) {
+            rows.extend(note_lines(state, cols, name));
+        }
+    }
     if let Some(warning) = ui.warnings().first() {
         rows.push(
             El::text(

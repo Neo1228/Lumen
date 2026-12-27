@@ -173,7 +173,8 @@ fn q_lines(
 ) -> Vec<String> {
     let right = q_header_right(total, &q_pager(current, total), answered);
     let budget = (chat_w - 2.0 - 14.0 - 14.0 - 6.0 - 6.0 - right - 8.0).max(80.0);
-    let mut lines = wrap_to_width(&question.question, FS_BODY, budget, true);
+    let asked = lumen_core::visible::reveal_prose(&question.question);
+    let mut lines = wrap_to_width(&asked, FS_BODY, budget, true);
     lines.truncate(QUESTION_LINES);
     if lines.is_empty() {
         lines.push(String::new());
@@ -201,7 +202,7 @@ fn q_preview_lines(
         as usize)
         .max(8);
     let mut lines: Vec<String> = Vec::new();
-    for line in preview.lines() {
+    for line in lumen_core::visible::reveal(preview).lines() {
         lines.extend(crate::view::text::wrap_code_line(line, columns));
     }
     lines.truncate(12);
@@ -346,7 +347,8 @@ fn option_row(
     } else {
         text_w
     };
-    let label = fit_text(shown, FS_BODY, label_budget, true);
+    let shown = lumen_core::visible::reveal_prose(shown);
+    let label = fit_text(&shown, FS_BODY, label_budget, true);
     let badge_fill = if selected {
         accent()
     } else {
@@ -397,8 +399,9 @@ fn option_row(
         .gap(2.0)
         .child(label_row);
     if !option.description.is_empty() {
+        let description = lumen_core::visible::reveal_prose(&option.description);
         text = text.child(fixed_label(
-            &fit_text(&option.description, FS_SMALL, text_w, false),
+            &fit_text(&description, FS_SMALL, text_w, false),
             FS_SMALL,
             if selected { ink } else { muted() },
             16.0,

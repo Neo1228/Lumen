@@ -185,7 +185,45 @@ pub fn parse_blocks(text: &str) -> Vec<Block> {
         }
         blocks.push(Block::Paragraph(paragraph));
     }
+    for block in &mut blocks {
+        reveal_code_spans(block);
+    }
     blocks
+}
+
+/// Show hidden characters inside inline code, so a command quoted in a sentence reads as it runs.
+/// The sentence around it is left as written. Fenced blocks are revealed where they are drawn,
+/// which keeps their copy button exact.
+fn reveal_code_spans(block: &mut Block) {
+    let reveal = |line: &mut String| {
+        if !line.contains('`') || !crate::visible::has_hidden(line) {
+            return;
+        }
+        let parts: Vec<&str> = line.split('`').collect();
+        let mut out = String::with_capacity(line.len());
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                out.push('`');
+            }
+            // Odd parts sit between two backticks; a trailing odd part has no closing one.
+            if index % 2 == 1 && index + 1 < parts.len() {
+                out.push_str(&crate::visible::reveal(part));
+            } else {
+                out.push_str(part);
+            }
+        }
+        *line = out;
+    };
+    match block {
+        Block::Heading { text, .. } => reveal(text),
+        Block::Paragraph(text) | Block::Quote(text) => reveal(text),
+        Block::Bullets(items) | Block::Ordered { items, .. } => items.iter_mut().for_each(reveal),
+        Block::Table { headers, rows } => headers
+            .iter_mut()
+            .chain(rows.iter_mut().flatten())
+            .for_each(reveal),
+        Block::Code { .. } => {}
+    }
 }
 
 /// `12. text` or `12) text`: the number and the item text.
@@ -503,7 +541,7 @@ pub fn inline_plain(line: &str) -> String {
 }
 
 /// Text of one block as shown and copied: inline markers removed, bullet items and table rows on
-/// their own lines (table cells tab-separated), code verbatim.
+/// their own lines (table cells tab-separated), code as drawn (hidden characters shown).
 pub fn block_plain(block: &Block) -> String {
     match block {
         Block::Heading { text, .. } | Block::Paragraph(text) | Block::Quote(text) => {
@@ -524,7 +562,7 @@ pub fn block_plain(block: &Block) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        Block::Code { source, .. } => source.clone(),
+        Block::Code { source, .. } => crate::visible::reveal(source).into_owned(),
     }
 }
 

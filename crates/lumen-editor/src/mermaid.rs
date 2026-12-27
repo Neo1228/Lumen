@@ -2,6 +2,9 @@
 //!
 //! Diagrams render through the optional `mmdc` executable when it is installed on PATH; when
 //! it is absent the Markdown view keeps the original code block.
+//!
+//! A diagram comes from a file or a model and `mmdc` draws it in a browser, so by default that
+//! browser gets no network: nothing the diagram names is fetched until the user asks for it.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -10,6 +13,44 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
+
+/// Browser settings that leave the renderer no network: every request goes to a closed local
+/// proxy (loopback included) and no host name resolves. The page itself loads from disk.
+const OFFLINE_PUPPETEER: &str = r#"{"args":["--proxy-server=http://127.0.0.1:9","--proxy-bypass-list=<-loopback>","--host-resolver-rules=MAP * ~NOTFOUND","--dns-prefetch-disable"]}"#;
+
+/// What the renderer may reach while drawing a diagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    /// Nothing outside the machine's files.
+    Offline,
+    /// The user asked for this diagram's remote images and styles.
+    Allowed,
+}
+
+/// Whether drawing `source` would fetch something: a remote address used by a construct that
+/// loads it (an image, a style import or `url()`). A link a reader may click, or an address
+/// written in a label, loads nothing.
+#[must_use]
+pub fn loads_remote(source: &str) -> bool {
+    const LOADERS: [&str; 7] = [
+        "<img", "<image", "img:", "url(", "@import", "<link", "<iframe",
+    ];
+    let lower = source.to_ascii_lowercase();
+    let drawn: Vec<&str> = lower
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| {
+            !line.starts_with("click ") && (!line.starts_with("%%") || line.starts_with("%%{"))
+        })
+        .collect();
+    let drawn = drawn.join("\n");
+    let remote = [
+        "http://", "https://", "ftp://", "=\"//", "='//", "(//", ": \"//",
+    ]
+    .iter()
+    .any(|start| drawn.contains(start));
+    remote && LOADERS.iter().any(|loader| drawn.contains(loader))
+}
 
 /// A fenced Mermaid block inside Markdown text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +84,13 @@ pub fn find_mmdc(search_dirs: &[PathBuf]) -> Option<PathBuf> {
     None
 }
 
+/// The `mmdc` arguments that keep its browser off the network.
+fn offline_args(work_dir: &Path) -> Result<[String; 2], String> {
+    let config = work_dir.join("offline-puppeteer.json");
+    fs::write(&config, OFFLINE_PUPPETEER).map_err(|err| format!("mermaid input: {err}"))?;
+    Ok(["-p".into(), config.to_string_lossy().into_owned()])
+}
+
 /// Command that renders `source` to an SVG file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderPlan {
@@ -72,7 +120,7 @@ pub fn render_plan(program: &Path, work_dir: &Path, sequence: u64) -> RenderPlan
     }
 }
 
-/// Render `source` to SVG with `mmdc`; `Ok(None)` when `mmdc` is not installed.
+/// Render `source` to SVG with `mmdc`, without network; `Ok(None)` when `mmdc` is not installed.
 pub fn render(
     source: &str,
     search_dirs: &[PathBuf],
@@ -86,6 +134,7 @@ pub fn render(
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
     let mut child = Command::new(&plan.program)
         .args(&plan.args)
+        .args(offline_args(work_dir)?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -125,6 +174,7 @@ pub fn render_png(
     search_dirs: &[PathBuf],
     work_dir: &Path,
     sequence: u64,
+    network: Network,
 ) -> Result<Option<Vec<u8>>, String> {
     let Some(program) = find_mmdc(search_dirs) else {
         return Ok(None);
@@ -141,6 +191,9 @@ pub fn render_png(
         "-s".into(),
         "2".into(),
     ];
+    if network == Network::Offline {
+        plan.args.extend(offline_args(work_dir)?);
+    }
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
     let mut child = Command::new(&plan.program)
         .args(&plan.args)
@@ -272,5 +325,58 @@ mod tests {
         assert!(svg.contains("<svg"));
         assert!(!work.join("diagram-2.mmd").exists());
         assert!(!work.join("diagram-2.svg").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_renderer_gets_no_network_unless_it_was_asked_for() {
+        let work = TestDir::new("mmd-offline");
+        let tools = TestDir::new("mmd-offline-tools");
+        let fake = tools.join("mmdc");
+        // Records its arguments, then writes a PNG signature where `-o` points.
+        fs::write(
+            &fake,
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then shift; out=\"$1\"; fi\n  shift\ndone\nprintf '\\211PNG\\r\\n\\032\\n' > \"$out\"\n",
+        )
+        .expect("script");
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let args = |network| {
+            render_png("graph TD\nA-->B", &[tools.to_path_buf()], &work, 1, network)
+                .expect("render")
+                .expect("png");
+            fs::read_to_string(tools.join("mmdc.args")).expect("args")
+        };
+        let offline = args(Network::Offline);
+        let config = work.join("offline-puppeteer.json");
+        assert!(
+            offline.contains(&format!("-p\n{}\n", config.display())),
+            "{offline}"
+        );
+        let settings = fs::read_to_string(config).expect("config");
+        assert!(settings.contains("--proxy-server=http://127.0.0.1:9"));
+        assert!(settings.contains("--proxy-bypass-list=<-loopback>"));
+        assert!(!args(Network::Allowed).contains("-p\n"));
+    }
+
+    #[test]
+    fn only_constructs_that_fetch_count_as_remote_content() {
+        for source in [
+            "graph TD\nA[\"<img src='https://host.invalid/x.png'/>\"]",
+            "flowchart TD\nA@{ img: \"https://host.invalid/x.png\" }",
+            "flowchart TD\nA@{ img: \"//host.invalid/x.png\" }",
+            "%%{init: {\"themeCSS\": \"@import url(https://host.invalid/a.css);\"}}%%\ngraph TD\nA",
+            "graph TD\nA\nstyle A fill:url(HTTP://host.invalid/p)",
+        ] {
+            assert!(loads_remote(source), "{source}");
+        }
+        for source in [
+            "graph TD\nA-->B",
+            "graph TD\nA[Read https://host.invalid/docs]",
+            "graph TD\nA\nclick A \"https://host.invalid\" \"Open\"",
+            "%% see <img src=https://host.invalid/x>\ngraph TD\nA",
+            "graph TD\nA[\"<img src='data:image/png;base64,AA=='/>\"]",
+        ] {
+            assert!(!loads_remote(source), "{source}");
+        }
     }
 }

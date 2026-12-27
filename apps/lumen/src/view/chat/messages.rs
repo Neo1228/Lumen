@@ -1012,10 +1012,8 @@ fn decision_call(tool: &str, detail: &str) -> String {
         .strip_prefix(tool)
         .filter(|rest| rest.is_empty() || rest.starts_with([' ', ':', '\n']));
     let target = rest.map_or(detail, |rest| rest.trim_start_matches([' ', ':', '\n']));
-    [tool, target.lines().next().unwrap_or_default()]
-        .join(" ")
-        .trim()
-        .to_owned()
+    let call = [tool, target.lines().next().unwrap_or_default()].join(" ");
+    lumen_core::visible::reveal(call.trim()).into_owned()
 }
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.

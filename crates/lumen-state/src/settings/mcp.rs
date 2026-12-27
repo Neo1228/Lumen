@@ -6,8 +6,10 @@
 //! reads only `mcpServers`, so a disabled server is simply not started, and enabling it moves the
 //! entry back unchanged. The file is always written in the `{"mcpServers": {..}}` form.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use lumen_provider::{McpServerStats, McpToolChange};
 use serde_json::{Map, Value};
 
 use super::nav::{Confirm, SettingsField};
@@ -39,6 +41,15 @@ pub struct McpEntry {
     pub enabled: bool,
     /// The administrator policy does not let this server start.
     pub blocked: bool,
+}
+
+/// What is worth knowing about a server beyond its configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct McpNote {
+    /// Tools, token cost and last call, once the server has been listed.
+    pub stats: Option<McpServerStats>,
+    /// The package an `npx`/`uvx` launch fetches without an exact version.
+    pub unpinned: Option<String>,
 }
 
 /// Trust state of the workspace's own MCP files.
@@ -262,11 +273,30 @@ pub struct McpUi {
     pub(crate) catalog_open: bool,
     pub(crate) catalog_view: String,
     pub(crate) auth: super::mcp_auth::McpAuthState,
+    /// Per server name.
+    notes: BTreeMap<String, McpNote>,
+    /// Tools switched off until the user approves their new definition.
+    changes: Vec<McpToolChange>,
+    /// When the pane last read its data, in Unix seconds.
+    read_at: i64,
 }
 
 impl McpUi {
     pub fn entries(&self) -> &[McpEntry] {
         &self.entries
+    }
+
+    pub fn note(&self, name: &str) -> Option<&McpNote> {
+        self.notes.get(name)
+    }
+
+    pub fn changes(&self) -> &[McpToolChange] {
+        &self.changes
+    }
+
+    /// When the pane last read its data, in Unix seconds.
+    pub const fn read_at(&self) -> i64 {
+        self.read_at
     }
 
     /// Names of the servers the workspace's own files define.
@@ -566,6 +596,7 @@ impl State {
         let config = lumen_provider::load_mcp_config_from_paths(&present);
         ui.workspace = config.servers.iter().map(|s| s.name.clone()).collect();
         ui.warnings = config.warnings;
+        self.mcp_read_notes(&mut ui, config.servers);
         ui.trust = Some(if present.is_empty() {
             WorkspaceMcpTrust::NoFile
         } else {
@@ -578,6 +609,61 @@ impl State {
         });
         self.settings_ui.mcp = ui;
         self.mcp_auth_refresh();
+    }
+
+    /// Token cost, last call and launch warnings of every configured server, and the tools that
+    /// wait for approval.
+    fn mcp_read_notes(&self, ui: &mut McpUi, workspace: Vec<lumen_provider::McpServerConfig>) {
+        let mut servers = workspace;
+        if let Ok(file) = self.mcp_read_user() {
+            let mut sections = file.section(ENABLED_KEY);
+            sections.extend(file.section(DISABLED_KEY));
+            let mut wrapper = Map::new();
+            wrapper.insert(ENABLED_KEY.to_owned(), Value::Object(sections));
+            // The user's own server wins a shared name, so it is read last.
+            servers.extend(
+                lumen_provider::parse_mcp_config(&Value::Object(wrapper).to_string()).servers,
+            );
+        }
+        ui.notes = servers
+            .iter()
+            .map(|config| {
+                let note = McpNote {
+                    stats: lumen_provider::mcp_server_stats(&self.data_dir, &self.cwd, config),
+                    unpinned: lumen_provider::unpinned_mcp_package(&config.command, &config.args),
+                };
+                (config.name.clone(), note)
+            })
+            .collect();
+        match lumen_provider::mcp_tool_changes(&self.data_dir) {
+            Ok(changes) => ui.changes = changes,
+            Err(err) => {
+                ui.changes.clear();
+                ui.warnings
+                    .insert(0, crate::error_text::localize(&err.to_string()));
+            }
+        }
+        ui.read_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| {
+                i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+            });
+    }
+
+    /// Approve the new definition of a changed tool: the one shown, identified by `hash`.
+    pub fn mcp_approve_tool(&mut self, server_id: &str, tool: &str, hash: &str) {
+        let result = lumen_provider::approve_mcp_tool(&self.data_dir, server_id, tool, hash);
+        self.mcp_reload();
+        match result {
+            Ok(()) => self.settings_note(crate::i18n::tr_args(
+                "settings_a.mcp.approved_note",
+                &[(
+                    "tool",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&tool)),
+                )],
+            )),
+            Err(err) => self.mcp_fail(crate::error_text::localize(&err.to_string())),
+        }
     }
 
     /// The enabled HTTP servers of the user's file: name, address and whether a key header is set.

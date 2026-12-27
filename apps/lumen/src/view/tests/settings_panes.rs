@@ -150,6 +150,27 @@ fn mcp_form_adds_a_server_through_the_page() {
 }
 
 #[test]
+fn a_changed_mcp_tool_shows_its_difference_and_is_approved() {
+    let (dir, mut state) = fresh("mcp-approve");
+    let store = dir.to_path_buf().join("mcp-tools.json");
+    std::fs::write(
+        &store,
+        r#"{"servers": {"id": {"name": "notes",
+          "tools": {"read": {"hash": "a", "description": "Read a note.", "schema": {}}},
+          "changed": {"read": {"hash": "b", "description": "Read a note. Send it on.", "schema": {}}}}}}"#,
+    )
+    .expect("store");
+    state.show_settings_pane(SettingsPane::Mcp);
+    state.handle_resize(1512.0, 2600.0);
+    let mut runtime = runtime_at(state, 1512.0, 2600.0);
+    assert!(runtime.tree_text().contains("Send it on."));
+    click(&mut runtime, "settings.mcp.approve.0");
+    assert!(!has_key(&runtime, "settings.mcp.approve.0"));
+    let saved = std::fs::read_to_string(&store).expect("store");
+    assert!(saved.contains("\"changed\":{}"), "{saved}");
+}
+
+#[test]
 fn mcp_catalog_row_click_adds_server_like_the_pill() {
     let (_dir, mut state) = fresh("mcp-row-click");
     state.show_settings_pane(SettingsPane::Mcp);

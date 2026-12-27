@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 pub(super) const MAX_TOOL_NAME_CHARS: usize = 64;
 /// Prefix that marks a tool as coming from an MCP server.
 const MCP_PREFIX: &str = "mcp__";
@@ -7,8 +5,8 @@ const MCP_PREFIX: &str = "mcp__";
 const MAX_SERVER_CHARS: usize = 20;
 /// Longest tool component kept in an MCP tool name.
 const MAX_TOOL_CHARS: usize = 32;
-/// Highest numeric suffix tried when making a duplicate tool name unique.
-const MAX_UNIQUE_SUFFIX: u32 = 99;
+/// Hex digits that tell apart tools whose names would otherwise be the same.
+const SUFFIX_CHARS: usize = 6;
 
 /// Sanitize one component of an OpenAI-style tool name.
 pub(crate) fn sanitize_tool_component(raw: &str, max_chars: usize) -> String {
@@ -58,20 +56,16 @@ pub(crate) fn parse_mcp_tool_name(name: &str) -> Option<(&str, &str)> {
     Some((server, tool))
 }
 
-pub(super) fn unique_tool_name(base: &str, used: &BTreeSet<String>) -> Option<String> {
-    if !used.contains(base) {
-        return Some(base.to_string());
-    }
-    for suffix_number in 2..=MAX_UNIQUE_SUFFIX {
-        let suffix = format!("_{suffix_number}");
-        let keep = MAX_TOOL_NAME_CHARS.saturating_sub(suffix.chars().count());
-        let prefix: String = base.chars().take(keep).collect();
-        let candidate = format!("{prefix}{suffix}");
-        if !used.contains(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
+/// The name of one of several tools that share `base`. It depends only on which server and tool it
+/// stands for, never on their order, so none of them quietly gets the plain name.
+pub(super) fn disambiguated_name(base: &str, server: &str, tool: &str) -> String {
+    let hash = lumen_common::hash::sha256_hex(format!("{server}\0{tool}").as_bytes());
+    let suffix: String = hash.chars().take(SUFFIX_CHARS).collect();
+    let prefix: String = base
+        .chars()
+        .take(MAX_TOOL_NAME_CHARS - SUFFIX_CHARS - 1)
+        .collect();
+    format!("{prefix}_{suffix}")
 }
 
 #[cfg(test)]
@@ -87,7 +81,6 @@ mod tests {
         );
         let longest = mcp_tool_name(&"s".repeat(200), &"t".repeat(200));
         assert!(longest.chars().count() <= MAX_TOOL_NAME_CHARS);
-        let suffix = format!("_{MAX_UNIQUE_SUFFIX}");
-        assert!(suffix.len() < MAX_TOOL_NAME_CHARS);
+        assert!(disambiguated_name(&longest, "s", "t").chars().count() <= MAX_TOOL_NAME_CHARS);
     }
 }

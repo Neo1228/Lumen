@@ -5,3 +5,7 @@ Read-only readers for external agent CLI session history and usage: Claude Code,
 Every scanner takes an explicit home directory and opens SQLite stores read-only; nothing leaves the machine.
 
 See [the architecture guide](../../docs/architecture/crates.md) and the [sessions guide](../../docs/guide/sessions.md).
+
+## Dependencies
+
+`lumen-core`, `lumen-common`, `serde`, `serde_json`, `rusqlite`, `ureq`, `sha2`; dev: `lumen-core`.

@@ -803,9 +803,7 @@ impl State {
             .into_iter()
             .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
             .collect();
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from);
+        let home = lumen_core::proc::home_dir();
         let dotenv_path = home
             .map(|dir| dir.join(".omp").join("agent").join(".env"))
             .unwrap_or_else(|| PathBuf::from("~/.omp/agent/.env"));

@@ -119,6 +119,10 @@ pub(crate) fn cache_file() -> Option<PathBuf> {
 
 /// Home directory used for per-user font directories.
 pub(crate) fn home_dir() -> Option<PathBuf> {
+    // This crate's own tests scan the system fonts, never the user's or their cache.
+    if cfg!(test) {
+        return None;
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)

@@ -220,7 +220,8 @@ impl Terminals {
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .ok_or("missing command")?;
-        let mut cmd = Command::new(lumen_common::proc::resolve_program(command));
+        let program = lumen_common::proc::resolve_program(command);
+        let mut cmd = Command::new(lumen_common::host::program(program));
         if let Some(args) = params.get("args").and_then(Value::as_array) {
             cmd.args(args.iter().filter_map(Value::as_str));
         }
@@ -240,6 +241,8 @@ impl Terminals {
             Some(cwd) => resolve_in_root(root, cwd)?,
             None => root.to_path_buf(),
         };
+        // A command the agent asked for is part of the agent.
+        lumen_common::proc::withhold_lumen_secrets(&mut cmd);
         cmd.current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

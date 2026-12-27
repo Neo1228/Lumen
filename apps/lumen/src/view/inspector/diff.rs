@@ -96,6 +96,7 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
 
 /// Middle-ellipsis a directory prefix so its root and its last folder stay visible.
 pub(super) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
+    let text = &*lumen_core::visible::reveal(text);
     if text_width(text, size, false) <= max_width {
         return text.to_owned();
     }
@@ -146,7 +147,12 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
     let source = crate::state::i18n::tr_source(&diff.source.label());
     let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
-    let shown = fit_text(name, TITLE_FS_PX, name_budget, true);
+    let shown = fit_text(
+        &lumen_core::visible::reveal(name),
+        TITLE_FS_PX,
+        name_budget,
+        true,
+    );
     let name_w = text_width(&shown, TITLE_FS_PX, true) + 1.0;
     let mut title = row()
         .gap(HEADER_GAP_PX)
@@ -635,7 +641,7 @@ impl Ctx<'_> {
     fn chunk(&self, line: usize, chunk: &str, start: usize, carry: Carry, width: f32) -> El {
         let kind = self.diff.lines[line].kind;
         if kind == LineKind::Meta {
-            let text = El::mono(chunk, 11.0, dim())
+            let text = El::mono(lumen_core::visible::reveal(chunk), 11.0, dim())
                 .italic()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H));
             return self.in_row(text, width);
@@ -848,7 +854,10 @@ impl Ctx<'_> {
             LineKind::Context => "inspector.diff.row_context",
             LineKind::Meta => return tr("inspector.diff.row_meta"),
         };
-        let text: String = line.text.chars().take(120).collect();
+        let text: String = lumen_core::visible::reveal(&line.text)
+            .chars()
+            .take(120)
+            .collect();
         tr_args(id, &[("text", Arg::Str(&text))])
     }
 

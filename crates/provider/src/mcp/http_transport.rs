@@ -15,7 +15,7 @@ use crate::mcp::content::{
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, SUPPORTED_VERSIONS, extract_tool_result,
     initialize_params, match_response, notification_message, reply_to_server_request,
-    request_message, tools_call_params, tools_list_params,
+    request_message, tools_call_params, tools_list_params, unbatch,
 };
 use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
 use crate::mcp::redact::redact;
@@ -538,9 +538,7 @@ fn exchange(
     if stream {
         let mut events = SseReader::new(BufReader::new(reader));
         while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
-            if payload.trim() == "[DONE]"
-                || tx.send(Ok(Part::Message(parse_message(&payload)))).is_err()
-            {
+            if payload.trim() == "[DONE]" || !report(tx, &payload) {
                 break;
             }
         }
@@ -556,9 +554,16 @@ fn exchange(
     if !body.is_empty() {
         let text =
             std::str::from_utf8(&body).map_err(|err| format!("MCP response not UTF-8: {err}"))?;
-        let _ = tx.send(Ok(Part::Message(parse_message(text))));
+        report(tx, text);
     }
     Ok(())
+}
+
+/// Pass on the message or batch in `payload`; false once nobody listens.
+fn report(tx: &SyncSender<Result<Part, String>>, payload: &str) -> bool {
+    unbatch(parse_message(payload))
+        .into_iter()
+        .all(|message| tx.send(Ok(Part::Message(message))).is_ok())
 }
 
 fn parse_message(payload: &str) -> Incoming {

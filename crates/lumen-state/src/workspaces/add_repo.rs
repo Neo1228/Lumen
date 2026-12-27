@@ -343,9 +343,7 @@ fn clone_worker(
 /// `~` and `~/x` expanded against the home directory.
 fn expand_home(text: &str) -> PathBuf {
     let text = text.trim();
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+    let home = lumen_core::proc::home_dir();
     match (text, home) {
         ("~", Some(home)) => home,
         (text, Some(home)) if text.starts_with("~/") => home.join(&text[2..]),

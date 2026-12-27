@@ -128,7 +128,9 @@ For manual installation or an installer wrapper:
 
 ## Bundled licenses
 
-Every package includes `LICENSE-APACHE`, `LICENSE-MIT` and the bundled font license files (`assets/fonts/*OFL.txt`, `assets/fonts/*LICENSE*.txt`) under `licenses/` (macOS app Resources and Windows stage) or `usr/share/doc/lumen/licenses/` (Linux AppDir and deb).
+Every package includes `LICENSE-APACHE`, `LICENSE-MIT` and the notices for the bundled fonts (`fonts/`), Lucide icons (`icons/`) and provider brand marks (`brand-icons/`) under `licenses/` (macOS app Resources and Windows stage) or `usr/share/doc/lumen/licenses/` (Linux AppDir and deb). `scripts/install_notices.sh` copies them for all three packaging scripts.
+
+`scripts/check_licenses.sh` (part of `scripts/check_docs.sh`) fails when a file under `assets/` has no licence rule, when a notice is missing or incomplete, or when a packaging script does not install the notices. To add an asset, add its notice next to it and a rule in that script.
 
 ## Version stamping
 

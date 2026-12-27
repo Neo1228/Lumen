@@ -39,9 +39,10 @@ fn parses_keys_with_all_separators_and_dedupes() {
 
 #[test]
 fn merges_key_sources_env_config_dotenv() {
-    let env_keys = vec!["k1".to_string(), "k2".to_string()];
-    let config_keys = vec![" k2 ".to_string(), " k3 ".to_string()];
-    let dotenv_keys = vec!["k3".to_string(), "k4".to_string()];
+    let secrets = |keys: &[&str]| keys.iter().map(|key| (*key).into()).collect::<Vec<_>>();
+    let env_keys = secrets(&["k1", "k2"]);
+    let config_keys = secrets(&[" k2 ", " k3 "]);
+    let dotenv_keys = secrets(&["k3", "k4"]);
     assert_eq!(
         merge_key_sources(&env_keys, &config_keys, &dotenv_keys),
         vec!["k1", "k2", "k3", "k4"]
@@ -119,7 +120,7 @@ fn insecure_gateway_bases_are_dropped_unless_opted_in_and_the_default_survives()
 
 #[test]
 fn config_keys_without_references_never_open_the_secret_store() {
-    let keys = vec!["sk-plain".to_owned(), "sk-other".to_owned()];
+    let keys = vec!["sk-plain".into(), "sk-other".into()];
     assert_eq!(super::gateway::resolve_config_keys(&keys), keys);
     assert!(super::gateway::resolve_config_keys(&[]).is_empty());
 }

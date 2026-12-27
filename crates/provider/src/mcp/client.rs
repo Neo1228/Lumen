@@ -12,6 +12,7 @@ use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, SUPPORTED_VERSIONS, encode_line, extract_tool_result,
     initialize_params, initialized_notification, match_response, notification_message,
     read_message, reply_to_server_request, request_message, tools_call_params, tools_list_params,
+    unbatch,
 };
 use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
 use crate::mcp::redact::redact;
@@ -207,11 +208,13 @@ pub(super) fn server_env(
 
 impl McpClient {
     pub(super) fn spawn(cwd: &Path, config: &McpServerConfig) -> Result<Self, McpError> {
-        let mut cmd = Command::new(lumen_common::proc::resolve_program(&config.command));
+        let program = lumen_common::proc::resolve_program(&config.command);
+        let mut cmd = Command::new(lumen_common::host::program(program));
         cmd.args(&config.args).env_clear();
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);
         }
+        lumen_common::host::isolate(&mut cmd);
         cmd.current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -669,7 +672,10 @@ fn reader_loop(
     loop {
         match read_message(&mut reader) {
             Ok(Some(incoming)) => {
-                if tx.send(Ok(incoming)).is_err() {
+                if unbatch(incoming)
+                    .into_iter()
+                    .any(|message| tx.send(Ok(message)).is_err())
+                {
                     break;
                 }
             }

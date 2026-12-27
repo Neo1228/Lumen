@@ -42,6 +42,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ci.yml runs `cargo deny check` on changes. This nightly run catches advisories published
+  # while the dependency tree did not change.
+  advisories:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny check advisories
   # Five slices: the suite is test-time bound on the 3-core hosted runners.
   nextest-macos-shard:
     name: nextest-macos-shard (${{ matrix.shard }}/5)
@@ -63,7 +75,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/5
+      - run: scripts/ci/host_guard.sh --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/5
         env:
           LUMEN_FONTS: bundled
       - name: Upload test report

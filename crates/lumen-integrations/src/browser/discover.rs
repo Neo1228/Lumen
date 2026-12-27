@@ -7,7 +7,7 @@ pub fn find_browser() -> Option<PathBuf> {
     for var in ["LUMEN_BROWSER", "CHROME_PATH", "CHROMIUM_PATH"] {
         if let Some(raw) = std::env::var_os(var) {
             let candidate = PathBuf::from(raw);
-            if candidate.is_file() {
+            if candidate.is_file() && lumen_common::host::allows(&candidate) {
                 return Some(candidate);
             }
         }
@@ -150,7 +150,9 @@ fn platform_browser() -> Option<PathBuf> {
 
 /// First candidate that is an existing file.
 fn first_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    candidates.into_iter().find(|candidate| candidate.is_file())
+    candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file() && lumen_common::host::allows(candidate))
 }
 
 /// First `dir/name` on `PATH` (directory order, then name order) that is a file.

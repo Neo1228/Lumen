@@ -260,7 +260,7 @@ mod macos {
     use super::*;
 
     pub(super) fn find(since: u64) -> Option<OsCrash> {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        let home = lumen_core::proc::home_dir()?;
         let dirs = [
             home.join("Library/Logs/DiagnosticReports"),
             PathBuf::from("/Library/Logs/DiagnosticReports"),
@@ -396,12 +396,9 @@ mod linux {
     pub(super) fn find(since: u64) -> Option<OsCrash> {
         // Core files written by the kernel in a conventional location.
         let mut candidates: Vec<PathBuf> = Vec::new();
-        for dir in [
-            std::env::current_dir().ok(),
-            std::env::var_os("HOME").map(PathBuf::from),
-        ]
-        .into_iter()
-        .flatten()
+        for dir in [std::env::current_dir().ok(), lumen_core::proc::home_dir()]
+            .into_iter()
+            .flatten()
         {
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;

@@ -122,4 +122,8 @@ Lumen is dual-licensed under either of
 
 at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Lumen by you, as defined in the Apache-2.0 license, is dual-licensed as above, without any additional terms or conditions.
 
-Bundled fonts keep their own licenses under `assets/fonts/` (`Geist-OFL.txt` (covers Regular, Medium, SemiBold, Bold; Medium and SemiBold are static instances of the Geist variable font), `JetBrainsMono-OFL.txt`, `Pretendard-LICENSE.txt`).
+Bundled assets keep their own licenses, and every package ships the notices:
+
+- Fonts (SIL Open Font License 1.1) under `assets/fonts/`: Geist, JetBrains Mono, Pretendard and a Noto Sans SC Han subset.
+- Lucide icons (ISC, with MIT portions from Feather) under `assets/icons/`.
+- Provider brand marks (MIT, from LobeHub icons) under `assets/brand-icons/`. The marks are trademarks of their owners.

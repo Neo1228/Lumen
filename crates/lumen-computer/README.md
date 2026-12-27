@@ -14,3 +14,7 @@ Desktop computer use: screenshots, input and application focus.
 No `unsafe`; macOS uses the safe `core-graphics` and `core-foundation` wrappers.
 
 See [Computer use](../../docs/guide/computer-use.md) and the [crate layout](../../docs/architecture/crates.md).
+
+## Dependencies
+
+`serde`, `serde_json`, `png`; macOS: `core-foundation`, `core-graphics`; Linux: `x11rb`; Linux and Windows: `enigo`, `xcap`.

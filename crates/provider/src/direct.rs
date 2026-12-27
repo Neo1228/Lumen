@@ -9,7 +9,7 @@ use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
 use crate::native::{
-    Repeat, RepeatGuard, ToolOutcome, ToolScope, approval_detail, asks_first, cancel_scope,
+    Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, approval_detail, asks_first, cancel_scope,
     execute_tool_traced, parse_tool_arguments, plan_denial_detail, plan_denied, preview_for_call,
     request_approval, requires_approval, split_image_result, start_mcp, tool_definitions_for,
     tool_summary,
@@ -97,6 +97,16 @@ impl ToolRuntime {
             repeats: RepeatGuard::default(),
             stuck: false,
         })
+    }
+
+    /// Ready the transcript for the next request: see [`RepeatGuard::trim`].
+    pub(crate) fn trim(
+        &mut self,
+        messages: &mut [Value],
+        fixed: usize,
+        limits: Limits,
+    ) -> Result<usize, ProviderError> {
+        self.repeats.trim(messages, fixed, limits)
     }
 
     /// OpenAI-shaped function definitions for the built-in tools and every MCP tool.
@@ -224,7 +234,7 @@ impl ToolRuntime {
             }));
             return "Request cancelled".to_string();
         }
-        let (result, status) = if crate::mcp::is_mcp_tool_name(name) {
+        let (result, status) = if crate::mcp::runs_on_mcp(name) {
             match cancel_scope(&request.cancel, || self.mcp.call_tool(name, &args)) {
                 Ok(text) => (text, ToolStatus::Done),
                 Err(err) => (err.to_string(), ToolStatus::Error),

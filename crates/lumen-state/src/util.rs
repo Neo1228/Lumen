@@ -126,12 +126,7 @@ pub(super) fn truncate_output(text: &str, max_chars: usize) -> String {
 
 /// The user's home directory: `HOME`, or `USERPROFILE` on Windows.
 pub(super) fn home_dir() -> Option<PathBuf> {
-    std::env::var_os(lumen_core::env::HOME)
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            std::env::var_os(lumen_core::env::USERPROFILE).filter(|value| !value.is_empty())
-        })
-        .map(PathBuf::from)
+    lumen_core::proc::home_dir()
 }
 
 /// `path` with a leading `home` replaced by `~`. Matches whole path components, so

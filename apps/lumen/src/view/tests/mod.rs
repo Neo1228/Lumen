@@ -47,6 +47,7 @@ mod fixup_parts;
 mod forge;
 mod git_depth;
 mod git_parts;
+mod hidden_text;
 mod inline;
 mod insights_pages;
 mod ko_coverage;

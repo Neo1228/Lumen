@@ -298,7 +298,7 @@ pub fn keychain_password(service: &str) -> Option<String> {
                     .all(|ch| ch.is_ascii_alphanumeric() || "._-".contains(ch))
         })
         .unwrap_or_else(|| "claude-code-user".to_owned());
-    let mut command = std::process::Command::new("/usr/bin/security");
+    let mut command = std::process::Command::new(lumen_common::host::program("/usr/bin/security"));
     command
         .args(["find-generic-password", "-s", service, "-a", &user, "-w"])
         .stdin(std::process::Stdio::null())

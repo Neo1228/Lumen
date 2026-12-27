@@ -46,6 +46,8 @@ pub(crate) struct LaunchChoices<'a> {
     pub(crate) model: Option<&'a str>,
     pub(crate) prompt: Option<&'a str>,
     pub(crate) resume: Option<ResumeTarget<'a>>,
+    /// A preset's permission mode; `None` uses the agent's saved mode.
+    pub(crate) permission: Option<AgentPermission>,
 }
 
 /// A prompt waiting to be typed into a started TUI.
@@ -106,8 +108,11 @@ impl State {
             model,
             prompt,
             resume,
+            permission,
         } = *choices;
-        let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
+        let permission = permission_of(
+            permission.unwrap_or_else(|| self.agent_launch.prefs.permission_for(row.id)),
+        );
         let mut req = LaunchRequest::new(row.spec, Platform::current());
         req.program = Some(program);
         req.prefix_args = prefix_args;

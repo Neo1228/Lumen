@@ -4,8 +4,9 @@
 //! the same JSON file.
 
 use crate::State;
+use crate::pane_prefs::{AgentPermission, supports_permission};
 use crate::status::StatusMessage;
-use crate::workspaces::{MAX_QUICK_COMMANDS, NavOverlay, QuickCommand, QuickScope};
+use crate::workspaces::{MAX_QUICK_COMMANDS, NavOverlay, QuickAction, QuickCommand, QuickScope};
 
 /// Longest command or prompt the editor accepts, in bytes.
 const MAX_COMMAND_BYTES: usize = 8 * 1024;
@@ -36,6 +37,14 @@ pub struct QuickEditor {
     /// Offered only in this workspace.
     pub project_scope: bool,
     pub error: Option<QuickEditorError>,
+    /// Saved as an agent preset: the text is the agent's instructions.
+    pub agent_prompt: bool,
+    /// Agent id (empty is the default agent).
+    pub agent: String,
+    /// Model (empty keeps the agent's saved model).
+    pub model: String,
+    /// Permission mode (`None` keeps the agent's saved mode).
+    pub permission: Option<AgentPermission>,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +88,20 @@ pub fn build_quick_command(
     saved.label = label;
     saved.command = command;
     saved.enter = editor.enter;
+    saved.action = if editor.agent_prompt {
+        QuickAction::AgentPrompt
+    } else {
+        QuickAction::Command
+    };
+    if editor.agent_prompt {
+        saved.agent.clone_from(&editor.agent);
+        saved.model.clone_from(&editor.model);
+        saved.permission = editor.permission;
+    } else {
+        saved.agent.clear();
+        saved.model.clear();
+        saved.permission = None;
+    }
     if editor.project_scope {
         saved.scope = QuickScope::Workspace;
         saved.workspace = workspace.to_owned();
@@ -119,6 +142,10 @@ impl State {
             enter: true,
             project_scope: false,
             error: None,
+            agent_prompt: false,
+            agent: String::new(),
+            model: String::new(),
+            permission: None,
         });
         self.pending_focus_key = Some("quick.edit.label".to_owned());
     }
@@ -134,6 +161,10 @@ impl State {
             enter: saved.enter,
             project_scope: saved.scope == QuickScope::Workspace,
             error: None,
+            agent_prompt: saved.is_agent_prompt(),
+            agent: saved.agent.clone(),
+            model: saved.model.clone(),
+            permission: saved.permission,
         };
         self.parts.terminal_browser.quick.editor = Some(editor);
         self.pending_focus_key = Some("quick.edit.label".to_owned());
@@ -157,6 +188,90 @@ impl State {
     pub fn quick_editor_toggle_enter(&mut self) {
         if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
             editor.enter = !editor.enter;
+        }
+    }
+
+    pub fn quick_editor_toggle_agent(&mut self) {
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.agent_prompt = !editor.agent_prompt;
+            editor.error = None;
+        }
+    }
+
+    /// The agent a preset without an explicit one starts.
+    #[must_use]
+    pub fn quick_preset_agent<'a>(&self, agent: &'a str) -> &'a str {
+        if agent.is_empty() { "claude" } else { agent }
+    }
+
+    /// Step the preset to the next installed agent; its model and mode start over.
+    pub fn quick_editor_next_agent(&mut self) {
+        let choices: Vec<String> = self
+            .agent_clis()
+            .iter()
+            .filter(|row| row.status.path().is_some() || row.id == "claude")
+            .filter(|row| self.pane_prefs().agent_enabled(row.id))
+            .map(|row| row.id.to_owned())
+            .collect();
+        let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() else {
+            return;
+        };
+        let current = if editor.agent.is_empty() {
+            "claude"
+        } else {
+            editor.agent.as_str()
+        };
+        let next = choices
+            .iter()
+            .position(|id| id == current)
+            .map_or(0, |at| (at + 1) % choices.len().max(1));
+        if let Some(id) = choices.get(next) {
+            editor.agent.clone_from(id);
+            editor.model.clear();
+            editor.permission = None;
+        }
+    }
+
+    /// Step through the agent's suggested models, ending at its saved model.
+    pub fn quick_editor_next_model(&mut self) {
+        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+            return;
+        };
+        let agent = self.quick_preset_agent(&editor.agent).to_owned();
+        let current = editor.model.clone();
+        let mut choices = vec![String::new()];
+        if let Some(row) = self.agent_cli(&agent) {
+            choices.extend(row.models.iter().map(|model| (*model).to_owned()));
+        }
+        let next = choices
+            .iter()
+            .position(|model| *model == current)
+            .map_or(0, |at| (at + 1) % choices.len());
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.model.clone_from(&choices[next]);
+        }
+    }
+
+    /// Step through the permission modes the agent has a flag for.
+    pub fn quick_editor_next_permission(&mut self) {
+        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+            return;
+        };
+        let agent = self.quick_preset_agent(&editor.agent).to_owned();
+        let current = editor.permission;
+        let mut choices = vec![None];
+        choices.extend(
+            AgentPermission::ALL
+                .into_iter()
+                .filter(|mode| supports_permission(&agent, *mode))
+                .map(Some),
+        );
+        let next = choices
+            .iter()
+            .position(|mode| *mode == current)
+            .map_or(0, |at| (at + 1) % choices.len());
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.permission = choices[next];
         }
     }
 
@@ -310,6 +425,10 @@ mod tests {
             command: command.into(),
             enter: true,
             project_scope: project,
+            agent_prompt: false,
+            agent: String::new(),
+            model: String::new(),
+            permission: None,
             error: None,
         }
     }

@@ -220,11 +220,12 @@ pub fn find_bin() -> Option<PathBuf> {
     candidates
         .into_iter()
         .map(PathBuf::from)
-        .find(|path| path.is_file())
+        .find(|path| path.is_file() && lumen_common::host::allows(path))
 }
 
 fn which(program: &str) -> Option<PathBuf> {
     lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 /// Run `tailscale status --json` with `bin` and parse it. Never blocks on stdin.
@@ -329,7 +330,7 @@ struct Finished {
 
 /// Run `bin` with `args`, killing it after `limit`.
 fn invoke(bin: &Path, args: &[String], limit: Duration) -> Result<Finished, String> {
-    let mut command = Command::new(bin);
+    let mut command = Command::new(lumen_common::host::program(bin));
     command
         .args(args)
         .stdin(Stdio::null())

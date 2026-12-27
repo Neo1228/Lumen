@@ -346,6 +346,18 @@ fn wsl_host_dir() -> std::path::PathBuf {
     std::env::temp_dir()
 }
 
+/// The pane's variables on top of the inherited ones. A shell keeps everything the user's login
+/// gave it; only a credential an outer Lumen put into this process is dropped, so a pane holds the
+/// hook token it was handed and no other.
+fn set_pane_env(cmd: &mut CommandBuilder, env: &[(&str, &str)]) {
+    for name in lumen_core::proc::INJECTED_SECRET_VARS {
+        cmd.env_remove(name);
+    }
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+}
+
 /// Open a local PTY running `program`.
 fn local_parts(
     cwd: &Path,
@@ -363,12 +375,13 @@ fn local_parts(
     let pair = native_pty_system()
         .openpty(pty_size(rows, cols))
         .map_err(|err| format!("openpty failed: {err}"))?;
-    let mut cmd = CommandBuilder::new(program);
+    let mut cmd = CommandBuilder::new(lumen_core::host::program(program));
     cmd.args(args);
     cmd.cwd(cwd);
-    for (key, value) in env {
-        cmd.env(key, value);
+    if let Some(home) = lumen_core::host::child_home() {
+        cmd.env("HOME", home);
     }
+    set_pane_env(&mut cmd, env);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "Lumen");

@@ -199,6 +199,7 @@ impl Wire {
     pub(crate) fn spawn(mut cmd: Command) -> Result<Self, ProviderError> {
         // The worktree's port block and project variables.
         lumen_common::proc::apply_cwd_env(&mut cmd);
+        lumen_common::proc::withhold_lumen_secrets(&mut cmd);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

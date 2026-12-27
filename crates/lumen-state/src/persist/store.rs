@@ -182,6 +182,9 @@ pub(crate) struct Store<'a, S> {
     /// The changed-files summary under a turn is turned off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hide_turn_diffs: bool,
+    /// The JSON and YAML language servers may download schemas; off unless turned on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) remote_schemas: bool,
     /// Saved after plain entries stopped being the default: a plain choice now was picked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) tool_models: bool,

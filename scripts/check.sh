@@ -80,7 +80,10 @@ step "tests"
 if cargo nextest --version >/dev/null 2>&1; then
   PROFILE="${NEXTEST_PROFILE:-$([ -n "${CI:-}" ] && echo ci || echo default)}"
   echo "nextest profile: $PROFILE (.config/nextest.toml)"
-  cargo nextest run "${FLAGS[@]}" --workspace --profile "$PROFILE" --no-fail-fast
+  # Under the host guard: no writes into HOME, no calls to installed tools (bash on Unix only).
+  RUN=(cargo nextest run)
+  case "$(uname -s)" in Linux | Darwin) RUN=(scripts/ci/host_guard.sh) ;; esac
+  "${RUN[@]}" "${FLAGS[@]}" --workspace --profile "$PROFILE" --no-fail-fast
   # nextest does not run doctests.
   cargo test "${FLAGS[@]}" --workspace --doc
 else

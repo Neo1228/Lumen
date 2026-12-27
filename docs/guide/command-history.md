@@ -26,7 +26,8 @@ The composer keeps an undo stack for the draft:
 ## Session history
 
 - **Session history page** (`/history [query]` or palette `Open session history`) searches every session across workspaces; see [Sessions and history](sessions.md#session-history-page).
-- **Jump palette** (`Mod+J`) searches one ranked list of recent workspaces, sessions, forge pull requests and issues, and open tabs, grouped under uppercase section headings. Filter chips (`All`, `Workspaces`, `Sessions`, `PRs`, `Issues`, `Tabs`) set the source filter, and `Tab` / `Shift+Tab` cycle it from the keyboard. Rows are 40px with a border on the selected entry and the footer keeps `Enter Open`, `Esc Close`, `↑↓ Move` and `Tab Filter` hints visible.
+- **Jump palette** (`Mod+J`) searches one ranked list of recent workspaces, sessions, forge pull requests and issues, and open tabs, grouped under uppercase section headings. Filter chips (`All`, `Workspaces`, `Sessions`, `PRs`, `Issues`, `Tabs`, `Bots`, `Prompts`) set the source filter, and `Tab` / `Shift+Tab` cycle it from the keyboard. Rows are 40px with a border on the selected entry and the footer keeps `Enter Open`, `Esc Close`, `↑↓ Move` and `Tab Filter` hints visible.
+- **Jump to a prompt…** (palette) opens the Jump palette on the `Prompts` filter, one row for each of your prompts in the open chat.
 - **Chat find** (`Mod+F`) searches the open transcript in place.
 - **Sidebar filter** (`/search <query>`) narrows the session list.
 - **Terminal history** belongs to the interactive shell; shell line editing and its own history file work as usual inside the PTY.

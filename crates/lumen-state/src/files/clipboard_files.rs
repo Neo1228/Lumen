@@ -129,7 +129,7 @@ pub(super) fn run_file_clipboard(command: &FileClipboardCommand) -> Result<(), S
 
     use lumen_core::proc::{WaitOutcome, wait_bounded};
 
-    let mut child = Command::new(&command.program)
+    let mut child = Command::new(lumen_common::host::program(&command.program))
         .args(&command.args)
         .stdin(if command.stdin.is_some() {
             Stdio::piped()

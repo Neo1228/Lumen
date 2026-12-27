@@ -382,6 +382,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "jump_to_prompt",
+        label: "Jump to a prompt…",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "export_session",
         label: "Export session…",
         shortcut: "",
@@ -1126,6 +1131,7 @@ impl State {
             "whats_new" => self.open_whats_new(),
             "update_details" => self.open_update_dialog(),
             "trust_workspace" => self.open_trust_workspace_dialog(),
+            "jump_to_prompt" => self.open_prompt_outline(),
             "export_session" => self.open_export_dialog(),
             "notification_setup" => self.open_notification_setup(),
             "discard_changes" => self.open_confirm_discard_changes(),

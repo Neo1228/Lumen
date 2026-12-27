@@ -178,6 +178,7 @@ fn fold_content(
         FileAction::Modified => tr("chat.turn_diff.edited"),
     };
     let (name, _) = split_path(&file.path);
+    let name = &*lumen_core::visible::reveal(name);
     let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
     let verb_w = text_width_px(&verb, FS_BODY, false).ceil() + 1.0;
     let name_w = text_width_px(name, FS_BODY, false).ceil() + 1.0;

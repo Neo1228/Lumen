@@ -287,7 +287,7 @@ mod rotation {
     fn registry(keys: &[&str], base: &str) -> ProviderRegistry {
         ProviderRegistry {
             models: vec![spec("opengateway", "m", true)],
-            opengateway_keys: keys.iter().map(|key| (*key).to_string()).collect(),
+            opengateway_keys: keys.iter().map(|key| (*key).into()).collect(),
             opengateway_bases: vec![base.to_string()],
             anthropic_keys: Vec::new(),
             anthropic_base: "https://api.anthropic.com".to_string(),
@@ -459,7 +459,7 @@ mod rotation {
         let mut registry = registry(&["unused"], &base);
         registry.openai = openai_compat::Endpoint {
             base,
-            keys: vec!["bad".to_string(), "good".to_string()],
+            keys: vec!["bad".into(), "good".into()],
             custom_base: true,
         };
         registry.models = vec![spec("openai", "local-model", true)];
