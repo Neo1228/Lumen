@@ -481,6 +481,8 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         );
     }
     let label = crate::view::widgets::tooltip::label(state, key)?;
+    // Full paths and commands are read here: hidden characters are shown.
+    let label = lumen_core::visible::reveal_prose(&label);
     // `rounded-md bg-foreground px-3 py-1.5 text-xs text-background`: 8px radius, 12px text on a
     // 16px line, 12px vertical padding, no border, `max-w-80` (320px) with its padding.
     let lines = wrap_to_width(&label, FS_SMALL, 296.0, false);

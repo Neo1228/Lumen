@@ -87,7 +87,7 @@ pub(crate) fn watch_kill_chord(chord: &KeyChord, kill_file: &Path) -> Result<(),
         &mut WATCHER.lock().unwrap_or_else(PoisonError::into_inner),
         (keys, kill_file.to_path_buf()),
         |(keys, kill_file)| {
-            Command::new("powershell")
+            Command::new(lumen_common::host::program("powershell"))
                 .args(["-NoProfile", "-NonInteractive", "-Command", WATCH])
                 .env("LUMEN_COMPUTER_KEYS", keys.join(","))
                 .env("LUMEN_COMPUTER_PARENT", std::process::id().to_string())

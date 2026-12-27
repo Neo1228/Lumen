@@ -19,6 +19,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `keybindings.json` | JSON | Key binding overrides |
 | `mcp.json` | JSON | User MCP servers |
 | `workspace-trust.json` | JSON, mode 0600 | Workspace hook and MCP trust grants |
+| `folder-review.json` | JSON, mode 0600 | File hashes from the last accepted folder review, per folder |
 | `plugin-state.json` | JSON | Plugin trust and enable state |
 | `plugin-state.lock` | Lock file | Plugin state lock |
 | `automations.json` | JSON | Automation definitions |

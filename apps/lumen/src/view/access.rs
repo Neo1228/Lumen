@@ -271,7 +271,10 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
                         format!("{}: {}", pending.tool, pending.detail)
                     };
                     out.push(Announce::new(
-                        tr_args("access.approval_needed", &[("detail", Arg::Str(&detail))]),
+                        tr_args(
+                            "access.approval_needed",
+                            &[("detail", Arg::Str(&lumen_core::visible::reveal(&detail)))],
+                        ),
                         true,
                     ));
                 }

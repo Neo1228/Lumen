@@ -156,6 +156,8 @@ impl StreamingChild {
     /// Readers start before the prompt is written so large prompts cannot deadlock on full pipes.
     pub(crate) fn spawn(mut cmd: Command, prompt: Option<&str>) -> Result<Self, ProviderError> {
         lumen_common::proc::apply_cwd_env(&mut cmd);
+        lumen_common::proc::withhold_lumen_secrets(&mut cmd);
+        lumen_common::host::isolate(&mut cmd);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

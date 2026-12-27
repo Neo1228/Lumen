@@ -48,10 +48,7 @@ fn free_launch_workspace(data_dir: &std::path::Path) -> Option<std::path::PathBu
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd);
     }
-    if let Some(home) = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-    {
+    if let Some(home) = lumen_core::proc::home_dir() {
         candidates.push(home);
     }
     candidates.into_iter().find(|path| {

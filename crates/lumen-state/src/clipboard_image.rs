@@ -62,6 +62,7 @@ fn find_program_in(path_var: Option<&std::ffi::OsStr>, program: &str) -> Option<
 
 fn find_program(program: &str) -> Option<PathBuf> {
     find_program_in(std::env::var_os("PATH").as_deref(), program)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 #[cfg(target_os = "macos")]
@@ -164,7 +165,7 @@ fn temp_png_path() -> PathBuf {
 
 /// Run the exporter and return image bytes, `None` when the clipboard has no image.
 fn export(program: &PasteProgram) -> Result<Option<Vec<u8>>, String> {
-    let mut command = Command::new(&program.program);
+    let mut command = Command::new(lumen_common::host::program(&program.program));
     command
         .args(&program.args)
         .stdin(Stdio::null())

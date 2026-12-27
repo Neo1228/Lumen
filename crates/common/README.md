@@ -10,7 +10,7 @@ Neutral shared leaf for process, status and safety helpers. Depends on no other 
 
 ## Dependencies
 
-`serde`, `serde_json`, `sha2`.
+`serde`, `serde_json`, `sha2`, `thiserror`, `ureq`; Windows: `dunce`.
 
 ## Test
 

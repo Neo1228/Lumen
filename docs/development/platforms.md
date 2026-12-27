@@ -38,7 +38,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | Process tree kill | `ps` snapshot + process-group `kill` | same | `taskkill /T /F` |
 | Trash | `~/.Trash` | XDG `Trash/files` | none |
 | Font scan cache | used | scan only | scan only |
-| Dock/taskbar badge | not available (needs AppKit `dockTile`; `osascript`/`lsappinfo` cannot set it) | not available (no portable panel API) | not available (needs shell overlay API) |
+| Dock/taskbar badge | AppKit `dockTile` label | Unity `LauncherEntry` signal over `gdbus` or `dbus-send`; only docks that implement it show a count | not available (needs shell overlay API) |
 | Rounded borderless window | used (transparent surface + shape pass) | not implemented | not implemented |
 | First-key Hangul repair | `window/first_key.rs` | not applicable | not applicable |
 | Reduce motion | `defaults read com.apple.universalaccess reduceMotion` | `gsettings get org.gnome.desktop.interface enable-animations` (off = reduced) | `reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate` (`0` = reduced) |

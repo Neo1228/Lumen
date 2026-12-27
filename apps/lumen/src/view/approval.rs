@@ -131,8 +131,9 @@ fn foreign_row(state: &State, chat_w: f32, session: String, title: &str) -> El {
     let open = tr("chat.approval.open_chat");
     let (button_w, _) = text_button_metrics(&open, FS_SMALL, 0.0);
     let text_w = (chat_w - button_w - 40.0).max(40.0);
+    let title = lumen_core::visible::reveal_prose(title);
     let text = fit_text(
-        &tr_args("chat.approval.other_chat", &[("title", Arg::Str(title))]),
+        &tr_args("chat.approval.other_chat", &[("title", Arg::Str(&title))]),
         FS_SMALL,
         text_w,
         false,
@@ -217,7 +218,8 @@ pub(super) fn approval_detail_lines(
     let cell = mono_width("0", size).max(1.0);
     let columns = ((width / cell).floor() as usize).max(8);
     let mut lines: Vec<String> = Vec::new();
-    for line in detail.lines() {
+    // What is about to run: hidden characters are shown.
+    for line in lumen_core::visible::reveal(detail).lines() {
         lines.extend(wrap_code_line(line, columns));
     }
     if lines.is_empty() {
@@ -358,7 +360,7 @@ fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<String> {
             "chat.approval.kind_stats",
             &[
                 ("kind", Arg::Str(&kind)),
-                ("path", Arg::Str(&file.path)),
+                ("path", Arg::Str(&lumen_core::visible::reveal(&file.path))),
                 (
                     "added",
                     Arg::Usize(usize::try_from(file.added).unwrap_or(0)),
@@ -467,9 +469,9 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
     }
     let (card_h, detail) = if full {
         let width = (chat_w - 34.0).max(80.0);
-        let lines = wrap_to_width(&item.detail, FS_BODY, width, false)
-            .len()
-            .clamp(1, 3);
+        let request = lumen_core::visible::reveal(&item.detail);
+        let request = wrap_to_width(&request, FS_BODY, width, false);
+        let lines = request.len().clamp(1, 3);
         // border + py-3 + header 24 + gap 8 + context + request + gap 8 + "Tool" line 20 + gap 12 + footer.
         let card_h = 2.0
             + 12.0
@@ -482,11 +484,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             + 12.0
             + footer_h;
         let mut detail = ctx.announce();
-        detail.extend(
-            wrap_to_width(&item.detail, FS_BODY, width, false)
-                .into_iter()
-                .take(3),
-        );
+        detail.extend(request.into_iter().take(3));
         (card_h, detail)
     } else {
         let width = ctx_width.max(80.0);
@@ -692,7 +690,7 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
     };
     let kind = kind_of(state, id, &item.tool, &item.detail);
     let tool_name = fit_text(
-        &humanize_tool(&item.tool),
+        &lumen_core::visible::reveal(&humanize_tool(&item.tool)),
         FS_BODY,
         (chat_w * 0.5).max(80.0),
         false,
@@ -1165,7 +1163,7 @@ fn approval_card_full(
     }
     if names_tool(tool) {
         let tool_label = tr("chat.approval.tool_prefix");
-        let tool_name = humanize_tool(tool);
+        let tool_name = lumen_core::visible::reveal(&humanize_tool(tool)).into_owned();
         top = top.child(blank(8.0)).child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))

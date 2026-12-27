@@ -122,19 +122,19 @@ pub(crate) fn open_folder(path: &Path) -> bool {
     }
     #[cfg(target_os = "macos")]
     let command = {
-        let mut command = Command::new("open");
+        let mut command = Command::new(lumen_common::host::program("open"));
         command.arg(path);
         command
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let command = {
-        let mut command = Command::new("xdg-open");
+        let mut command = Command::new(lumen_common::host::program("xdg-open"));
         command.arg(path);
         command
     };
     #[cfg(windows)]
     let command = {
-        let mut command = Command::new("explorer");
+        let mut command = Command::new(lumen_common::host::program("explorer"));
         command.arg(path);
         command
     };

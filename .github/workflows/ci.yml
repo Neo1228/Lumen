@@ -143,8 +143,9 @@ jobs:
       # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
       # fit_* sweeps only report (never fail) outside macOS, so they are skipped
       # here; extended.yml enforces them.
+      # The guard fails the slice when a test writes into HOME or starts an installed tool.
       - run: >-
-          cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          scripts/ci/host_guard.sh --locked --workspace --profile ci --no-fail-fast
           --partition slice:${{ matrix.shard }}/4
           -E 'not test(/^view::tests::sweeps::fit_/)'
         env:

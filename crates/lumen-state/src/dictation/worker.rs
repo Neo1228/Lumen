@@ -96,7 +96,7 @@ pub(crate) enum TranscriberPlan {
     },
     Endpoint {
         endpoint: String,
-        keys: Vec<String>,
+        keys: Vec<lumen_common::secrets::Secret>,
         model: String,
         language: String,
     },

@@ -1,11 +1,11 @@
 //! Mermaid fences of the Markdown preview rendered through `mmdc`, with the code block kept as
 //! the fallback when the tool is missing or fails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_editor::mermaid::{render_png, source_hash};
+use lumen_editor::mermaid::{Network, loads_remote, render_png, source_hash};
 
 use super::Request;
 use crate::State;
@@ -28,6 +28,8 @@ pub(crate) struct MermaidUi {
     sequence: u64,
     /// Bumped whenever an entry changes, so cached Markdown layouts rebuild.
     revision: u64,
+    /// Diagrams the user asked to draw with their remote content.
+    remote: HashSet<u64>,
 }
 
 impl MermaidUi {
@@ -40,6 +42,15 @@ impl MermaidUi {
 
     pub(crate) fn mark_pending(&mut self, source: &str) {
         self.insert(source_hash(source), Entry::Pending);
+    }
+
+    /// What the renderer may reach for `source`.
+    pub(crate) fn network(&self, source: &str) -> Network {
+        if self.remote.contains(&source_hash(source)) {
+            Network::Allowed
+        } else {
+            Network::Offline
+        }
     }
 
     pub(crate) fn next_sequence(&mut self) -> u64 {
@@ -74,9 +85,10 @@ pub(crate) fn render(
     dirs: &[PathBuf],
     work_dir: &Path,
     sequence: u64,
+    network: Network,
 ) -> Result<Option<Vec<u8>>, String> {
     std::fs::create_dir_all(work_dir).map_err(|err| format!("mermaid work dir: {err}"))?;
-    render_png(source, dirs, work_dir, sequence)
+    render_png(source, dirs, work_dir, sequence, network)
 }
 
 /// How one Mermaid fence should be drawn.
@@ -108,6 +120,21 @@ impl State {
                 MermaidBlockView::Pending
             }
         }
+    }
+
+    /// Whether the diagram names remote content that was left out of the drawing.
+    pub fn mermaid_remote_blocked(&self, source: &str) -> bool {
+        self.tools.ext.mermaid.network(source) == Network::Offline && loads_remote(source)
+    }
+
+    /// Draw this diagram again with its remote content, because the user asked for it.
+    pub fn load_mermaid_remote(&mut self, source: &str) {
+        let ui = &mut self.tools.ext.mermaid;
+        let key = source_hash(source);
+        ui.remote.insert(key);
+        ui.entries.remove(&key);
+        ui.order.retain(|known| *known != key);
+        ui.revision += 1;
     }
 
     /// Changes whenever a diagram finished, for cache keys of laid-out Markdown.

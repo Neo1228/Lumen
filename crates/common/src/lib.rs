@@ -18,6 +18,7 @@
 pub mod admin_policy;
 pub mod fslock;
 pub mod hash;
+pub mod host;
 pub mod net_proxy;
 pub mod paths;
 pub mod proc;
@@ -28,6 +29,7 @@ pub mod testutil;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;
+pub mod visible;
 pub mod web_policy;
 
 pub use tool_status::ToolStatus;

@@ -164,7 +164,8 @@ pub fn probe_shell_env(shell: &Path, timeout: Duration) -> Option<BTreeMap<Strin
 #[must_use]
 pub fn shell_environment() -> Option<&'static BTreeMap<String, String>> {
     static CACHE: LazyLock<Option<BTreeMap<String, String>>> = LazyLock::new(|| {
-        if cfg!(windows) {
+        // A test build never runs the user's startup files.
+        if cfg!(windows) || cfg!(any(test, feature = "test-support")) {
             return None;
         }
         let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty())?;

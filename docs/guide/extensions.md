@@ -116,11 +116,38 @@ Lumen discovers MCP configuration in this order:
 
 ### Transport and tool exposure
 
-- Stdio uses newline-delimited JSON messages (protocol revisions 2024-11-05, 2025-03-26, 2025-06-18). A legacy `Content-Length` framed server is still read.
+- Stdio uses newline-delimited JSON messages (protocol revisions 2024-11-05, 2025-03-26, 2025-06-18). A legacy `Content-Length` framed server is still read, and so are batched replies (2025-03-26).
 - Streamable HTTP follows `Mcp-Session-Id`, `application/json`, and `text/event-stream` responses.
 - `initialize` negotiates the revision, `tools/list` refreshes on `notifications/tools/list_changed`, requests have bounded timeouts, and crashes restart with exponential backoff.
+- Lumen's client offers 2025-06-18. It does not speak 2025-11-25 (a client must be able to resume an event stream the server drops) or 2026-07-28 (no `initialize` handshake). A server that only speaks a revision Lumen does not know is reported and not used.
 - Tools are exposed as `mcp__<server>__<tool>` and route through the Plan and approval policy. Mutating tools require approval outside Full.
+- If two tools would get the same name (servers `my server` and `my_server`, say), neither gets the plain name. Each is offered with a short suffix, and a call to the plain name is refused with the list of choices. Administrator rules apply to both the plain and the suffixed name.
 - Malformed entries report warnings without aborting a turn.
+
+### Changed tool definitions
+
+A server writes its own tool descriptions, and the model follows them. Lumen therefore keeps a hash of each tool's name, description and input schema, per server, in `<data dir>/mcp-tools.json`.
+
+- The first time Lumen sees a tool it approves it, so existing setups keep working. A tool a server adds later is approved the same way.
+- If an approved tool's definition changes, Lumen stops offering that tool and shows a warning in the chat.
+- **Settings → MCP servers → Changed tools** shows what changed, with hidden characters written out. **Approve** turns the tool back on from the next turn.
+- A server is recognised by its name, command, arguments and URL (and by the folder, for relative paths). If you change any of them, its tools count as new.
+- A damaged `mcp-tools.json` switches MCP tools off and says so. Delete the file to approve the current tools again.
+
+This covers Lumen's own agent (including direct Anthropic and Gemini models). Claude Code, Codex and ACP agents connect to MCP servers themselves, so Lumen cannot check what those servers tell them.
+
+Settings also shows, under each server, how many tools it offers, the estimated tokens their definitions add to a request, and when one was last called. These figures appear after the server has been listed once. An `npx` or `uvx` command whose package has no exact version is flagged, because it can run different code on each start.
+
+### Loading tools on demand
+
+When the MCP tool definitions are estimated above 8,000 tokens, Lumen does not send them all. It sends one `tool_search` tool, whose description lists the tool names. The agent calls it with names or keywords, and the matching tools are sent from the next request on. Built-in tools are always sent. Turn this off with **Load tools on demand** in the same pane.
+
+The provider's prompt cache matches a request from its start, and tools sit near the start. Lumen keeps their order fixed: built-in tools, `tool_search`, then loaded tools in the order they were loaded. Loaded tools stay loaded for the conversation while Lumen runs. The cache is missed once when:
+
+- a tool is loaded;
+- a server adds, removes or changes a tool, or a changed tool is switched off or approved;
+- the setting is changed, or the definitions cross the threshold;
+- Lumen is restarted, because loaded tools are then forgotten.
 
 ### Signing in
 

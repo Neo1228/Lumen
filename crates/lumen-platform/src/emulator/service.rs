@@ -82,6 +82,7 @@ pub struct Emulators {
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
     lumen_core::proc::find_on_path(name, &std::env::var_os("PATH")?)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 fn home_dir() -> PathBuf {
@@ -94,7 +95,7 @@ fn discover_system_sdk(os: &str) -> Option<Sdk> {
         var: &|name| std::env::var(name).ok(),
         home: &home,
         os,
-        exists: &|path| path.is_file(),
+        exists: &|path| path.is_file() && lumen_common::host::allows(path),
         on_path: &find_on_path,
     })
 }

@@ -115,7 +115,7 @@ fn add(kind: CliKind, mut state: State, out: Out) -> Result<i32, CliError> {
         state.cli_account_forget(kind, &id);
         return Err(failed(format!("the {} CLI is not installed", kind.id())));
     };
-    let status = std::process::Command::new(&program)
+    let status = std::process::Command::new(lumen_common::host::program(&program))
         .args(&args)
         .envs(env)
         .status();

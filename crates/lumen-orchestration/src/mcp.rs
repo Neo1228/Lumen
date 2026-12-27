@@ -214,7 +214,18 @@ pub fn serve(data_dir: &Path, input: impl BufRead, output: &mut impl Write) -> s
                 continue;
             }
         };
-        if let Some(response) = handle_message(&mut orchestrator, data_dir, &request) {
+        // Revision 2025-03-26, which `initialize` accepts, lets a client send a batch.
+        let response = match &request {
+            Value::Array(batch) => {
+                let replies: Vec<Value> = batch
+                    .iter()
+                    .filter_map(|request| handle_message(&mut orchestrator, data_dir, request))
+                    .collect();
+                (!replies.is_empty()).then_some(Value::Array(replies))
+            }
+            request => handle_message(&mut orchestrator, data_dir, request),
+        };
+        if let Some(response) = response {
             let text = serde_json::to_string(&response).unwrap_or_else(|_| "{}".to_owned());
             writeln!(output, "{text}")?;
             output.flush()?;

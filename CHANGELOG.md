@@ -21,19 +21,11 @@ All notable changes to Lumen are documented here. The format follows [Keep a Cha
 - **Edit pull requests, merge requests and issues** — the pencils on a GitHub or GitLab page now open real editors for the title and description, labels, assignees and requested reviewers; Lumen sends only the difference through `gh` or `glab` and reloads the page. The pencils used to do nothing.
 - **Draft a title and description with the agent** — the description editor of a pull or merge request has a Draft with AI button that reads the diff and asks the active agent, the same path as the commit message, then fills the editor for review.
 - **Reactions** — the description, every comment and review-thread comment show their reactions on GitHub and GitLab, and a `+` picker or a chip press adds or removes your own reaction.
-
-section: Fixed
-- **GitLab page details** — merge request and issue pages now list their labels, assignees and requested reviewers (they were always empty), and comments carry a link.
-- **GitHub issue pages** — issues now show their labels and assignees.
 - **Pull request and issue lifecycle** — GitHub and GitLab pages can close and reopen a request or issue, mark a draft ready for review, update a behind branch from its base, and re-run only the failed checks (the Rerun button used to just reload).
 - **Linear and Jira issue pages** — a Linear or Jira row in Tasks opens its own page with description and comments, posts comments, and moves the issue to another workflow status; before, it was sent to the code host and failed.
 - **Delete/modify conflicts** — a file one side deleted shows Keep file and Keep deletion in the conflict view and the row menu, and plain conflict rows get Mark Resolved.
 - **History commit menu** — right-click a commit to open it on its remote, copy its hash or message, or ask the agent to explain it.
 - **Add to .gitignore** — untracked file and folder rows can add themselves to the repository's `.gitignore`.
-
-section: Fixed
-- **Rebase with local changes** — Rebase onto base now stashes tracked changes around the rebase instead of failing on a dirty tree.
-- **GitLab subgroups** — remotes such as `group/sub/repo` keep the whole namespace as the owner.
 - Bitbucket, Gitea and Azure DevOps pull requests can be created as drafts from the dialog, closed, edited and reviewed in threads where the host's API allows.
 - The Checks panel shows the tail of a check's CI log.
 - **Box shadow primitive** — `El::shadow(Shadow)` paints layered, blurred and inset box shadows
@@ -70,10 +62,7 @@ section: Fixed
 - **Add to Chat** — the terminal menu quotes the selected text into the chat composer.
 - **Zoom follows focus** — Cmd/Ctrl +, - and 0 zoom the focused terminal, file editor or browser page; elsewhere they zoom the whole UI as before.
 - **Search from a selection** — Cmd/Ctrl+Shift+F seeds the search query with the text selected in the editor or terminal.
-
-section: Fixed
-- **Link routing** — the Browser setting that chooses where terminal and chat web links open now takes effect: Open in Lumen loads them in the embedded browser.
-- **Page editing shortcuts** — Cmd/Ctrl+A, C, X, V and Z reach the page as editing commands instead of being ignored.
+- **Audio playback** — the audio card plays, pauses and stops inside the app on macOS.
 
 ### Changed
 
@@ -162,8 +151,6 @@ section: Fixed
 - **Background tabs** — dirty tabs that are not in front are now auto-saved after the delay, follow external disk changes (clean tabs reload, dirty tabs are marked as conflicting and never overwritten).
 - **External-change banner** — choosing Keep My Edits no longer brings the banner back every second, and Reload keeps the discarded edits one Undo away.
 - **Explorer** — symbolic links are listed as leaves with a link icon (never followed), and a folder that cannot be read shows a Retry row.
-section: Added
-- **Audio playback** — the audio card plays, pauses and stops inside the app on macOS.
 - **Korean interface coverage** — slash-command output, SSH and git errors, menus, settings and notices now come from the message catalog, so they appear in the chosen language instead of English. Korean wording now uses one term for workspace, provider and pause.
 - **Light terminal colours** — the terminal palette follows the app theme by default, so light
   themes paint terminals, terminal tabs and the floating workspace in the light Paper palette
@@ -177,6 +164,12 @@ section: Added
   before, the page stayed blocked with no way to respond.
 - **Failed page loads explain themselves** — a refused connection, unknown host, timeout, offline state or
   certificate problem shows a clear page with Retry and Open Externally instead of Chrome's raw error page.
+- **GitLab page details** — merge request and issue pages now list their labels, assignees and requested reviewers (they were always empty), and comments carry a link.
+- **GitHub issue pages** — issues now show their labels and assignees.
+- **Rebase with local changes** — Rebase onto base now stashes tracked changes around the rebase instead of failing on a dirty tree.
+- **GitLab subgroups** — remotes such as `group/sub/repo` keep the whole namespace as the owner.
+- **Link routing** — the Browser setting that chooses where terminal and chat web links open now takes effect: Open in Lumen loads them in the embedded browser.
+- **Page editing shortcuts** — Cmd/Ctrl+A, C, X, V and Z reach the page as editing commands instead of being ignored.
 
 ### Removed
 

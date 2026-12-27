@@ -340,7 +340,7 @@ impl State {
             ));
             return;
         };
-        let mut command = Command::new(app.program());
+        let mut command = Command::new(lumen_common::host::program(app.program()));
         command.args(app.launch_args(&abs));
         self.status = if crate::crash::spawn_reaped(command).is_some() {
             StatusMessage::success(crate::i18n::tr_args(

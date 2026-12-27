@@ -8,7 +8,9 @@ use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{FS_BODY, dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_medium};
+use lumen_core::visible::{has_hidden, reveal, reveal_prose};
 use lumen_framework::FontWeight;
+use lumen_provider::ApprovalContext;
 
 /// Most lines one paragraph shows before it ends in an ellipsis.
 const MAX_LINES: usize = 6;
@@ -131,6 +133,27 @@ fn clamp_lines(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
+/// Whether what request `id` would run or write holds characters that are not drawn as written.
+fn request_has_hidden(state: &State, id: u64, context: &ApprovalContext) -> bool {
+    if context.blocked_path.as_deref().is_some_and(has_hidden) {
+        return true;
+    }
+    let Some(item) = state.visible_approvals().into_iter().find(|p| p.id == id) else {
+        return false;
+    };
+    has_hidden(&item.tool)
+        || has_hidden(&item.detail)
+        || item.preview.as_ref().is_some_and(|preview| {
+            preview.files.iter().any(|file| {
+                has_hidden(&file.path)
+                    || file.hunks.iter().any(|hunk| {
+                        has_hidden(&hunk.header)
+                            || hunk.lines.iter().any(|line| has_hidden(&line.text))
+                    })
+            })
+        })
+}
+
 /// The context rows of pending request `id` for a card text column `width` wide.
 pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> ContextBlock {
     let context = state.approval_extra(id).context;
@@ -144,15 +167,21 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if let Some(risk) = state.approval_risk(id) {
         paragraphs.push(plain(tr(risk.message_key()), true));
     }
+    if request_has_hidden(state, id, &context) {
+        paragraphs.push(plain(tr("chat.approval.hidden_characters"), true));
+    }
     if let Some(who) = context.subagent.as_ref() {
         let text = tr_args(
             "chat_agents.subagent.from",
-            &[("name", Arg::Str(&who.label))],
+            &[("name", Arg::Str(&reveal_prose(&who.label)))],
         );
         paragraphs.push(plain(text, false));
     }
     if let Some(place) = state.approval_location(id) {
-        let text = tr_args("chat_agents.runs_in", &[("place", Arg::Str(&place))]);
+        let text = tr_args(
+            "chat_agents.runs_in",
+            &[("place", Arg::Str(&reveal(&place)))],
+        );
         paragraphs.push(plain(text, false));
     }
     if let Some(text) = context.description.as_deref() {
@@ -160,12 +189,12 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
             warn: false,
             lead: None,
             mono: false,
-            lines: clamp_lines(wrap_to_width(text, FS_BODY, width, false)),
+            lines: clamp_lines(wrap_to_width(&reveal_prose(text), FS_BODY, width, false)),
         });
     }
     if let Some(text) = context.reason.as_deref() {
         let lead = format!("{}: ", tr("chat.approval.reason"));
-        let combined = format!("{lead}{text}");
+        let combined = format!("{lead}{}", reveal_prose(text));
         paragraphs.push(Paragraph {
             warn: false,
             lead: Some(lead),
@@ -176,7 +205,7 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if let Some(path) = context.blocked_path.as_deref() {
         let lead = format!("{}: ", tr("chat.approval.needs_access"));
         let lead_w = text_width_px_weight(&lead, FS_BODY, FontWeight::Medium).ceil() + 1.0;
-        let mut lines = wrap_mono(path, (width - lead_w).max(40.0), width);
+        let mut lines = wrap_mono(&reveal(path), (width - lead_w).max(40.0), width);
         if let Some(first) = lines.first_mut() {
             first.insert_str(0, &lead);
         }

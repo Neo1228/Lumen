@@ -54,7 +54,7 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&self, program: &str, args: &[String], timeout: Duration) -> io::Result<RunOutput> {
-        let mut command = Command::new(program);
+        let mut command = Command::new(lumen_common::host::program(program));
         command
             .args(args)
             .stdin(Stdio::null())
@@ -84,7 +84,7 @@ impl Runner for SystemRunner {
     }
 
     fn spawn_detached(&self, program: &str, args: &[String]) -> io::Result<()> {
-        let mut command = Command::new(program);
+        let mut command = Command::new(lumen_common::host::program(program));
         command
             .args(args)
             .stdin(Stdio::null())

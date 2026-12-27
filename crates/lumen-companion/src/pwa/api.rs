@@ -449,6 +449,8 @@ fn tool_rows(message: &serde_json::Value, kept_bytes: &mut usize) -> Vec<serde_j
                     "detail" | "result" => lumen_share::redact_text(raw(key), None).0,
                     _ => raw(key).to_owned(),
                 };
+                // Hidden and direction-changing characters are shown, as on the desktop.
+                let full = lumen_common::visible::reveal(&full);
                 let mut end = full.len().min(max);
                 while !full.is_char_boundary(end) {
                     end -= 1;
@@ -722,6 +724,17 @@ mod tests {
             rows.contains(HIDDEN_RESULT) && rows.contains("fn main() {}"),
             "{rows}"
         );
+    }
+
+    #[test]
+    fn tool_rows_show_hidden_characters() {
+        let message = serde_json::json!({"tools": [
+            {"name": "run_command", "detail": "run_command cat \u{202E}txt.sh",
+             "result": "ok\u{200B}"},
+        ]});
+        let rows = tool_rows(&message, &mut 0);
+        assert_eq!(rows[0]["detail"], "run_command cat ‹U+202E›txt.sh");
+        assert_eq!(rows[0]["result"], "ok‹U+200B›");
     }
 
     #[test]

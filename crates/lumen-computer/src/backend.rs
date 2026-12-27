@@ -293,13 +293,13 @@ impl Computer {
     pub fn which(&self, name: &str) -> Option<PathBuf> {
         for dir in self.search_dirs() {
             let direct = dir.join(name);
-            if direct.is_file() {
+            if direct.is_file() && lumen_common::host::allows(&direct) {
                 return Some(direct);
             }
             if cfg!(windows) {
                 for suffix in ["exe", "cmd", "bat"] {
                     let candidate = dir.join(format!("{name}.{suffix}"));
-                    if candidate.is_file() {
+                    if candidate.is_file() && lumen_common::host::allows(&candidate) {
                         return Some(candidate);
                     }
                 }

@@ -509,6 +509,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
         JumpKind::Issue => "picker.section.issues",
         JumpKind::Tab => "picker.section.tabs",
         JumpKind::Bot => "bots.bots",
+        JumpKind::Prompt => "chat_agents.ux.outline.section",
     };
     let label = tr(id);
     let shown = fit_text(
@@ -574,6 +575,11 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
             glyph_color,
         )),
         JumpKind::Bot => slot.child(El::icon(icons::svg(AppIcon::Bot), ICON_MD, glyph_color)),
+        JumpKind::Prompt => slot.child(El::icon(
+            icons::svg(AppIcon::MessageSquare),
+            ICON_MD,
+            glyph_color,
+        )),
     }
 }
 

@@ -125,11 +125,11 @@ pub(crate) fn open_settings_page(url: &'static str) -> bool {
     if cfg!(test) {
         return true;
     }
-    let mut command = Command::new(if cfg!(windows) {
+    let mut command = Command::new(lumen_common::host::program(if cfg!(windows) {
         "explorer.exe"
     } else {
         "open"
-    });
+    }));
     command
         .arg(url)
         .stdin(std::process::Stdio::null())
@@ -141,7 +141,7 @@ pub(crate) fn open_settings_page(url: &'static str) -> bool {
 /// A hidden, non-interactive PowerShell running `script`. Pass data through the environment so
 /// it is never parsed as script.
 pub(crate) fn powershell(script: &str) -> Command {
-    let mut command = Command::new("powershell");
+    let mut command = Command::new(lumen_common::host::program("powershell"));
     command.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script]);
     #[cfg(windows)]
     {
@@ -210,7 +210,7 @@ pub(crate) fn sound_command(
     let player = *sound_players(os).iter().find(|player| has(player))?;
     let volume = volume.min(100);
     let level = f32::from(volume) / 100.0;
-    let mut command = Command::new(player);
+    let mut command = Command::new(lumen_common::host::program(player));
     match player {
         "afplay" => {
             command.arg("-v").arg(format!("{level:.2}")).arg(path);
@@ -291,7 +291,7 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
     let several = matches!(pick, Chooser::Files);
     match os {
         DesktopOs::Mac => {
-            let mut command = Command::new("osascript");
+            let mut command = Command::new(lumen_common::host::program("osascript"));
             let lines: &[&str] = match pick {
                 Chooser::Folder => &["POSIX path of (choose folder)"],
                 Chooser::File => &["POSIX path of (choose file)"],
@@ -329,7 +329,7 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
         }),
         DesktopOs::Linux => {
             if has("zenity") {
-                let mut command = Command::new("zenity");
+                let mut command = Command::new(lumen_common::host::program("zenity"));
                 command.arg("--file-selection");
                 if folder {
                     command.arg("--directory");
@@ -339,7 +339,7 @@ fn chooser_for(os: DesktopOs, has: impl Fn(&str) -> bool, pick: Chooser) -> Opti
                 }
                 Some(command)
             } else if has("kdialog") {
-                let mut command = Command::new("kdialog");
+                let mut command = Command::new(lumen_common::host::program("kdialog"));
                 command.arg(if folder {
                     "--getexistingdirectory"
                 } else {

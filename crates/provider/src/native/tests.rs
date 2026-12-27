@@ -499,10 +499,12 @@ mod send_native_loop {
 
     #[test]
     fn tool_turn_limit_without_an_answer_is_an_api_error() {
+        // A different call each turn: the same one over and over is stopped sooner.
         let calls = |n: usize| {
+            let args = json!({"path": format!(".{}", "/.".repeat(n))}).to_string();
             reply(
                 "",
-                vec![tool_call(&format!("c{n}"), "list_dir", "{}")],
+                vec![tool_call(&format!("c{n}"), "list_dir", &args)],
                 None,
             )
         };

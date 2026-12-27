@@ -178,7 +178,11 @@ pub fn deliver(data_dir: &Path, target: &str, title: &str, body: &str) -> bool {
         return false;
     };
     queue(data_dir, target, title, body).is_ok()
-        && quiet(Command::new("/usr/bin/open").args(["-n", "-g"]).arg(applet))
+        && quiet(
+            Command::new(lumen_common::host::program("/usr/bin/open"))
+                .args(["-n", "-g"])
+                .arg(applet),
+        )
 }
 
 #[cfg(test)]

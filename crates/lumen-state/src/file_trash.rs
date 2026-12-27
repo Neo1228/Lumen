@@ -34,8 +34,7 @@ pub(crate) fn default_trash_dir() -> Option<PathBuf> {
         return home_dir().map(|home| home.join(".Trash"));
     }
     if cfg!(all(unix, not(target_os = "macos"))) {
-        let data = std::env::var_os(lumen_core::env::XDG_DATA_HOME)
-            .map(PathBuf::from)
+        let data = lumen_common::host::dir_var(lumen_core::env::XDG_DATA_HOME)
             .filter(|path| path.is_absolute())
             .or_else(|| home_dir().map(|home| home.join(".local/share")))?;
         return Some(data.join("Trash/files"));

@@ -189,7 +189,7 @@ struct IMessagePoster {
 
 /// Run the send helper with a deadline; its stderr (bounded) explains a failure.
 fn run_sender(program: &Path, chat: &str, text: &str) -> Result<(), ConnectorError> {
-    let mut command = Command::new(program);
+    let mut command = Command::new(lumen_common::host::program(program));
     command
         .arg("-e")
         .arg(SEND_SCRIPT)
@@ -259,8 +259,7 @@ fn database_path(env: &ConnectorEnv) -> Option<PathBuf> {
     if !custom.is_empty() {
         return Some(PathBuf::from(custom));
     }
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Messages/chat.db"))
+    Some(lumen_core::proc::home_dir()?.join("Library/Messages/chat.db"))
 }
 
 fn cursor_path(env: &ConnectorEnv) -> Option<PathBuf> {

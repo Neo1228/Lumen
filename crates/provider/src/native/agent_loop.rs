@@ -6,7 +6,7 @@ use crate::native::approval::{
     request_approval, requires_approval,
 };
 use crate::native::context::{
-    Limits, Repeat, RepeatGuard, chars, head_tail, is_context_overflow, trim, trim_after_overflow,
+    Limits, Repeat, RepeatGuard, chars, head_tail, is_context_overflow, trim_after_overflow,
 };
 use crate::native::defs::{approval_detail, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
@@ -130,7 +130,7 @@ pub(crate) fn start_mcp(
     if request.mode == HarnessMode::Plan {
         return crate::mcp::McpManager::none();
     }
-    let mut mcp_config = crate::mcp::McpConfig::load(root);
+    let mut mcp_config = crate::mcp::McpConfig::load_in(&crate::mcp::config_dir(), root);
     for extra in &request.mcp_servers {
         if !mcp_config
             .servers
@@ -140,7 +140,8 @@ pub(crate) fn start_mcp(
             mcp_config.servers.push(extra.clone());
         }
     }
-    let mcp = crate::mcp::McpManager::start_with_config(root, mcp_config);
+    let mut mcp = crate::mcp::McpManager::start_with_config(root, mcp_config);
+    mcp.resume(cache_key(root, request));
     if let Some(status) = mcp.status_summary() {
         emit(ChatEvent::Status(status));
     }
@@ -471,7 +472,7 @@ fn run_call(
             result: String::new(),
         }));
     }
-    let (result, status) = if crate::mcp::is_mcp_tool_name(name) {
+    let (result, status) = if crate::mcp::runs_on_mcp(name) {
         match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args)) {
             Ok(text) => (text, ToolStatus::Done),
             Err(err) => (err.to_string(), ToolStatus::Error),
@@ -731,7 +732,7 @@ fn run_steps(
         } else {
             tool_definitions_for(&mcp.tool_definitions(), depth == 0, scope)
         };
-        trim(&mut messages, chars(&tools), limits);
+        repeats.trim(&mut messages, chars(&tools), limits)?;
         let body = ChatBody {
             model: &request.model,
             messages: &messages,

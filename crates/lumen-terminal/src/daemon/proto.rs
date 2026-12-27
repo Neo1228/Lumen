@@ -26,7 +26,7 @@ const TAG_OUTPUT: u8 = 2;
 const TAG_INPUT: u8 = 3;
 
 /// What to run in a new session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SpawnSpec {
     pub(crate) key: String,
     pub(crate) cwd: String,
@@ -39,6 +39,18 @@ pub(crate) struct SpawnSpec {
     /// Take the place of a session of the same key even while a client is attached to it.
     #[serde(default)]
     pub(crate) replace: bool,
+}
+
+impl std::fmt::Debug for SpawnSpec {
+    /// Variable values hold tokens: only their names are printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("SpawnSpec")
+            .field("key", &self.key)
+            .field("program", &self.program)
+            .field("env", &names)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One session as `List` reports it.

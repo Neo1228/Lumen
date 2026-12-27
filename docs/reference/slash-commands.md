@@ -21,7 +21,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/goal` | /goal [objective\|clear] | Set or clear the session goal |
 | `/plan` | /plan [off] | Turn plan mode on or off |
 | `/tree` | /tree | Show which sessions were forked from which |
-| `/export` | /export [path] | Save the transcript as Markdown |
+| `/export` | /export [--raw] [path] | Save the transcript as Markdown |
 | `/newfile` | /newfile <path> | Create a file |
 | `/newdir` | /newdir <path> | Create a folder |
 | `/mv` | /mv <from> <to> | Move or rename a path |

@@ -15,6 +15,8 @@ pub(in crate::view) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
 /// the larger share because the end of a name or path says more than its start.
 pub(in crate::view) fn fit_middle(text: &str, size: f32, max_width: f32, bold: bool) -> String {
     let cap = max_width * 0.97;
+    // A file name can carry a direction override that makes `exe.txt` of `txt.exe`.
+    let text = &*lumen_core::visible::reveal(text);
     if cap <= 1.0 {
         return String::new();
     }

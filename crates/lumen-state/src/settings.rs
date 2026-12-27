@@ -34,8 +34,8 @@ pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
 pub use integrations::{AccountRow, Chip, DeviceUi, IntegrationsUi, ProviderState};
 pub use mcp::{
-    MCP_CATALOG, McpCatalogEntry, McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust,
-    quote_word, split_words,
+    MCP_CATALOG, McpCatalogEntry, McpEntry, McpForm, McpNote, McpTransport, McpUi,
+    WorkspaceMcpTrust, quote_word, split_words,
 };
 pub use mcp_auth::McpAuth;
 pub(crate) use mcp_auth::install_token_source;
@@ -421,6 +421,16 @@ impl State {
             "state.settings.format_on_save_off"
         };
         self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.save();
+    }
+
+    /// Let the JSON and YAML language servers download schemas, or stop them. Running servers
+    /// are stopped so the next file opened starts them with the new choice.
+    pub fn set_remote_schemas(&mut self, enabled: bool) {
+        self.remote_schemas = enabled;
+        self.lsp_stop_parked();
+        self.lsp_stop_session();
+        self.lsp_open_editor();
         self.save();
     }
 

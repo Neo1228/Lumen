@@ -162,6 +162,8 @@ pub struct PanePrefs {
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
     pub mcp_share_process: bool,
+    /// Send large sets of MCP tool definitions only as the model asks for them.
+    pub mcp_defer_tools: bool,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -283,6 +285,7 @@ impl Default for PanePrefs {
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
             mcp_share_process: true,
+            mcp_defer_tools: true,
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -354,6 +357,7 @@ impl PanePrefs {
         };
         prefs.migrate_agent_ids();
         lumen_provider::set_shared_processes(prefs.mcp_share_process);
+        lumen_provider::set_deferred_mcp_tools(prefs.mcp_defer_tools);
         prefs.apply_browser_runtime();
         prefs.apply_http_proxy();
         prefs.sync_emulator_settings(dir);
@@ -501,6 +505,7 @@ impl State {
     pub(crate) fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
         edit(&mut self.agent_launch.prefs);
         lumen_provider::set_shared_processes(self.agent_launch.prefs.mcp_share_process);
+        lumen_provider::set_deferred_mcp_tools(self.agent_launch.prefs.mcp_defer_tools);
         self.agent_launch.prefs.apply_http_proxy();
         let data_dir = self.agent_launch.data_dir.clone();
         self.agent_launch.prefs.sync_emulator_settings(&data_dir);
@@ -831,6 +836,10 @@ impl State {
     pub fn set_http_proxy_bypass(&mut self, value: &str) {
         self.set_pref(|p| p.http_proxy_bypass = value.trim().to_owned());
     }
+    pub fn set_mcp_defer_tools(&mut self, on: bool) {
+        self.set_pref(|p| p.mcp_defer_tools = on);
+    }
+
     pub fn set_mcp_share_process(&mut self, on: bool) {
         self.set_pref(|p| p.mcp_share_process = on);
     }

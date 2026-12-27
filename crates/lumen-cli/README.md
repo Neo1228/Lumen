@@ -11,7 +11,7 @@ Headless entry points for Lumen: the scriptable CLI, companion utilities, the `s
 
 ## Dependencies
 
-`lumen-core`, `lumen-state`, `lumen-companion`, `lumen-workspace`, `lumen-provider`, `lumen-platform`, `serde_json`, optional `lumen-remote` (feature `ssh`, default on).
+`lumen-core`, `lumen-state`, `lumen-companion`, `lumen-workspace`, `lumen-provider`, `lumen-platform`, `serde_json`, optional `lumen-remote` (feature `ssh`, default on). Also `lumen-common`, `lumen-integrations`, `lumen-orchestration`.
 
 ## Test
 

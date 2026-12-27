@@ -732,7 +732,7 @@ pub(crate) fn first_supported_quoted_tag(text: &str) -> Option<Language> {
 
 #[cfg(target_os = "macos")]
 fn os_language() -> Option<Language> {
-    let output = std::process::Command::new("defaults")
+    let output = std::process::Command::new(lumen_common::host::program("defaults"))
         .args(["read", "-g", "AppleLanguages"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -751,7 +751,7 @@ fn os_language() -> Option<Language> {
 
 #[cfg(windows)]
 fn os_language() -> Option<Language> {
-    let output = std::process::Command::new("powershell")
+    let output = std::process::Command::new(lumen_common::host::program("powershell"))
         .args(["-NoProfile", "-Command", "(Get-UICulture).Name"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
