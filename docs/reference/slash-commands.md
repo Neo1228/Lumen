@@ -33,7 +33,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/open` | /open <path> | Open a file |
 | `/close` | /close | Close the viewer |
 | `/find` | /find <query> | Find text in the open file |
-| `/grep` | /grep <query> | Search the workspace |
+| `/grep` | /grep [-F] <pattern> | Search the workspace |
 | `/preview` | /preview | Toggle the file preview |
 | `/edit` | /edit | Edit the open file |
 | `/save, /save!` | /save[!] | Save the editor (`!` overwrites a changed file) |

@@ -285,6 +285,11 @@ pub const METHODS: &[Method] = &[
         about: "cancel a run or one task {run?, task?}",
     },
     Method {
+        name: "orchestration.retry",
+        cap: Some(Cap::Orchestrate),
+        about: "run a failed or cancelled task again {run?, task}",
+    },
+    Method {
         name: "fs.read",
         cap: Some(Cap::Read),
         about: "read a workspace file {path, max_bytes?}",

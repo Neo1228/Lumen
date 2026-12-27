@@ -303,6 +303,10 @@ pub struct Task {
     /// Insertion order, so scheduling is deterministic.
     #[serde(default)]
     pub order: u64,
+    /// Put back by a retry: until it ends again, an older failure or cancellation does not
+    /// close the run.
+    #[serde(default)]
+    pub retried: bool,
 }
 
 fn default_task_retries() -> u32 {

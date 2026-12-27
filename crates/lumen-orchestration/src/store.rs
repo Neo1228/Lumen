@@ -219,6 +219,21 @@ impl Store {
             .map_err(|err| OrchestrationError::io(format!("cannot write {}", path.display()), err))
     }
 
+    /// Forget the cancellation marks a retry of `task` has to get past: the run's and its own.
+    pub fn clear_cancelled(&self, run_id: &str, task: &str) -> Result<(), OrchestrationError> {
+        for mark in [None, Some(task)] {
+            let path = self.cancel_path(run_id, mark)?;
+            match fs::remove_file(&path) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    let context = format!("cannot remove {}", path.display());
+                    return Err(OrchestrationError::io(context, err));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// True once the run, or this task of it, was cancelled from any process.
     #[must_use]
     pub fn cancel_requested(&self, run_id: &str, task_id: &str) -> bool {

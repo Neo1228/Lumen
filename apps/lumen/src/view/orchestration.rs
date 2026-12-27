@@ -69,7 +69,7 @@ fn pill(text: &str, color: Color, width: f32) -> El {
         ))
 }
 
-fn task_card(task: &Task, width: f32) -> (El, f32) {
+fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
     let pill_w = 92.0;
     let inner_w = (width - 28.0 - pill_w - 12.0).max(120.0);
     let deps = if task.deps.is_empty() {
@@ -132,7 +132,14 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
     } else {
         (text_width_px(&gates, FS_TINY, false) + 12.0).min(inner_w * 0.3)
     };
-    let title_w = (inner_w - id_w - gates_w - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
+    let retry_label = tr("fixup.orchestration.retry");
+    let retry_w = if retry {
+        button_width(&retry_label, 64.0, width / 3.0)
+    } else {
+        0.0
+    };
+    let taken = id_w + gates_w + retry_w + if retry { 8.0 } else { 0.0 };
+    let title_w = (inner_w - taken - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
     let mut header_children = vec![
         fixed_label_semibold(
             &fit_text(&task.id, FS_BODY, id_w, true),
@@ -157,7 +164,11 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
     }
     col = col.child(
         row()
-            .size(Size::Fixed(width - 28.0), Size::Fixed(22.0))
+            // The Retry button needs the full 24px target.
+            .size(
+                Size::Fixed(width - 28.0),
+                Size::Fixed(if retry { 24.0 } else { 22.0 }),
+            )
             .gap(8.0)
             .align(Align::Center)
             .children(header_children)
@@ -166,7 +177,18 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
                 &state_label(task.state),
                 state_color(task.state),
                 pill_w,
-            )),
+            ))
+            .children(retry.then(|| {
+                let id = task.id.clone();
+                crate::view::widgets::small_button(
+                    state,
+                    &retry_label,
+                    &format!("orchestration.task.{}.retry", task.id),
+                    retry_w,
+                )
+                .size(Size::Fixed(retry_w), Size::Fixed(24.0))
+                .on_press(move |s: &mut State| s.orchestration_retry_task(&id))
+            })),
     );
     col = col.child(fixed_label(&meta_text, FS_SMALL, muted(), 18.0));
     if !detail.is_empty() {
@@ -504,7 +526,14 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         total += 32.0;
     }
     for task in &run.tasks {
-        let (card, h) = task_card(task, width);
+        let ended = |state: TaskState| matches!(state, TaskState::Failed | TaskState::Cancelled);
+        // Offered where the engine will take it: nothing it waits for has ended without passing.
+        let retry = ended(task.state)
+            && !run
+                .tasks
+                .iter()
+                .any(|dep| task.deps.contains(&dep.id) && ended(dep.state));
+        let (card, h) = task_card(state, task, retry, width);
         blocks.push(card);
         total += h + 8.0;
     }

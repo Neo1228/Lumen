@@ -114,6 +114,8 @@ pub(crate) struct TaskState {
     open: Option<String>,
     statuses: Vec<Status>,
     pub(crate) message: TextField,
+    /// Commit messages typed for the tasks not on screen.
+    drafts: BTreeMap<String, String>,
     job: Option<(String, Job<Outcome>)>,
     notes: BTreeMap<String, TaskNote>,
     confirm: Option<Vec<Unsaved>>,
@@ -257,7 +259,13 @@ impl State {
         if self.nav.tasks.open.as_deref() != Some(name) {
             self.nav.tasks.statuses.clear();
             self.nav.tasks.notes.clear();
-            self.nav.tasks.message.set_text("");
+            let tasks = &mut self.nav.tasks;
+            if let Some(previous) = tasks.open.take() {
+                let typed = tasks.message.text().to_owned();
+                tasks.drafts.insert(previous, typed);
+            }
+            let draft = tasks.drafts.remove(name).unwrap_or_default();
+            tasks.message.set_text(&draft);
         }
         self.nav.tasks.open = Some(name.to_owned());
         self.nav.tasks.confirm = None;

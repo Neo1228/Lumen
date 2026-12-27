@@ -21,7 +21,7 @@
 | `lumen_orchestration_start`, `lumen_orchestration_configure` | orchestrate | Start a run from a goal or plan; replace orchestration settings |
 | `lumen_orchestration_add_task`, `lumen_orchestration_send`, `lumen_orchestration_inbox` | orchestrate | Add a task, send a mailbox message, read an agent's inbox |
 | `lumen_orchestration_done`, `lumen_orchestration_gate` | orchestrate | Report a task result, approve or reject a review gate |
-| `lumen_orchestration_tick`, `lumen_orchestration_recover`, `lumen_orchestration_cancel` | orchestrate | Run one scheduler step, requeue interrupted tasks, cancel a run or task |
+| `lumen_orchestration_tick`, `lumen_orchestration_recover`, `lumen_orchestration_cancel`, `lumen_orchestration_retry` | orchestrate | Run one scheduler step, requeue interrupted tasks, cancel a run or task, retry an ended task |
 
 Results come back as text plus `structuredContent`. Errors the app reports are tool results with `isError: true`.
 

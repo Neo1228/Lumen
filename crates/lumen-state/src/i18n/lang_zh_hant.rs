@@ -4595,7 +4595,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("state.msg.usage_forge_comment_text", "用法：/forge comment <text>"),
     ("state.msg.usage_forge_pr_view_selector", "用法：/forge pr-view <selector>"),
     ("state.msg.usage_format_on_save_on_off", "用法：/format-on-save [on|off]"),
-    ("state.msg.usage_grep_query", "用法：/grep <query>"),
+    ("state.msg.usage_grep_query", "用法：/grep [-F] <pattern>"),
     ("state.msg.usage_layout_reset", "用法：/layout reset"),
     ("state.msg.usage_rewind_files_n", "用法：/rewind files [n]"),
     ("state.msg.usage_rewind_n_restore_files_n_confirm_cancel", "用法：/rewind [n|restore|files [n]|confirm|cancel]"),

@@ -149,8 +149,12 @@ pub fn task_from_spec(
         gate_output: None,
         dispatches: Vec::new(),
         order,
+        retried: false,
     }
 }
+
+/// Why a task that never ran was cancelled.
+const DEPENDENCY_FAILED: &str = "dependency failed";
 
 /// Move Pending tasks whose dependencies are all Passed to Ready; cancel tasks with a failed or
 /// cancelled dependency. Returns the ids that changed.
@@ -175,7 +179,7 @@ pub fn refresh_ready(run: &mut Run) -> Vec<String> {
         }
         if blocked {
             task.state = TaskState::Cancelled;
-            task.error = Some("dependency failed".to_owned());
+            task.error = Some(DEPENDENCY_FAILED.to_owned());
             changed.push(task.id.clone());
         } else if !waiting {
             task.state = TaskState::Ready;
@@ -429,20 +433,97 @@ pub fn refresh_run_state(run: &mut Run) -> RunState {
         run.state = RunState::Running;
         return run.state;
     }
-    if run.tasks.iter().any(|task| task.state == TaskState::Failed) {
+    let reopened = run
+        .tasks
+        .iter()
+        .any(|task| task.retried && !task.state.is_terminal());
+    if !reopened && run.tasks.iter().any(|task| task.state == TaskState::Failed) {
         run.state = RunState::Failed;
     } else if run.tasks.iter().all(|task| task.state == TaskState::Passed) {
         run.state = RunState::Completed;
-    } else if run
-        .tasks
-        .iter()
-        .any(|task| task.state == TaskState::Cancelled)
+    } else if !reopened
+        && run
+            .tasks
+            .iter()
+            .any(|task| task.state == TaskState::Cancelled)
     {
         run.state = RunState::Cancelled;
     } else {
         run.state = RunState::Running;
     }
     run.state
+}
+
+/// Put a failed or cancelled task back into the run with a fresh retry budget, together with the
+/// tasks that were cancelled only because it did not pass. Returns the ids that changed.
+///
+/// # Errors
+///
+/// The task is unknown, has not ended without passing, or depends on a task that still has not.
+pub fn retry_task(run: &mut Run, task_id: &str) -> Result<Vec<String>, String> {
+    let ended = |state: TaskState| matches!(state, TaskState::Failed | TaskState::Cancelled);
+    let task = run
+        .task(task_id)
+        .ok_or_else(|| format!("unknown task '{task_id}'"))?;
+    if !ended(task.state) {
+        return Err(format!("task '{task_id}' has not failed or been cancelled"));
+    }
+    if let Some(dep) = task
+        .deps
+        .iter()
+        .find(|dep| run.task(dep).is_none_or(|dep| ended(dep.state)))
+    {
+        return Err(format!(
+            "task '{task_id}' depends on '{dep}', which has not passed; retry that one first"
+        ));
+    }
+    let mut changed = vec![task_id.to_owned()];
+    if let Some(task) = run.task_mut(task_id) {
+        reopen(task);
+    }
+    // Dependents that never ran wait again, level by level.
+    loop {
+        let blocked: Vec<String> = run
+            .tasks
+            .iter()
+            .filter(|task| {
+                task.state == TaskState::Cancelled
+                    && task.error.as_deref() == Some(DEPENDENCY_FAILED)
+                    && task
+                        .deps
+                        .iter()
+                        .all(|dep| run.task(dep).is_some_and(|dep| !ended(dep.state)))
+            })
+            .map(|task| task.id.clone())
+            .collect();
+        if blocked.is_empty() {
+            break;
+        }
+        for id in blocked {
+            if let Some(task) = run.task_mut(&id) {
+                reopen(task);
+                changed.push(id);
+            }
+        }
+    }
+    run.cancelled = false;
+    for id in refresh_ready(run) {
+        if !changed.contains(&id) {
+            changed.push(id);
+        }
+    }
+    refresh_run_state(run);
+    Ok(changed)
+}
+
+fn reopen(task: &mut Task) {
+    task.state = TaskState::Pending;
+    task.retried = true;
+    task.attempts = 0;
+    task.gate_index = 0;
+    task.error = None;
+    task.summary = None;
+    task.gate_output = None;
 }
 
 /// Active tasks whose dispatch exceeded the task timeout.

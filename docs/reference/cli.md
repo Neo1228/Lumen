@@ -2598,6 +2598,7 @@ lumen agent status [--json]
 | `inbox` | `--run ID`, `--agent ID`, `--peek` | Returns unread messages for an agent and marks them read; `--peek` leaves them unread |
 | `done` | `--run ID`, `--task ID`, `--status ok\|failed`, `--summary TEXT` | Reports a task result; starts gates and unblocks dependents |
 | `gate` | `--run ID`, `--task ID`, `--approve` / `--reject`, `--note TEXT` | Resolves a task waiting on a review gate |
+| `retry` | `--task ID`, `--run ID` | Puts a failed or cancelled task, and the tasks cancelled because of it, back into the run with a fresh retry budget. The running app dispatches it; otherwise continue with `tick --wait` |
 | `recover` | `--run ID`, `--drive` | Requeues tasks left active by a previous process from the JSONL store |
 | `cancel` | `--run ID`, `--task ID` | Cancels a run or one task |
 | `wait` | `--run ID`, `--timeout SECS` | Waits for a run to leave `running` |

@@ -43,6 +43,47 @@ fn a_new_grep_cancels_the_previous_scan_and_an_identical_one_coalesces() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn grep_takes_a_regular_expression_or_literal_text() {
+    let dir = fresh_dir("grep-regex");
+    let _ = fs::remove_dir_all(&dir);
+    let workspace = dir.join("workspace");
+    let _ = fs::create_dir_all(&workspace);
+    let _ = fs::write(workspace.join("a.txt"), "Call(x)\ncall y\n");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&workspace);
+    let mut grep = |query: &str| {
+        state.status = StatusMessage::info("");
+        state.start_grep(query, 10);
+        assert!(wait_until(|| {
+            state.tick();
+            state.grep_job.is_none()
+        }));
+        state.active_session().map_or_else(String::new, |session| {
+            session
+                .messages
+                .last()
+                .map_or_else(String::new, |message| message.text.clone())
+        })
+    };
+    let found = grep(r"^call\b.y$");
+    assert!(
+        found.contains("a.txt:2") && !found.contains("a.txt:1"),
+        "{found}"
+    );
+    let found = grep("-F call(");
+    assert!(
+        found.contains("a.txt:1") && !found.contains("a.txt:2"),
+        "{found}"
+    );
+    state.start_grep("call(", 10);
+    assert!(
+        state.grep_job.is_none(),
+        "an invalid pattern starts nothing"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn worktreeinclude_skips_symlinks() {

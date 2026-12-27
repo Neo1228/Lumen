@@ -150,6 +150,7 @@ impl State {
             "orchestration.tick" => self.orchestration_tick(params),
             "orchestration.recover" => self.orchestration_recover_ipc(params),
             "orchestration.cancel" => self.orchestration_cancel(params),
+            "orchestration.retry" => self.orchestration_retry(params),
             _ => {
                 return Some(Err(RpcError::new(
                     "not_implemented",
@@ -350,6 +351,17 @@ impl State {
             .map_err(failed)?;
         let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
         Ok(json!({ "run": run, "requeued": requeued }))
+    }
+
+    fn orchestration_retry(&mut self, params: &Value) -> Reply {
+        let run_id = resolve_run(self, params)?;
+        let task = text_param(params, "task")?.to_owned();
+        let run = self
+            .orchestration_engine()
+            .retry(&run_id, &task)
+            .map_err(failed)?;
+        self.orchestration_drive(&run_id);
+        Ok(json!(run))
     }
 
     fn orchestration_cancel(&mut self, params: &Value) -> Reply {

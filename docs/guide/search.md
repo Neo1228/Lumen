@@ -53,7 +53,7 @@ replace bar. Agents in a chat on a host search there with their own `search_file
 
 ## Quick workspace search
 
-`/grep <query>` runs a bounded literal search over the indexed workspace files and appends up to 200 results to the session.
+`/grep <pattern>` runs a bounded search over the indexed workspace files and appends up to 200 results to the session. The pattern is a regular expression, the same as in the Search panel with its regex toggle on. `/grep -F <text>` (or `--literal`) searches the text as typed.
 
 - Case-insensitive line matching with `path:line: snippet` output; snippets are capped at 140 characters.
 - Skips `.env`, `.env.*`, binary files, and files over 512 KiB.

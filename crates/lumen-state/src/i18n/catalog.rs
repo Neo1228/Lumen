@@ -18392,7 +18392,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.msg.usage_grep_query",
-        source: "Usage: /grep <query>",
+        source: "Usage: /grep [-F] <pattern>",
     },
     Message {
         id: "state.msg.usage_layout_reset",

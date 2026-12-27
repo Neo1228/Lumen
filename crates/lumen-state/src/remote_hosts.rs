@@ -20,6 +20,7 @@ mod sidebar;
 mod store;
 mod upload;
 
+use lumen_core::jobs::{Job, JobPoll};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -46,6 +47,9 @@ pub use self::setup::{RemoteSetup, install_script};
 pub use self::sidebar::RemoteSidebarRow;
 pub(crate) use self::store::SavedForward;
 pub use self::store::{HostKey, RemoteChat, RemoteModel};
+
+/// A saved host as `ssh` sees it: its address and options.
+type LockKey = (String, Vec<String>);
 
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
 pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
@@ -785,6 +789,10 @@ pub struct RemoteHostsUi {
     panel: Option<RemotePanel>,
     /// Mirrored files being written to their host; true when saved again meanwhile.
     saving: BTreeMap<String, bool>,
+    /// Whether the administrator refuses a saved host, by address and `ssh` options. Asking
+    /// takes `ssh -G`, so a worker asks once for each.
+    refused: BTreeMap<LockKey, bool>,
+    lock_job: Option<Job<Vec<(LockKey, bool)>>>,
 }
 
 impl RemoteHostsUi {
@@ -1099,6 +1107,58 @@ impl State {
     #[must_use]
     pub const fn is_headless(&self) -> bool {
         self.headless
+    }
+
+    /// True when the administrator policy refuses connecting to `host`. False until the
+    /// answer is in; connecting is refused either way.
+    #[must_use]
+    pub fn remote_host_blocked(&self, host: &RemoteHost) -> bool {
+        let key = (host.host.clone(), host.ssh_options());
+        self.settings_ui.remote.refused.get(&key) == Some(&true)
+    }
+
+    /// Ask about the saved hosts that have no answer yet, and take the answers that are in.
+    pub(crate) fn poll_remote_locks(&mut self) -> bool {
+        if let Some(job) = &self.settings_ui.remote.lock_job {
+            let answers = match job.poll() {
+                JobPoll::Pending => return false,
+                JobPoll::Done(answers) => answers,
+                JobPoll::Lost => Vec::new(),
+            };
+            self.settings_ui.remote.lock_job = None;
+            let found = !answers.is_empty();
+            self.settings_ui.remote.refused.extend(answers);
+            return found;
+        }
+        let policy = lumen_common::admin_policy::current();
+        if !policy.restricts_remote_hosts() {
+            return false;
+        }
+        let control_dir = self.data_dir.join(SSH_DIR_NAME);
+        let asked: Vec<(LockKey, Vec<String>)> = self
+            .remote_hosts()
+            .iter()
+            .filter_map(|host| {
+                let key = (host.host.clone(), host.ssh_options());
+                (!self.settings_ui.remote.refused.contains_key(&key))
+                    .then(|| (key, terminal_args(host, &control_dir, None, None)))
+            })
+            .collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let program = self.settings_ui.remote.program();
+        self.settings_ui.remote.lock_job = Some(Job::spawn(crate::i18n::inherit(move || {
+            asked
+                .into_iter()
+                .map(|(key, args)| (key, policy.check_ssh_with(&program, &args).is_err()))
+                .collect()
+        })));
+        false
+    }
+
+    pub(crate) fn remote_locks_pending(&self) -> bool {
+        self.settings_ui.remote.lock_job.is_some()
     }
 
     /// Runtime state of every remote host session.

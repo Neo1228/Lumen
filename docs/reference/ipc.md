@@ -48,6 +48,7 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | `orchestration.done` | orchestrate | `run`, `task`, `status` (`ok` or `failed`), `summary` |
 | `orchestration.gate` | orchestrate | `run`, `task`, `approved`, `note` |
 | `orchestration.tick`, `orchestration.recover`, `orchestration.cancel` | orchestrate | `run`, `task` for cancel |
+| `orchestration.retry` | orchestrate | `run`, `task` (a failed or cancelled task) |
 | `tokens.issue`, `tokens.list`, `tokens.revoke`, `app.quit` | admin | `label`, `caps`, `ttl_secs` / `id` |
 
 The orchestration methods drive the engine inside the running app (`lumen orchestrate …` calls them when the app is up, and the app's own worker results stay on its engine). `orchestration.start` returns the new run, `status`/`done`/`gate`/`cancel` return the run, `tick` returns `{run, dispatched, finished}`, `recover` returns `{run, requeued}`, `list` returns `{runs}`, and `inbox` returns `{messages}`.

@@ -547,6 +547,23 @@ impl State {
         self.orchestration_refresh();
     }
 
+    /// Run a failed or cancelled task of the shown run again.
+    pub fn orchestration_retry_task(&mut self, task: &str) {
+        let Some(id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        match self.orchestration_engine().retry(&id, task) {
+            Ok(_) => self.orchestration_drive(&id),
+            Err(err) => self.status = StatusMessage::error(err.to_string()),
+        }
+        self.orchestration_refresh();
+    }
+
     /// Answer a task of the shown run that waits for a review.
     pub fn orchestration_decide_gate(&mut self, task: &str, approved: bool) {
         let Some(id) = self
@@ -738,6 +755,7 @@ impl State {
                 result: None,
             }],
             order: 0,
+            retried: false,
         });
         add(Task {
             id: "notes".to_owned(),
@@ -792,6 +810,7 @@ impl State {
                 },
             ],
             order: 1,
+            retried: false,
         });
         add(Task {
             id: "verify".to_owned(),
@@ -814,6 +833,7 @@ impl State {
             gate_output: None,
             dispatches: Vec::new(),
             order: 2,
+            retried: false,
         });
         add(Task {
             id: "docs".to_owned(),
@@ -834,6 +854,7 @@ impl State {
             gate_output: None,
             dispatches: Vec::new(),
             order: 3,
+            retried: false,
         });
         let message = Message {
             id: "m1".to_owned(),

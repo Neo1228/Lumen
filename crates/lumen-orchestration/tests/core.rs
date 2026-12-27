@@ -563,3 +563,59 @@ fn cancelling_from_another_process_kills_the_running_worker() {
     let task = orch.run(&run_id).expect("run").task("a").cloned();
     assert_eq!(task.map(|task| task.state), Some(TaskState::Cancelled));
 }
+
+#[test]
+fn a_retried_task_runs_again_with_what_it_had_blocked() {
+    let dir = TestDir::new("retry");
+    let mut orch = Orchestrator::open(&dir);
+    let run = orch
+        .start_with_specs(
+            "goal",
+            None,
+            None,
+            vec![spec("a", &[]), spec("b", &["a"]), spec("c", &[])],
+            dir.to_path_buf(),
+        )
+        .expect("run");
+    let id = run.meta.id;
+    assert!(orch.retry(&id, "a").is_err(), "a has not ended");
+    assert!(orch.retry(&id, "nope").is_err());
+    let cancelled = orch.cancel(&id, None).expect("cancel");
+    assert_eq!(cancelled.state, RunState::Cancelled);
+    assert!(orch.store().cancel_requested(&id, "a"));
+    assert!(orch.retry(&id, "b").is_err(), "b still waits for a");
+    let run = orch.retry(&id, "a").expect("retry");
+    assert!(!orch.store().cancel_requested(&id, "a"));
+    let state = |id: &str| run.task(id).map(|task| task.state);
+    assert_eq!(state("a"), Some(TaskState::Ready));
+    assert_eq!(state("c"), Some(TaskState::Cancelled));
+    assert_eq!(run.state, RunState::Running);
+    assert!(!run.cancelled);
+    let stored = orch.run(&id).expect("load");
+    assert_eq!(
+        stored.task("a").map(|task| task.state),
+        Some(TaskState::Ready)
+    );
+
+    // A dependency failure elsewhere takes the dependents with it, and the retry gives them back.
+    let mut run = stored;
+    run.task_mut("a").expect("a").max_retries = 0;
+    run.task_mut("a").expect("a").attempts = 1;
+    run.task_mut("a").expect("a").state = TaskState::Running;
+    graph::complete_worker(&mut run, "a", false, None, 1);
+    if let Some(task) = run.task_mut("b") {
+        task.state = TaskState::Pending;
+    }
+    graph::refresh_ready(&mut run);
+    assert_eq!(
+        run.task("b").map(|task| task.state),
+        Some(TaskState::Cancelled)
+    );
+    let changed = graph::retry_task(&mut run, "a").expect("retry");
+    assert!(changed.contains(&"b".to_owned()), "{changed:?}");
+    assert_eq!(
+        run.task("b").map(|task| task.state),
+        Some(TaskState::Pending)
+    );
+    assert_eq!(run.task("a").map(|task| task.attempts), Some(0));
+}

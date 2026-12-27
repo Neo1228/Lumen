@@ -514,6 +514,10 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
     state.report_search_extent(total, height);
     let scroll = panel.scroll().clamp(0.0, (total - height).max(0.0));
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    // A bad pattern is already explained under the field.
+    if rows.is_empty() && panel.pattern_invalid() {
+        return list;
+    }
     if rows.is_empty() {
         let message = match &panel.phase {
             SearchPhase::Running => tr("inspector.search.searching"),

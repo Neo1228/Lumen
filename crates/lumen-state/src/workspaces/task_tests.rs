@@ -254,3 +254,32 @@ fn committing_from_the_view_commits_every_repository_with_changes() {
     assert!(git(&first, &["log", "--format=%s", "-1"]).contains("Add x"));
     assert!(git(&second, &["log", "--format=%s", "-1"]).contains("first"));
 }
+
+#[test]
+fn a_typed_commit_message_stays_with_its_task() {
+    let dir = TestDir::with_prefix("lumen-task", "drafts").canonical();
+    let data = dir.join("data");
+    let mut state = State::new_with_data_dir(data.clone());
+    for name in ["one", "two"] {
+        let group = lumen_workspace::task_group::TaskGroup {
+            name: name.to_owned(),
+            members: Vec::new(),
+            created: 0,
+        };
+        assert!(lumen_workspace::task_group::begin(&data, &group).is_ok());
+    }
+    let typed = |state: &State| {
+        state
+            .task_group_view()
+            .map(|view| view.message.text().to_owned())
+    };
+    state.open_task_group("one");
+    state.nav.tasks.message.set_text("fix the first");
+    state.open_task_group("two");
+    assert_eq!(typed(&state).as_deref(), Some(""));
+    state.nav.tasks.message.set_text("fix the second");
+    state.open_task_group("one");
+    assert_eq!(typed(&state).as_deref(), Some("fix the first"));
+    state.open_task_group("two");
+    assert_eq!(typed(&state).as_deref(), Some("fix the second"));
+}

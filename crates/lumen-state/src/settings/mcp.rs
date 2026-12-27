@@ -37,6 +37,8 @@ pub struct McpEntry {
     pub target: String,
     pub arg_count: usize,
     pub enabled: bool,
+    /// The administrator policy does not let this server start.
+    pub blocked: bool,
 }
 
 /// Trust state of the workspace's own MCP files.
@@ -416,6 +418,34 @@ fn without_credentials(url: &str) -> String {
     }
 }
 
+fn not_allowed(name: &str, value: &Value) -> bool {
+    let text = |key: &str| value.get(key).and_then(Value::as_str);
+    let args: Vec<String> = value
+        .get("args")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    let env = value
+        .get("env")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+        .collect();
+    lumen_common::admin_policy::current()
+        .check_mcp(lumen_common::admin_policy::McpLaunch {
+            name,
+            command: text("command").unwrap_or_default(),
+            args: &args,
+            url: text("url"),
+            env: &env,
+        })
+        .is_err()
+}
+
 fn entry_of(name: &str, value: &Value, enabled: bool) -> McpEntry {
     let obj = value.as_object();
     let url = obj.and_then(|o| o.get("url")).and_then(Value::as_str);
@@ -426,6 +456,7 @@ fn entry_of(name: &str, value: &Value, enabled: bool) -> McpEntry {
             target: without_credentials(url),
             arg_count: 0,
             enabled,
+            blocked: not_allowed(name, value),
         },
         None => McpEntry {
             name: name.to_owned(),
@@ -440,6 +471,7 @@ fn entry_of(name: &str, value: &Value, enabled: bool) -> McpEntry {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len),
             enabled,
+            blocked: not_allowed(name, value),
         },
     }
 }

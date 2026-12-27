@@ -74,7 +74,7 @@ fn managed_controls_look_locked() {
     let _policy = scoped(AdminPolicy::parse(
         std::path::Path::new("/etc/lumen/policy.json"),
         r#"{"version":1,"permissionModes":["plan","build"],"companion":false,
-            "updateChannel":"stable"}"#,
+            "updateChannel":"stable","remoteHosts":["build.internal"],"mcpServers":[]}"#,
     ));
     let disabled = |runtime: &Runtime<State>, key: &str| {
         let line = line_of(runtime, key).unwrap_or_else(|| panic!("{key} is missing"));
@@ -99,6 +99,49 @@ fn managed_controls_look_locked() {
     let (_dir, runtime) = pane("depth-lock-mobile", SettingsPane::Mobile);
     assert!(disabled(&runtime, "settings.mobile.generate_qr"));
     assert!(disabled(&runtime, "settings.mobile.lan"));
+
+    let dir = temp_dir("depth-lock-entries");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data folder");
+    std::fs::write(
+        data.join("mcp.json"),
+        r#"{"mcpServers":{"files":{"command":"npx"}}}"#,
+    )
+    .expect("mcp.json");
+    let mut state = State::new_with_data_dir(data);
+    state.show_settings_pane(SettingsPane::Remote);
+    state.settings_focus_field(crate::state::SettingsField::RemoteHost);
+    state.handle_key(lumen_framework::KeyInput::Text("outside.test".into()));
+    state.settings_remote_add();
+    assert_eq!(state.remote_hosts().len(), 1, "{:?}", state.status());
+    state.show_settings_pane(SettingsPane::Mcp);
+    state.handle_resize(TALL.0, TALL.1);
+    let mut runtime = Runtime::new(state, view, TALL, Env::default());
+    runtime.frame(0.0);
+    assert!(disabled(&runtime, "settings.mcp.toggle.files"));
+    assert!(!disabled(&runtime, "settings.mcp.edit.files"));
+    runtime.state_mut().show_settings_pane(SettingsPane::Remote);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    runtime.frame(16.0);
+    while !disabled(&runtime, "remote.connect.0") {
+        assert!(std::time::Instant::now() < end, "the host never locked");
+        runtime.state_mut().tick();
+        runtime.state_mut().handle_resize(TALL.0, TALL.1);
+        runtime.frame(16.0);
+        std::thread::yield_now();
+    }
+    assert!(disabled(&runtime, "remote.test.0"));
+    assert!(!disabled(&runtime, "remote.edit.0"));
+}
+
+#[test]
+fn an_ended_task_offers_retry() {
+    let dir = temp_dir("depth-retry");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.scene_orchestration_fixture();
+    let runtime = runtime_for(state, (1512.0, 1600.0));
+    assert!(line_of(&runtime, "orchestration.task.docs.retry").is_some());
+    assert!(line_of(&runtime, "orchestration.task.plan.retry").is_none());
 }
 
 #[derive(Clone, Default)]
