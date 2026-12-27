@@ -245,6 +245,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_orchestration_fixture();
     }),
+    ("settings-managed", |state| state.scene_settings_managed()),
     ("settings-orchestration", |state| {
         state.show_settings_anchor(crate::SettingsPane::Agent, "orchestration-depth");
     }),

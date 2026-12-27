@@ -58,6 +58,9 @@ chmod +x "$WS_ROOT/bin/claude"
 # Input scripts applied after a scene.
 MODEL='{"type":"text","text":"/model sonnet"},{"type":"key","key":"Enter"}'
 printf '[%s]' "$MODEL" > "$WS_ROOT/model.json"
+# Scenes that leave the focus elsewhere, or a turn running, name the model through the picker.
+PICK='{"type":"click","key":"ctrl.model"},{"type":"text","text":"sonnet"},{"type":"click","key":"pick.claude-cli::sonnet"}'
+printf '[%s]' "$PICK" > "$WS_ROOT/pick.json"
 # The board is a modal over the chat: close it, pick the model, open it again.
 printf '[{"type":"key","key":"Escape"},%s,{"type":"text","text":"/worktree board"},{"type":"key","key":"Enter"}]' \
   "$MODEL" > "$WS_ROOT/board.json"
@@ -99,6 +102,12 @@ SHOTS=(
   "browser-live:browser-newtab:devtools"
   "split-diff:split-chat-editable-diff:model"
   "remote-chat:remote-chat:"
+  "search:search:pick"
+  "subagents:chat-subagents-running:pick"
+  "diff-authors:scm-diff-authors:"
+  "tasks:task-group:"
+  "orchestration:orchestration:"
+  "managed-settings:settings-managed:"
 )
 
 for shot in "${SHOTS[@]}"; do

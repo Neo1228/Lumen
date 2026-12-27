@@ -588,26 +588,12 @@ impl Run {
         self.tasks.iter_mut().find(|task| task.id == id)
     }
 
-    /// Short id used in branch and worktree names.
+    /// Short id used in branch and worktree names. It hashes the whole id: the last part of an id
+    /// is a per-process counter, so every first run would otherwise get the same branch.
     pub fn short_id(&self) -> String {
-        let clean: String = self
-            .meta
-            .id
-            .chars()
-            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
-            .collect();
-        let tail: String = clean
-            .rsplit('-')
-            .next()
-            .unwrap_or(clean.as_str())
-            .chars()
-            .take(6)
-            .collect();
-        if tail.is_empty() {
-            "run".to_owned()
-        } else {
-            tail
-        }
+        let mut short = lumen_common::hash::sha256_hex(self.meta.id.as_bytes());
+        short.truncate(8);
+        short
     }
 
     /// Next message id for this run.

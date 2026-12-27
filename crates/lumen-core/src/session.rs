@@ -18,6 +18,16 @@ pub enum RoleKind {
     System,
 }
 
+/// What a call acts on. The built-in agent's `detail` starts with the tool's own name
+/// (`read_file src/lib.rs`), which every place that names the tool would otherwise show twice.
+#[must_use]
+pub fn tool_target<'a>(name: &str, detail: &'a str) -> &'a str {
+    detail
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(' '))
+        .unwrap_or(detail)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolNote {
     pub name: String,

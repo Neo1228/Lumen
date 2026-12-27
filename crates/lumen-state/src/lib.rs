@@ -591,6 +591,9 @@ pub struct State {
     pub(crate) preedit: String,
     pub(crate) search_preedit: String,
     pub(crate) search: String,
+    /// A policy the settings only display, set by the `settings-managed` scene. It can add locks
+    /// on screen; it never replaces or loosens the system policy.
+    pub(crate) scene_policy: Option<Arc<lumen_common::admin_policy::AdminPolicy>>,
     pub(crate) searching: bool,
     pub(crate) picker: PickerKind,
     pub(crate) picker_index: usize,
@@ -1028,6 +1031,7 @@ impl State {
             preedit: String::new(),
             search_preedit: String::new(),
             search: String::new(),
+            scene_policy: None,
             searching: false,
             picker: PickerKind::None,
             picker_index: 0,
