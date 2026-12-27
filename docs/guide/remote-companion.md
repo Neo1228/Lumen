@@ -66,7 +66,7 @@ stream into the chat like local ones.
   in the header. Saving writes it to the host. If the file changed there since you opened it,
   nothing is overwritten: open it again, or save once more to overwrite. Files over 2 MiB open
   truncated and cannot be saved.
-- **Search** finds files by name or lines by content (match case and regular expressions
+- **Search** finds files by name or lines by content (match case, whole word and regular expressions
   included) on the host; a result opens in the editor at its line. Credential files are not
   searched by content.
 - **Changes** opens the host's source control: stage and unstage files, commit, switch or create

@@ -940,6 +940,7 @@ fn approval_context(body: &Value) -> ApprovalContext {
         description: text("description"),
         reason: text("decision_reason"),
         blocked_path: text("blocked_path"),
+        subagent: None,
     }
 }
 

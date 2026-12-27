@@ -7,6 +7,7 @@ use lumen_editor::editor::{DISK_CHANGED, SaveReceipt};
 
 use super::*;
 use crate::State;
+use crate::authorship::SaveTrace;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 
@@ -61,8 +62,20 @@ impl State {
             }
         };
         self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
+        let tracker = self.authorship_tracker();
+        let typed = self.take_typed_before_format(&path);
+        let (cwd, saved_path) = (self.cwd.clone(), path.clone());
         self.tools.save_job = Some(SaveFlight {
-            job: Job::spawn(move || request.run()),
+            job: Job::spawn(move || {
+                let trace = tracker.and_then(|t| SaveTrace::begin(t, cwd, &saved_path, typed));
+                let result = request.run();
+                if result.is_ok()
+                    && let Some(trace) = trace
+                {
+                    trace.finish();
+                }
+                result
+            }),
             path,
             again: None,
         });

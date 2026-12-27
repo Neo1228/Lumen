@@ -219,8 +219,17 @@ fn invalid_regex_reports_error_instead_of_results() {
     run_query(&mut state, "(unclosed");
     assert!(matches!(state.search().phase, SearchPhase::Error(_)));
     assert!(state.search().results.is_empty());
-    assert!(state.search().summary_line().starts_with("Search failed"));
-    assert!(state.status.starts_with("Search failed"));
+    assert_eq!(
+        state.search().summary_line(),
+        "Invalid pattern: unclosed group"
+    );
+    assert_eq!(&*state.status, "Invalid pattern: unclosed group");
+    assert!(state.search().pattern_invalid());
+    assert!(!state.search().is_running(), "no scan starts");
+
+    run_query(&mut state, "x");
+    assert!(!state.search().pattern_invalid());
+    assert_eq!(state.search().match_count(), 1);
 }
 
 #[test]

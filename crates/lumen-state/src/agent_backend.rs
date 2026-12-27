@@ -12,6 +12,11 @@ use crate::State;
 use crate::approvals::ApprovalExtra;
 use crate::status::StatusMessage;
 
+/// Providers that run the built-in agent loop, whose subagents can be stopped one at a time.
+fn runs_native_loop(provider: &str) -> bool {
+    provider == "lumen-native" || provider == "openai"
+}
+
 /// Providers that run an external agent CLI behind a structured protocol.
 #[must_use]
 pub(crate) fn is_external_agent(provider: &str) -> bool {
@@ -150,7 +155,7 @@ impl AgentSessions {
 
     /// The live turn of `session_id` on an agent that can stop one subagent.
     fn stop_slot(&self, session_id: &str) -> Option<&Arc<AgentSession>> {
-        ["claude-cli", "codex-cli"]
+        ["claude-cli", "codex-cli", "lumen-native", "openai"]
             .iter()
             .find_map(|provider| self.live.get(&key(session_id, provider)))
             .map(|(slot, _)| slot)
@@ -630,7 +635,8 @@ impl State {
         self.approval.agent_sessions.flush(now);
     }
 
-    /// The resumable agent slot for a turn, when `provider` is an external agent.
+    /// The agent slot for a turn: an external agent's resumable session, or the built-in agent's
+    /// way to be told to stop a subagent.
     pub(crate) fn agent_slot(
         &mut self,
         session_id: &str,
@@ -638,7 +644,7 @@ impl State {
         history_before: usize,
         history_after: usize,
     ) -> Option<Arc<AgentSession>> {
-        if !is_external_agent(provider) {
+        if !is_external_agent(provider) && !runs_native_loop(provider) {
             return None;
         }
         let dir = self.data_dir.clone();

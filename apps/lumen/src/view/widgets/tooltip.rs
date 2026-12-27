@@ -113,6 +113,9 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
     if let Some(label) = crate::view::composer_chrome::tooltip(state, key) {
         return Some(label);
     }
+    if key.contains("|author.") {
+        return crate::view::inspector::diff_author_tooltip(key);
+    }
     if key.starts_with("scm.") || key.starts_with("inspector.tab.") {
         return crate::view::inspector::source_control::tooltip(state, key);
     }

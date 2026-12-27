@@ -160,6 +160,8 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = crate::i18n::tr("chat_agents.subagent.budget_stopped");
             false
         }
+        // Its subagents' spend arrives as usage events too.
+        ChatEvent::Tool(tool) if tool.name == lumen_provider::SUBAGENT_USAGE => false,
         ChatEvent::Tool(tool) => {
             run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
             false

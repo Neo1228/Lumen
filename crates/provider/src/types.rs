@@ -423,6 +423,17 @@ pub struct ApprovalContext {
     pub reason: Option<String>,
     /// A directory or file the call needs access to beyond the workspace.
     pub blocked_path: Option<String>,
+    /// The subagent that asks; `None` when the main agent does.
+    pub subagent: Option<SubagentRef>,
+}
+
+/// Which subagent raised a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubagentRef {
+    /// The id of the `task` row that runs it (the id that stops it).
+    pub call: String,
+    /// What tells it apart from its siblings: number, role and the start of its task.
+    pub label: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -598,13 +609,15 @@ pub struct ChatRequest {
     pub side: bool,
 }
 
-/// Token caps (input plus output) for delegated work; zero means no cap.
+/// Limits on delegated work. The token caps count input plus output; zero means no cap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TokenBudget {
     /// This request is itself a subagent and stops at this many tokens.
     pub own: u64,
     /// Each subagent this turn starts stops at this many tokens.
     pub subagent: u64,
+    /// Most subagents the built-in agent runs at once; zero means the default.
+    pub parallel: usize,
 }
 
 #[cfg(test)]

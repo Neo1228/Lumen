@@ -40,6 +40,36 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
     }
 
+    /// An edit one of several running subagents asks about.
+    pub(crate) fn scene_subagent_approval(&mut self) {
+        let gate = Arc::clone(&self.approval.gate);
+        if let Ok(mut inner) = gate.inner.lock() {
+            gate.next_id.store(0, Ordering::Relaxed);
+            let id = gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.extras.insert(
+                id,
+                ApprovalExtra {
+                    kind: ApprovalKind::Tool,
+                    always_label: None,
+                    context: lumen_provider::ApprovalContext {
+                        subagent: Some(lumen_provider::SubagentRef {
+                            call: "b".into(),
+                            label: "#2 worker: add a regression test for the reset".into(),
+                        }),
+                        ..Default::default()
+                    },
+                },
+            );
+            inner.pending.push(PendingApproval {
+                id,
+                tool: "edit".into(),
+                preview: None,
+                detail: "edit src/backoff_tests.rs".into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+    }
+
     pub(crate) fn scene_agent_question(&mut self) {
         let questions = vec![
             AgentQuestion {
@@ -114,6 +144,7 @@ impl State {
                     description: Some("Run the unit tests before opening the pull request".into()),
                     reason: Some("The command writes build output outside the workspace".into()),
                     blocked_path: Some("/var/cache/lumen/target/debug/deps".into()),
+                    subagent: None,
                 },
             },
         );

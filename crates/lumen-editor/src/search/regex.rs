@@ -1,34 +1,32 @@
-//! A small backtracking regex engine for find/replace and Vim's `/` and `:s`.
+//! Regular expressions for find/replace and workspace search, run by the linear-time `regex`
+//! crate: no pattern can backtrack catastrophically.
 //!
-//! Supported (Perl/JS flavour, the one VS Code's find box speaks): literals, `.`, classes
-//! `[a-z]` / `[^x]` with `\d \w \s` inside, `\d \D \w \W \s \S`, anchors `^ $` (always per line),
-//! `\b \B`, groups `( )` / `(?: )`, alternation `|`, quantifiers `* + ? {n} {n,} {n,m}` with a
-//! lazy `?` suffix, escapes `\n \t \r \\ \.`, and a case-insensitive flag. There are no
-//! look-arounds or back-references (`Backref` would make matching exponential).
-//!
-//! Matching runs on an explicit stack with a step budget, so a pathological pattern such as
-//! `(a*)*b` fails with [`Error::TooComplex`] instead of hanging the UI thread.
+//! The syntax is the crate's, with the leniency editors have: a `{` that does not start a
+//! repeat count is a plain character, `[` inside a class is a plain character, and repeating
+//! nothing (`^*`, `a**`) is an error. Look-around and back-references are not supported.
+//! `^` and `$` always match per line, before `\r\n` too.
 
 use std::fmt;
+use std::ops::Range;
 
-/// Longest pattern accepted.
+/// Longest pattern accepted, in bytes.
 const MAX_PATTERN: usize = 1_000;
-/// Instructions a compiled pattern may have (counted repeats expand, so this bounds `{n,m}`).
-const MAX_PROGRAM: usize = 10_000;
-/// Backtracking steps one `find_at` call may spend.
-const STEP_BUDGET: usize = 2_000_000;
+/// Most items a pattern may expand to through counted repeats.
+const MAX_REPEAT_WEIGHT: usize = 5_000;
+/// Most memory one compiled pattern may take.
+const SIZE_LIMIT: usize = 2 << 20;
+/// Later starts tried inside the last match when searching backwards.
+const MAX_OVERLAP_PROBES: usize = 256;
 
-/// Why a pattern did not compile or a search gave up.
+/// Why a pattern did not compile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The pattern is malformed; the text says where and why.
+    /// The pattern is malformed; the text says why.
     Syntax(String),
     /// The pattern is longer than the engine accepts.
     TooLong,
-    /// The pattern expands to more instructions than the engine accepts.
+    /// The pattern expands to more than the engine accepts.
     TooBig,
-    /// A search spent its step budget (catastrophic backtracking).
-    TooComplex,
 }
 
 impl fmt::Display for Error {
@@ -37,7 +35,6 @@ impl fmt::Display for Error {
             Self::Syntax(message) => f.write_str(message),
             Self::TooLong => f.write_str("pattern is too long"),
             Self::TooBig => f.write_str("pattern is too large"),
-            Self::TooComplex => f.write_str("pattern is too complex for this text"),
         }
     }
 }
@@ -53,79 +50,16 @@ pub struct Match {
 }
 
 impl Match {
-    pub fn range(&self) -> std::ops::Range<usize> {
+    pub fn range(&self) -> Range<usize> {
         self.start..self.end
     }
-}
-
-#[derive(Clone, Debug)]
-enum ClassItem {
-    Range(char, char),
-    Digit(bool),
-    Word(bool),
-    Space(bool),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Assertion {
-    LineStart,
-    LineEnd,
-    WordBoundary,
-    NotWordBoundary,
-    WordStart,
-    WordEnd,
-}
-
-#[derive(Clone, Debug)]
-enum Inst {
-    Char(char),
-    Any,
-    Class {
-        items: Vec<ClassItem>,
-        negated: bool,
-    },
-    Assert(Assertion),
-    /// Try `.0` first, then `.1`.
-    Split(usize, usize),
-    Jump(usize),
-    Save(usize),
-    /// Remember the position in `slot` (loop entry) ...
-    Mark(usize),
-    /// ... and fail when the loop body consumed nothing since.
-    Progress(usize),
-    Match,
-}
-
-#[derive(Clone, Debug)]
-enum Node {
-    Empty,
-    Char(char),
-    Any,
-    Class {
-        items: Vec<ClassItem>,
-        negated: bool,
-    },
-    Assert(Assertion),
-    Concat(Vec<Node>),
-    Alternate(Vec<Node>),
-    Group(Box<Node>, Option<usize>),
-    Repeat {
-        node: Box<Node>,
-        min: u32,
-        max: Option<u32>,
-        lazy: bool,
-    },
 }
 
 /// A compiled pattern.
 #[derive(Clone, Debug)]
 pub struct Regex {
-    program: Vec<Inst>,
-    groups: usize,
-    slots: usize,
-    ignore_case: bool,
-    /// Literal first character when the pattern must start with one (and is case-sensitive).
-    first: Option<char>,
+    inner: ::regex::Regex,
+    source: String,
 }
 
 impl Regex {
@@ -133,289 +67,241 @@ impl Regex {
         if pattern.len() > MAX_PATTERN {
             return Err(Error::TooLong);
         }
-        let mut parser = Parser {
-            chars: pattern.chars().collect(),
-            at: 0,
-            groups: 0,
-        };
-        let node = parser.parse_alternation()?;
-        if parser.at < parser.chars.len() {
-            return Err(Error::Syntax("unmatched `)`".into()));
-        }
-        let mut compiler = Compiler {
-            program: Vec::new(),
-            slots: 0,
-        };
-        compiler.emit(Inst::Save(0))?;
-        compiler.compile(&node)?;
-        compiler.emit(Inst::Save(1))?;
-        compiler.emit(Inst::Match)?;
-        let first = match (&compiler.program[1], ignore_case) {
-            (Inst::Char(ch), false) => Some(*ch),
-            _ => None,
-        };
-        Ok(Self {
-            groups: parser.groups,
-            slots: compiler.slots,
-            program: compiler.program,
-            ignore_case,
-            first,
-        })
+        Self::compile(translate(pattern)?, ignore_case)
+    }
+
+    /// The same pattern, matching only where no word character touches either end.
+    pub(super) fn whole_word(&self, ignore_case: bool) -> Result<Self, Error> {
+        let source = format!(r"\b{{start-half}}(?:{})\b{{end-half}}", self.source);
+        Self::compile(source, ignore_case)
+    }
+
+    fn compile(source: String, ignore_case: bool) -> Result<Self, Error> {
+        let inner = ::regex::RegexBuilder::new(&source)
+            .case_insensitive(ignore_case)
+            .multi_line(true)
+            .crlf(true)
+            .size_limit(SIZE_LIMIT)
+            .build()
+            .map_err(|error| reason(&error))?;
+        Ok(Self { inner, source })
+    }
+
+    /// The pattern as the `regex` crate reads it, for handing to another engine of its syntax.
+    pub fn source(&self) -> &str {
+        &self.source
     }
 
     /// Number of capture groups.
     pub fn group_count(&self) -> usize {
-        self.groups
+        self.inner.captures_len() - 1
     }
 
-    /// First match that starts at or after byte `from` (clamped to a character boundary).
-    pub fn find_at(&self, text: &str, from: usize) -> Result<Option<Match>, Error> {
-        let mut start = from.min(text.len());
-        while !text.is_char_boundary(start) {
-            start += 1;
-        }
-        let mut budget = STEP_BUDGET;
-        loop {
-            if let Some(first) = self.first {
-                match text[start..].find(first) {
-                    Some(offset) => start += offset,
-                    None => return Ok(None),
-                }
-            }
-            if let Some(found) = self.match_here(text, start, &mut budget)? {
-                return Ok(Some(found));
-            }
-            match text[start..].chars().next() {
-                Some(ch) => start += ch.len_utf8(),
-                None => return Ok(None),
-            }
-        }
+    /// First match that starts at or after byte `from` (moved to a character boundary).
+    pub fn find_at(&self, text: &str, from: usize) -> Option<Match> {
+        let from = boundary_at(text, from)?;
+        let found = self.inner.captures_at(text, from)?;
+        let whole = found.get(0)?;
+        let groups = (1..found.len())
+            .map(|group| found.get(group).map(|m| (m.start(), m.end())))
+            .collect();
+        Some(Match {
+            start: whole.start(),
+            end: whole.end(),
+            groups,
+        })
+    }
+
+    /// The span of [`Self::find_at`] without its capture groups, which is cheaper.
+    fn span_at(&self, text: &str, from: usize) -> Option<Range<usize>> {
+        let from = boundary_at(text, from)?;
+        self.inner.find_at(text, from).map(|m| m.range())
     }
 
     /// Last match that starts before byte `before`, for backwards search.
-    pub fn rfind_before(&self, text: &str, before: usize) -> Result<Option<Match>, Error> {
-        let mut last = None;
+    pub fn rfind_before(&self, text: &str, before: usize) -> Option<Match> {
+        let mut last: Option<Range<usize>> = None;
         let mut from = 0;
-        while let Some(found) = self.find_at(text, from)? {
+        while let Some(found) = self.span_at(text, from) {
             if found.start >= before {
                 break;
             }
-            from = next_boundary(text, found.start);
+            from = after(text, &found);
             last = Some(found);
         }
-        Ok(last)
+        let mut best = last?;
+        // A later match can start inside the last one.
+        for _ in 0..MAX_OVERLAP_PROBES {
+            match self.span_at(text, next_boundary(text, best.start)) {
+                Some(later) if later.start < before => best = later,
+                _ => break,
+            }
+        }
+        self.find_at(text, best.start)
     }
 
     /// Every non-overlapping match, at most `limit` of them.
-    pub fn find_all(&self, text: &str, limit: usize) -> Result<Vec<Match>, Error> {
+    pub fn find_all(&self, text: &str, limit: usize) -> Vec<Match> {
         let mut out = Vec::new();
         let mut from = 0;
         while out.len() < limit {
-            let Some(found) = self.find_at(text, from)? else {
+            let Some(found) = self.find_at(text, from) else {
                 break;
             };
-            from = if found.end > found.start {
-                found.end
-            } else {
-                next_boundary(text, found.end)
-            };
+            from = after(text, &found.range());
             out.push(found);
-            if from > text.len() {
-                break;
-            }
         }
-        Ok(out)
+        out
     }
 
-    /// `replacement` with `$1`..`$9`, `\1`..`\9` and `&` / `$0` filled from `found`. Escapes:
-    /// `\n` and `\r` a line break, `\t` a tab, `\\`, `\&`; Vim's case modifiers `\U` `\L` (until
-    /// `\E` / `\e`) and `\u` `\l` (next character) work too.
-    pub fn expand(&self, text: &str, found: &Match, replacement: &str) -> String {
-        #[derive(Clone, Copy, PartialEq)]
-        enum Case {
-            Keep,
-            Upper,
-            Lower,
-        }
-        let mut out = String::new();
-        let mut mode = Case::Keep;
-        let mut once: Option<Case> = None;
-        let push = |out: &mut String, piece: &str, mode: Case, once: &mut Option<Case>| {
-            for ch in piece.chars() {
-                let how = once.take().unwrap_or(mode);
-                match how {
-                    Case::Keep => out.push(ch),
-                    Case::Upper => out.extend(ch.to_uppercase()),
-                    Case::Lower => out.extend(ch.to_lowercase()),
-                }
-            }
-        };
-        let mut chars = replacement.chars().peekable();
-        let group = |index: usize| -> &str {
-            if index == 0 {
-                return &text[found.start..found.end];
-            }
-            found
-                .groups
-                .get(index - 1)
-                .copied()
-                .flatten()
-                .map_or("", |(a, b)| &text[a..b])
-        };
-        while let Some(ch) = chars.next() {
-            match ch {
-                '&' => push(&mut out, group(0), mode, &mut once),
-                '$' | '\\' => match chars.peek().copied() {
-                    Some(digit) if digit.is_ascii_digit() => {
-                        chars.next();
-                        push(
-                            &mut out,
-                            group(digit as usize - '0' as usize),
-                            mode,
-                            &mut once,
-                        );
-                    }
-                    Some(next) if ch == '\\' => {
-                        chars.next();
-                        match next {
-                            'n' | 'r' => out.push('\n'),
-                            't' => out.push('\t'),
-                            'U' => mode = Case::Upper,
-                            'L' => mode = Case::Lower,
-                            'E' | 'e' => {
-                                mode = Case::Keep;
-                                once = None;
-                            }
-                            'u' => once = Some(Case::Upper),
-                            'l' => once = Some(Case::Lower),
-                            other => {
-                                push(&mut out, other.encode_utf8(&mut [0; 4]), mode, &mut once)
-                            }
-                        }
-                    }
-                    Some('$') => {
-                        chars.next();
-                        out.push('$');
-                    }
-                    _ => out.push(ch),
-                },
-                other => push(&mut out, other.encode_utf8(&mut [0; 4]), mode, &mut once),
+    /// The non-empty match spans, at most `limit` of them.
+    pub fn find_ranges(&self, text: &str, limit: usize) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        let mut from = 0;
+        while out.len() < limit {
+            let Some(found) = self.span_at(text, from) else {
+                break;
+            };
+            from = after(text, &found);
+            if !found.is_empty() {
+                out.push(found);
             }
         }
         out
     }
 
-    fn match_here(
-        &self,
-        text: &str,
-        start: usize,
-        budget: &mut usize,
-    ) -> Result<Option<Match>, Error> {
-        enum Frame {
-            Branch { pc: usize, pos: usize },
-            Restore { slot: usize, old: Option<usize> },
-        }
-        let mut slots: Vec<Option<usize>> = vec![None; self.groups * 2 + 2 + self.slots];
-        let mut stack: Vec<Frame> = Vec::new();
-        let (mut pc, mut pos) = (0usize, start);
-        loop {
-            if *budget == 0 {
-                return Err(Error::TooComplex);
+    /// `replacement` with its group references filled from `found`: `$1` or `\1`, `${name}`,
+    /// `$0` or `$&` for the whole match. `$$` is a dollar sign, `\n` and `\r` a line break,
+    /// `\t` a tab; `\U` `\L` (until `\E`) and `\u` `\l` (next character) change case. A
+    /// reference to a group the pattern lacks stays as written.
+    pub fn expand(&self, text: &str, found: &Match, replacement: &str) -> String {
+        let group = |index: usize| -> Option<&str> {
+            if index == 0 {
+                return Some(&text[found.start..found.end]);
             }
-            *budget -= 1;
-            let advanced = match &self.program[pc] {
-                Inst::Match => {
-                    let groups = (1..=self.groups)
-                        .map(|group| match (slots[group * 2], slots[group * 2 + 1]) {
-                            (Some(a), Some(b)) if a <= b => Some((a, b)),
-                            _ => None,
-                        })
-                        .collect();
-                    return Ok(Some(Match {
-                        start: slots[0].unwrap_or(start),
-                        end: slots[1].unwrap_or(pos),
-                        groups,
-                    }));
+            let span = found.groups.get(index - 1)?;
+            Some(span.map_or("", |(a, b)| &text[a..b]))
+        };
+        let chars: Vec<char> = replacement.chars().collect();
+        let digit = |at: usize| chars.get(at).and_then(|c| c.to_digit(10));
+        let mut out = Cased::default();
+        let mut at = 0;
+        while at < chars.len() {
+            let ch = chars[at];
+            let next = chars.get(at + 1).copied();
+            at += 1;
+            match (ch, next) {
+                ('$', Some('$')) => {
+                    out.push("$");
+                    at += 1;
                 }
-                Inst::Char(want) => match text[pos..].chars().next() {
-                    Some(have) if self.same(have, *want) => Some(pos + have.len_utf8()),
-                    _ => None,
-                },
-                Inst::Any => match text[pos..].chars().next() {
-                    Some(have) if have != '\n' => Some(pos + have.len_utf8()),
-                    _ => None,
-                },
-                Inst::Class { items, negated } => match text[pos..].chars().next() {
-                    Some(have) if class_matches(items, have, self.ignore_case) != *negated => {
-                        Some(pos + have.len_utf8())
-                    }
-                    _ => None,
-                },
-                Inst::Assert(kind) => assertion_holds(*kind, text, pos).then_some(pos),
-                Inst::Split(first, second) => {
-                    stack.push(Frame::Branch { pc: *second, pos });
-                    pc = *first;
-                    continue;
+                ('$', Some('&')) => {
+                    out.push(group(0).unwrap_or_default());
+                    at += 1;
                 }
-                Inst::Jump(target) => {
-                    pc = *target;
-                    continue;
-                }
-                Inst::Save(slot) => {
-                    stack.push(Frame::Restore {
-                        slot: *slot,
-                        old: slots[*slot],
-                    });
-                    slots[*slot] = Some(pos);
-                    pc += 1;
-                    continue;
-                }
-                Inst::Mark(slot) => {
-                    let slot = self.groups * 2 + 2 + slot;
-                    stack.push(Frame::Restore {
-                        slot,
-                        old: slots[slot],
-                    });
-                    slots[slot] = Some(pos);
-                    pc += 1;
-                    continue;
-                }
-                Inst::Progress(slot) => {
-                    if slots[self.groups * 2 + 2 + slot] == Some(pos) {
-                        None
-                    } else {
-                        pc += 1;
-                        continue;
-                    }
-                }
-            };
-            match advanced {
-                Some(next) => {
-                    pos = next;
-                    pc += 1;
-                }
-                None => loop {
-                    match stack.pop() {
-                        None => return Ok(None),
-                        Some(Frame::Restore { slot, old }) => slots[slot] = old,
-                        Some(Frame::Branch { pc: back, pos: at }) => {
-                            pc = back;
-                            pos = at;
-                            break;
+                ('$' | '\\', Some('0'..='9')) => {
+                    let first = digit(at).unwrap_or_default() as usize;
+                    // Two digits when the pattern has that many groups.
+                    let two = digit(at + 1)
+                        .map(|second| first * 10 + second as usize)
+                        .filter(|index| group(*index).is_some());
+                    let (index, used) = two.map_or((first, 1), |index| (index, 2));
+                    match group(index) {
+                        Some(piece) => out.push(piece),
+                        None => {
+                            out.push(&format!("{ch}{index}"));
                         }
                     }
-                },
+                    at += used;
+                }
+                ('$', Some('{' | '<')) => {
+                    let close = if next == Some('{') { '}' } else { '>' };
+                    let name = chars[at + 1..]
+                        .iter()
+                        .position(|c| *c == close)
+                        .map(|length| chars[at + 1..at + 1 + length].iter().collect::<String>());
+                    let index = name.as_deref().and_then(|name| {
+                        name.parse::<usize>().ok().or_else(|| {
+                            self.inner
+                                .capture_names()
+                                .position(|known| known == Some(name))
+                        })
+                    });
+                    match (name, index.and_then(group)) {
+                        (Some(name), Some(piece)) => {
+                            out.push(piece);
+                            at += name.chars().count() + 2;
+                        }
+                        _ => out.push("$"),
+                    }
+                }
+                ('\\', Some(escape)) => {
+                    at += 1;
+                    match escape {
+                        'n' | 'r' => out.text.push('\n'),
+                        't' => out.text.push('\t'),
+                        'U' => out.mode = Case::Upper,
+                        'L' => out.mode = Case::Lower,
+                        'E' | 'e' => {
+                            out.mode = Case::Keep;
+                            out.once = None;
+                        }
+                        'u' => out.once = Some(Case::Upper),
+                        'l' => out.once = Some(Case::Lower),
+                        other => out.push(other.encode_utf8(&mut [0; 4])),
+                    }
+                }
+                (other, _) => out.push(other.encode_utf8(&mut [0; 4])),
             }
         }
-    }
-
-    fn same(&self, have: char, want: char) -> bool {
-        have == want || (self.ignore_case && fold(have) == fold(want))
+        out.text
     }
 }
 
-fn fold(ch: char) -> char {
-    ch.to_lowercase().next().unwrap_or(ch)
+#[derive(Clone, Copy, Default)]
+enum Case {
+    #[default]
+    Keep,
+    Upper,
+    Lower,
+}
+
+/// A replacement being built, with the case modifiers in force.
+#[derive(Default)]
+struct Cased {
+    text: String,
+    mode: Case,
+    once: Option<Case>,
+}
+
+impl Cased {
+    fn push(&mut self, piece: &str) {
+        for ch in piece.chars() {
+            match self.once.take().unwrap_or(self.mode) {
+                Case::Keep => self.text.push(ch),
+                Case::Upper => self.text.extend(ch.to_uppercase()),
+                Case::Lower => self.text.extend(ch.to_lowercase()),
+            }
+        }
+    }
+}
+
+/// `from` moved forward to a character boundary; `None` past the end.
+fn boundary_at(text: &str, from: usize) -> Option<usize> {
+    let mut at = from;
+    while at < text.len() && !text.is_char_boundary(at) {
+        at += 1;
+    }
+    (at <= text.len()).then_some(at)
+}
+
+/// Where the search after `found` starts: an empty match moves on by one character.
+fn after(text: &str, found: &Range<usize>) -> usize {
+    if found.is_empty() {
+        next_boundary(text, found.end)
+    } else {
+        found.end
+    }
 }
 
 fn next_boundary(text: &str, at: usize) -> usize {
@@ -425,284 +311,188 @@ fn next_boundary(text: &str, at: usize) -> usize {
         .map_or(text.len() + 1, |ch| at + ch.len_utf8())
 }
 
-fn is_word(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}
-
-fn class_matches(items: &[ClassItem], ch: char, ignore_case: bool) -> bool {
-    let test = |ch: char| {
-        items.iter().any(|item| match item {
-            ClassItem::Range(a, b) => (*a..=*b).contains(&ch),
-            ClassItem::Digit(want) => ch.is_ascii_digit() == *want,
-            ClassItem::Word(want) => is_word(ch) == *want,
-            ClassItem::Space(want) => ch.is_whitespace() == *want,
-        })
+/// The engine's multi-line report cut to its one-line reason.
+fn reason(error: &::regex::Error) -> Error {
+    if matches!(error, ::regex::Error::CompiledTooBig(_)) {
+        return Error::TooBig;
+    }
+    let report = error.to_string();
+    let line = report
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("error: "))
+        .unwrap_or(&report);
+    let line = if line.starts_with("look-around") {
+        "look-around is not supported"
+    } else if line.starts_with("repetition operator missing") {
+        "nothing to repeat"
+    } else if line.starts_with("incomplete escape sequence") {
+        "the pattern ends inside an escape"
+    } else {
+        line
     };
-    test(ch) || (ignore_case && (test(fold(ch)) || ch.to_uppercase().next().is_some_and(&test)))
+    Error::Syntax(line.to_owned())
 }
 
-fn assertion_holds(kind: Assertion, text: &str, pos: usize) -> bool {
-    let before = text[..pos].chars().next_back();
-    let after = text[pos..].chars().next();
-    match kind {
-        Assertion::LineStart => before.is_none_or(|ch| ch == '\n'),
-        Assertion::LineEnd => after.is_none_or(|ch| ch == '\n'),
-        Assertion::WordBoundary => before.is_some_and(is_word) != after.is_some_and(is_word),
-        Assertion::NotWordBoundary => before.is_some_and(is_word) == after.is_some_and(is_word),
-        Assertion::WordStart => !before.is_some_and(is_word) && after.is_some_and(is_word),
-        Assertion::WordEnd => before.is_some_and(is_word) && !after.is_some_and(is_word),
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    Nothing,
+    Item,
+    Assertion,
+    Repeat,
+    Lazy,
 }
 
-struct Parser {
-    chars: Vec<char>,
-    at: usize,
-    groups: usize,
+/// Size of one group so far, and of the item a repeat would copy.
+#[derive(Clone, Copy, Default)]
+struct Weight {
+    total: usize,
+    last: usize,
 }
 
-impl Parser {
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.at).copied()
+impl Weight {
+    fn add(&mut self, size: usize) {
+        self.total = self.total.saturating_add(size);
+        self.last = size;
     }
 
-    fn eat(&mut self, ch: char) -> bool {
-        if self.peek() == Some(ch) {
-            self.at += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn parse_alternation(&mut self) -> Result<Node, Error> {
-        let mut branches = vec![self.parse_concat()?];
-        while self.eat('|') {
-            branches.push(self.parse_concat()?);
-        }
-        Ok(if branches.len() == 1 {
-            branches.remove(0)
-        } else {
-            Node::Alternate(branches)
-        })
-    }
-
-    fn parse_concat(&mut self) -> Result<Node, Error> {
-        let mut items = Vec::new();
-        while let Some(ch) = self.peek() {
-            if ch == '|' || ch == ')' {
-                break;
-            }
-            let atom = self.parse_atom()?;
-            items.push(self.parse_quantifier(atom)?);
-        }
-        Ok(match items.len() {
-            0 => Node::Empty,
-            1 => items.remove(0),
-            _ => Node::Concat(items),
-        })
-    }
-
-    fn parse_quantifier(&mut self, atom: Node) -> Result<Node, Error> {
-        let (min, max) = match self.peek() {
-            Some('*') => {
-                self.at += 1;
-                (0, None)
-            }
-            Some('+') => {
-                self.at += 1;
-                (1, None)
-            }
-            Some('?') => {
-                self.at += 1;
-                (0, Some(1))
-            }
-            Some('{') => match self.parse_braces() {
-                Some(bounds) => bounds,
-                None => return Ok(atom),
-            },
-            _ => return Ok(atom),
-        };
-        if matches!(atom, Node::Assert(_)) {
-            return Err(Error::Syntax("nothing to repeat".into()));
-        }
-        let lazy = self.eat('?');
-        if max.is_some_and(|max| max < min) {
-            return Err(Error::Syntax("repeat range is reversed".into()));
-        }
-        Ok(Node::Repeat {
-            node: Box::new(atom),
-            min,
-            max,
-            lazy,
-        })
-    }
-
-    /// `{n}`, `{n,}` or `{n,m}` at the cursor; `None` (cursor untouched) when it is not one.
-    fn parse_braces(&mut self) -> Option<(u32, Option<u32>)> {
-        let close = self.chars[self.at..].iter().position(|ch| *ch == '}')? + self.at;
-        let body: String = self.chars[self.at + 1..close].iter().collect();
-        let bounds = match body.split_once(',') {
-            None => {
-                let n = body.parse().ok()?;
-                (n, Some(n))
-            }
-            Some((low, "")) => (low.parse().ok()?, None),
-            Some((low, high)) => (low.parse().ok()?, Some(high.parse().ok()?)),
-        };
-        self.at = close + 1;
-        Some(bounds)
-    }
-
-    fn parse_atom(&mut self) -> Result<Node, Error> {
-        let Some(ch) = self.peek() else {
-            return Ok(Node::Empty);
-        };
-        self.at += 1;
-        Ok(match ch {
-            '.' => Node::Any,
-            '^' => Node::Assert(Assertion::LineStart),
-            '$' => Node::Assert(Assertion::LineEnd),
-            '(' => {
-                let capture = if self.chars[self.at..].starts_with(&['?', ':']) {
-                    self.at += 2;
-                    None
-                } else {
-                    self.groups += 1;
-                    Some(self.groups)
-                };
-                let inner = self.parse_alternation()?;
-                if !self.eat(')') {
-                    return Err(Error::Syntax("unclosed `(`".into()));
-                }
-                Node::Group(Box::new(inner), capture)
-            }
-            '[' => self.parse_class()?,
-            '\\' => self.parse_escape()?,
-            '*' | '+' | '?' => return Err(Error::Syntax("nothing to repeat".into())),
-            other => Node::Char(other),
-        })
-    }
-
-    fn parse_escape(&mut self) -> Result<Node, Error> {
-        let Some(ch) = self.peek() else {
-            return Err(Error::Syntax("trailing `\\`".into()));
-        };
-        self.at += 1;
-        let class = |item| Node::Class {
-            items: vec![item],
-            negated: false,
-        };
-        Ok(match ch {
-            'd' => class(ClassItem::Digit(true)),
-            'D' => class(ClassItem::Digit(false)),
-            'w' => class(ClassItem::Word(true)),
-            'W' => class(ClassItem::Word(false)),
-            's' => class(ClassItem::Space(true)),
-            'S' => class(ClassItem::Space(false)),
-            'b' => Node::Assert(Assertion::WordBoundary),
-            'B' => Node::Assert(Assertion::NotWordBoundary),
-            '<' => Node::Assert(Assertion::WordStart),
-            '>' => Node::Assert(Assertion::WordEnd),
-            'n' => Node::Char('\n'),
-            't' => Node::Char('\t'),
-            'r' => Node::Char('\r'),
-            other => Node::Char(other),
-        })
-    }
-
-    fn parse_class(&mut self) -> Result<Node, Error> {
-        let negated = self.eat('^');
-        let mut items = Vec::new();
-        let mut first = true;
-        loop {
-            let Some(ch) = self.peek() else {
-                return Err(Error::Syntax("unclosed `[`".into()));
-            };
-            self.at += 1;
-            if ch == ']' && !first {
-                break;
-            }
-            first = false;
-            let low = if ch == '\\' {
-                let Some(escaped) = self.peek() else {
-                    return Err(Error::Syntax("trailing `\\`".into()));
-                };
-                self.at += 1;
-                match escaped {
-                    'd' => {
-                        items.push(ClassItem::Digit(true));
-                        continue;
-                    }
-                    'w' => {
-                        items.push(ClassItem::Word(true));
-                        continue;
-                    }
-                    's' => {
-                        items.push(ClassItem::Space(true));
-                        continue;
-                    }
-                    'n' => '\n',
-                    't' => '\t',
-                    other => other,
-                }
-            } else {
-                ch
-            };
-            if self.peek() == Some('-') && self.chars.get(self.at + 1).is_some_and(|c| *c != ']') {
-                self.at += 1;
-                let mut high = self.chars[self.at];
-                self.at += 1;
-                if high == '\\' {
-                    high = self.peek().unwrap_or('\\');
-                    self.at += 1;
-                }
-                if high < low {
-                    return Err(Error::Syntax("class range is reversed".into()));
-                }
-                items.push(ClassItem::Range(low, high));
-            } else {
-                items.push(ClassItem::Range(low, low));
-            }
-        }
-        Ok(Node::Class { items, negated })
-    }
-}
-
-struct Compiler {
-    program: Vec<Inst>,
-    slots: usize,
-}
-
-impl Compiler {
-    fn emit(&mut self, inst: Inst) -> Result<usize, Error> {
-        if self.program.len() >= MAX_PROGRAM {
+    fn repeat(&mut self, times: usize) -> Result<(), Error> {
+        let copies = self.last.saturating_mul(times.max(1));
+        self.total = self.total.saturating_add(copies - self.last.min(copies));
+        self.last = copies;
+        if self.total > MAX_REPEAT_WEIGHT {
             return Err(Error::TooBig);
         }
-        self.program.push(inst);
-        Ok(self.program.len() - 1)
+        Ok(())
     }
+}
 
-    fn compile(&mut self, node: &Node) -> Result<(), Error> {
-        match node {
-            Node::Empty => {}
-            Node::Char(ch) => {
-                self.emit(Inst::Char(*ch))?;
+/// The user's pattern in the `regex` crate's syntax (see the module notes).
+fn translate(pattern: &str) -> Result<String, Error> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let nothing = || Error::Syntax("nothing to repeat".to_owned());
+    let mut out = String::with_capacity(pattern.len());
+    let mut open = Vec::new();
+    let mut weight = Weight::default();
+    let mut last = Last::Nothing;
+    let mut at = 0;
+    while at < chars.len() {
+        let ch = chars[at];
+        let start = at;
+        at += 1;
+        match ch {
+            '\\' => {
+                let escaped = chars.get(at).copied();
+                at += usize::from(escaped.is_some());
+                if matches!(escaped, Some('x' | 'u' | 'U' | 'p' | 'P' | 'b'))
+                    && chars.get(at) == Some(&'{')
+                    && let Some(close) = chars[at..].iter().position(|c| *c == '}')
+                {
+                    at += close + 1;
+                }
+                out.extend(&chars[start..at]);
+                last = if matches!(escaped, Some('b' | 'B' | '<' | '>' | 'A' | 'z')) {
+                    Last::Assertion
+                } else {
+                    weight.add(1);
+                    Last::Item
+                };
             }
-            Node::Any => {
-                self.emit(Inst::Any)?;
+            '[' => {
+                at = copy_class(&chars, start, &mut out);
+                weight.add(1);
+                last = Last::Item;
             }
-            Node::Class { items, negated } => {
-                self.emit(Inst::Class {
-                    items: items.clone(),
-                    negated: *negated,
-                })?;
+            '(' => {
+                out.push('(');
+                if chars.get(at) == Some(&'?') {
+                    let end = chars[at..]
+                        .iter()
+                        .position(|c| matches!(c, ':' | '>' | ')'))
+                        .map_or(chars.len(), |offset| at + offset + 1);
+                    out.extend(&chars[at..end]);
+                    at = end;
+                    // `(?i)` sets flags and opens no group.
+                    if chars[end - 1] == ')' {
+                        last = Last::Nothing;
+                        continue;
+                    }
+                }
+                open.push(weight);
+                weight = Weight::default();
+                last = Last::Nothing;
             }
-            Node::Assert(kind) => {
-                self.emit(Inst::Assert(*kind))?;
+            ')' => {
+                out.push(')');
+                if let Some(mut outer) = open.pop() {
+                    outer.add(weight.total.max(1));
+                    weight = outer;
+                }
+                last = Last::Item;
             }
-            Node::Concat(items) => {
-                for item in items {
-                    self.compile(item)?;
+            '|' => {
+                out.push('|');
+                last = Last::Nothing;
+            }
+            '^' | '$' => {
+                out.push(ch);
+                last = Last::Assertion;
+            }
+            '*' | '+' | '?' => {
+                out.push(ch);
+                last = match last {
+                    Last::Item => Last::Repeat,
+                    Last::Repeat if ch == '?' => Last::Lazy,
+                    _ => return Err(nothing()),
+                };
+            }
+            '{' => match repeat_count(&chars[start..]) {
+                Some((length, times)) => {
+                    if last != Last::Item {
+                        return Err(nothing());
+                    }
+                    weight.repeat(times)?;
+                    at = start + length;
+                    out.extend(&chars[start..at]);
+                    last = Last::Repeat;
+                }
+                None => {
+                    out.push_str("\\{");
+                    weight.add(1);
+                    last = Last::Item;
+                }
+            },
+            other => {
+                out.push(other);
+                weight.add(1);
+                last = Last::Item;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Copy the class opening at `chars[start]`, returning the index after it. An unclosed class is
+/// copied as it is, for the engine to report.
+fn copy_class(chars: &[char], start: usize, out: &mut String) -> usize {
+    out.push('[');
+    let mut at = start + 1;
+    if chars.get(at) == Some(&'^') {
+        out.push('^');
+        at += 1;
+    }
+    if chars.get(at) == Some(&']') {
+        out.push_str("\\]");
+        at += 1;
+    }
+    while let Some(&ch) = chars.get(at) {
+        at += 1;
+        match ch {
+            '\\' => {
+                out.push('\\');
+                if let Some(&escaped) = chars.get(at) {
+                    out.push(escaped);
+                    at += 1;
                 }
             }
             Node::Alternate(branches) => {
@@ -717,76 +507,33 @@ impl Compiler {
                     } else {
                         self.compile(branch)?;
                     }
-                }
-                let end = self.program.len();
-                for jump in jumps {
-                    self.program[jump] = Inst::Jump(end);
+                    None => out.push_str("\\["),
                 }
             }
-            Node::Group(inner, capture) => {
-                if let Some(index) = capture {
-                    self.emit(Inst::Save(index * 2))?;
-                    self.compile(inner)?;
-                    self.emit(Inst::Save(index * 2 + 1))?;
-                } else {
-                    self.compile(inner)?;
-                }
+            '[' | '&' | '~' => {
+                out.push('\\');
+                out.push(ch);
             }
-            Node::Repeat {
-                node,
-                min,
-                max,
-                lazy,
-            } => self.compile_repeat(node, *min, *max, *lazy)?,
+            other => out.push(other),
         }
-        Ok(())
     }
+    at
+}
 
-    fn compile_repeat(
-        &mut self,
-        node: &Node,
-        min: u32,
-        max: Option<u32>,
-        lazy: bool,
-    ) -> Result<(), Error> {
-        for _ in 0..min {
-            self.compile(node)?;
-        }
-        match max {
-            None => {
-                // L1: split L2, L3 ; L2: mark body progress jump L1 ; L3:
-                let slot = self.slots;
-                self.slots += 1;
-                let head = self.emit(Inst::Split(0, 0))?;
-                self.emit(Inst::Mark(slot))?;
-                self.compile(node)?;
-                self.emit(Inst::Progress(slot))?;
-                self.emit(Inst::Jump(head))?;
-                let end = self.program.len();
-                self.program[head] = if lazy {
-                    Inst::Split(end, head + 1)
-                } else {
-                    Inst::Split(head + 1, end)
-                };
-            }
-            Some(max) => {
-                let mut splits = Vec::new();
-                for _ in min..max {
-                    splits.push(self.emit(Inst::Split(0, 0))?);
-                    self.compile(node)?;
-                }
-                let end = self.program.len();
-                for at in splits {
-                    self.program[at] = if lazy {
-                        Inst::Split(end, at + 1)
-                    } else {
-                        Inst::Split(at + 1, end)
-                    };
-                }
-            }
-        }
-        Ok(())
-    }
+/// `{n}`, `{n,}` or `{n,m}` at the start of `chars`: its length and how many copies it asks for.
+fn repeat_count(chars: &[char]) -> Option<(usize, usize)> {
+    let close = chars.iter().position(|ch| *ch == '}')?;
+    let body: String = chars[1..close].iter().collect();
+    let number = |digits: &str| -> Option<usize> {
+        (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| digits.parse().unwrap_or(usize::MAX))
+    };
+    let times = match body.split_once(',') {
+        None => number(&body)?,
+        Some((low, "")) => number(low)?.saturating_add(1),
+        Some((low, high)) => number(low)?.max(number(high)?),
+    };
+    Some((close + 1, times))
 }
 
 #[cfg(test)]

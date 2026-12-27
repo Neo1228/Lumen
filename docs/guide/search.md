@@ -5,7 +5,7 @@ Lumen has four search paths: the workspace Search panel, `/grep`, in-file `/find
 ### Search limits and backend
 
 - Workspace search reads up to 5 MiB per file, keeps at most 2,000 matches, and clips each preview line to 500 characters.
-- When `rg` (ripgrep) is on `PATH`, workspace search uses it; otherwise Lumen falls back to a built-in recursive walker (single-threaded, honoring root `.gitignore` rules).
+- When `rg` (ripgrep) is on `PATH`, workspace search uses it; otherwise Lumen falls back to a built-in recursive walker (single-threaded, honoring `.gitignore` and `.ignore` files).
 - `/grep` is the quick in-workspace grep helper and reads files up to 512 KiB.
 - Hidden/ignored files follow the search panel toggles; `.git` contents are skipped.
 
@@ -13,13 +13,43 @@ Lumen has four search paths: the workspace Search panel, `/grep`, in-file `/find
 
 Open it with `Cmd/Ctrl+Shift+F` or the command palette. The panel runs in the right inspector.
 
-- Query supports regex, case-sensitivity, and whole-word toggles.
+- Query supports regex, case-sensitivity, and whole-word toggles. See [Regular expressions](#regular-expressions).
+- An invalid pattern starts no search. The query field turns red and the line under it says what is wrong.
 - Include and exclude glob fields narrow the scan.
 - Results stream from a worker thread and group by file, with match snippets and click-to-open.
 - Typing is debounced for 150 ms; a new query cancels the previous scan.
 - Replace has per-match, per-file, and all actions with a preview before applying.
 - Replacements run as one job with an in-memory undo checkpoint. Undo restores the original text.
 - Limits: query 240 characters, glob list 400 characters, replacement 500 characters.
+
+## Regular expressions
+
+The Search panel, the find and replace bar, and the agent's `search_files` tool use the same
+[Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax). It matches in linear time, so no
+pattern can freeze a search.
+
+- `^` and `$` match at the start and end of each line.
+- A `{` that does not start a repeat count such as `{2,4}` is a plain character.
+- Look-around and backreferences are not supported.
+- Workspace search matches one line at a time, so `\n` is refused there. The find bar can match
+  across lines.
+- **Whole word** means no letter, digit or `_` touches either end of the match.
+
+In regex mode the replacement can use captured text. In plain-text mode it is inserted as typed.
+
+| Write | To insert |
+| --- | --- |
+| `$1`, `\1`, `${1}` | Group 1. Use `${1}` when a digit or letter follows |
+| `$<name>`, `${name}` | The group `(?<name>...)` |
+| `$0`, `$&` | The whole match |
+| `$$` | A dollar sign |
+| `\n`, `\t`, `\\` | A line break, a tab, a backslash |
+| `\U`, `\L`, `\E` | Upper case or lower case until `\E` |
+| `\u`, `\l` | Upper or lower case for the next character |
+
+A search in a [host's files](remote-companion.md#ssh-remote-workspaces) runs on the host with the
+same engine and the same three toggles. It has no replace: open a result and use the find and
+replace bar. Agents in a chat on a host search there with their own `search_files`.
 
 ## Quick workspace search
 

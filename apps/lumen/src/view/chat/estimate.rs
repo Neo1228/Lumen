@@ -761,6 +761,11 @@ impl Builder {
             self.fixed += META_TOGGLE_H;
             if expanded {
                 self.fixed += crate::view::chat::subagents::estimated_rows_height(&msg.tools) + 6.0;
+            } else if streaming {
+                let running = crate::view::chat::subagents::estimated_running_height(&msg.tools);
+                if running > 0.0 {
+                    self.fixed += running + 6.0;
+                }
             }
         }
         self.fixed += crate::view::chat::messages::DECISION_H * msg.decisions.len() as f32;

@@ -22,10 +22,7 @@ pub(crate) fn run(
     emit: &mut dyn FnMut(SearchEvent),
 ) -> SearchDone {
     let mut ignores = IgnoreRules::default();
-    let root_gitignore = root.join(".gitignore");
-    if let Ok(content) = fs::read_to_string(&root_gitignore) {
-        ignores.extend(IgnoreRules::parse(&content, ""));
-    }
+    read_ignores(&mut ignores, root, "");
     let mut state = WalkState {
         prepared,
         cancel,
@@ -39,6 +36,15 @@ pub(crate) fn run(
         engine: SearchEngineKind::Walker,
         truncated: state.truncated,
         error: None,
+    }
+}
+
+/// The ignore files ripgrep reads in a directory; `.ignore` wins, so it is read last.
+fn read_ignores(ignores: &mut IgnoreRules, dir: &Path, rel_dir: &str) {
+    for name in [".gitignore", ".ignore"] {
+        if let Ok(content) = fs::read_to_string(dir.join(name)) {
+            ignores.extend(IgnoreRules::parse(&content, rel_dir));
+        }
     }
 }
 
@@ -62,10 +68,7 @@ impl WalkState<'_> {
         }
         let mut ignores = inherited.clone();
         if !rel_dir.is_empty() {
-            let nested = dir.join(".gitignore");
-            if let Ok(content) = fs::read_to_string(&nested) {
-                ignores.extend(IgnoreRules::parse(&content, rel_dir));
-            }
+            read_ignores(&mut ignores, dir, rel_dir);
         }
         let Ok(read) = fs::read_dir(dir) else {
             return;
@@ -147,18 +150,12 @@ impl WalkState<'_> {
                 self.cancelled = true;
                 break;
             }
-            let Ok(found) = self
+            let found = self
                 .prepared
                 .finder
                 .regex()
-                .find_all(line, remaining.saturating_add(1))
-            else {
-                continue;
-            };
+                .find_ranges(line, remaining.saturating_add(1));
             for item in found {
-                if item.end <= item.start {
-                    continue;
-                }
                 if self.total >= self.prepared.cap {
                     self.truncated = true;
                     break;

@@ -57,6 +57,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
 | `review-notes/<hash>.json` | JSON | Per-repository diff review notes |
+| `authorship/<workspace>/<file>.json` | JSON | Who wrote each line: line hashes and author letters, no file contents (up to 500 files per workspace and 32 workspaces; dropped after 180 idle days) |
 | `checkpoints/index.json` | JSON | Per-turn changed-file records (bounded to 200 turns) |
 | `checkpoints/objects/<sha256>` | Binary | Content-addressed file snapshots (2 MiB each, 64 MiB store cap) |
 | `workspace-nav.json` | JSON | Workspace list preferences |

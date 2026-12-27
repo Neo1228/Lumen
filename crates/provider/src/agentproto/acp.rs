@@ -1147,6 +1147,7 @@ impl Turn<'_> {
     /// Completed edit calls that carry diffs become checkpointable file changes, except paths
     /// this client already wrote through `fs/write_text_file`.
     fn record_diffs(&mut self, items: &[Value]) {
+        let mut files: Vec<(PathBuf, Vec<Edit<'_>>)> = Vec::new();
         for item in items {
             if item.get("type").and_then(Value::as_str) != Some("diff") {
                 continue;
@@ -1163,23 +1164,57 @@ impl Turn<'_> {
             if self.written.contains(&full) {
                 continue;
             }
-            let old = item.get("oldText").and_then(Value::as_str);
+            let edit = (item.get("oldText").and_then(Value::as_str), new);
+            match files.iter_mut().find(|(known, _)| *known == full) {
+                Some((_, edits)) => edits.push(edit),
+                None => files.push((full, vec![edit])),
+            }
+        }
+        for (full, edits) in files {
+            let disk = std::fs::read_to_string(&full).ok();
+            let (old, new) = whole_file(disk, &edits);
             let rel = self.rel_path(&full);
-            let preview = crate::native::text_diff_preview(&rel, old, Some(new));
+            let preview = crate::native::text_diff_preview(&rel, old.as_deref(), Some(&new));
             let (added, removed) = preview
                 .files
                 .first()
                 .map_or((0, 0), |file| (file.added, file.removed));
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before: old.map(|text| text.as_bytes().to_vec()),
-                after: Some(new.as_bytes().to_vec()),
+                before: old.map(String::into_bytes),
+                after: Some(new.into_bytes()),
                 added,
                 removed,
                 executable: false,
             }));
         }
     }
+}
+
+/// One reported edit: the old text (absent for a new file) and the new one.
+type Edit<'a> = (Option<&'a str>, &'a str);
+
+/// The whole file before and after `edits`. An agent may report whole files or only the replaced
+/// fragments; fragments that each occur exactly once in the file on disk are undone there to
+/// rebuild what came before. Anything else is taken as reported.
+fn whole_file(disk: Option<String>, edits: &[Edit<'_>]) -> (Option<String>, String) {
+    let old = edits.first().and_then(|edit| edit.0).map(str::to_owned);
+    let new = edits.last().map_or("", |edit| edit.1).to_owned();
+    let Some(disk) = disk.filter(|disk| *disk != new) else {
+        return (old, new);
+    };
+    let mut before = disk.clone();
+    for (replaced, replacement) in edits.iter().rev() {
+        match replaced {
+            Some(replaced)
+                if !replacement.is_empty() && before.matches(replacement).count() == 1 =>
+            {
+                before = before.replacen(replacement, replaced, 1);
+            }
+            _ => return (old, new),
+        }
+    }
+    (Some(before), disk)
 }
 
 /// `(optionId, kind)` of the first option whose kind is in `kinds`, tried in order.
@@ -1743,5 +1778,26 @@ impl Turn<'_> {
             Ok(value) => self.reply(id, Ok(value)),
             Err(reason) => self.host_error(id, reason),
         }
+    }
+}
+
+#[cfg(test)]
+mod whole_file_tests {
+    use super::whole_file;
+
+    #[test]
+    fn fragments_are_put_back_into_the_file_on_disk() {
+        let owned = |text: &str| Some(text.to_owned());
+        let disk = "one\nTWO\nthree\nFOUR\n";
+        let edits = [(Some("two"), "TWO"), (Some("four"), "FOUR")];
+        assert_eq!(
+            whole_file(owned(disk), &edits),
+            (owned("one\ntwo\nthree\nfour\n"), disk.to_owned())
+        );
+        // A whole-file report, and a fragment that cannot be placed, stay as reported.
+        let whole = [(Some("a\n"), "b\n")];
+        let reported = (owned("a\n"), "b\n".to_owned());
+        assert_eq!(whole_file(owned("b\n"), &whole), reported);
+        assert_eq!(whole_file(owned("b\nb\n"), &whole), reported);
     }
 }

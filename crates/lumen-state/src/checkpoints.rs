@@ -1123,6 +1123,12 @@ impl State {
     /// message when no checkpoint was started, so scripted turns also keep snapshots.
     pub(crate) fn checkpoint_record_change(&mut self, session_id: &str, change: FileChange) {
         self.checkpoint_ensure(session_id, self.cwd.clone());
+        let folder = self
+            .checkpoints
+            .pending
+            .get(session_id)
+            .map_or_else(|| self.cwd.clone(), |turn| turn.workspace.clone());
+        self.authorship_record_agent(&folder, &change);
         self.checkpoints.record_change(session_id, change);
     }
 
@@ -1143,6 +1149,7 @@ impl State {
             || self.sessions[index].messages.len().saturating_sub(1),
             |(_, message)| message,
         );
+        self.authorship_record_agent(&folder, &change);
         self.checkpoints
             .record_agent(agent, &session, message, &folder, change);
     }

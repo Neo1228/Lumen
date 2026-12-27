@@ -830,6 +830,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         ru: "напр. *.ts, src/**",
         tr: "örn. *.ts, src/**",
         de: "z. B. *.ts, src/**"),
+    msg!("editor_files.search.invalid_pattern",
+        en: "Invalid pattern: {error}", ko: "잘못된 패턴: {error}", zh: "无效的表达式：{error}", zh_hant: "無效的模式：{error}", ja: "無効なパターン: {error}", es: "Patrón no válido: {error}", fr: "Motif non valide : {error}", pt: "Padrão inválido: {error}", ru: "Неверный шаблон: {error}", tr: "Geçersiz desen: {error}", de: "Ungültiges Muster: {error}"),
     msg!("editor_files.search.toggle_filters",
         en: "Toggle search details",
         ko: "검색 세부 설정 전환",

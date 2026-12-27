@@ -942,10 +942,12 @@ pub(in crate::view) fn assistant_items(
             },
             chat_w,
         ));
-        if expanded {
-            // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
-            // default); a tool with output gets a chevron and opens its card on press.
-            let (group_h, rows) = subagents::tool_rows(state, &key, &msg.tools, streaming, chat_w);
+        // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
+        // default); a tool with output gets a chevron and opens its card on press. A folded run
+        // still shows the subagents at work.
+        let (group_h, rows) =
+            subagents::tool_rows(state, &key, &msg.tools, streaming, !expanded, chat_w);
+        if expanded || !rows.is_empty() {
             let mut group = col()
                 .size(Size::Fixed(chat_w), Size::Fixed(group_h))
                 .gap(0.0);

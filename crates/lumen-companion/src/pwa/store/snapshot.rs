@@ -49,6 +49,10 @@ fn redact_approvals(state: &mut Value) {
             "detail".to_owned(),
             Value::from(lumen_share::redact_text(&detail, None).0),
         );
+        // The label starts with the words of the subagent's task.
+        if let Some(Value::String(label)) = approval.get_mut("subagent") {
+            *label = lumen_share::redact_text(label, None).0;
+        }
         if blocked {
             approval.remove("diff");
             approval.insert("blocked".to_owned(), Value::from(!diff.is_empty()));

@@ -1,4 +1,4 @@
-//! Text search shared by the editor's find box and Vim's `/`, `?` and `:s`.
+//! Text search shared by the editor's find box, the workspace search and the agent's search.
 //!
 //! [`regex`] is the engine; [`Finder`] adds the editor options (case, whole word, literal vs
 //! regex) and the walk helpers (next match with wrap-around, replace all).
@@ -25,6 +25,9 @@ pub struct FindOptions {
 #[derive(Clone, Debug)]
 pub struct Finder {
     regex: Regex,
+    /// The query without the whole-word wrapper, in the engine's syntax.
+    source: String,
+    literal: bool,
 }
 
 impl Finder {
@@ -33,62 +36,66 @@ impl Finder {
         if query.is_empty() {
             return Err(Error::Syntax("empty search".into()));
         }
-        let mut pattern = if options.regex {
+        let pattern = if options.regex {
             query.to_owned()
         } else {
             escape(query)
         };
+        let ignore_case = !options.case_sensitive;
+        let mut regex = Regex::new(&pattern, ignore_case)?;
+        let source = regex.source().to_owned();
         if options.whole_word {
-            pattern = format!(r"\b(?:{pattern})\b");
+            regex = regex.whole_word(ignore_case)?;
         }
         Ok(Self {
-            regex: Regex::new(&pattern, !options.case_sensitive)?,
+            regex,
+            source,
+            literal: !options.regex,
         })
+    }
+
+    /// The query in the `regex` crate's syntax, without the whole-word condition.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The text that replaces `found`: the replacement itself for a literal search, else with
+    /// its group references filled in (see [`Regex::expand`]).
+    pub fn expand(&self, text: &str, found: &Match, replacement: &str) -> String {
+        if self.literal {
+            replacement.to_owned()
+        } else {
+            self.regex.expand(text, found, replacement)
+        }
     }
 
     pub fn regex(&self) -> &Regex {
         &self.regex
     }
 
-    /// All match ranges, at most [`MAX_HIGHLIGHTS`]. An over-complex pattern yields none.
+    /// All non-empty match ranges, at most [`MAX_HIGHLIGHTS`].
     pub fn ranges(&self, text: &str) -> Vec<Range<usize>> {
-        self.regex
-            .find_all(text, MAX_HIGHLIGHTS)
-            .map(|all| {
-                all.into_iter()
-                    .filter(|found| found.end > found.start)
-                    .map(|found| found.range())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.regex.find_ranges(text, MAX_HIGHLIGHTS)
     }
 
     /// First match starting at or after `from`, wrapping to the top; the bool says it wrapped.
     pub fn next(&self, text: &str, from: usize) -> Option<(Match, bool)> {
         match self.regex.find_at(text, from) {
-            Ok(Some(found)) => Some((found, false)),
-            Ok(None) if from > 0 => self
-                .regex
-                .find_at(text, 0)
-                .ok()
-                .flatten()
-                .map(|found| (found, true)),
-            _ => None,
+            Some(found) => Some((found, false)),
+            None if from > 0 => self.regex.find_at(text, 0).map(|found| (found, true)),
+            None => None,
         }
     }
 
     /// Last match starting before `before`, wrapping to the bottom.
     pub fn previous(&self, text: &str, before: usize) -> Option<(Match, bool)> {
         match self.regex.rfind_before(text, before) {
-            Ok(Some(found)) => Some((found, false)),
-            Ok(None) => self
+            Some(found) => Some((found, false)),
+            None => self
                 .regex
                 .rfind_before(text, text.len() + 1)
-                .ok()
-                .flatten()
                 .filter(|found| found.start >= before)
                 .map(|found| (found, true)),
-            Err(_) => None,
         }
     }
 
@@ -105,11 +112,11 @@ impl Finder {
         let mut count = 0;
         let mut from = within.start;
         while from <= within.end {
-            let Ok(Some(found)) = self.regex.find_at(&text[..within.end], from) else {
+            let Some(found) = self.regex.find_at(&text[..within.end], from) else {
                 break;
             };
             out.push_str(&text[copied..found.start]);
-            out.push_str(&self.regex.expand(text, &found, replacement));
+            out.push_str(&self.expand(text, &found, replacement));
             copied = found.end;
             count += 1;
             from = if found.end > found.start {
@@ -279,6 +286,28 @@ mod tests {
         );
         let (out, _) = empties.replace_within("ab", 0..2, "-");
         assert_eq!(out, "-a-b-");
+    }
+
+    #[test]
+    fn a_literal_search_replaces_with_the_text_as_typed() {
+        let f = finder("a+b", FindOptions::default());
+        let (out, count) = f.replace_within("a+b c", 0..5, r"$0 & \1 $$");
+        assert_eq!((out.as_str(), count), (r"$0 & \1 $$ c", 1));
+    }
+
+    #[test]
+    fn whole_word_works_for_queries_that_start_with_punctuation() {
+        let word = FindOptions {
+            whole_word: true,
+            ..FindOptions::default()
+        };
+        assert_eq!(finder("-v", word).ranges("run -v now -vv"), vec![4..6]);
+        let either = FindOptions {
+            regex: true,
+            ..word
+        };
+        assert_eq!(finder("cat|dog", either).ranges("dogs cat"), vec![5..8]);
+        assert!(Finder::new("a)(b", either).is_err());
     }
 
     #[test]

@@ -480,6 +480,7 @@ Git	apps/lumen/src/view/inspector/diff*
 Git	apps/lumen/src/view/tests/forge.rs
 Git	apps/lumen/src/view/tests/git_depth.rs
 Git	apps/lumen/src/view/tests/source_control.rs
+Git	crates/lumen-state/src/authorship/*
 Git	crates/lumen-state/src/git/*
 Git	crates/lumen-state/src/forge.rs
 Git	crates/lumen-state/src/forge_pages.rs
