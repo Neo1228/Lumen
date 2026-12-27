@@ -10,7 +10,7 @@ use std::io::BufReader;
 use serde_json::{Value, json};
 
 use crate::config::{self, truncate_chars};
-use crate::direct::{ToolRuntime, function_object};
+use crate::direct::{LoopEnd, LoopUsage, ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
 use crate::http::{emit_response_headers, is_success, read_body_text, status_error};
 use crate::sse::SseReader;
@@ -270,11 +270,23 @@ fn run_loop(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    let mut used = LoopUsage::default();
+    let ended = run_turns(agent, base, key, request, &mut used, emit);
+    // Every exit reports what was billed, and before the event that ends the turn.
+    used.emit(emit);
+    ended.map(|end| end.emit(emit))
+}
+
+fn run_turns(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    used: &mut LoopUsage,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<LoopEnd, ProviderError> {
     let mut runtime = ToolRuntime::start(request, emit)?;
     let mut messages = history_messages(request);
-    let mut total_input: u64 = 0;
-    let mut total_output: u64 = 0;
-    let mut total_cached: u64 = 0;
     let mut last_text = String::new();
     let max_turns = crate::native::max_turns();
     let limits = Limits::for_model(PROVIDER_ID, &request.model);
@@ -316,26 +328,17 @@ fn run_loop(
             cached_tokens,
             assistant_content,
         } = turn_result;
-        total_input = total_input.saturating_add(input_tokens);
-        total_output = total_output.saturating_add(output_tokens);
-        total_cached = total_cached.saturating_add(cached_tokens);
+        used.add(input_tokens, output_tokens, cached_tokens);
         if !text.is_empty() {
             last_text = text;
         }
-        if tool_calls.is_empty() {
-            emit(ChatEvent::Usage {
-                input_tokens: total_input,
-                output_tokens: total_output,
-                cached_input_tokens: total_cached,
-                cost_usd: 0.0,
+        // A side request offers no tools: whatever the model asks for is not run.
+        if tool_calls.is_empty() || request.side {
+            return Ok(LoopEnd {
+                status: (stop_reason.as_deref() == Some("max_tokens"))
+                    .then(|| "response stopped at the output token limit".to_string()),
+                text: last_text,
             });
-            if stop_reason.as_deref() == Some("max_tokens") {
-                emit(ChatEvent::Status(
-                    "response stopped at the output token limit".to_string(),
-                ));
-            }
-            emit(ChatEvent::Done { text: last_text });
-            return Ok(());
         }
         messages.push(json!({"role": "assistant", "content": assistant_content}));
         let mut results: Vec<Value> = Vec::new();
@@ -359,25 +362,17 @@ fn run_loop(
             break;
         }
     }
-    emit(ChatEvent::Usage {
-        input_tokens: total_input,
-        output_tokens: total_output,
-        cached_input_tokens: total_cached,
-        cost_usd: 0.0,
-    });
     if last_text.is_empty() {
-        fail(
-            emit,
-            ProviderError::Api(format!(
-                "agent reached the {max_turns}-turn limit without a final answer"
-            )),
-        )
+        Err(ProviderError::Api(format!(
+            "agent reached the {max_turns}-turn limit without a final answer"
+        )))
     } else {
-        emit(ChatEvent::Status(format!(
-            "Paused after {max_turns} tool turns; send \"continue\" to keep going"
-        )));
-        emit(ChatEvent::Done { text: last_text });
-        Ok(())
+        Ok(LoopEnd {
+            status: Some(format!(
+                "Paused after {max_turns} tool turns; send \"continue\" to keep going"
+            )),
+            text: last_text,
+        })
     }
 }
 

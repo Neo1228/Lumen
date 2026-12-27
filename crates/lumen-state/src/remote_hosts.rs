@@ -20,6 +20,7 @@ mod sidebar;
 mod store;
 mod upload;
 
+use lumen_core::jobs::{Job, JobPoll};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -46,6 +47,9 @@ pub use self::setup::{RemoteSetup, install_script};
 pub use self::sidebar::RemoteSidebarRow;
 pub(crate) use self::store::SavedForward;
 pub use self::store::{HostKey, RemoteChat, RemoteModel};
+
+/// A saved host as `ssh` sees it: its address and options.
+type LockKey = (String, Vec<String>);
 
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
 pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
@@ -398,7 +402,12 @@ impl RequestError {
 }
 
 /// `program args` with every stream piped. Spawned and waited for on worker threads only.
-fn piped_command(program: &str, args: &[String], env: &[(String, String)]) -> Command {
+fn piped_command(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<Command, String> {
+    crate::admin::check_ssh(program, args)?;
     let mut command = Command::new(program);
     command
         .args(args)
@@ -406,7 +415,7 @@ fn piped_command(program: &str, args: &[String], env: &[(String, String)]) -> Co
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    command
+    Ok(command)
 }
 
 /// Read `pipe` line by line on a thread of its own.
@@ -463,7 +472,7 @@ impl RemoteLink {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self, String> {
-        let mut child = piped_command(program, args, env)
+        let mut child = piped_command(program, args, env)?
             .spawn()
             .map_err(|err| format!("could not run {program}: {err}"))?;
         let stdin = child
@@ -626,6 +635,20 @@ impl Drop for RemoteLink {
     }
 }
 
+/// A running port forward: the ssh process and the local address it serves always go together.
+#[derive(Debug)]
+struct Forward {
+    child: Child,
+    url: String,
+}
+
+impl Forward {
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Runtime state of one saved host.
 #[derive(Debug)]
 pub struct RemoteSession {
@@ -648,8 +671,6 @@ pub struct RemoteSession {
     pub tree: Vec<RemoteEntry>,
     /// Ports listening on the host, as last asked.
     pub(crate) ports: Vec<RemotePort>,
-    /// Local address of a `-L` port forward to the remote companion, while one runs.
-    pub forward_url: Option<String>,
     pub reconnect_attempts: u32,
     /// Connected once and not closed by the user: a drop is retried.
     wanted: bool,
@@ -662,7 +683,8 @@ pub struct RemoteSession {
     /// Identity of this runtime session; a finished action for an older one is dropped.
     generation: u64,
     transport: Option<RemoteLink>,
-    forward: Option<Child>,
+    /// The `-L` port forward to the remote companion, while one runs.
+    forward: Option<Forward>,
     expanded: Vec<String>,
     program: String,
 }
@@ -683,7 +705,6 @@ impl RemoteSession {
             root: None,
             tree: Vec::new(),
             ports: Vec::new(),
-            forward_url: None,
             reconnect_attempts: 0,
             wanted: false,
             retry_at: None,
@@ -712,6 +733,12 @@ impl RemoteSession {
         self.transport.is_some() || (self.busy && self.status == RemoteStatus::Connected)
     }
 
+    /// Local address of the port forward, while one runs.
+    #[must_use]
+    pub fn forward_url(&self) -> Option<&str> {
+        self.forward.as_ref().map(|forward| forward.url.as_str())
+    }
+
     /// Close the stdio session and any port forward.
     pub fn disconnect(&mut self) {
         self.wanted = false;
@@ -720,11 +747,9 @@ impl RemoteSession {
         // A running action is abandoned: its result no longer matches this generation.
         self.busy = false;
         self.generation = self.generation.wrapping_add(1 << 32);
-        if let Some(mut child) = self.forward.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(forward) = self.forward.take() {
+            forward.stop();
         }
-        self.forward_url = None;
         self.status = RemoteStatus::Disconnected;
         self.error = None;
         self.tree.clear();
@@ -764,6 +789,10 @@ pub struct RemoteHostsUi {
     panel: Option<RemotePanel>,
     /// Mirrored files being written to their host; true when saved again meanwhile.
     saving: BTreeMap<String, bool>,
+    /// Whether the administrator refuses a saved host, by address and `ssh` options. Asking
+    /// takes `ssh -G`, so a worker asks once for each.
+    refused: BTreeMap<LockKey, bool>,
+    lock_job: Option<Job<Vec<(LockKey, bool)>>>,
 }
 
 impl RemoteHostsUi {
@@ -1078,6 +1107,58 @@ impl State {
     #[must_use]
     pub const fn is_headless(&self) -> bool {
         self.headless
+    }
+
+    /// True when the administrator policy refuses connecting to `host`. False until the
+    /// answer is in; connecting is refused either way.
+    #[must_use]
+    pub fn remote_host_blocked(&self, host: &RemoteHost) -> bool {
+        let key = (host.host.clone(), host.ssh_options());
+        self.settings_ui.remote.refused.get(&key) == Some(&true)
+    }
+
+    /// Ask about the saved hosts that have no answer yet, and take the answers that are in.
+    pub(crate) fn poll_remote_locks(&mut self) -> bool {
+        if let Some(job) = &self.settings_ui.remote.lock_job {
+            let answers = match job.poll() {
+                JobPoll::Pending => return false,
+                JobPoll::Done(answers) => answers,
+                JobPoll::Lost => Vec::new(),
+            };
+            self.settings_ui.remote.lock_job = None;
+            let found = !answers.is_empty();
+            self.settings_ui.remote.refused.extend(answers);
+            return found;
+        }
+        let policy = lumen_common::admin_policy::current();
+        if !policy.restricts_remote_hosts() {
+            return false;
+        }
+        let control_dir = self.data_dir.join(SSH_DIR_NAME);
+        let asked: Vec<(LockKey, Vec<String>)> = self
+            .remote_hosts()
+            .iter()
+            .filter_map(|host| {
+                let key = (host.host.clone(), host.ssh_options());
+                (!self.settings_ui.remote.refused.contains_key(&key))
+                    .then(|| (key, terminal_args(host, &control_dir, None, None)))
+            })
+            .collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let program = self.settings_ui.remote.program();
+        self.settings_ui.remote.lock_job = Some(Job::spawn(crate::i18n::inherit(move || {
+            asked
+                .into_iter()
+                .map(|(key, args)| (key, policy.check_ssh_with(&program, &args).is_err()))
+                .collect()
+        })));
+        false
+    }
+
+    pub(crate) fn remote_locks_pending(&self) -> bool {
+        self.settings_ui.remote.lock_job.is_some()
     }
 
     /// Runtime state of every remote host session.
@@ -1407,6 +1488,10 @@ impl State {
             session,
         };
         let title = self.remote_terminal_title(&remote);
+        if let Err(reason) = crate::admin::check_ssh(&program, &args) {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
         match self.open_terminal_program(&program, &args, &[], &title) {
             Ok(()) => self.term.remote = Some(remote),
             Err(err) => self.status = StatusMessage::error(err),
@@ -1467,10 +1552,9 @@ impl State {
                 changed = true;
             }
             if let Some(forward) = session.forward.as_mut()
-                && !matches!(forward.try_wait(), Ok(None))
+                && !matches!(forward.child.try_wait(), Ok(None))
             {
                 session.forward = None;
-                session.forward_url = None;
                 changed = true;
             }
         }
@@ -1606,6 +1690,10 @@ impl State {
             return;
         };
         let args = forward_args(&host, local_port, REMOTE_COMPANION_PORT);
+        if let Err(reason) = crate::admin::check_ssh(&program, &args) {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
         let child = match Command::new(&program)
             .args(&args)
             .envs(env)
@@ -1627,12 +1715,13 @@ impl State {
             }
         };
         if let Some(session) = self.settings_ui.remote.session_mut(index) {
-            if let Some(mut old) = session.forward.take() {
-                let _ = old.kill();
-                let _ = old.wait();
+            if let Some(old) = session.forward.take() {
+                old.stop();
             }
-            session.forward = Some(child);
-            session.forward_url = Some(format!("http://127.0.0.1:{local_port}"));
+            session.forward = Some(Forward {
+                child,
+                url: format!("http://127.0.0.1:{local_port}"),
+            });
         }
         self.settings_note(crate::i18n::tr_with(
             "korean.msg.ssh_forward_http_127_0_0_1",
@@ -1646,12 +1735,10 @@ impl State {
 
     /// Stop the `-L` port forward of host `index`.
     pub fn settings_remote_stop_forward(&mut self, index: usize) {
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
-            if let Some(mut child) = session.forward.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            session.forward_url = None;
+        if let Some(session) = self.settings_ui.remote.session_mut(index)
+            && let Some(forward) = session.forward.take()
+        {
+            forward.stop();
         }
     }
 
@@ -1677,7 +1764,7 @@ impl State {
     pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
         let url = self
             .remote_session(index)
-            .and_then(|session| session.forward_url.clone());
+            .and_then(|session| session.forward_url().map(str::to_owned));
         if let Some(url) = url {
             self.clipboard_set(&url);
             self.settings_note(crate::i18n::tr("korean.msg.forward_address_copied"));

@@ -901,21 +901,13 @@ impl State {
                 if !msg.error {
                     continue;
                 }
-                let lower = msg.text.to_lowercase();
-                let (kind, label): (&'static str, &'static str) = if lower.contains("rate-limited")
-                    || lower.contains("rate limit")
-                    || lower.contains("rate_limit")
-                    || lower.contains("429")
-                {
-                    ("Rate limit", "Rate limited")
-                } else if lower.contains("usage limit")
-                    || lower.contains("usage_limit")
-                    || lower.contains("quota")
-                    || lower.contains("402")
-                {
-                    ("Quota", "Usage limit reached")
-                } else {
+                let failure = lumen_provider::Failure::from_text(msg.text.as_str());
+                let Some(kind) = crate::usage_limit::classify_limit(&failure) else {
                     continue;
+                };
+                let (kind, label): (&'static str, &'static str) = match kind {
+                    crate::usage_limit::UsageLimitKind::Rate => ("Rate limit", "Rate limited"),
+                    crate::usage_limit::UsageLimitKind::Usage => ("Quota", "Usage limit reached"),
                 };
                 return Some(LimitNote {
                     kind,

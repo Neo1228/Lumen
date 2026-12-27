@@ -1743,7 +1743,10 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("lumen-term-view-{}", std::process::id()));
             let mut state = State::new_with_data_dir(dir.clone());
             state.handle_resize(size.0, size.1);
-            assert!(state.seed_live_terminal(), "a PTY is available");
+            assert!(
+                state.seed_live_terminal(),
+                "the PTY script spawned and printed its output in time"
+            );
             let runtime = laid_out(state, size);
             assert_grid_matches(&runtime, "terminal.grid");
             let grid = runtime.state().reported_terminal_grid().expect("grid");

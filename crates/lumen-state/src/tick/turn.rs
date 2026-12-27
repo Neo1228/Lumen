@@ -5,12 +5,13 @@ use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
 use lumen_core::timeutil::now_secs;
-use lumen_provider::{ChatEvent, ToolActivity};
+use lumen_provider::{ChatEvent, Failure, ToolActivity, ToolKind};
 
 use crate::State;
 use crate::approvals::Owner;
 use crate::model::ToolNote;
 use crate::status::StatusMessage;
+use crate::turn_machine::PhaseKind;
 use crate::util::shorten;
 
 /// What one tick learned from the turn's channel. Status, tool and usage events are applied as they
@@ -22,7 +23,7 @@ struct TurnDrain {
     thought: String,
     delta: String,
     done: Option<String>,
-    error: Option<String>,
+    error: Option<Failure>,
 }
 
 impl State {
@@ -50,7 +51,7 @@ impl State {
             .is_some_and(|run| self.approval.gate.has_pending(Owner::Turn(run.id)));
         let parked = machine.sync_approval(waiting);
         if !machine.busy() {
-            return machine.poll_stopping(now) || parked;
+            return self.wind_down_turn(id, now) || parked;
         }
         let parked = machine.tick_second(Instant::now()) || parked;
         let Some(rx) = machine.take_rx() else {
@@ -64,7 +65,10 @@ impl State {
         }
         let elapsed = self.elapsed_secs(id);
         self.apply_turn_text(id, &drain, elapsed);
-        let outcome = drain.error.clone().map_or(Ok(()), Err);
+        let outcome = drain
+            .error
+            .as_ref()
+            .map_or(Ok(()), |error| Err(error.message.clone()));
         let turn_ok = drain.error.is_none() && drain.done.is_some();
         // The goal belongs to the folder on screen.
         let here = self
@@ -100,6 +104,79 @@ impl State {
             machine.restore_rx(rx);
         }
         drain.changed || parked
+    }
+
+    /// Step a stopping turn. What its provider still reports is kept (file changes, usage, how
+    /// its tools ended), and the turn's checkpoint closes once the provider has exited. True when
+    /// anything changed.
+    pub(crate) fn wind_down_turn(&mut self, id: &str, now: Instant) -> bool {
+        let session = self.session_position(id);
+        let Some(machine) = self.turn.chat_mut(id) else {
+            return false;
+        };
+        if machine.kind() != PhaseKind::Stopping {
+            return false;
+        }
+        let Some((message, folder, provider, model)) = machine.current().map(|run| {
+            (
+                run.message,
+                run.cwd.clone(),
+                run.provider.clone(),
+                run.model.clone(),
+            )
+        }) else {
+            return false;
+        };
+        let mut late = Vec::new();
+        let settled = machine.poll_stopping(now, &mut late);
+        let changed = settled || !late.is_empty();
+        let slot = session.map(|session| (session, message));
+        for event in late {
+            match event {
+                ChatEvent::FileChange(change) => {
+                    self.checkpoint_reopen_turn(id, message, &folder);
+                    self.checkpoint_record_change(id, change);
+                }
+                ChatEvent::Usage {
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                } => self.apply_usage_event(
+                    id,
+                    slot,
+                    Some((provider.clone(), model.clone())),
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                ),
+                ChatEvent::Tool(tool) => {
+                    if let Some(msg) = self.msg_at(slot) {
+                        record_tool(&mut msg.tools, tool);
+                    }
+                }
+                ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
+                // The reply was marked stopped: nothing more is added to its text.
+                ChatEvent::Status(_)
+                | ChatEvent::Thought(_)
+                | ChatEvent::Delta(_)
+                | ChatEvent::Compacted { .. }
+                | ChatEvent::Done { .. }
+                | ChatEvent::Error(_) => {}
+            }
+        }
+        if settled {
+            self.checkpoint_commit_turn(id);
+            self.scm_reread_turn_scope();
+            self.save();
+        }
+        changed
+    }
+
+    fn msg_at(&mut self, slot: Option<(usize, usize)>) -> Option<&mut crate::model::Msg> {
+        let (session, message) = slot?;
+        self.sessions.get_mut(session)?.messages.get_mut(message)
     }
 
     /// What the on-screen chat's running turn is doing: whole seconds so far and the step in
@@ -198,8 +275,16 @@ impl State {
                     cached_input_tokens,
                     cost_usd,
                 }) => {
+                    let slot = self.turn_slot(id);
+                    let asked = self
+                        .turn
+                        .chat(id)
+                        .and_then(|machine| machine.current())
+                        .map(|run| (run.provider.clone(), run.model.clone()));
                     self.apply_usage_event(
                         id,
+                        slot,
+                        asked,
                         input_tokens,
                         output_tokens,
                         cached_input_tokens,
@@ -221,9 +306,9 @@ impl State {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    drain.error = Some(crate::i18n::tr(
+                    drain.error = Some(Failure::from(crate::i18n::tr(
                         "korean.msg.provider_ended_without_a_response",
-                    ));
+                    )));
                     drain.finished = true;
                     drain.changed = true;
                     break;
@@ -234,15 +319,10 @@ impl State {
     }
 
     fn apply_tool_event(&mut self, id: &str, tool: ToolActivity, buffered: usize) {
-        if tool.name == "todo" {
+        if tool.kind() == ToolKind::Todo {
             self.invalidate_todos();
         }
-        if tool.status == ToolStatus::Done
-            && matches!(
-                tool.name.as_str(),
-                "write_file" | "replace_in_file" | "apply_patch" | "edit"
-            )
-        {
+        if tool.status == ToolStatus::Done && tool.kind() == ToolKind::Edit {
             self.diag.auto_pending = true;
         }
         self.with_stream_msg(id, |msg| {
@@ -281,20 +361,22 @@ impl State {
         );
     }
 
+    /// Add `usage` to the reply at `slot`, priced for the provider and model that were asked.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the four usage counts are one event's fields"
+    )]
     fn apply_usage_event(
         &mut self,
         id: &str,
+        slot: Option<(usize, usize)>,
+        asked: Option<(String, String)>,
         input_tokens: u64,
         output_tokens: u64,
         cached_input_tokens: u64,
         cost_usd: f64,
     ) {
         let total = input_tokens.saturating_add(output_tokens);
-        let asked = self
-            .turn
-            .chat(id)
-            .and_then(|machine| machine.current())
-            .map(|run| (run.provider.clone(), run.model.clone()));
         let priced = if cost_usd > 0.0 {
             cost_usd
         } else {
@@ -311,11 +393,11 @@ impl State {
         };
         self.total_tokens = self.total_tokens.saturating_add(total);
         self.total_cost += priced;
-        self.with_stream_msg(id, |msg| {
+        if let Some(msg) = self.msg_at(slot) {
             msg.tokens = msg.tokens.saturating_add(total);
             msg.cached_tokens = msg.cached_tokens.saturating_add(cached_input_tokens);
             msg.cost_usd += priced;
-        });
+        }
         self.record_usage_event(id, input_tokens, output_tokens, cached_input_tokens, priced);
         // The estimate it calibrates against is the context of the chat on screen.
         if self.session_on_screen(id) {
@@ -343,7 +425,7 @@ impl State {
         });
     }
 
-    fn apply_turn_error(&mut self, id: &str, error: &str, elapsed: u32) -> StatusMessage {
+    fn apply_turn_error(&mut self, id: &str, error: &Failure, elapsed: u32) -> StatusMessage {
         // The provider that ran the turn, which need not be the one selected now.
         let agent = self
             .turn
@@ -375,7 +457,7 @@ impl State {
             &[(
                 "arg0",
                 // Localized before shortening: a cut message matches no template.
-                crate::i18n::Arg::Str(&shorten(&crate::error_text::localize(error), 60)),
+                crate::i18n::Arg::Str(&shorten(&crate::error_text::localize(&error.message), 60)),
             )],
         ))
     }

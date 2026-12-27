@@ -560,7 +560,8 @@ function renderApprovals() {
     const detail = (item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '') +
       (diff ? diffHtml({ diff: item.diff, truncated: item.diff_truncated, blocked: item.blocked }) : '') ||
       '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
-    return '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(title) + '</span></div>' + detail +
+    const asker = item.subagent ? '<div class="muted">' + esc(_t('approvals.from_subagent', { name: item.subagent })) + '</div>' : '';
+    return '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(title) + '</span></div>' + asker + detail +
       '<div class="ask-rows"><button data-approve="' + esc(item.id) + '">' + esc(_t('approvals.approve')) + '</button><button class="deny" data-deny="' + esc(item.id) + '">' + esc(_t('approvals.deny')) + '</button></div>' +
       (owner ? '<button class="link" data-session="' + esc(owner.id) + '">' + esc(owner.title) + '</button>' : '') + '</div>';
   }).join(''));

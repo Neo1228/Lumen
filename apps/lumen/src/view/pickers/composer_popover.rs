@@ -817,8 +817,12 @@ fn mode_panel(state: &State) -> (El, f32) {
     let inner = MODE_W - 2.0 - 8.0;
     // Glyph, check, gaps and padding leave this much for the words.
     let text_w = inner - 20.0 - 16.0 - 20.0 - 16.0;
-    let lines =
-        |mode| crate::view::text::wrap_to_width(&mode_text(state, mode).1, FS_SMALL, text_w, false);
+    let lines = |mode| {
+        let words = state
+            .mode_lock(mode)
+            .unwrap_or_else(|| mode_text(state, mode).1);
+        crate::view::text::wrap_to_width(&words, FS_SMALL, text_w, false)
+    };
     let row_h = |mode| MODE_ROW_H + 16.0 * lines(mode).len().saturating_sub(1) as f32;
     let h = 2.0 + 8.0 + modes.into_iter().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
@@ -830,6 +834,8 @@ fn mode_panel(state: &State) -> (El, f32) {
         let hovered = is_hovered(state, &key) || state.picker().index == index;
         let (name, _) = mode_text(state, mode);
         let desc = lines(mode);
+        // A mode the administrator does not allow is dimmed and takes no press.
+        let lock = state.mode_lock(mode);
         let mut item = row()
             .key(key)
             .role("menuitemradio")
@@ -841,11 +847,12 @@ fn mode_panel(state: &State) -> (El, f32) {
             .padding(edges(10.0, 0.0, 10.0, 0.0))
             .gap(10.0)
             .align(Align::Center)
-            .on_press(move |s: &mut State| s.select_mode(mode))
             .child(El::icon(
                 composer_chrome::mode_glyph(mode),
                 ICON_LG,
-                if mode == HarnessMode::Full {
+                if lock.is_some() {
+                    dim()
+                } else if mode == HarnessMode::Full {
                     yellow()
                 } else {
                     muted()
@@ -856,7 +863,12 @@ fn mode_panel(state: &State) -> (El, f32) {
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h(mode) - 12.0))
                         .gap(2.0)
-                        .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0)),
+                        .child(fixed_label_medium(
+                            &name,
+                            FS_BODY,
+                            if lock.is_some() { dim() } else { fg_text() },
+                            18.0,
+                        )),
                     |words, line| words.child(fixed_label(line, FS_SMALL, dim(), 16.0)),
                 ),
             );
@@ -865,8 +877,17 @@ fn mode_panel(state: &State) -> (El, f32) {
         } else {
             row().size(Size::Fixed(16.0), Size::Fixed(16.0))
         });
-        if hovered {
-            item = item.fill(t().accent);
+        if let Some(reason) = lock {
+            item = item.access(
+                AccessInfo::default()
+                    .with_disabled(true)
+                    .with_description(reason),
+            );
+        } else {
+            if hovered {
+                item = item.fill(t().accent);
+            }
+            item = item.on_press(move |s: &mut State| s.select_mode(mode));
         }
         panel = panel.child(item);
     }

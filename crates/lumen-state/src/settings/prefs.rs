@@ -587,6 +587,8 @@ pub struct Prefs {
     pub dictation_silence_stop: bool,
     /// Tokens (input plus output) each subagent may spend before it stops; 0 is no cap.
     pub subagent_token_budget: u64,
+    /// Most subagents the built-in agent runs at once.
+    pub subagent_parallel: usize,
     /// Which tab the tab-cycling shortcuts move to.
     pub tab_order: super::TabOrder,
     /// Single-clicking a file opens it in a reusable preview tab (italic title).
@@ -613,6 +615,8 @@ pub struct Prefs {
     pub diff_wrap_lines: bool,
     /// Show the whole file with unchanged regions folded in new diffs.
     pub diff_collapse_unchanged: bool,
+    /// Record who wrote each line and mark it in diffs.
+    pub diff_authorship: bool,
     /// View Markdown files open in.
     pub markdown_default_view: MarkdownDefaultView,
     /// Let the terminal palette follow the app light/dark theme (Paper / Midnight).
@@ -684,6 +688,7 @@ impl Default for Prefs {
             dictation_whisper_model: String::new(),
             dictation_silence_stop: false,
             subagent_token_budget: 0,
+            subagent_parallel: lumen_provider::SUBAGENT_PARALLEL_DEFAULT,
             tab_order: super::TabOrder::MostRecent,
             preview_tabs: true,
             open_files_in_side_panel: false,
@@ -697,6 +702,7 @@ impl Default for Prefs {
             diff_default_view: DiffDefaultView::Inline,
             diff_wrap_lines: false,
             diff_collapse_unchanged: false,
+            diff_authorship: true,
             markdown_default_view: MarkdownDefaultView::Preview,
             terminal_follows_app_theme: true,
             confirm_close_running: true,
@@ -912,6 +918,16 @@ impl Prefs {
             .is_none_or(|event| self.notifies(*event))
     }
 
+    /// A removed "Where models run: Cloud" choice meant the endpoint whenever the engine was
+    /// Auto; say that with the engine setting itself.
+    pub(crate) fn adopt_voice_location(&mut self) {
+        if std::mem::take(&mut self.voice_model_location) == 1
+            && self.dictation_engine == crate::DictationEngine::Auto
+        {
+            self.dictation_engine = crate::DictationEngine::Endpoint;
+        }
+    }
+
     /// Sound chosen for inbox `kind` (test and other kinds use the turn sound).
     #[must_use]
     pub fn sound_for_kind(&self, kind: &str) -> NotifySound {
@@ -1023,6 +1039,12 @@ impl State {
     pub fn set_diff_collapse_unchanged(&mut self, on: bool) {
         self.settings_ui.prefs.diff_collapse_unchanged = on;
         self.save_prefs();
+    }
+
+    pub fn set_diff_authorship(&mut self, on: bool) {
+        self.settings_ui.prefs.diff_authorship = on;
+        self.save_prefs();
+        self.reload_diff();
     }
 
     pub fn set_markdown_default_view(&mut self, view: MarkdownDefaultView) {
@@ -1261,9 +1283,20 @@ impl State {
         }));
     }
 
-    /// Set the sound used for `event`.
-    pub fn set_default_notify_sound(&mut self, sound: NotifySound) {
+    /// The master switch for notification sounds.
+    pub fn set_notify_sound(&mut self, on: bool) {
+        self.settings_ui.prefs.notify_sound = on;
+        self.save_prefs();
+    }
+
+    /// Set the sound of finished turns, errors and background jobs.
+    pub fn set_turn_notify_sound(&mut self, sound: NotifySound) {
         self.settings_ui.prefs.sound_turn = sound;
+        self.save_prefs();
+    }
+
+    /// Set the sound of agent tasks.
+    pub fn set_agent_notify_sound(&mut self, sound: NotifySound) {
         self.settings_ui.prefs.sound_agent = sound;
         self.save_prefs();
     }
@@ -1388,11 +1421,6 @@ impl State {
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::TerminalBell, on);
-    }
-
-    pub fn set_voice_model_location(&mut self, index: u8) {
-        self.settings_ui.prefs.voice_model_location = index.min(1);
-        self.save_prefs();
     }
 
     pub fn set_voice_vocabulary(&mut self, text: &str) {

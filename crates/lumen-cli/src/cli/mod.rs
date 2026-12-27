@@ -30,6 +30,9 @@ mod spec;
 mod spec_more;
 #[cfg(test)]
 mod surface_tests;
+mod task;
+#[cfg(test)]
+mod task_tests;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -45,6 +48,12 @@ use lumen_state::State;
 
 /// Run a headless subcommand (`args[0]` names it); the result is the process exit code.
 pub(crate) fn run(args: &[String]) -> Result<i32, CliError> {
+    // An ignored or broken administrator policy is worth a line on every command.
+    if args.first().is_some_and(|command| command != "policy")
+        && let Some(warning) = lumen_common::admin_policy::current().warning()
+    {
+        eprintln!("{warning}");
+    }
     run_with_data_dir(args, None)
 }
 
@@ -186,6 +195,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             _ => groups::run_group(args, data_dir),
         },
         "serve" => serve::run_serve(&args[1..], data_dir),
+        "policy" => run_policy(&args[1..]),
         "completions" => {
             let [shell] = &args[1..] else {
                 return Err(invalid_argument("usage: lumen completions <bash|zsh|fish>"));
@@ -235,6 +245,26 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         }
         _ => Err(spec::unknown_command_error(std::slice::from_ref(&args[0]))),
     }
+}
+
+/// `lumen policy [--json]`: the administrator policy in force. Fails when the file is invalid.
+fn run_policy(args: &[String]) -> Result<i32, CliError> {
+    let (command, _) = spec::find(&["policy".to_owned()])
+        .ok_or_else(|| invalid_argument("policy is missing from the command table"))?;
+    let parsed = spec::parse(command, args)?;
+    if let Some(extra) = parsed.positionals.first() {
+        return Err(invalid_argument(format!(
+            "policy takes no arguments, got '{extra}'"
+        )));
+    }
+    let policy = lumen_common::admin_policy::current();
+    let report = policy.to_json();
+    if args.iter().any(|arg| arg == "--json") {
+        println!("{}", json_result(&report)?);
+    } else {
+        println!("{}", policy.describe());
+    }
+    Ok(i32::from(report["status"] == "invalid"))
 }
 
 /// Usage text for `lumen help`; also printed above the framework flags by `lumen --help`.

@@ -26,7 +26,9 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         s.retry_last_turn();
     }),
     slash(&["/clear"], "/clear", |s, _| s.clear_unless_running()),
-    slash(&["/undo"], "/undo", |s, _| s.undo_last()),
+    slash(&["/undo"], "/undo", |s, _| {
+        s.rewind_turns(1);
+    }),
     slash(
         &["/rewind"],
         "/rewind [n|restore|files [n]|confirm|cancel]",
@@ -72,7 +74,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/find"], "/find <query>", |s, rest| {
         s.find_in_viewer(rest)
     }),
-    slash(&["/grep"], "/grep <query>", State::slash_grep),
+    slash(&["/grep"], "/grep [-F] <pattern>", State::slash_grep),
     slash(&["/preview"], "/preview", |s, _| s.toggle_viewer_preview()),
     slash(&["/edit"], "/edit", |s, _| s.enter_edit_mode()),
     slash(&["/save", "/save!"], "/save[!]", |s, rest| {
@@ -126,9 +128,9 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         State::slash_inbox,
     ),
     slash(
-        &["/checkpoint"],
-        "/checkpoint [--comment <text>]",
-        State::slash_checkpoint,
+        &["/status-note", "/checkpoint"],
+        "/status-note [--comment <text>]",
+        State::slash_status_note,
     ),
     slash(&["/mcp"], "/mcp [status|trust|untrust]", State::slash_mcp),
     slash(

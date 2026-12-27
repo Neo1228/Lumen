@@ -8,7 +8,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, danger_button, text_field};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_switch_row, settings_toggle_row,
+    settings_switch_row, settings_toggle_row, settings_toggle_row_locked,
 };
 
 fn set_delay(state: &mut State, days: u32) {
@@ -23,7 +23,7 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             state,
             kp,
             "update-release-channel",
-            settings_toggle_row(
+            settings_toggle_row_locked(
                 state,
                 cols,
                 "platform.settings.channel",
@@ -44,6 +44,7 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 ],
                 kp,
                 State::set_update_channel,
+                &[state.update_channel_locked(); 2],
             ),
         ),
         anchored(

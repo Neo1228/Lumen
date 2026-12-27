@@ -250,6 +250,7 @@ impl State {
             effort: self.effort,
             mode: HarnessMode::Plan,
             cwd: self.cwd.clone(),
+            extra_roots: Vec::new(),
             system: COMMIT_SYSTEM_PROMPT.to_owned(),
             messages: vec![ChatMessage {
                 role: Role::User,

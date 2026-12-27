@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, ProviderError};
+use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, ProviderError, Withdrawal};
 
 /// Longest accepted protocol line; longer lines are dropped so a peer cannot grow memory.
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -26,6 +26,9 @@ const STDERR_WAIT: Duration = Duration::from_millis(500);
 pub(crate) enum Inbox {
     /// A complete line from the agent (not parsed).
     Line(String),
+    /// A line past [`MAX_LINE_BYTES`] was consumed and dropped. It may have been a request or a
+    /// response the protocol waits for, so the driver must fail the turn.
+    Oversized { bytes: usize },
     /// The agent closed stdout.
     Eof,
     /// The approval hook answered request `token`.
@@ -67,6 +70,32 @@ pub(crate) struct Wire {
     stderr_thread: Option<std::thread::JoinHandle<()>>,
     /// Set once the reader reported end of input.
     eof: bool,
+    /// Approval requests still out, so they can be taken back.
+    asked: Vec<(u64, Withdrawal)>,
+}
+
+/// Takes back every open approval request: the turn that asked is over.
+impl Drop for Wire {
+    fn drop(&mut self) {
+        for (_, withdrawal) in &self.asked {
+            withdrawal.withdraw();
+        }
+    }
+}
+
+/// The error for a dropped [`Inbox::Oversized`] line.
+pub(crate) fn oversized(bytes: usize) -> ProviderError {
+    ProviderError::Parse(format!(
+        "agent message of {bytes} bytes exceeds the {} MiB limit",
+        MAX_LINE_BYTES / (1024 * 1024)
+    ))
+}
+
+/// One line of agent output.
+#[derive(Debug)]
+enum Line {
+    Text(String),
+    Oversized { bytes: usize },
 }
 
 impl std::fmt::Debug for Wire {
@@ -79,10 +108,11 @@ impl std::fmt::Debug for Wire {
 }
 
 /// Read one `\n`-terminated line of at most `MAX_LINE_BYTES`; an oversized line is consumed and
-/// reported as an empty string. `None` at end of input.
-fn read_capped_line(reader: &mut impl BufRead) -> Option<String> {
+/// reported with its size. `None` at end of input.
+fn read_capped_line(reader: &mut impl BufRead) -> Option<Line> {
     let mut buf: Vec<u8> = Vec::new();
     let mut overflow = false;
+    let mut bytes = 0usize;
     loop {
         let available = match reader.fill_buf() {
             Ok(bytes) => bytes,
@@ -99,6 +129,7 @@ fn read_capped_line(reader: &mut impl BufRead) -> Option<String> {
             Some(index) => (index + 1, true),
             None => (available.len(), false),
         };
+        bytes = bytes.saturating_add(take);
         if !overflow {
             if buf.len() + take > MAX_LINE_BYTES {
                 overflow = true;
@@ -113,20 +144,24 @@ fn read_capped_line(reader: &mut impl BufRead) -> Option<String> {
         }
     }
     if overflow {
-        return Some(String::new());
+        return Some(Line::Oversized { bytes });
     }
-    Some(
+    Some(Line::Text(
         String::from_utf8_lossy(&buf)
             .trim_end_matches(['\r', '\n'])
             .to_string(),
-    )
+    ))
 }
 
 fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>) {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         while let Some(line) = read_capped_line(&mut reader) {
-            if tx.send(Inbox::Line(line)).is_err() {
+            let item = match line {
+                Line::Text(text) => Inbox::Line(text),
+                Line::Oversized { bytes } => Inbox::Oversized { bytes },
+            };
+            if tx.send(item).is_err() {
                 return;
             }
         }
@@ -141,6 +176,9 @@ fn spawn_stderr(
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         while let Some(line) = read_capped_line(&mut reader) {
+            let Line::Text(line) = line else {
+                continue;
+            };
             if let Ok(mut text) = sink.lock() {
                 text.push_str(&line);
                 text.push('\n');
@@ -203,6 +241,7 @@ impl Wire {
             stderr: Arc::new(Mutex::new(String::new())),
             stderr_thread: None,
             eof: false,
+            asked: Vec::new(),
         }
     }
 
@@ -241,12 +280,25 @@ impl Wire {
 
     /// Run `hook` for `request` on a helper thread and post the result as [`Inbox::Answer`].
     /// The driver keeps pumping (cancel, crash) while the user decides.
-    pub(crate) fn ask(&self, token: u64, hook: &ApprovalHook, request: ApprovalRequest) {
+    pub(crate) fn ask(&mut self, token: u64, hook: &ApprovalHook, mut request: ApprovalRequest) {
+        let withdrawal = Withdrawal::default();
+        request.context.withdrawn = Some(withdrawal.clone());
+        self.asked.push((token, withdrawal));
         let hook = Arc::clone(hook);
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let decision = hook(request);
             let _ = tx.send(Inbox::Answer { token, decision });
+        });
+    }
+
+    /// The agent no longer waits for request `token`: tell the hook to drop its prompt.
+    pub(crate) fn withdraw(&mut self, token: u64) {
+        self.asked.retain(|(asked, withdrawal)| {
+            if *asked == token {
+                withdrawal.withdraw();
+            }
+            *asked != token
         });
     }
 
@@ -325,5 +377,42 @@ mod tests {
         let summary = wire.exit_summary("agent");
         assert!(started.elapsed() < Duration::from_secs(10), "{summary}");
         assert!(summary.contains("boom"), "{summary}");
+    }
+
+    #[test]
+    fn a_line_past_the_limit_is_reported_with_its_size_instead_of_as_nothing() {
+        let mut data = vec![b'x'; MAX_LINE_BYTES + 10];
+        data.extend_from_slice(b"\nnext\n");
+        let mut reader = BufReader::new(&data[..]);
+        assert!(matches!(
+            read_capped_line(&mut reader),
+            Some(Line::Oversized { bytes }) if bytes == MAX_LINE_BYTES + 11
+        ));
+        assert!(matches!(read_capped_line(&mut reader), Some(Line::Text(text)) if text == "next"));
+        assert!(oversized(MAX_LINE_BYTES + 11).to_string().contains("8 MiB"));
+    }
+
+    #[test]
+    fn a_withdrawn_or_abandoned_ask_is_marked_for_the_hook() {
+        let (marks_tx, marks_rx) = mpsc::channel();
+        let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
+            let _ = marks_tx.send(request.context.withdrawn);
+            ApprovalDecision::Deny
+        });
+        let mut wire = Wire::from_streams(std::io::empty(), std::io::sink());
+        let ask = |wire: &mut Wire, token| {
+            wire.ask(token, &hook, ApprovalRequest::tool("run_command", "ls"));
+            marks_rx
+                .recv_timeout(Duration::from_secs(5))
+                .ok()
+                .flatten()
+                .expect("a mark")
+        };
+        let first = ask(&mut wire, 1);
+        let second = ask(&mut wire, 2);
+        wire.withdraw(1);
+        assert!(first.is_withdrawn() && !second.is_withdrawn());
+        drop(wire);
+        assert!(second.is_withdrawn());
     }
 }

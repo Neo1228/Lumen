@@ -52,12 +52,17 @@ impl std::error::Error for WorktreeError {}
 
 /// Worker half of `/worktree new`: returns the new worktree path and setup output, or the
 /// message to show.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one argument per input of the worker"
+)]
 pub(super) fn create_worktree(
     cwd: &Path,
     name: &str,
     branch: &str,
     timeout: Duration,
-    location: Option<&Path>,
+    placement: Placement,
+    home: Option<PathBuf>,
     base: &str,
     data_dir: &Path,
 ) -> Result<(String, Vec<String>), WorktreeError> {
@@ -73,13 +78,6 @@ pub(super) fn create_worktree(
         return Err(WorktreeError::NoRepoName);
     }
     lumen_core::branch::BranchName::parse(branch).map_err(|_invalid| WorktreeError::Branch)?;
-    let placement = match location {
-        Some(dir) => Placement {
-            dir: dir.to_string_lossy().into_owned(),
-            per_project: false,
-        },
-        None => Placement::default(),
-    };
     let settings = lumen_workspace::repo_config::load(&root);
     let spec = CreateSpec {
         name: name.to_owned(),
@@ -89,7 +87,7 @@ pub(super) fn create_worktree(
         sparse: Vec::new(),
         include_globs: settings.include_globs.clone(),
         placement,
-        home: crate::util::home_dir(),
+        home,
     };
     if let Some(dest) = spec.destination(&root)
         && dest.exists()
@@ -395,24 +393,12 @@ impl State {
             ));
             return;
         }
-        let branch = parts.get(2).map(|b| (*b).to_owned()).unwrap_or_else(|| {
-            let date = now_secs();
-            let user = self
-                .settings_ui()
-                .git()
-                .user()
-                .to_lowercase()
-                .replace(' ', "-");
-            self.pane_prefs()
-                .branch_from_template(name, &crate::pane_prefs::ymd(date), &user)
-                .unwrap_or_else(|| {
-                    format!(
-                        "{}{name}",
-                        self.settings_ui().workflow().branch_prefix_for(&user)
-                    )
-                })
-        });
-        let location = self.worktree_location_dir();
+        let repo = worktree_scan::main_checkout(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let branch = parts
+            .get(2)
+            .map_or_else(|| self.default_branch(&repo, name), |b| (*b).to_owned());
+        let placement = self.workspace_placement();
+        let home = self.home_for_settings();
         // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
         let repo_base = worktree_scan::main_checkout(&self.cwd)
             .map(|root| lumen_workspace::repo_config::load(&root).default_base)
@@ -441,7 +427,8 @@ impl State {
                     &work_name,
                     &work_branch,
                     timeout,
-                    location.as_deref(),
+                    placement,
+                    home,
                     &base,
                     &data_dir,
                 )

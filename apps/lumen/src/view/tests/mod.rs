@@ -34,6 +34,7 @@ mod chat_polish;
 mod clicks;
 mod composer;
 mod controls;
+mod depth_fix;
 mod determinism;
 mod dock;
 mod editor_chrome;

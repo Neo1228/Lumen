@@ -367,6 +367,22 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         }
         None => page.child(blank(24.0)),
     };
+    let notes = state.admin_notes(pane);
+    for (index, note) in notes.iter().enumerate() {
+        let lines = crate::view::text::wrap_to_width(note, 13.0, outer_w, false);
+        let mut block = col()
+            .key(format!("{key_prefix}settings.admin.{index}"))
+            .label(note.clone())
+            .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 19.0));
+        for line in &lines {
+            let color = if index == 0 { fg_text() } else { muted() };
+            block = block.child(fixed_label(line, 13.0, color, 19.0));
+        }
+        page = page.child(block).child(blank(4.0));
+    }
+    if !notes.is_empty() {
+        page = page.child(blank(16.0));
+    }
     page = page
         .children(pane_rows(state, pane, cols, key_prefix))
         .child(spacer());

@@ -5,7 +5,7 @@ Lumen ships a built-in dark and light theme, lets you pick terminal colour palet
 ## Built-in themes and terminal palettes
 
 - **Theme** in **Settings → Appearance** (or `/theme`) switches the built-in Dark and Light themes, stored as `theme_dark` in `sessions.json`.
-- **Terminal → Color scheme** selects one of six built-in terminal palettes: Midnight, Paper, Tundra, Ember, Slate, and Orchid. The choice is stored as `terminal_palette` in `preferences.json` and applies to running shells immediately.
+- **Terminal → Colour scheme** selects one of six built-in terminal palettes: Midnight, Paper, Tundra, Ember, Slate, and Orchid. The choice is stored as `terminal_palette` in `preferences.json` and applies to running shells immediately.
 - **Terminal → Terminal font size** and **Appearance → UI zoom** scale the interface independently.
 
 ## Custom colour themes

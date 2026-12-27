@@ -113,15 +113,26 @@ fn mode_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
         .enumerate()
         .map(|(offset, mode)| {
             let index = start + offset;
-            choice_row(
+            let lock = state.mode_lock(mode);
+            let row = choice_row(
                 state.settings().mode == mode,
                 index == state.picker().index,
                 mode.label(),
-                "",
+                &lock
+                    .as_ref()
+                    .map_or_else(String::new, |_| tr("fixup.admin.locked")),
                 format!("mode.{mode:?}"),
                 inner_w,
                 move |s: &mut State| s.select_mode(mode),
-            )
+            );
+            match lock {
+                Some(reason) => row.access(
+                    AccessInfo::default()
+                        .with_disabled(true)
+                        .with_description(reason),
+                ),
+                None => row,
+            }
         })
         .collect();
     (items, count)

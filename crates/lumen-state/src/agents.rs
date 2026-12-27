@@ -160,6 +160,8 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = crate::i18n::tr("chat_agents.subagent.budget_stopped");
             false
         }
+        // Its subagents' spend arrives as usage events too.
+        ChatEvent::Tool(tool) if tool.name == lumen_provider::SUBAGENT_USAGE => false,
         ChatEvent::Tool(tool) => {
             run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
             false
@@ -196,7 +198,7 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             true
         }
         ChatEvent::Error(error) => {
-            let error = crate::error_text::localize(&error);
+            let error = crate::error_text::localize(&error.message);
             let shown = crate::i18n::tr_args(
                 "state.msg.error_arg0",
                 &[("arg0", crate::i18n::Arg::Str(&error))],
@@ -311,10 +313,11 @@ impl State {
         }
         let expanded = expand_mentions(prompt, &cwd);
         let base_system = format!(
-            "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.",
+            "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.{}",
             role.system_prompt(),
             cwd.display(),
-            mode.label()
+            mode.label(),
+            self.task_prompt_section(&cwd)
         );
         let disabled = self.disabled_skill_paths();
         let system = crate::skills::filter_disabled_skills(
@@ -332,6 +335,7 @@ impl State {
             model,
             effort,
             mode,
+            extra_roots: self.task_extra_roots(&cwd),
             cwd,
             system,
             messages: vec![ChatMessage {
@@ -550,10 +554,7 @@ impl State {
                         }
                         if let ChatEvent::Tool(tool) = &event
                             && tool.status == ToolStatus::Done
-                            && matches!(
-                                tool.name.as_str(),
-                                "write_file" | "replace_in_file" | "apply_patch" | "edit"
-                            )
+                            && tool.kind() == lumen_provider::ToolKind::Edit
                         {
                             self.diag.auto_pending = true;
                         }

@@ -1,6 +1,6 @@
 //! Include/exclude glob patterns and `.gitignore` rules for the in-tree walker.
 //!
-//! Patterns are compiled to the workspace's own regex engine, so no glob crate is needed and the
+//! Patterns are compiled to the editor's regular expressions, so no glob crate is needed and the
 //! matcher behaves the same on every platform.
 
 use lumen_editor::search::Regex;
@@ -102,7 +102,7 @@ impl Rule {
 }
 
 fn full_match(regex: &Regex, text: &str) -> bool {
-    matches!(regex.find_at(text, 0), Ok(Some(found)) if found.start == 0 && found.end == text.len())
+    matches!(regex.find_at(text, 0), Some(found) if found.start == 0 && found.end == text.len())
 }
 
 /// One gitignore file with its directory (empty for the workspace root).

@@ -119,6 +119,7 @@ fn spacer_h(h: f32) -> El {
 fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
     let focused = state.search_focused_field() == Some(field);
     let inner = state.search_field(field);
+    let invalid = field == SearchField::Query && state.search().pattern_invalid();
     let committed = inner.text().to_owned();
     let caret = inner.caret().min(committed.len());
     let budget = (width - 18.0).max(24.0);
@@ -154,7 +155,9 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(field_fill())
         .border(
-            if focused {
+            if invalid {
+                t().destructive
+            } else if focused {
                 t().ring
             } else {
                 over(t().input, field_fill())
@@ -511,6 +514,10 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
     state.report_search_extent(total, height);
     let scroll = panel.scroll().clamp(0.0, (total - height).max(0.0));
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    // A bad pattern is already explained under the field.
+    if rows.is_empty() && panel.pattern_invalid() {
+        return list;
+    }
     if rows.is_empty() {
         let message = match &panel.phase {
             SearchPhase::Running => tr("inspector.search.searching"),

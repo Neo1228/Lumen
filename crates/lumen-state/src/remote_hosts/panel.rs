@@ -104,6 +104,7 @@ pub struct RemotePanel {
     pub workspace: String,
     pub query: String,
     pub case_sensitive: bool,
+    pub whole_word: bool,
     pub regex: bool,
     /// A search has answered for the current page.
     pub searched: bool,
@@ -209,8 +210,7 @@ impl RemoteLink {
         &mut self,
         tab: RemoteTab,
         query: &str,
-        case_sensitive: bool,
-        regex: bool,
+        [case_sensitive, whole_word, regex]: [bool; 3],
     ) -> Result<(Vec<RemoteFound>, bool), String> {
         if tab == RemoteTab::Files {
             let reply = self.call("search_files", json!({"query": query}))?;
@@ -227,7 +227,12 @@ impl RemoteLink {
         }
         let reply = self.call(
             "search_text",
-            json!({"query": query, "case_sensitive": case_sensitive, "regex": regex}),
+            json!({
+                "query": query,
+                "case_sensitive": case_sensitive,
+                "whole_word": whole_word,
+                "regex": regex,
+            }),
         )?;
         let number = |value: &Value, key: &str| {
             value
@@ -495,21 +500,33 @@ impl State {
         }
     }
 
+    /// Match only whole words in the text search.
+    pub fn remote_panel_toggle_word(&mut self) {
+        if let Some(panel) = self.remote_panel_mut() {
+            panel.whole_word = !panel.whole_word;
+        }
+        if self
+            .remote_panel()
+            .is_some_and(|panel| !panel.query.trim().is_empty())
+        {
+            self.remote_panel_search();
+        }
+    }
+
     pub fn remote_panel_search(&mut self) {
         let Some(panel) = self.remote_panel() else {
             return;
         };
-        let (tab, query, case_sensitive, regex) = (
+        let (tab, query, options) = (
             panel.tab,
             panel.query.trim().to_owned(),
-            panel.case_sensitive,
-            panel.regex,
+            [panel.case_sensitive, panel.whole_word, panel.regex],
         );
         if query.is_empty() {
             return;
         }
         self.remote_panel_run(
-            move |link| link.search(tab, &query, case_sensitive, regex),
+            move |link| link.search(tab, &query, options),
             |state, (found, truncated)| {
                 if let Some(panel) = state.remote_panel_mut() {
                     panel.found = found;

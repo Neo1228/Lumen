@@ -535,6 +535,15 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "main",
             ),
         ),
+        repo_field_row(
+            state,
+            cols,
+            kp,
+            "task.settings.prefix",
+            "task.settings.prefix_desc",
+            SettingsField::RepoPrefix,
+            "feat/",
+        ),
         anchored(
             state,
             kp,

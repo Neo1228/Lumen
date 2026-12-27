@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use lumen_provider::{Effort, HarnessMode};
+use lumen_provider::Effort;
 
 use lumen_core::fsutil::{ensure_private_dir, write_private};
 use lumen_core::jobs::{Job, JobPoll};
@@ -516,9 +516,7 @@ impl State {
         if let Some(effort) = Effort::parse(&persisted.effort) {
             self.effort = effort;
         }
-        if let Some(mode) = HarnessMode::parse(&persisted.mode) {
-            self.mode = mode;
-        }
+        self.restore_mode(&persisted.mode);
         self.total_tokens = persisted.total_tokens;
         self.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {

@@ -43,8 +43,29 @@ pub struct EditorBar {
     pub replacement: String,
     pub goto: String,
     pub options: FindOptions,
-    /// A query the engine rejected (regex syntax, too complex).
+    /// Why the engine refused the query as a pattern, in the UI language.
     pub error: Option<String>,
+}
+
+/// Height of the line that says why the pattern was refused.
+pub const EDITOR_BAR_ERROR_H: f32 = 18.0;
+
+impl EditorBar {
+    /// Height of the bar: its rows, and the error line while there is one.
+    #[must_use]
+    pub fn height(&self) -> f32 {
+        let rows = if self.kind == BarKind::Replace {
+            EDITOR_BAR_H * 2.0 - 4.0
+        } else {
+            EDITOR_BAR_H
+        };
+        let error = if self.kind.searches() && self.error.is_some() {
+            EDITOR_BAR_ERROR_H
+        } else {
+            0.0
+        };
+        rows + error
+    }
 }
 
 /// What the view needs of the bar.
@@ -282,7 +303,7 @@ impl State {
                             Err(error) => MatchCache {
                                 key: key.clone(),
                                 rev,
-                                error: Some(crate::error_text::localize(&error)),
+                                error: Some(error),
                                 ..MatchCache::default()
                             },
                         };
@@ -516,8 +537,8 @@ impl State {
         // Re-run the match at the selection so `$1` fills from the right captures.
         let text = &editor.text;
         let replacement = match finder.regex().find_at(text, start) {
-            Ok(Some(found)) if found.start == start && found.end == end => {
-                finder.regex().expand(text, &found, &bar.replacement)
+            Some(found) if found.start == start && found.end == end => {
+                finder.expand(text, &found, &bar.replacement)
             }
             _ => {
                 self.find_step(true);
@@ -554,8 +575,8 @@ impl State {
                 continue;
             };
             let matched = match finder.regex().find_at(&text, start) {
-                Ok(Some(found)) if found.start == start && found.end == end => {
-                    finder.regex().expand(&text, &found, replacement)
+                Some(found) if found.start == start && found.end == end => {
+                    finder.expand(&text, &found, replacement)
                 }
                 _ => continue,
             };

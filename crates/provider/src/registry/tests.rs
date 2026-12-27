@@ -22,12 +22,12 @@ fn buffered_error_prefers_latest_non_auth_failure() {
         "API error: HTTP 401: invalid api key".into(),
     ));
     assert_eq!(
-        state.buffered_error.as_deref(),
+        state.buffered_error.as_ref().map(|f| f.message.as_str()),
         Some("API error: HTTP 500: upstream boom")
     );
     state.handle(ChatEvent::Error("API error: HTTP 502: bad gateway".into()));
     assert_eq!(
-        state.buffered_error.as_deref(),
+        state.buffered_error.as_ref().map(|f| f.message.as_str()),
         Some("API error: HTTP 502: bad gateway")
     );
 }
@@ -309,6 +309,7 @@ mod rotation {
             rejected_keys: keys.iter().map(|_| AtomicBool::new(false)).collect(),
             retry_base_ms: 0,
             breaker: breaker::Breaker::default(),
+            fakes: crate::fake::Fakes::default(),
         }
     }
 
@@ -412,7 +413,7 @@ mod rotation {
             "no request while the breaker is open"
         );
         let text = events.iter().rev().find_map(|event| match event {
-            ChatEvent::Error(message) => Some(message.clone()),
+            ChatEvent::Error(message) => Some(message.message.clone()),
             _ => None,
         });
         assert!(
@@ -434,7 +435,7 @@ mod rotation {
             "{result:?}"
         );
         let message = events.iter().rev().find_map(|event| match event {
-            ChatEvent::Error(message) => Some(message.as_str()),
+            ChatEvent::Error(message) => Some(message.message.as_str()),
             _ => None,
         });
         assert_eq!(message, Some("API error: HTTP 503: upstream boom"));

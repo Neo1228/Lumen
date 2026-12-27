@@ -74,6 +74,25 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
     small: bool,
     action: fn(&mut State, T),
 ) -> El {
+    segment_group_locked(state, title, options, width, key_prefix, small, action, &[])
+}
+
+/// [`segment_group`] with the options marked in `locked` dimmed and inert, for choices an
+/// administrator does not allow.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the group's arguments plus the lock of each option"
+)]
+pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
+    state: &State,
+    title: &str,
+    options: &[(&str, &str, bool, T)],
+    width: f32,
+    key_prefix: &str,
+    small: bool,
+    action: fn(&mut State, T),
+    locked: &[bool],
+) -> El {
     let natural: f32 = options
         .iter()
         .map(|&(label, _, selected, _)| segment_width(label, selected, small))
@@ -90,6 +109,9 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
     let make_button = |state: &State, index: usize| -> El {
         let &(label, key, selected, value) = &options[index];
         let key = format!("{key_prefix}{key}");
+        if locked.get(index).copied().unwrap_or(false) {
+            return locked_segment(label, &key, selected, small);
+        }
         let hovered = is_hovered(state, &key);
         segment_button(
             hovered,
@@ -313,6 +335,40 @@ pub(in crate::view) fn segment_button(
         button = button.fill(t().accent).fade_fill();
     }
     button
+}
+
+/// A segment that cannot be chosen: dimmed, not focusable, no press.
+fn locked_segment(label: &str, key: &str, selected: bool, small: bool) -> El {
+    let (font, pad, height) = segment_metrics(small);
+    let weight = if selected {
+        lumen_framework::FontWeight::Medium
+    } else {
+        lumen_framework::FontWeight::Regular
+    };
+    let color = if selected {
+        t().accent_foreground
+    } else {
+        wash(t().muted_foreground, 110)
+    };
+    let text_w = lumen_framework::render::measure_text_weight(label, font, false, weight).ceil();
+    let button = row()
+        .key(key)
+        .role("radio")
+        .label(label.to_owned())
+        .checked(selected)
+        .access(lumen_framework::AccessInfo::default().with_disabled(true))
+        .size(Size::Fixed(text_w + pad), Size::Fixed(height))
+        .radius(crate::theme_tokens::RADIUS_SM)
+        .center()
+        .child(El::text(label.to_owned(), font, color).weight(weight).size(
+            Size::Fixed(text_w + 1.0),
+            Size::Fixed(if small { 16.0 } else { 20.0 }),
+        ));
+    if selected {
+        button.fill(t().accent)
+    } else {
+        button
+    }
 }
 
 /// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).

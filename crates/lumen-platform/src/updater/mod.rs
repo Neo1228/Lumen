@@ -89,6 +89,9 @@ pub fn check(
     current: &Version,
     key: Option<&PublicKey>,
 ) -> Result<CheckOutcome> {
+    lumen_common::admin_policy::current()
+        .check_update_channel(channel.as_str())
+        .map_err(PlatformError::Protocol)?;
     let body = http::get_text(
         feed_url,
         &[("Accept", "application/vnd.github+json, application/json")],

@@ -74,7 +74,7 @@ fn scripted(request: &lumen_provider::ChatRequest, emit: &mut dyn FnMut(ChatEven
         while !request.cancel.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
-        emit(ChatEvent::Error("cancelled".to_owned()));
+        emit(ChatEvent::Error("cancelled".into()));
         return;
     }
     if prompt.contains("which") {

@@ -251,6 +251,7 @@ pub(crate) fn summary_request(
         effort,
         mode: HarnessMode::Plan,
         cwd: cwd.to_path_buf(),
+        extra_roots: Vec::new(),
         system: SUMMARY_SYSTEM_PROMPT.to_owned(),
         messages: vec![ChatMessage {
             role: Role::User,
@@ -291,7 +292,7 @@ pub(crate) fn summarize(
             ChatEvent::Done { text } => done_text = text,
             ChatEvent::Error(message) => {
                 if error.is_none() {
-                    error = Some(message);
+                    error = Some(message.message);
                 }
             }
             ChatEvent::Usage {

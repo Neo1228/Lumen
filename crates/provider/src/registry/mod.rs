@@ -8,14 +8,20 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use lumen_common::admin_policy::AdminPolicy;
+
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
-use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
+use crate::types::{
+    ChatEvent, ChatRequest, Effort, Failure, FailureCause, ModelSpec, ProviderError,
+};
 use crate::{
     anthropic, claude, codex, config, discovery, gemini, native, ollama, openai, openai_compat,
 };
 
-pub(crate) use self::retry::{delay_before_retry, random_unit as retry_jitter, sleep_with_cancel};
+pub(crate) use self::retry::{
+    FailureKind, classify_error, delay_before_retry, random_unit as retry_jitter, sleep_with_cancel,
+};
 
 /// First retry delay, from `LUMEN_PROVIDER_RETRY_BASE_MS` or the default.
 pub(crate) fn retry_base_ms() -> u64 {
@@ -26,15 +32,25 @@ pub(crate) fn retry_base_ms() -> u64 {
     )
 }
 
-use self::retry::{
-    DEFAULT_MAX_ATTEMPTS_PER_PAIR, FailureKind, RetryPlan, classify_error, is_auth_message,
-    parse_retry_base_ms, random_unit,
-};
+use self::retry::{DEFAULT_MAX_ATTEMPTS_PER_PAIR, RetryPlan, parse_retry_base_ms, random_unit};
+
+fn env_base(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn allowed_cli(provider: &str, path: &Option<PathBuf>) -> Option<PathBuf> {
+    let allowed = lumen_common::admin_policy::current()
+        .check_provider(provider)
+        .is_ok();
+    path.clone().filter(|_| allowed)
+}
 
 struct EmitState<'a> {
     emit: &'a mut dyn FnMut(ChatEvent),
     output_emitted: bool,
-    buffered_error: Option<String>,
+    buffered_error: Option<Failure>,
     pricing: crate::model_table::ModelPricing,
 }
 
@@ -44,10 +60,9 @@ impl EmitState<'_> {
             ChatEvent::Error(message) => {
                 // Keep the most recent failure, but never let a stale-credential 401/403 from a
                 // rotated key mask the real cause (a 500 from the next key).
-                let keep_old = self
-                    .buffered_error
-                    .as_deref()
-                    .is_some_and(|old| !is_auth_message(old) && is_auth_message(&message));
+                let keep_old = self.buffered_error.as_ref().is_some_and(|old| {
+                    old.cause != FailureCause::Auth && message.cause == FailureCause::Auth
+                });
                 if !keep_old {
                     self.buffered_error = Some(message);
                 }
@@ -109,6 +124,9 @@ pub struct ProviderRegistry {
     retry_base_ms: u64,
     /// Skips a gateway base that keeps failing (see [`breaker`]).
     breaker: breaker::Breaker,
+    /// Scripted providers registered on this registry.
+    #[cfg(any(test, feature = "test-support"))]
+    fakes: crate::fake::Fakes,
 }
 
 impl std::fmt::Debug for ProviderRegistry {
@@ -239,7 +257,10 @@ impl ProviderRegistry {
         );
 
         let ollama_base = config::ollama_base();
-        models.extend(ollama::models(&ollama_base));
+        let policy = lumen_common::admin_policy::current();
+        if policy.check_provider("ollama").is_ok() && policy.check_base_url(&ollama_base).is_ok() {
+            models.extend(ollama::models(&ollama_base));
+        }
         models.extend(anthropic::models());
         models.extend(gemini::models());
         let openai = openai_compat::endpoint();
@@ -272,7 +293,7 @@ impl ProviderRegistry {
             deduped.push(spec);
         }
 
-        Self {
+        let mut registry = Self {
             models: deduped,
             preferred_key: AtomicUsize::new(0),
             rejected_keys: keys.iter().map(|_| AtomicBool::new(false)).collect(),
@@ -296,7 +317,11 @@ impl ProviderRegistry {
             agent,
             stream_agent: streaming_agent(),
             breaker: breaker::Breaker::default(),
-        }
+            #[cfg(any(test, feature = "test-support"))]
+            fakes: crate::fake::Fakes::default(),
+        };
+        registry.restrict(&lumen_common::admin_policy::current());
+        registry
     }
 
     pub fn models(&self) -> &[ModelSpec] {
@@ -315,7 +340,7 @@ impl ProviderRegistry {
         {
             self.models.push(spec);
         }
-        crate::fake::install(&provider, &model, responder);
+        self.fakes.install(&provider, &model, responder);
     }
 
     /// Ask the installed CLIs and endpoints for their models and commands when the cached answer
@@ -325,9 +350,9 @@ impl ProviderRegistry {
         discovery::refresh(
             &self.data_dir,
             &discovery::Sources {
-                claude: self.claude_path.clone(),
-                codex: self.codex_path.clone(),
-                openai: self.openai.connected().then(|| {
+                claude: allowed_cli("claude-cli", &self.claude_path),
+                codex: allowed_cli("codex-cli", &self.codex_path),
+                openai: self.openai_for_discovery().then(|| {
                     (
                         self.openai.base.clone(),
                         self.openai.keys.first().cloned().unwrap_or_default(),
@@ -335,6 +360,14 @@ impl ProviderRegistry {
                 }),
             },
         )
+    }
+
+    /// Whether to ask the OpenAI-compatible endpoint for its models.
+    fn openai_for_discovery(&self) -> bool {
+        let policy = lumen_common::admin_policy::current();
+        self.openai.connected()
+            && policy.check_provider(openai_compat::PROVIDER_ID).is_ok()
+            && policy.check_base_url(&self.openai.base).is_ok()
     }
 
     /// One row per connected provider, the shape a typed model id would take.
@@ -408,6 +441,8 @@ impl ProviderRegistry {
                 .collect(),
             retry_base_ms: self.retry_base_ms,
             breaker: breaker::Breaker::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            fakes: crate::fake::Fakes::default(),
         })
     }
 
@@ -503,16 +538,29 @@ impl ProviderRegistry {
         emit: &mut dyn FnMut(ChatEvent),
     ) -> Result<(), ProviderError> {
         if is_cancelled(request) {
-            emit(ChatEvent::Error(cancelled_message()));
+            emit(ChatEvent::Error(cancelled_message().into()));
             return Err(ProviderError::Cancelled);
         }
+        // The one gate every turn passes: the chat, subagents' parent, bots, the CLI and IPC.
+        let policy = lumen_common::admin_policy::current();
+        if let Err(reason) = self.check_policy(&policy, request) {
+            emit(ChatEvent::Error(reason.clone().into()));
+            return Err(ProviderError::Other(reason));
+        }
+        let screened;
+        let request = if policy.restricts_tools() && crate::admin::is_agent_cli(&request.provider) {
+            screened = crate::admin::screened(&policy, request);
+            &screened
+        } else {
+            request
+        };
         let Some(spec) = self.find(&request.provider, &request.model) else {
             let err = ProviderError::UnknownModel {
                 provider: request.provider.clone(),
                 model: request.model.clone(),
                 reason: "model not found in registry".to_string(),
             };
-            emit(ChatEvent::Error(err.to_string()));
+            emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         };
         if !spec.available {
@@ -526,7 +574,7 @@ impl ProviderRegistry {
                 model: request.model.clone(),
                 reason,
             };
-            emit(ChatEvent::Error(err.to_string()));
+            emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         }
 
@@ -546,15 +594,67 @@ impl ProviderRegistry {
             return Ok(());
         };
         if is_cancelled(request) || matches!(err, ProviderError::Cancelled) {
-            let message = buffered_error.unwrap_or_else(cancelled_message);
+            let message = buffered_error.unwrap_or_else(|| cancelled_message().into());
             emit(ChatEvent::Error(message));
             return Err(ProviderError::Cancelled);
         }
 
         // Never answer from a model the person did not pick: show the error and let them choose.
-        let message = buffered_error.unwrap_or_else(|| err.to_string());
+        let message = buffered_error.unwrap_or_else(|| Failure::from(&err));
         emit(ChatEvent::Error(message));
         Err(err)
+    }
+
+    /// Whether the administrator allows this turn: its provider, mode and endpoint.
+    fn check_policy(&self, policy: &AdminPolicy, request: &ChatRequest) -> Result<(), String> {
+        let provider = request.provider.as_str();
+        policy.check_provider(provider)?;
+        policy.check_mode(request.mode.as_str())?;
+        let base = match provider {
+            "opengateway" | "lumen-native" => {
+                return self
+                    .opengateway_bases
+                    .iter()
+                    .try_for_each(|base| policy.check_base_url(base));
+            }
+            "anthropic" => Some(self.anthropic_base.clone()),
+            "gemini" => Some(self.gemini_base.clone()),
+            "ollama" => Some(self.ollama_base.clone()),
+            openai_compat::PROVIDER_ID => Some(self.openai.base.clone()),
+            // The CLIs read these from the environment Lumen hands them.
+            "claude-cli" => env_base("ANTHROPIC_BASE_URL"),
+            "codex-cli" => env_base("OPENAI_BASE_URL"),
+            _ => None,
+        };
+        base.map_or(Ok(()), |base| policy.check_base_url(&base))
+    }
+
+    /// Show what the administrator has blocked as unavailable, and never offer a blocked base.
+    fn restrict(&mut self, policy: &AdminPolicy) {
+        if !policy.is_managed() {
+            return;
+        }
+        self.opengateway_bases
+            .retain(|base| policy.check_base_url(base).is_ok());
+        let bases = [
+            ("anthropic", &self.anthropic_base),
+            ("gemini", &self.gemini_base),
+            ("ollama", &self.ollama_base),
+            (openai_compat::PROVIDER_ID, &self.openai.base),
+        ];
+        let no_gateway = self.opengateway_bases.is_empty() && policy.restricts_base_urls();
+        for spec in &mut self.models {
+            let provider = spec.provider.as_str();
+            let base = bases.iter().find(|(id, _)| *id == provider);
+            let gateway = matches!(provider, "opengateway" | "lumen-native");
+            if policy.check_provider(provider).is_err()
+                || (gateway && no_gateway)
+                || base.is_some_and(|(_, base)| policy.check_base_url(base).is_err())
+            {
+                spec.available = false;
+                spec.note = "blocked by your administrator".to_string();
+            }
+        }
     }
 
     fn dispatch(
@@ -563,7 +663,10 @@ impl ProviderRegistry {
         state: &mut EmitState<'_>,
     ) -> Result<(), ProviderError> {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(result) = crate::fake::dispatch(request, &mut |event| state.handle(event)) {
+        if let Some(result) = self
+            .fakes
+            .dispatch(request, &mut |event| state.handle(event))
+        {
             return result;
         }
         match request.provider.as_str() {

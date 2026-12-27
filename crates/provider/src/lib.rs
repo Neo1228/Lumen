@@ -14,6 +14,9 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod admin;
+#[cfg(test)]
+mod admin_tests;
 mod agentproto;
 mod anthropic;
 mod audio;
@@ -65,6 +68,13 @@ pub use mcp::{
 pub const SUBAGENT_MESSAGE: &str = claude::SUBAGENT_TEXT;
 /// The tool name of the row saying a subagent stopped at its token budget; `detail` is the cap.
 pub const SUBAGENT_BUDGET: &str = claude::SUBAGENT_BUDGET_ROW;
+/// The tool name of the row counting what one subagent of the built-in agent has spent; `detail`
+/// is `<input tokens> <output tokens> <cost in USD>`.
+pub const SUBAGENT_USAGE: &str = "subagent_usage";
+/// Subagents the built-in agent runs at once unless the request names another number.
+pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
+/// Most subagents the built-in agent runs at once, whatever the request asks for.
+pub const SUBAGENT_PARALLEL_MAX: usize = 8;
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
     ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
@@ -84,9 +94,10 @@ pub use tokens::{
 pub use types::{
     AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind,
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
-    ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment, ModelSpec, PreviewFile,
-    PreviewHunk, PreviewLine, ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role,
-    TokenBudget, ToolActivity, auto_approve_hook, deny_all_hook,
+    ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
+    ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
+    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SubagentRef, TokenBudget, ToolActivity,
+    ToolKind, Withdrawal, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

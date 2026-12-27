@@ -144,6 +144,13 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if let Some(risk) = state.approval_risk(id) {
         paragraphs.push(plain(tr(risk.message_key()), true));
     }
+    if let Some(who) = context.subagent.as_ref() {
+        let text = tr_args(
+            "chat_agents.subagent.from",
+            &[("name", Arg::Str(&who.label))],
+        );
+        paragraphs.push(plain(text, false));
+    }
     if let Some(place) = state.approval_location(id) {
         let text = tr_args("chat_agents.runs_in", &[("place", Arg::Str(&place))]);
         paragraphs.push(plain(text, false));

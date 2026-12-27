@@ -2,7 +2,7 @@
 //! id/name selectors.
 
 use super::schedule::parse_schedule;
-use super::{Automation, AutomationStore, cursor};
+use super::{Automation, AutomationStore, cursor, history};
 use crate::error::WorkspaceError;
 use serde::Deserialize;
 use std::fs::{self, File};
@@ -230,12 +230,13 @@ pub fn set_enabled(
     Ok(())
 }
 
-/// Remove an automation selected by id or unique name.
+/// Remove an automation selected by id or unique name, with its cursor and run history.
 pub fn remove(store: &mut AutomationStore, selector: &str) -> Result<(), WorkspaceError> {
     let index = find_index(store, selector)?;
     if index < store.items.len() {
         let removed = store.items.remove(index);
         cursor::forget_cursor(&store.data_dir, &removed.id)?;
+        history::forget_history(&store.data_dir, &removed.id)?;
     }
     Ok(())
 }

@@ -22,6 +22,25 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_chat_subagents();
     }),
+    ("chat-subagents-running", |state| {
+        state.scene_chat_subagents_running(false);
+    }),
+    ("dark-chat-subagents-running", |state| {
+        state.set_theme(true);
+        state.scene_chat_subagents_running(false);
+    }),
+    ("ko-chat-subagents-running", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_subagents_running(false);
+    }),
+    ("chat-subagents-approval", |state| {
+        state.scene_chat_subagents_running(true);
+    }),
+    ("ko-chat-subagents-approval", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_chat_subagents_running(true);
+    }),
     ("settings-mcp-sign-in", |state| {
         state.scene_settings_mcp_sign_in()
     }),
@@ -75,6 +94,70 @@ impl State {
             self.toggle_details(key.clone());
             self.toggle_details(format!("tool.{key}.0"));
         }
+    }
+
+    /// Scene: three subagents of one turn working at the same time and a fourth that is done,
+    /// each with its latest step and spend; optionally one of them asks for an approval.
+    pub(crate) fn scene_chat_subagents_running(&mut self, asking: bool) {
+        self.new_session();
+        let ask = Msg::user("Check the retry code, its tests and the docs at the same time.");
+        let mut answer = Msg::assistant("");
+        let call = |id: &str, parent: &str, name: &str, detail: &str, status: &str| ToolNote {
+            id: id.to_owned(),
+            parent: parent.to_owned(),
+            name: name.to_owned(),
+            detail: detail.to_owned(),
+            status: status.to_owned(),
+            result: String::new(),
+        };
+        let usage = lumen_provider::SUBAGENT_USAGE;
+        answer.tools = vec![
+            call(
+                "a",
+                "",
+                "task",
+                "scout: trace where the retry delay is reset",
+                "running",
+            ),
+            call("a/u", "a", usage, "11800 640 0.004200", "running"),
+            call("a/1", "a", "read_file", "read_file src/backoff.rs", "done"),
+            call("a/2", "a", "search_files", "reset_delay", "running"),
+            call(
+                "b",
+                "",
+                "task",
+                "worker: add a regression test for the reset",
+                "running",
+            ),
+            call("b/u", "b", usage, "23100 1900 0.011800", "running"),
+            call("b/1", "b", "edit", "edit src/backoff_tests.rs", "running"),
+            call(
+                "c",
+                "",
+                "task",
+                "tester: run the retry tests and report failures",
+                "running",
+            ),
+            call("c/u", "c", usage, "4100 210 0.001300", "running"),
+            call("c/1", "c", "run_command", "cargo test retry", "running"),
+            call("d", "", "task", "reviewer: check the retry docs", "done"),
+            call("d/u", "d", usage, "9000 480 0.003100", "done"),
+        ];
+        let Some((index, session_id)) = self
+            .active_session_mut()
+            .map(|session| {
+                session.messages = vec![ask, answer];
+                session.id.clone()
+            })
+            .map(|id| (self.active_index(), id))
+        else {
+            return;
+        };
+        self.agent_slot(&session_id, "lumen-native", 0, 2);
+        if asking {
+            self.scene_subagent_approval();
+        }
+        self.simulate_turn(Some((index, 1)));
     }
 
     /// Scene: MCP servers waiting for, running and past their browser sign-in.

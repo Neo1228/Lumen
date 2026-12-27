@@ -7,7 +7,7 @@ use lumen_editor::brackets;
 use lumen_editor::editor::Eol;
 use lumen_editor::vim::{Mode, VisualKind};
 
-use super::find::BarKind;
+use super::find::EditorBar;
 use super::*;
 use crate::State;
 
@@ -206,11 +206,7 @@ impl State {
         if !self.edit_mode || self.editor.is_none() {
             return 0.0;
         }
-        let bar = match self.tools.bar.as_ref().map(|b| b.kind) {
-            Some(BarKind::Replace) => EDITOR_BAR_H * 2.0 - 4.0,
-            Some(_) => EDITOR_BAR_H,
-            None => 0.0,
-        };
+        let bar = self.tools.bar.as_ref().map_or(0.0, EditorBar::height);
         let problems = if self.tools.problems_open {
             24.0 + self.editor_problems().len().clamp(1, PROBLEM_ROWS) as f32 * PROBLEM_ROW_H
         } else {

@@ -392,6 +392,26 @@ fn normalize_env(text: &str) -> String {
         .join("\n")
 }
 
+/// Give a terminal agent the other repositories of the task, with its own flag. Agents without
+/// one start in the working directory only.
+fn add_task_roots(agent: &str, args: &mut Vec<String>, roots: &[PathBuf]) {
+    let flag = match agent {
+        "claude" | "codex" => "--add-dir",
+        "gemini" => "--include-directories",
+        _ => return,
+    };
+    // Options must come before a `--` that precedes the prompt.
+    let at = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    let flags: Vec<String> = roots
+        .iter()
+        .flat_map(|root| [flag.to_owned(), root.to_string_lossy().into_owned()])
+        .collect();
+    args.splice(at..at, flags);
+}
+
 fn quote_arg(arg: &str) -> String {
     if !arg.is_empty()
         && arg
@@ -976,6 +996,8 @@ impl State {
             model: model_override.map(str::to_owned),
             prompt: prompt_override.map(str::to_owned),
         });
+        let mut planned = planned;
+        add_task_roots(row.id, &mut planned.args, &self.task_extra_roots(&self.cwd));
         let ok = self.spawn_agent_program(&row, planned, row.name, true);
         if ok {
             let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
@@ -1041,6 +1063,7 @@ impl State {
         }
         let title = format!("{} {}", row.name, if fork { "fork" } else { "resume" });
         self.agent_launch.last_request = None;
+        add_task_roots(row.id, &mut planned.args, &self.task_extra_roots(&self.cwd));
         let ok = self.spawn_agent_program(&row, planned, &title, false);
         if ok {
             let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
@@ -1124,6 +1147,10 @@ impl State {
         title: &str,
         track_failure: bool,
     ) -> bool {
+        if let Some(reason) = &planned.refused {
+            self.status = StatusMessage::error(reason.clone());
+            return false;
+        }
         let command = format_command(row.program, &planned.args);
         self.agent_launch.failure = None;
         self.agent_launch.post_start = None;

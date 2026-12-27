@@ -186,6 +186,12 @@ impl State {
 
     /// Switch between the stable and beta channels.
     pub fn set_update_channel(&mut self, channel: Channel) {
+        if let Err(reason) =
+            lumen_common::admin_policy::current().check_update_channel(channel.as_str())
+        {
+            self.status = crate::status::StatusMessage::error(reason);
+            return;
+        }
         self.updates.settings.channel = channel;
         self.platform.flow.release = None;
         self.platform.flow.stage = UpdateStage::None;

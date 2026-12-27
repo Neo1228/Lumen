@@ -351,7 +351,14 @@ impl State {
             .as_ref()
             .map_or_else(|| self.default_diff_layout(), |d| d.layout);
         let ignore_ws = self.scm.diff.as_ref().is_some_and(|d| d.ignore_ws);
+        let author_filter = self
+            .scm
+            .diff
+            .as_ref()
+            .map(|d| d.author_filter)
+            .unwrap_or_default();
         let mut view = DiffView::new(path, old_path, source, layout);
+        view.author_filter = author_filter;
         view.wrap = self.settings_ui.prefs.diff_wrap_lines;
         view.full_file = self.settings_ui.prefs.diff_collapse_unchanged
             && !matches!(view.source, DiffSource::All(_));
@@ -372,6 +379,7 @@ impl State {
     pub(crate) fn reload_diff(&mut self) {
         let root = self.scm_root();
         let timeout = self.shell_timeout;
+        let tracker = self.authorship_tracker();
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
@@ -387,19 +395,31 @@ impl State {
         );
         diff.job = Some(DiffJob {
             job: Job::spawn(crate::i18n::inherit(move || {
-                if let DiffSource::All(scope) = &source {
-                    return super::all::read_all(&root, scope, ignore_ws, timeout);
+                let mut parsed = if let DiffSource::All(scope) = &source {
+                    super::all::read_all(&root, scope, ignore_ws, timeout)?
+                } else {
+                    parse_diff(read_diff(
+                        &root,
+                        &source,
+                        &path,
+                        old.as_deref(),
+                        full_file,
+                        ignore_ws,
+                        timeout,
+                    )?)
+                };
+                if let Some(tracker) = tracker {
+                    crate::authorship::annotate(
+                        &tracker,
+                        &root,
+                        &source,
+                        &path,
+                        old.as_deref(),
+                        timeout,
+                        &mut parsed,
+                    );
                 }
-                read_diff(
-                    &root,
-                    &source,
-                    &path,
-                    old.as_deref(),
-                    full_file,
-                    ignore_ws,
-                    timeout,
-                )
-                .map(parse_diff)
+                Ok(parsed)
             })),
         });
     }
@@ -570,6 +590,10 @@ impl State {
                 diff.hunks = parsed.hunks;
                 diff.truncated = parsed.truncated;
                 diff.files = parsed.files;
+                diff.authors = parsed.authors;
+                if diff.authors.is_empty() {
+                    diff.author_filter = crate::authorship::AuthorFilter::All;
+                }
                 diff.image = if parsed.binary { image_diff } else { None };
                 diff.load = if parsed.binary {
                     DiffLoad::Binary

@@ -20,7 +20,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_picker_row, settings_select_row, settings_switch_row,
-    settings_toggle_row, taller,
+    settings_toggle_row, settings_toggle_row_locked, taller,
 };
 use crate::view::settings_a_parts::bare_segments::bare_segment_row;
 use crate::view::theme::{fg_text, wash};
@@ -96,7 +96,7 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             state,
             kp,
             "mode",
-            settings_toggle_row(
+            settings_toggle_row_locked(
                 state,
                 cols,
                 "settings.mode",
@@ -129,6 +129,13 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 ),
                 kp,
                 State::select_mode,
+                &[
+                    HarnessMode::Plan,
+                    HarnessMode::Build,
+                    HarnessMode::AcceptEdits,
+                    HarnessMode::Full,
+                ]
+                .map(|mode| state.mode_lock(mode).is_some()),
             ),
         ),
         anchored(
@@ -219,6 +226,29 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "subagent-budget",
             kp,
             State::set_subagent_token_budget,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "subagent-parallel",
+        settings_select_row(
+            state,
+            cols,
+            "chat_agents.subagent.parallel_title",
+            "chat_agents.subagent.parallel_desc",
+            &choice_options(
+                state.subagent_parallel(),
+                &[
+                    ("chat_agents.subagent.parallel_1", "1", 1),
+                    ("chat_agents.subagent.parallel_2", "2", 2),
+                    ("chat_agents.subagent.parallel_4", "4", 4),
+                    ("chat_agents.subagent.parallel_8", "8", 8),
+                ],
+            ),
+            "subagent-parallel",
+            kp,
+            State::set_subagent_parallel,
         ),
     ));
     rows
@@ -542,26 +572,6 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         settings_group_marker_desc(
             "settings.voice_speech_model",
             "settings.voice_speech_model_desc",
-        ),
-        anchored(
-            state,
-            kp,
-            "voice-model-location",
-            settings_toggle_row(
-                state,
-                small,
-                "settings_a.voice.model_location",
-                "settings_a.voice.model_location_desc",
-                &choice_options(
-                    prefs.voice_model_location,
-                    &[
-                        ("settings_a.voice.local", "settings.voice.local", 0u8),
-                        ("settings_a.voice.cloud", "settings.voice.cloud", 1u8),
-                    ],
-                ),
-                kp,
-                State::set_voice_model_location,
-            ),
         ),
         anchored(
             state,
@@ -1149,6 +1159,26 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 ),
                 kp,
                 State::set_diff_collapse_unchanged,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "diff-authorship",
+            settings_toggle_row(
+                state,
+                small,
+                "git.authorship.setting",
+                "git.authorship.setting_hint",
+                &choice_options(
+                    prefs.diff_authorship,
+                    &[
+                        ("settings.off", "settings.diff-authorship.off", false),
+                        ("settings.on", "settings.diff-authorship.on", true),
+                    ],
+                ),
+                kp,
+                State::set_diff_authorship,
             ),
         ),
         settings_group_marker("settings.markdown"),

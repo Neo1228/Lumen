@@ -31,8 +31,45 @@ fn split_lines(text: &str) -> Vec<&str> {
     lines
 }
 
+/// Index pairs of the lines `a` and `b` keep, and whether the whole text was compared: past
+/// [`MAX_EDITS`] only the common start and end are paired.
+pub(crate) fn matched_pairs<T: PartialEq>(a: &[T], b: &[T]) -> (Vec<(usize, usize)>, bool) {
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let suffix = a[prefix..]
+        .iter()
+        .rev()
+        .zip(b[prefix..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (ma, mb) = (&a[prefix..a.len() - suffix], &b[prefix..b.len() - suffix]);
+    let mut pairs: Vec<(usize, usize)> = (0..prefix).map(|i| (i, i)).collect();
+    let mut complete = true;
+    // A pure insertion or removal needs no search, however large.
+    if !ma.is_empty() && !mb.is_empty() {
+        match myers(ma, mb) {
+            Some(ops) => {
+                let (mut i, mut j) = (prefix, prefix);
+                for op in ops {
+                    match op {
+                        Op::Keep => {
+                            pairs.push((i, j));
+                            i += 1;
+                            j += 1;
+                        }
+                        Op::Del => i += 1,
+                        Op::Add => j += 1,
+                    }
+                }
+            }
+            None => complete = false,
+        }
+    }
+    pairs.extend((0..suffix).map(|k| (a.len() - suffix + k, b.len() - suffix + k)));
+    (pairs, complete)
+}
+
 /// Edit script of `a` into `b` (Keep/Del/Add per line) or `None` past [`MAX_EDITS`].
-fn myers(a: &[&str], b: &[&str]) -> Option<Vec<Op>> {
+fn myers<T: PartialEq>(a: &[T], b: &[T]) -> Option<Vec<Op>> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let max = (n + m).min(MAX_EDITS as isize);
     let offset = max + 1;

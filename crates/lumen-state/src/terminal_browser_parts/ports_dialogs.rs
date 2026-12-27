@@ -393,6 +393,7 @@ impl State {
         ]);
         args.extend(host.ssh_options());
         args.extend(["--".to_owned(), host.host.clone()]);
+        crate::admin::check_ssh(&program, &args).map_err(ForwardError::Failed)?;
         let mut child = Command::new(&program)
             .args(&args)
             .envs(env)

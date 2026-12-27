@@ -57,6 +57,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
 | `review-notes/<hash>.json` | JSON | Per-repository diff review notes |
+| `authorship/<workspace>/<file>.json` | JSON | Who wrote each line: line hashes and author letters, no file contents (up to 500 files per workspace and 32 workspaces; dropped after 180 idle days) |
 | `checkpoints/index.json` | JSON | Per-turn changed-file records (bounded to 200 turns) |
 | `checkpoints/objects/<sha256>` | Binary | Content-addressed file snapshots (2 MiB each, 64 MiB store cap) |
 | `workspace-nav.json` | JSON | Workspace list preferences |
@@ -160,7 +161,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "sound_turn": "glass",
   "sound_agent": "hero",
   "reduce_motion": "system",
-  "follow_system_theme": false,
+  "follow_system_theme": true,
   "theme_id": "",
   "menu_bar_mode": "native",
   "window_translucency": false,
@@ -226,7 +227,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `sound_turn` | string | `glass` |
 | `sound_agent` | string | `hero` |
 | `reduce_motion` | string | `system` |
-| `follow_system_theme` | bool | false |
+| `follow_system_theme` | bool | true |
 | `theme_id` | string | empty |
 | `menu_bar_mode` | string | `native` |
 | `window_translucency` | bool | false |

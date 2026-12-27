@@ -4,7 +4,6 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use serde_json::Value;
 use ureq::config::ConfigBuilder;
 use ureq::typestate::{AgentScope, WithBody};
 use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
@@ -379,9 +378,9 @@ pub(crate) fn is_success(status: u16) -> bool {
 }
 
 /// POST `body` as JSON; transport failures become [`ProviderError::Request`].
-pub(crate) fn send_json(
+pub(crate) fn send_json<B: serde::Serialize + ?Sized>(
     builder: ureq::RequestBuilder<WithBody>,
-    body: &Value,
+    body: &B,
 ) -> Result<ureq::http::Response<ureq::Body>, ProviderError> {
     builder
         .send_json(body)

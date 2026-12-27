@@ -286,6 +286,7 @@ impl State {
 
     /// Apply one received hook request (normalised and stored). Returns true when a row changed.
     pub fn agent_status_apply_ingress(&mut self, ingress: HookIngress, now_ms: u64) -> bool {
+        self.authorship_record_hook(&ingress.body);
         let Some(update) =
             normalize_hook(&ingress.source, &ingress.body, &ingress.pane_key, now_ms)
         else {

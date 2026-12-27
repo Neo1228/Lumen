@@ -9,8 +9,10 @@ mod fs_tools;
 mod patch;
 mod paths;
 mod posix;
+mod roots;
 mod shell;
 mod stream;
+mod subagents;
 mod tool_json;
 mod tool_server;
 mod web_fetch;
@@ -23,6 +25,10 @@ mod patch_tests;
 #[cfg(test)]
 mod security_tests;
 #[cfg(test)]
+mod subagent_tests;
+#[cfg(test)]
+mod task_scope_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use agent_loop::images_to_drop;
@@ -30,9 +36,11 @@ pub(crate) use agent_loop::send_native;
 pub(crate) use agent_loop::{max_turns, start_mcp};
 pub(crate) use agent_tools::ToolScope;
 pub(crate) use agent_tools::{IMAGE_MARKER, split_image_result};
+#[cfg(test)]
+pub(crate) use approval::execute_tool;
 pub(crate) use approval::{
-    asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
-    request_approval, requires_approval,
+    admin_check, asks_first, execute_tool_traced, plan_denial_detail, plan_denied,
+    preview_for_call, request_approval, requires_approval,
 };
 pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;

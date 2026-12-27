@@ -639,6 +639,7 @@ impl State {
             "approvals.list" => Ok(
                 json!({ "approvals": self.pending_approvals().iter().map(|approval| json!({
                 "id": approval.id, "tool": approval.tool, "detail": approval.detail,
+                "subagent": self.approval_subagent(approval.id).map(|who| who.label),
             })).collect::<Vec<_>>() }),
             ),
             "notes.list" => {

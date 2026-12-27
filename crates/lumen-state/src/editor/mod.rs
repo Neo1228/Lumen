@@ -58,7 +58,7 @@ pub use decor::{
     EDITOR_BAR_H, EDITOR_FOOTER_H, EditorDecor, EditorFooter, LineSpan, PROBLEM_ROW_H,
     PROBLEM_ROWS, Squiggle,
 };
-pub use find::{BarAction, BarField, BarKind, BarView, EditorBar};
+pub use find::{BarAction, BarField, BarKind, BarView, EDITOR_BAR_ERROR_H, EditorBar};
 pub use intel::{COMPLETION_ROWS, CompletionRow, CompletionView, HoverPopup, ProblemRow};
 pub use lsp_menu::{LspMenuRow, LspMenuView, MENU_ROWS, SignaturePopup};
 pub use lsp_more::{InlayHintSpan, SemanticClass, SemanticSpan};
@@ -606,6 +606,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) prompt: Option<EditPrompt>,
     pub(crate) after_save: Option<PendingAction>,
     pub(crate) format_job: Option<FormatJob>,
+    /// Path and text the user had typed before a format-on-save rewrote the buffer.
+    pub(crate) typed_before_format: Option<(String, String)>,
     /// A large-buffer save running on a worker thread.
     pub(crate) save_job: Option<save_queue::SaveFlight>,
     /// What the quit guard decided about unsaved buffers.
@@ -683,6 +685,7 @@ impl EditorToolsState {
             prompt: None,
             after_save: None,
             format_job: None,
+            typed_before_format: None,
             save_job: None,
             md_front_open: true,
             lsp_job: None,

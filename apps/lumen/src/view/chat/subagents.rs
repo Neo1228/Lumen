@@ -1,17 +1,18 @@
 //! Tool rows of a turn that delegated work: a subagent's words and calls are listed under the call
-//! that runs it, never mixed into the main agent's rows. A running subagent shows its latest step
-//! and can be stopped by itself.
+//! that runs it, never mixed into the main agent's rows. A running subagent shows its latest step,
+//! what it has spent and can be stopped by itself, also while the turn's run is folded.
 
 use std::borrow::Cow;
 
-use lumen_provider::SUBAGENT_MESSAGE;
+use lumen_provider::{SUBAGENT_MESSAGE, SUBAGENT_USAGE};
 
 use crate::state::ToolNote;
+use crate::state::i18n::Arg;
 use crate::view::chat::tool_card::{tool_card, tool_card_height};
 use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase};
-use crate::view::i18n::tr;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::text_width_px;
+use crate::view::text::{format_tokens, text_width_px};
 use crate::view::theme::{FS_SMALL, RADIUS_MD, control_border, dim, edges, fg_text};
 use crate::view::widgets::is_hovered;
 
@@ -64,7 +65,33 @@ fn indented(row_el: El, chat_w: f32) -> El {
         .child(row_el)
 }
 
-fn stop_row(state: &State, call: &str, key: &str, chat_w: f32) -> El {
+/// Whether `tool` hands work to a subagent.
+fn delegates(tool: &ToolNote, has_children: bool) -> bool {
+    has_children || matches!(tool.name.as_str(), "Task" | "Agent" | "task")
+}
+
+/// What the subagent of `call` has spent, from its usage row.
+fn usage_label(tools: &[ToolNote], call: &str) -> Option<String> {
+    let row = tools
+        .iter()
+        .find(|tool| tool.name == SUBAGENT_USAGE && tool.parent == call)?;
+    let mut parts = row.detail.split_whitespace();
+    let input: u64 = parts.next()?.parse().ok()?;
+    let output: u64 = parts.next()?.parse().ok()?;
+    let cost: f64 = parts.next()?.parse().ok()?;
+    let tokens = format_tokens(input.saturating_add(output));
+    let cost = if cost < 0.01 {
+        format!("${cost:.4}") // i18n-ignore
+    } else {
+        format!("${cost:.2}") // i18n-ignore
+    };
+    Some(tr_args(
+        "chat_agents.subagent.usage",
+        &[("tokens", Arg::Str(&tokens)), ("cost", Arg::Str(&cost))],
+    ))
+}
+
+fn stop_button(state: &State, call: &str, key: &str) -> (f32, El) {
     let button_key = format!("thread.subagent.stop.{key}");
     let label = tr("chat_agents.subagent.stop");
     let width = text_width_px(&label, FS_SMALL, false).ceil() + 18.0;
@@ -76,22 +103,24 @@ fn stop_row(state: &State, call: &str, key: &str, chat_w: f32) -> El {
     let call = call.to_owned();
     let button = crate::view::widgets::press::Pressable::new(button_key, label.clone()).build(
         row()
-            .size(Size::Fixed(width), Size::Fixed(22.0))
+            .size(Size::Fixed(width), Size::Fixed(24.0))
             .radius(RADIUS_MD)
             .border(control_border(), 1.0)
             .center()
             .child(El::text(label, FS_SMALL, ink).fit_content()),
         move |s: &mut State| s.stop_subagent(&call),
     );
-    indented(button, chat_w)
+    (width, button)
 }
 
-/// The rows of one assistant message's expanded tool run, with their total height.
+/// The rows of one assistant message's tool run, with their total height. With `running_only`
+/// (a folded run that is still working) they are the running subagents and nothing else.
 pub(in crate::view) fn tool_rows(
     state: &State,
     key: &str,
     tools: &[ToolNote],
     streaming: bool,
+    running_only: bool,
     chat_w: f32,
 ) -> (f32, Vec<El>) {
     let mut height = 0.0;
@@ -114,10 +143,39 @@ pub(in crate::view) fn tool_rows(
         if is_nested(tools, tool) {
             continue;
         }
-        let children = descendants(tools, &tool.id);
-        let (row_el, card_key, open) = one(index, tool, chat_w, !children.is_empty());
-        push(ROW_H, row_el);
+        let mut children = descendants(tools, &tool.id);
+        children.retain(|(_, child)| child.name != SUBAGENT_USAGE);
         let running = streaming && tool_phase(&tool.status) == ToolPhase::Running;
+        if running_only && !(running && delegates(tool, !children.is_empty())) {
+            continue;
+        }
+        // What the subagent spent and its stop button share the call's line.
+        let mut trailing: Vec<(f32, El)> = Vec::new();
+        if let Some(label) = usage_label(tools, &tool.id) {
+            let width = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
+            trailing.push((
+                width,
+                El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
+            ));
+        }
+        if running && delegates(tool, false) && state.can_stop_subagent() {
+            trailing.push(stop_button(state, &tool.id, &format!("{key}.{index}")));
+        }
+        let taken: f32 = trailing.iter().map(|(width, _)| width + 8.0).sum();
+        let (row_el, card_key, open) = one(index, tool, chat_w - taken, !children.is_empty());
+        if trailing.is_empty() {
+            push(ROW_H, row_el);
+        } else {
+            let mut line = row()
+                .size(Size::Fixed(chat_w), Size::Fixed(ROW_H))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(row_el);
+            for (_, el) in trailing {
+                line = line.child(el);
+            }
+            push(ROW_H, line);
+        }
         if running && !children.is_empty() && !open {
             // The latest step, so a long task is visibly moving.
             if let Some((at, last)) = children.last() {
@@ -145,11 +203,27 @@ pub(in crate::view) fn tool_rows(
                 push(h, card);
             }
         }
-        if running && matches!(tool.name.as_str(), "Task" | "Agent") && state.can_stop_subagent() {
-            push(ROW_H, stop_row(state, &tool.id, &card_key, chat_w));
-        }
     }
     (height, rows)
+}
+
+/// Height a transcript estimate gives a folded run for its running subagents.
+pub(in crate::view) fn estimated_running_height(tools: &[ToolNote]) -> f32 {
+    top_level(tools)
+        .iter()
+        .filter(|tool| tool_phase(&tool.status) == ToolPhase::Running)
+        .map(|tool| {
+            let children = descendants(tools, &tool.id);
+            let steps = children
+                .iter()
+                .any(|(_, child)| child.name != SUBAGENT_USAGE);
+            match (delegates(tool, !children.is_empty()), steps) {
+                (false, _) => 0.0,
+                (true, false) => ROW_H,
+                (true, true) => 2.0 * ROW_H,
+            }
+        })
+        .sum()
 }
 
 /// Height a collapsed transcript estimate gives the expanded run.

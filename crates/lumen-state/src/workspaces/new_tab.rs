@@ -248,7 +248,9 @@ impl State {
         ];
         for (action, key, id) in actions {
             let label = crate::i18n::tr(key);
-            if matches(&label, &query) {
+            // "New session" was "New chat": both words still find it.
+            let former = action == NewTabAction::NewChat && matches("new chat", &query);
+            if former || matches(&label, &query) {
                 rows.push(NewTabRow {
                     key: format!("newtab.action.{id}"),
                     label,

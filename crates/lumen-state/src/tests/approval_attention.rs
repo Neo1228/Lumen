@@ -12,13 +12,13 @@ use crate::*;
 
 fn pend(state: &mut State, id: u64, owner: Owner, detail: &str) {
     if let Ok(mut inner) = state.approval.gate.inner.lock() {
-        inner.pending.push(PendingApproval {
+        inner.pending.push(std::sync::Arc::new(PendingApproval {
             id,
             tool: "Bash".into(),
             detail: detail.into(),
             preview: None,
             owner,
-        });
+        }));
     }
 }
 

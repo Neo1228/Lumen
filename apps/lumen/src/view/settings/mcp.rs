@@ -6,8 +6,8 @@ use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, Work
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, action_button_width, column_button, danger_button, muted_line, named_button,
-    status_word, status_word_width, text_field,
+    action_button, action_button_width, column_button, danger_button, locked_button, muted_line,
+    named_button, status_word, status_word_width, text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
@@ -23,7 +23,7 @@ use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, yellow};
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let name = entry.name.clone();
     let (toggle_name, remove_name, edit_name) = (name.clone(), name.clone(), name.clone());
-    let detail = match entry.transport {
+    let mut detail = match entry.transport {
         McpTransport::Http => entry.target.clone(),
         McpTransport::Stdio if entry.arg_count == 0 => entry.target.clone(),
         McpTransport::Stdio => tr_args(
@@ -34,6 +34,9 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
             ],
         ),
     };
+    if entry.blocked {
+        detail = [tr("fixup.admin.not_allowed").to_string(), detail].join(" \u{b7} ");
+    }
     let armed = state
         .settings_ui()
         .confirm_armed(&Confirm::McpRemove(name.clone()));
@@ -65,7 +68,9 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
         status_word_width,
     );
     trailing.extend([
-        if entry.enabled {
+        if entry.blocked {
+            status_word("fixup.admin.locked", yellow(), enabled_w)
+        } else if entry.enabled {
             status_word("settings.enabled", green(), enabled_w)
         } else {
             status_word("settings.disabled", dim(), enabled_w)
@@ -81,21 +86,29 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
             ),
             move |s| s.mcp_form_open(Some(&edit_name)),
         ),
-        column_button(
-            state,
-            kp,
-            &format!("mcp.toggle.{id}"),
-            toggle_label,
-            &["settings.enable", "settings.disable"],
-            tr_args(
-                "settings.action_mcp_server_name",
-                &[
-                    ("action", Arg::Str(&tr(toggle_label))),
-                    ("name", Arg::Str(&entry.name)),
-                ],
-            ),
-            move |s| s.mcp_set_enabled(&toggle_name, enable),
-        ),
+        if entry.blocked {
+            locked_button(
+                state,
+                &format!("{kp}settings.mcp.toggle.{id}"),
+                toggle_label,
+            )
+        } else {
+            column_button(
+                state,
+                kp,
+                &format!("mcp.toggle.{id}"),
+                toggle_label,
+                &["settings.enable", "settings.disable"],
+                tr_args(
+                    "settings.action_mcp_server_name",
+                    &[
+                        ("action", Arg::Str(&tr(toggle_label))),
+                        ("name", Arg::Str(&entry.name)),
+                    ],
+                ),
+                move |s| s.mcp_set_enabled(&toggle_name, enable),
+            )
+        },
         remove_el,
     ]);
     list_entry_row(
@@ -125,7 +138,7 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
 
 /// What an HTTP server asks of the user before agents can use it, and the button that does it.
 fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec<El> {
-    if !entry.enabled || entry.transport != McpTransport::Http {
+    if entry.blocked || !entry.enabled || entry.transport != McpTransport::Http {
         return Vec::new();
     }
     let id = &entry.name;

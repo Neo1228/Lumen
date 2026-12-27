@@ -68,7 +68,7 @@ fn with_model(state: &mut State) -> Gates {
                         ..Default::default()
                     },
                 ));
-                emit(ChatEvent::Error(format!("HTTP {status}: refused")));
+                emit(ChatEvent::Error(format!("HTTP {status}: refused").into()));
                 return;
             }
             emit(ChatEvent::Done {
@@ -278,8 +278,8 @@ fn each_turn_checkpoints_its_own_files() {
     let b = chat_in(&mut state, &dir, "b", "beta");
     let change = |path: &str| lumen_provider::FileChange {
         path: path.into(),
-        before: None,
-        after: Some(b"new\n".to_vec()),
+        before: None.into(),
+        after: Some(b"new\n".to_vec()).into(),
         added: 1,
         removed: 0,
         executable: false,

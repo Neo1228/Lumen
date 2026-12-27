@@ -188,7 +188,7 @@ impl SettingsPane {
             Self::Agent => "Agents",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
-            Self::Projects => "Workspaces & input",
+            Self::Projects => "Workspaces",
             Self::Repository => "Repository",
             Self::Git => "Git & source control",
             Self::Editor => "Editor",
@@ -650,7 +650,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Terminal,
         "terminal-import",
-        "Import color scheme",
+        "Import colour scheme",
         "itermcolors alacritty ghostty kitty theme colours colour scheme",
     ),
     entry(
@@ -740,8 +740,8 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Repository,
         "checkpoint",
-        "Checkpoint",
-        "status comment note todo",
+        "Status note",
+        "status comment note todo checkpoint",
     ),
     entry(
         P::Notifications,
@@ -760,6 +760,30 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "notify-agent",
         "Agent complete",
         "worker reviewer scout notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-turn",
+        "Turn complete",
+        "reply finished answer done notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-error",
+        "Errors",
+        "failed failure tool notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-job",
+        "Background jobs",
+        "task command finished notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-agent-sound",
+        "Agent task sound",
+        "sound audio chime subagent",
     ),
     entry(
         P::Notifications,
@@ -917,12 +941,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "git-branch-prefix",
         "Branch prefix",
         "worktree new branch naming wt feature",
-    ),
-    entry(
-        P::Repository,
-        "git-worktree-location",
-        "Worktree location",
-        "sibling folder data directory new worktree path",
     ),
     entry(
         P::Git,
@@ -1226,7 +1244,7 @@ fn rank_in(text: &str, term: &str) -> Option<u32> {
 /// does not exist on Windows, and the permission row needs a system page to open.
 fn row_shown(anchor: &str, sound_ok: bool, os: crate::DesktopOs) -> bool {
     match anchor {
-        "notify-sound" | "notify-custom-file" => sound_ok,
+        "notify-sound" | "notify-agent-sound" | "notify-custom-file" => sound_ok,
         "notify-dock-unread" => os != crate::DesktopOs::Windows,
         "permissions" => crate::settings_page(os, "notifications").is_some(),
         _ => true,
@@ -1351,6 +1369,7 @@ pub enum SettingsField {
     AccountModel,
     AccountModels,
     RepoBase,
+    RepoPrefix,
     RepoScript,
     RepoTimeout,
     RepoGlobs,
@@ -1458,6 +1477,7 @@ impl SettingsField {
             Self::AccountModel => "account-model",
             Self::AccountModels => "account-models",
             Self::RepoBase => "repo-base",
+            Self::RepoPrefix => "repo-prefix",
             Self::RepoScript => "repo-script",
             Self::RepoTimeout => "repo-timeout",
             Self::RepoGlobs => "repo-globs",
@@ -1542,7 +1562,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 97] = [
+    pub const ALL: [Self; 98] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1559,6 +1579,7 @@ impl SettingsField {
         Self::AccountModel,
         Self::AccountModels,
         Self::RepoBase,
+        Self::RepoPrefix,
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
@@ -1667,8 +1688,9 @@ impl SettingsField {
         Self::DictationWhisperModel,
     ];
 
-    pub(crate) const REPO_FORM: [Self; 5] = [
+    pub(crate) const REPO_FORM: [Self; 6] = [
         Self::RepoBase,
+        Self::RepoPrefix,
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
@@ -1871,6 +1893,9 @@ impl SettingsUi {
             custom_draft: None,
             appearance_advanced: true,
         };
+        ui.general_file
+            .adopt_worktree_location(&mut ui.workflow, data_dir);
+        ui.prefs.adopt_voice_location();
         ui.prefill_dictation_fields();
         ui
     }
@@ -2502,6 +2527,7 @@ impl State {
             | SettingsField::AccountModel
             | SettingsField::AccountModels => self.accounts_save_form(),
             SettingsField::RepoBase
+            | SettingsField::RepoPrefix
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs
@@ -2673,6 +2699,7 @@ impl State {
             | SettingsField::IntegrationProject
             | SettingsField::IntegrationClientId => self.settings_blur(),
             SettingsField::RepoBase
+            | SettingsField::RepoPrefix
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs

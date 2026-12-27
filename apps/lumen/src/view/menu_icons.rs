@@ -156,6 +156,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::RenameSession(_)
         | MenuAction::RenamePath(_)
         | MenuAction::RenameWorkspace(_)
+        | MenuAction::RenameNote(_)
         | MenuAction::EditWorkspaceDetails(_) => &PENCIL,
         MenuAction::ToggleWorkspacePin(_) => &PIN,
         MenuAction::ToggleWorkspaceRun(_) => &PLAY,

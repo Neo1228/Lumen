@@ -15,6 +15,8 @@
     clippy::return_self_not_must_use
 )]
 
+pub mod admin_policy;
+pub mod fslock;
 pub mod hash;
 pub mod net_proxy;
 pub mod paths;

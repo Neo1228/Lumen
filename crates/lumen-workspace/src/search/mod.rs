@@ -3,6 +3,8 @@
 //! Both backends share one option set, one match shape (clipped preview around the hit) and one
 //! cancellation flag. Results stream as `SearchEvent::Matches` chunks so the UI can show them
 //! while the scan runs; `SearchEvent::Done` closes the scan with an honest truncation flag.
+//!
+//! Matching is line by line, with the linear-time syntax of [`lumen_editor::search::regex`].
 
 pub(crate) mod glob;
 mod rg;
@@ -55,7 +57,7 @@ impl SearchOptions {
     }
 
     pub(crate) fn finder(&self) -> Result<Finder, String> {
-        Finder::new(
+        let finder = Finder::new(
             &self.query,
             FindOptions {
                 case_sensitive: self.case_sensitive,
@@ -63,8 +65,35 @@ impl SearchOptions {
                 regex: self.use_regex,
             },
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+        if self.use_regex && asks_for_a_line_break(finder.source()) {
+            return Err(LINE_BREAK_ERROR.to_owned());
+        }
+        Ok(finder)
     }
+}
+
+/// Why a pattern with a line break is refused: it could never match.
+const LINE_BREAK_ERROR: &str = "search works line by line, so a line break cannot match";
+
+/// Whether `source` needs a line break outside a character class.
+fn asks_for_a_line_break(source: &str) -> bool {
+    let mut chars = source.chars();
+    let mut in_class = false;
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                if chars.next() == Some('n') && !in_class {
+                    return true;
+                }
+            }
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '\n' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// One hit inside a file line. `column`/`match_length` are 1-based char position and char count in
@@ -305,8 +334,12 @@ pub fn run_search(
         match rg::spawn(root, options, &prepared) {
             Ok(mut child) => {
                 let done = rg::stream(&mut child, root, &prepared, cancel, emit);
-                emit(SearchEvent::Done(done.clone()));
-                return done;
+                // An error comes with no matches. An older ripgrep may not read a construct the
+                // walker does, so `Auto` scans again itself.
+                if done.error.is_none() || matches!(backend, SearchBackend::Ripgrep) {
+                    emit(SearchEvent::Done(done.clone()));
+                    return done;
+                }
             }
             Err(error) if matches!(backend, SearchBackend::Ripgrep) => {
                 let done = SearchDone {
@@ -325,36 +358,88 @@ pub fn run_search(
     done
 }
 
-/// Replace every match in `text` using the same options as a search.
-pub fn replace_all_in_text(
-    text: &str,
-    options: &SearchOptions,
-    replacement: &str,
-) -> Result<(String, usize), String> {
-    let finder = options.finder()?;
-    let mut out = String::with_capacity(text.len());
-    let mut count = 0;
-    // Line by line, on the content without its ending, exactly as the results were found: a
-    // pattern must not reach across lines, and empty matches are never listed.
-    for segment in text.split_inclusive('\n') {
-        let content = line_content(segment);
-        let mut copied = 0;
-        for found in finder
-            .regex()
-            .find_all(content, usize::MAX)
-            .map_err(|error| error.to_string())?
-        {
-            if found.end <= found.start {
-                continue;
-            }
-            out.push_str(&content[copied..found.start]);
-            out.push_str(&finder.regex().expand(content, &found, replacement));
-            copied = found.end;
-            count += 1;
-        }
-        out.push_str(&segment[copied..]);
+/// A search's query, compiled to match and replace one line at a time, as results are listed.
+///
+/// A replacement is used as typed for a literal search; for a regular expression its group
+/// references are filled in (see [`lumen_editor::search::regex::Regex::expand`]).
+#[derive(Clone, Debug)]
+pub struct LinePattern {
+    finder: Finder,
+}
+
+impl LinePattern {
+    /// Compile the query of `options`; the error says why it is not a usable pattern.
+    pub fn new(options: &SearchOptions) -> Result<Self, String> {
+        Ok(Self {
+            finder: options.finder()?,
+        })
     }
-    Ok((out, count))
+
+    /// Whether `line` holds a match.
+    #[must_use]
+    pub fn is_match(&self, line: &str) -> bool {
+        !self.finder.regex().find_ranges(line, 1).is_empty()
+    }
+
+    /// Replace every match in `text`; the count says how many.
+    #[must_use]
+    pub fn replace_all(&self, text: &str, replacement: &str) -> (String, usize) {
+        let mut out = String::with_capacity(text.len());
+        let mut count = 0;
+        // Line by line, on the content without its ending, exactly as the results were found: a
+        // pattern must not reach across lines, and empty matches are never listed.
+        for segment in text.split_inclusive('\n') {
+            let content = line_content(segment);
+            let mut copied = 0;
+            for found in self.finder.regex().find_all(content, usize::MAX) {
+                if found.end <= found.start {
+                    continue;
+                }
+                out.push_str(&content[copied..found.start]);
+                out.push_str(&self.finder.expand(content, &found, replacement));
+                copied = found.end;
+                count += 1;
+            }
+            out.push_str(&segment[copied..]);
+        }
+        (out, count)
+    }
+
+    /// Replace the one match at `line` (1-based), `column` (1-based char) with length `length`
+    /// chars. `None` when there is no such match.
+    #[must_use]
+    pub fn replace_match(
+        &self,
+        text: &str,
+        line: u32,
+        column: u32,
+        length: u32,
+        replacement: &str,
+    ) -> Option<String> {
+        let mut line_start = 0usize;
+        let mut segments = text.split_inclusive('\n');
+        for _ in 1..line {
+            line_start += segments.next()?.len();
+        }
+        let content = line_content(segments.next()?);
+        let wanted_char = column.saturating_sub(1) as usize;
+        let wanted_len = length as usize;
+        let found = self
+            .finder
+            .regex()
+            .find_all(content, DEFAULT_MAX_RESULTS)
+            .into_iter()
+            .find(|found| {
+                content[..found.start].chars().count() == wanted_char
+                    && content[found.range()].chars().count() == wanted_len
+            })?;
+        let expanded = self.finder.expand(content, &found, replacement);
+        let mut out = String::with_capacity(text.len() + expanded.len());
+        out.push_str(&text[..line_start + found.start]);
+        out.push_str(&expanded);
+        out.push_str(&text[line_start + found.end..]);
+        Some(out)
+    }
 }
 
 fn line_content(segment: &str) -> &str {
@@ -386,54 +471,6 @@ pub fn match_still_reads(text: &str, shown: &SearchMatch) -> bool {
         end: at(column + shown.match_length as usize),
     })
     .is_some_and(|built| built.line_content == shown.line_content)
-}
-
-/// Replace the one match at `line` (1-based), `column` (1-based char) with length `length` chars.
-/// Returns the new text and whether a match was replaced.
-pub fn replace_match_in_text(
-    text: &str,
-    options: &SearchOptions,
-    line: u32,
-    column: u32,
-    length: u32,
-    replacement: &str,
-) -> Result<(String, bool), String> {
-    let finder = options.finder()?;
-    let mut offset = 0usize;
-    let mut target_line = None;
-    for (index, segment) in text.split_inclusive('\n').enumerate() {
-        if index as u32 + 1 == line {
-            target_line = Some((offset, segment));
-            break;
-        }
-        offset += segment.len();
-    }
-    let Some((line_start, segment)) = target_line else {
-        return Ok((text.to_owned(), false));
-    };
-    let content = line_content(segment);
-    let wanted_char = column.saturating_sub(1) as usize;
-    let wanted_len = length as usize;
-    let found = finder
-        .regex()
-        .find_all(content, DEFAULT_MAX_RESULTS)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|found| {
-            let char_col = content[..found.start].chars().count();
-            let char_len = content[found.start..found.end].chars().count();
-            char_col == wanted_char && char_len == wanted_len
-        });
-    let Some(found) = found else {
-        return Ok((text.to_owned(), false));
-    };
-    let expanded = finder.regex().expand(content, &found, replacement);
-    let mut out =
-        String::with_capacity(text.len() + expanded.len().saturating_sub(found.end - found.start));
-    out.push_str(&text[..line_start + found.start]);
-    out.push_str(&expanded);
-    out.push_str(&text[line_start + found.end..]);
-    Ok((out, true))
 }
 
 /// Split path into normalized relative form (`/` separators, no leading `./`).
@@ -472,15 +509,119 @@ mod replace_tests {
         }
     }
 
+    fn pattern(options: &SearchOptions) -> LinePattern {
+        LinePattern::new(options).expect("pattern")
+    }
+
     #[test]
     fn replacing_stays_inside_each_line_like_the_listed_matches() {
         let text = "def f():  \r\n    return 1\n\n\ndef g():\n    pass\n";
-        let (out, count) = replace_all_in_text(text, &regex(r"\s+$"), "").expect("replace");
+        let (out, count) = pattern(&regex(r"\s+$")).replace_all(text, "");
         assert_eq!(count, 1);
         assert_eq!(out, "def f():\r\n    return 1\n\n\ndef g():\n    pass\n");
-        let (out, _) =
-            replace_all_in_text("id,name\n1,a\n", &regex(",[^,]+$"), "").expect("replace");
+        let (out, _) = pattern(&regex(",[^,]+$")).replace_all("id,name\n1,a\n", "");
         assert_eq!(out, "id\n1\n");
+    }
+
+    #[test]
+    fn groups_fill_for_a_regex_and_stay_as_typed_for_text() {
+        let (out, count) =
+            pattern(&regex(r"(\w+)@(\w+)")).replace_all("a@b c@d\n", "$2 at $1 & $$");
+        assert_eq!((out.as_str(), count), ("b at a & $ d at c & $\n", 2));
+        let (out, _) = pattern(&SearchOptions::new("a@b")).replace_all("a@b\n", r"$1 & \n");
+        assert_eq!(out, "$1 & \\n\n");
+        let out = pattern(&regex(r"(\d)(\d)")).replace_match("x\n12 34\n", 2, 4, 2, "$2$1");
+        assert_eq!(out.as_deref(), Some("x\n12 43\n"));
+        assert_eq!(
+            pattern(&regex("z")).replace_match("x\n", 1, 1, 1, "y"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_pattern_that_could_never_match_a_line_is_refused() {
+        for bad in [r"a\nb", "(unclosed", "(?<=a)b"] {
+            assert!(LinePattern::new(&regex(bad)).is_err(), "{bad}");
+        }
+        assert!(pattern(&regex(r"[^\n]+")).is_match("a"));
+        assert!(pattern(&SearchOptions::new(r"a\nb")).is_match(r"a\nb"));
+    }
+
+    #[test]
+    fn both_backends_read_a_pattern_alike_and_report_a_bad_one() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "dialect");
+        std::fs::write(dir.join("a.txt"), "fn {x} run -v\nfn run-vv\n").expect("write");
+        let count = |options: &SearchOptions, backend| {
+            let mut found = 0;
+            let done = run_search(
+                &dir,
+                options,
+                backend,
+                &AtomicBool::new(false),
+                &mut |event| {
+                    if let SearchEvent::Matches { matches, .. } = event {
+                        found += matches.len();
+                    }
+                },
+            );
+            (found, done.error)
+        };
+        let word = SearchOptions {
+            whole_word: true,
+            ..regex("-v")
+        };
+        for backend in [SearchBackend::Auto, SearchBackend::Walker] {
+            assert_eq!(count(&regex("{x}"), backend), (1, None), "{backend:?}");
+            assert_eq!(count(&word, backend), (1, None), "{backend:?}");
+            let (found, error) = count(&regex("("), backend);
+            assert_eq!((found, error.as_deref()), (0, Some("unclosed group")));
+        }
+    }
+
+    #[test]
+    fn a_cancelled_scan_reads_nothing_more() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "cancel");
+        std::fs::write(dir.join("a.txt"), "needle\n".repeat(50)).expect("write");
+        for backend in [SearchBackend::Auto, SearchBackend::Walker] {
+            let done = run_search(
+                &dir,
+                &regex("need.e"),
+                backend,
+                &AtomicBool::new(true),
+                &mut |event| assert!(matches!(event, SearchEvent::Done(_)), "{event:?}"),
+            );
+            assert_eq!(done.error, None);
+        }
+    }
+
+    #[test]
+    fn a_scan_stops_at_the_result_cap_and_leaves_ignored_files_out() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "cap");
+        std::fs::write(dir.join(".ignore"), "skipped.txt\n").expect("write");
+        std::fs::write(dir.join("skipped.txt"), "needle\n").expect("write");
+        std::fs::write(dir.join("kept.txt"), "needle needle needle\n").expect("write");
+        for backend in [SearchBackend::Auto, SearchBackend::Walker] {
+            let options = SearchOptions {
+                max_results: 2,
+                ..regex("n.{4}e")
+            };
+            let mut paths = Vec::new();
+            let mut found = 0;
+            let done = run_search(
+                &dir,
+                &options,
+                backend,
+                &AtomicBool::new(false),
+                &mut |event| {
+                    if let SearchEvent::Matches { path, matches } = event {
+                        found += matches.len();
+                        paths.push(path);
+                    }
+                },
+            );
+            assert_eq!((found, done.truncated), (2, true), "{backend:?}");
+            assert_eq!(paths, ["kept.txt"], "{backend:?}");
+        }
     }
 
     #[test]

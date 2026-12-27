@@ -143,15 +143,17 @@ fn stop_cancels_hands_back_the_slot_and_waits_for_the_provider() {
         "stopping twice is a no-op"
     );
 
-    // Events that arrive while stopping are discarded; the turn stays until the provider ends.
+    // Events that arrive while stopping are handed back; the turn stays until the provider ends.
     tx.send(ChatEvent::Delta("late".into())).unwrap();
-    assert!(!turn.poll_stopping(Instant::now()));
+    let mut late = Vec::new();
+    assert!(!turn.poll_stopping(Instant::now(), &mut late));
+    assert_eq!(late, [ChatEvent::Delta("late".into())]);
     assert_eq!(turn.kind(), Stopping);
     tx.send(ChatEvent::Done {
         text: String::new(),
     })
     .unwrap();
-    assert!(turn.poll_stopping(Instant::now()));
+    assert!(turn.poll_stopping(Instant::now(), &mut Vec::new()));
     assert_eq!(turn.kind(), Idle);
 }
 
@@ -162,9 +164,9 @@ fn a_provider_that_dies_or_ignores_the_cancel_does_not_hold_the_app_forever() {
     turn.begin(started).unwrap();
     let t0 = Instant::now();
     turn.request_stop(t0).unwrap();
-    assert!(!turn.poll_stopping(t0));
+    assert!(!turn.poll_stopping(t0, &mut Vec::new()));
     // Grace over: the app stops waiting although the channel is still open.
-    assert!(turn.poll_stopping(t0 + STOP_GRACE));
+    assert!(turn.poll_stopping(t0 + STOP_GRACE, &mut Vec::new()));
     assert_eq!(turn.kind(), Idle);
     drop(tx);
 
@@ -173,7 +175,7 @@ fn a_provider_that_dies_or_ignores_the_cancel_does_not_hold_the_app_forever() {
     turn.request_stop(Instant::now()).unwrap();
     drop(tx);
     assert!(
-        turn.poll_stopping(Instant::now()),
+        turn.poll_stopping(Instant::now(), &mut Vec::new()),
         "a disconnected provider has ended"
     );
 }

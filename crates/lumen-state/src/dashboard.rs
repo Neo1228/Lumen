@@ -256,7 +256,7 @@ impl State {
         &self,
         path: &str,
         active: bool,
-        approvals: &[PendingApproval],
+        approvals: &[std::sync::Arc<PendingApproval>],
         now: u64,
     ) -> (Option<CardApproval>, Option<u64>) {
         let waiting = approvals.iter().filter(|pending| match pending.owner {
@@ -428,13 +428,13 @@ impl State {
         self.pin_scene_clock(1_797_781_320);
         self.open_dashboard_page();
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            inner.pending.push(PendingApproval {
+            inner.pending.push(std::sync::Arc::new(PendingApproval {
                 id: 1,
                 tool: "run_command".into(),
                 detail: "cargo test --offline".into(),
                 preview: None,
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         let waiting: Vec<String> = self
             .dashboard_cards()
@@ -479,13 +479,13 @@ mod tests {
         {
             let mut inner = state.approval.gate.inner.lock().expect("gate");
             inner.raised.insert(id, now_secs() - 90);
-            inner.pending.push(PendingApproval {
+            inner.pending.push(std::sync::Arc::new(PendingApproval {
                 id,
                 tool: tool.to_owned(),
                 detail: detail.to_owned(),
                 preview: None,
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         (dir, state, id)
     }

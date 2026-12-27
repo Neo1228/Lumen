@@ -651,3 +651,33 @@ fn permission_modes_read_the_same_in_the_composer_the_picker_and_settings() {
         }
     }
 }
+
+/// One Korean word per thing: a pane is 패널 and 창 is a window (or an input box).
+#[test]
+fn korean_calls_a_pane_a_panel_and_a_window_a_window() {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphabetic())
+            .map(str::to_ascii_lowercase)
+            .collect()
+    };
+    for message in catalog() {
+        let source = words(message.source);
+        if !source.iter().any(|word| word == "pane" || word == "panes")
+            || source
+                .iter()
+                .any(|word| word == "window" || word == "windows")
+        {
+            continue;
+        }
+        let korean = message
+            .template(Language::Ko)
+            .replace("입력창", "")
+            .replace("주소창", "");
+        assert!(
+            !korean.contains('창'),
+            "{}: {:?} calls a pane 창: {korean}",
+            message.id,
+            message.source
+        );
+    }
+}

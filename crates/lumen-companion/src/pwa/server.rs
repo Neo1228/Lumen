@@ -196,6 +196,7 @@ impl CompanionServer {
 /// ephemeral port). The accept loop runs on a background thread until
 /// [`CompanionServer::stop`] is called or the last handle is dropped.
 pub fn start(config: CompanionConfig) -> Result<CompanionServer, String> {
+    lumen_common::admin_policy::current().check_companion()?;
     let listener =
         TcpListener::bind(&config.bind).map_err(|err| format!("bind {}: {err}", config.bind))?;
     let addr = listener

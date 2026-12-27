@@ -6,6 +6,7 @@ mod conflict_ops;
 mod depth_ops;
 mod dir_ops;
 mod pr_dialog;
+pub(crate) use pr_dialog::create_request;
 mod recovery;
 
 pub use depth_ops::{OperationKind, OperationStep};

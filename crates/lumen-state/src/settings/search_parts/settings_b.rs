@@ -181,22 +181,22 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "experimental pet mascot sidekick",
     ),
     entry(
-        P::Advanced,
-        "flag-hibernate",
-        "Put idle agents to sleep",
-        "experimental hibernate idle agents sleep",
-    ),
-    entry(
-        P::Advanced,
+        P::Appearance,
         "flag-app-rail",
         "App rail",
-        "experimental app rail navigation",
+        "app rail navigation",
     ),
     entry(
-        P::Advanced,
+        P::Appearance,
         "flag-activity-center",
-        "Activity Center",
-        "experimental activity center inbox",
+        "Inbox button",
+        "activity center inbox",
+    ),
+    entry(
+        P::Appearance,
+        "flag-multi-window",
+        "Multiple windows",
+        "new window move workspace",
     ),
     entry(
         P::Sharing,

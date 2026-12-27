@@ -303,6 +303,10 @@ pub struct Task {
     /// Insertion order, so scheduling is deterministic.
     #[serde(default)]
     pub order: u64,
+    /// Put back by a retry: until it ends again, an older failure or cancellation does not
+    /// close the run.
+    #[serde(default)]
+    pub retried: bool,
 }
 
 fn default_task_retries() -> u32 {
@@ -655,11 +659,16 @@ pub enum Event {
         reason: String,
         at: u64,
     },
+    /// The whole run at the time the log was compacted; follows its `RunCreated` record.
+    Snapshot {
+        run: Box<Run>,
+    },
 }
 
 /// Apply one log record to the in-memory run. Unknown or stale records are ignored.
 pub fn apply_event(run: &mut Run, event: Event) {
     match event {
+        Event::Snapshot { run: snapshot } => *run = *snapshot,
         Event::RunCreated { meta } => {
             let created = meta.created_at;
             *run = Run::new(meta);

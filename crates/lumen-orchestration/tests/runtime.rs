@@ -242,7 +242,7 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
     let refused = orch
         .mark_done(&run_id, "first", true, None)
         .expect_err("unread mail blocks done");
-    assert!(refused.contains("while-running"), "{refused}");
+    assert!(refused.to_string().contains("while-running"), "{refused}");
     send(&mut orch, "after-done-attempt");
     std::fs::write(&gate, "").expect("release");
     let done = orch.drive(&run_id, 15, 20, false).expect("drive");
