@@ -43,6 +43,8 @@ Creation runs on a worker and keeps the dialog open with its progress step and a
 
 Use this when one change needs work in more than one repository, for example a server and its client.
 
+![Task dialog for three repositories with changed files, per-repository actions and one commit message for all](../screenshots/tasks.png)
+
 ### Create
 
 1. Open **New workspace** and choose the first project.

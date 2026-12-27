@@ -48,6 +48,12 @@ impl State {
         self.agent_history.home.clone().or_else(home_dir)
     }
 
+    /// Read external agent history below `home` instead of the user's own, for view tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_agent_history_home(&mut self, home: PathBuf) {
+        self.agent_history.home = Some(home);
+    }
+
     /// Enable or disable one external source. Enabling scans that source and refreshes the
     /// search index and usage rollup; disabling drops its rows and rebuilds from the rest.
     pub fn set_agent_history_source(&mut self, source: Source, enabled: bool) {

@@ -2,6 +2,8 @@
 
 An administrator can set limits that the people using a machine cannot change. Lumen reads them from one file. Settings show the limited items as managed, and `lumen policy` prints what is in force.
 
+![Mobile settings marked as managed by the administrator, with the phone companion turned off and its controls dimmed](../screenshots/managed-settings.png)
+
 ## Where the file goes
 
 | System | Path |

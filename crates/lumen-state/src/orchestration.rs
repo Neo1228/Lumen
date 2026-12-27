@@ -710,7 +710,7 @@ impl State {
         };
         let config = OrchestrationConfig::default();
         let meta = RunMeta {
-            id: "r-scene".to_owned(),
+            id: "r-7f3a".to_owned(),
             goal: "Ship the release notes and verify the build".to_owned(),
             repo: Some("/work/lumen".to_owned()),
             base_branch: Some("main".to_owned()),
@@ -858,7 +858,7 @@ impl State {
         });
         let message = Message {
             id: "m1".to_owned(),
-            run_id: "r-scene".to_owned(),
+            run_id: "r-7f3a".to_owned(),
             from: "notes".to_owned(),
             to: "coordinator".to_owned(),
             kind: MessageKind::Status,
@@ -873,7 +873,7 @@ impl State {
         run.messages.push(message);
         run.permissions.push(PermissionRequest {
             id: "p1".to_owned(),
-            run_id: "r-scene".to_owned(),
+            run_id: "r-7f3a".to_owned(),
             task_id: "notes".to_owned(),
             action: "cargo fmt --all".to_owned(),
             reason: "The reviewer asked for formatted sources.".to_owned(),

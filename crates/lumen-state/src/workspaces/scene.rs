@@ -138,6 +138,10 @@ impl State {
 
     /// The grouped view of a task over three repositories, one of which failed.
     pub(crate) fn scene_task_group(&mut self) {
+        // The composer behind the dialog names the model of the other documentation shots; a
+        // script cannot reach its picker through the dialog.
+        self.provider = "claude-cli".into();
+        self.model = "sonnet".into();
         self.isolate_nav_for_scene();
         self.seed_scene_list();
         self.seed_scene_task();

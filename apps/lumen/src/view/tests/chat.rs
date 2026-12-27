@@ -182,7 +182,12 @@ fn a_finished_turn_folds_under_worked_for_and_a_running_one_shows_its_step() {
     let text = tree(state, 1512.0, 948.0);
     assert!(text.contains("Worked for 2m 34s"), "{text}");
     assert_eq!(text.matches("key=thread.worked.").count(), 1);
-    assert!(text.contains("run_command cargo test"), "{text}");
+    let line = text
+        .lines()
+        .find(|line| line.contains("key=chat.turn.activity "))
+        .expect("status line");
+    assert!(line.contains("· cargo test"), "{line}");
+    assert!(!line.contains("run_command"), "{line}");
 }
 
 #[test]

@@ -28,6 +28,8 @@ The Search panel, the find and replace bar, and the agent's `search_files` tool 
 [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax). It matches in linear time, so no
 pattern can freeze a search.
 
+![Search panel with the regex toggle on, an include filter, a replacement that uses a captured group and a preview under each match](../screenshots/search.png)
+
 - `^` and `$` match at the start and end of each line.
 - A `{` that does not start a repeat count such as `{2,4}` is a plain character.
 - Look-around and backreferences are not supported.

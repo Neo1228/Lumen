@@ -163,7 +163,8 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
         // Its subagents' spend arrives as usage events too.
         ChatEvent::Tool(tool) if tool.name == lumen_provider::SUBAGENT_USAGE => false,
         ChatEvent::Tool(tool) => {
-            run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
+            let target = lumen_core::session::tool_target(&tool.name, &tool.detail);
+            run.detail = format!("{} {target:.36} · {}", tool.name, tool.status);
             false
         }
         ChatEvent::FileChange(_) | ChatEvent::Compacted { .. } | ChatEvent::ResponseHeaders(_) => {

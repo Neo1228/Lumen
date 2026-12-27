@@ -36,7 +36,7 @@ pub(in crate::view) fn tool_run_sentence(tools: &[crate::state::ToolNote], live:
     if tools.len() == 1 && !live {
         let category = icons::tool_category(&tools[0].name);
         if category == C::Command {
-            let command = tool_row_target(category, &tools[0].detail);
+            let command = tool_row_target(category, &tools[0].name, &tools[0].detail);
             if !command.is_empty() {
                 return command;
             }
@@ -153,9 +153,13 @@ pub(in crate::view) fn tool_row_verb(
 }
 
 /// The row target: reads and edits name the file's basename (`NativeChatToolFileTarget`).
-pub(in crate::view) fn tool_row_target(category: icons::ToolCategory, detail: &str) -> String {
+pub(in crate::view) fn tool_row_target(
+    category: icons::ToolCategory,
+    name: &str,
+    detail: &str,
+) -> String {
     use icons::ToolCategory as C;
-    let detail = detail.trim();
+    let detail = lumen_core::session::tool_target(name, detail.trim());
     if matches!(category, C::Read | C::FileChange)
         && !detail.contains(char::is_whitespace)
         && detail.contains('/')
@@ -188,7 +192,7 @@ pub(in crate::view) fn activity_row_from_note(
     } else {
         tool_row_verb(category, phase)
     };
-    let target_text = tool_row_target(category, &tool.detail);
+    let target_text = tool_row_target(category, &tool.name, &tool.detail);
     let command_alone =
         category == icons::ToolCategory::Command && verb_text.is_some() && !target_text.is_empty();
     let mcp_parts: Option<(&str, &str)> = if category == icons::ToolCategory::Mcp {
@@ -277,7 +281,7 @@ pub(in crate::view) fn activity_row_from_note(
         let room = (chat_w - used - exit_w - 4.0).max(40.0);
         let target = fit_text(&target_text, FS_BODY, room, false);
         let target_w = text_width_px(&target, FS_BODY, false).ceil() + 1.0;
-        let path_detail = tool.detail.trim();
+        let path_detail = lumen_core::session::tool_target(&tool.name, tool.detail.trim());
         let openable = matches!(
             category,
             icons::ToolCategory::Read | icons::ToolCategory::FileChange
@@ -289,10 +293,10 @@ pub(in crate::view) fn activity_row_from_note(
             let key = format!("{toggle_key}.file");
             let hovered_file = is_hovered(state, &key);
             row_el = row_el.child(
-                crate::view::widgets::press::Pressable::new(key, tool.detail.clone()).build(
+                crate::view::widgets::press::Pressable::new(key, path_detail.to_owned()).build(
                     row()
                         .role("link")
-                        .label(tool.detail.clone())
+                        .label(path_detail.to_owned())
                         .size(Size::Fixed(target_w.min(room)), Size::Fixed(24.0))
                         .align(Align::Center)
                         .child(fixed_label(
@@ -336,4 +340,26 @@ pub(in crate::view) fn activity_row_from_note(
             .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(16.0)));
     }
     row_el
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The built-in agent's details start with the tool's name; a row names the tool once.
+    #[test]
+    fn a_row_target_drops_the_repeated_tool_name() {
+        let target =
+            |name: &str, detail: &str| tool_row_target(icons::tool_category(name), name, detail);
+        assert_eq!(target("read_file", "read_file src/retry.rs"), "retry.rs");
+        assert_eq!(
+            target("edit", "edit src/backoff_tests.rs"),
+            "backoff_tests.rs"
+        );
+        assert_eq!(
+            target("run_command", "run_command cargo test"),
+            "cargo test"
+        );
+        assert_eq!(target("search_files", "reset_delay"), "reset_delay");
+    }
 }

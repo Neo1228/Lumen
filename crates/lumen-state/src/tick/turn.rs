@@ -180,8 +180,8 @@ impl State {
     }
 
     /// What the on-screen chat's running turn is doing: whole seconds so far and the step in
-    /// progress (the tool call that is running, `name detail`), if any.
-    pub fn turn_activity(&self) -> Option<(u64, Option<String>)> {
+    /// progress (the name and first line of the target of the tool call that is running), if any.
+    pub fn turn_activity(&self) -> Option<(u64, Option<(String, String)>)> {
         let id = self.active_session_id();
         let machine = self.turn.chat(&id).filter(|machine| machine.busy())?;
         let secs = self.store.clock.since(machine.started()?).as_secs();
@@ -196,7 +196,8 @@ impl State {
             })
             .map(|tool| {
                 let detail = tool.detail.lines().next().unwrap_or_default();
-                shorten(format!("{} {detail}", tool.name).trim(), 100)
+                let detail = lumen_core::session::tool_target(&tool.name, detail);
+                (tool.name.clone(), shorten(detail.trim(), 100))
             });
         Some((secs, step))
     }
