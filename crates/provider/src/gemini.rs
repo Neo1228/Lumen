@@ -227,6 +227,11 @@ fn run_turns(
         }
         // A side request offers no tools: whatever the model asks for is not run.
         if outcome.calls.is_empty() || request.side {
+            if let Some(feedback) = runtime.stop_check(request, emit)? {
+                contents.push(json!({"role": "model", "parts": outcome.model_parts}));
+                contents.push(json!({"role": "user", "parts": [{"text": feedback}]}));
+                continue;
+            }
             return Ok(LoopEnd {
                 status: None,
                 text: last_text,
@@ -259,6 +264,9 @@ fn run_turns(
         if turn + 1 == max_turns {
             break;
         }
+    }
+    if let Some(error) = runtime.unmet_stop() {
+        return Err(error);
     }
     if last_text.is_empty() {
         Err(ProviderError::Api(format!(

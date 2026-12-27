@@ -48,7 +48,7 @@ export PATH="$GUARD/bin:$PATH"
 export HOME="$GUARD/home" TMPDIR="$SCRATCH" SHELL="$GUARD/bin/login-shell"
 # git finds its own helpers before PATH, so name the stand-in as the only credential helper.
 export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 \
-  GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
+  GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0='' \
   GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1="$GUARD/bin/git-credential-store"
 unset LUMEN_TEST_REAL_HOST
 # The Linux graphics driver caches compiled shaders under HOME; that is not the suite's write.

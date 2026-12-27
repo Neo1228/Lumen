@@ -170,6 +170,14 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if request_has_hidden(state, id, &context) {
         paragraphs.push(plain(tr("chat.approval.hidden_characters"), true));
     }
+    if !context.secrets.is_empty() {
+        let names = context.secrets.join(", ");
+        let text = tr_args(
+            "chat_agents.secret.receives",
+            &[("names", Arg::Str(&names))],
+        );
+        paragraphs.push(plain(text, true));
+    }
     if let Some(who) = context.subagent.as_ref() {
         let text = tr_args(
             "chat_agents.subagent.from",

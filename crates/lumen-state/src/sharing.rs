@@ -404,6 +404,8 @@ impl State {
         let provenance = ProvenanceStore::new(&self.data_dir);
         let now = lumen_core::timeutil::now_secs();
         let kept = lumen_share::replaced_by(&preview, &dest_root);
+        // Approve what is installed now (if never seen), so a replacement is compared with it.
+        self.skills_refresh();
         match install_preview(
             &preview,
             &preview.archive,
@@ -413,6 +415,12 @@ impl State {
             now,
         ) {
             Ok(records) => {
+                // A new install: an approval left by a skill removed from its folder does not
+                // apply. A replaced skill keeps its approval and is reviewed as a change.
+                for record in records.iter().filter(|record| !kept.contains(&record.name)) {
+                    let key = crate::content_pins::skill_key(Path::new(&record.install_path));
+                    let _ = self.content_pins().forget(&key);
+                }
                 let names = records
                     .iter()
                     .map(|record| record.name.clone())

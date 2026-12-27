@@ -1164,6 +1164,27 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("agent-context", |state| state.scene_agent_context()),
     ("agent-reply-typed", |state| state.scene_agent_reply_typed()),
     ("agent-plan-typed", |state| state.scene_agent_plan_typed()),
+    ("agent-secret", |state| state.scene_agent_secret()),
+    ("agent-step", |state| state.scene_agent_step()),
+    ("agent-secret-command", |state| {
+        state.scene_agent_secret_command();
+    }),
+    ("agent-secret-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_secret();
+    }),
+    ("agent-step-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_step();
+    }),
+    ("agent-secret-command-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_secret_command();
+    }),
+    ("light-agent-secret", |state| {
+        state.set_theme(false);
+        state.scene_agent_secret();
+    }),
     ("light-agent-question", |state| {
         state.set_theme(false);
         state.scene_agent_question();

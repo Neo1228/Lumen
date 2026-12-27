@@ -16,7 +16,7 @@ use lumen_provider::{
 };
 
 use crate::State;
-use crate::chat_context::{MemoryFile, base_system_prompt, load_memory_files, replay_content};
+use crate::chat_context::{MemoryFile, base_system_prompt, pinned_memory_files, replay_content};
 use crate::model::{RoleKind, is_compact_summary};
 use crate::types::PickerKind;
 use crate::util::truncate_output;
@@ -84,6 +84,10 @@ pub struct MemoryFileInfo {
     pub chars: usize,
     pub truncated: bool,
     pub preview: String,
+    /// Estimated tokens it adds to every request.
+    pub tokens: usize,
+    /// Changed since it was approved; the approved version is sent.
+    pub changed: bool,
 }
 
 impl From<&MemoryFile> for MemoryFileInfo {
@@ -102,6 +106,8 @@ impl From<&MemoryFile> for MemoryFileInfo {
             chars: file.text.chars().count(),
             truncated: file.truncated,
             preview: truncate_output(first, MEMORY_PREVIEW_CHARS),
+            tokens: 0,
+            changed: file.changed,
         }
     }
 }
@@ -381,7 +387,7 @@ impl State {
             return cache.files.clone();
         }
         drop(cached);
-        let files = load_memory_files(&self.cwd);
+        let files = pinned_memory_files(&self.cwd, &self.content_pins());
         *self.context.memory.borrow_mut() = Some(MemoryCache {
             cwd: self.cwd.clone(),
             files: files.clone(),
@@ -638,7 +644,17 @@ impl State {
             compacted,
             omitted,
             tool_calls,
-            memory_files: memory.iter().map(MemoryFileInfo::from).collect(),
+            memory_files: memory
+                .iter()
+                .map(|file| MemoryFileInfo {
+                    tokens: lumen_provider::estimate_tokens(
+                        &self.provider,
+                        &self.model,
+                        &file.text,
+                    ),
+                    ..MemoryFileInfo::from(file)
+                })
+                .collect(),
             session_tokens,
             session_cached_tokens,
             session_cost,
@@ -1024,6 +1040,16 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
             if file.truncated {
                 value = crate::i18n::tr_with("korean.context.truncated", &[("base", &value)]);
             }
+            value = crate::i18n::tr_with(
+                "sidebar_home.pins.memory_cost",
+                &[
+                    ("base", &value),
+                    ("tokens", &format_context_tokens(file.tokens)),
+                ],
+            );
+            if file.changed {
+                value = crate::i18n::tr_with("sidebar_home.pins.memory_held", &[("base", &value)]);
+            }
             if !file.preview.is_empty() {
                 value.push_str(&format!(" — {}", file.preview));
             }
@@ -1031,7 +1057,7 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
                 key: format!("context.memory.{index}"),
                 label: crate::i18n::tr("korean.context.memory_file"),
                 value,
-                emphasis: file.truncated,
+                emphasis: file.truncated || file.changed,
             });
         }
     }

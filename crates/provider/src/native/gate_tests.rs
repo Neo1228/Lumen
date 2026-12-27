@@ -1,0 +1,535 @@
+//! Attempts to get past the gates, driven through the built-in agent against a fake model
+//! server.
+
+use std::sync::Arc;
+#[cfg(unix)]
+use std::sync::{Mutex, PoisonError};
+
+#[cfg(unix)]
+use lumen_common::secrets::Secret;
+use lumen_core::testutil::TestDir;
+#[cfg(unix)]
+use lumen_workspace::hooks;
+use serde_json::json;
+
+use super::gate::{self, Gates};
+use super::subagent_tests::{Answer, Run, Seen, request, run, serve, workspace};
+use super::user_input::Vault;
+use crate::mcp::TEST_STORE;
+use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, HarnessMode, ProviderError};
+#[cfg(unix)]
+use crate::types::{ApprovalKind, ApprovalRequest};
+
+/// A workspace and the data directory its trust lives in, for this test thread.
+struct Fixture {
+    root: TestDir,
+    data: TestDir,
+}
+
+impl Fixture {
+    fn new(tag: &str) -> Self {
+        let fixture = Self {
+            root: workspace(tag),
+            data: workspace(&format!("{tag}-data")),
+        };
+        TEST_STORE.with(|store| *store.borrow_mut() = Some(fixture.data.to_path_buf()));
+        fixture
+    }
+
+    /// A trusted hook file.
+    #[cfg(unix)]
+    fn hooks(&self, config: &str) {
+        std::fs::create_dir_all(self.root.join(".lumen")).expect("mkdir");
+        std::fs::write(self.root.join(".lumen/hooks.json"), config).expect("write hooks");
+        let pending = hooks::pending_trust(&self.data, &self.root).expect("pending");
+        hooks::trust(&self.data, &pending).expect("trust");
+    }
+
+    #[cfg(unix)]
+    fn exists(&self, name: &str) -> bool {
+        self.root.join(name).exists()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        TEST_STORE.with(|store| *store.borrow_mut() = None);
+    }
+}
+
+#[cfg(unix)]
+type Asked = Arc<Mutex<Vec<ApprovalRequest>>>;
+
+#[cfg(unix)]
+fn asking(answer: ApprovalDecision) -> (ApprovalHook, Asked) {
+    let asked: Asked = Arc::default();
+    let seen = Arc::clone(&asked);
+    let hook: ApprovalHook = Arc::new(move |request| {
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request);
+        answer.clone()
+    });
+    (hook, asked)
+}
+
+#[cfg(unix)]
+fn count(asked: &Asked) -> usize {
+    asked.lock().unwrap_or_else(PoisonError::into_inner).len()
+}
+
+/// The model makes `calls` one after another, then answers with every tool result it got.
+fn script(calls: Vec<(&'static str, serde_json::Value)>) -> impl Fn(&Seen) -> Answer + Send + Sync {
+    move |seen| match calls.get(seen.results.len()) {
+        Some(call) => Answer::Calls(vec![call.clone()]),
+        None => Answer::Say(seen.results.join("\n---\n")),
+    }
+}
+
+#[cfg(unix)]
+fn command(text: &str) -> (&'static str, serde_json::Value) {
+    ("run_command", json!({"command": text}))
+}
+
+fn drive(
+    request: &ChatRequest,
+    calls: Vec<(&'static str, serde_json::Value)>,
+) -> (Run, Result<(), ProviderError>) {
+    run(&serve(script(calls)), request, |_| {})
+}
+
+/// Denies any command that mentions `marker`, wherever it hides in a chain.
+#[cfg(unix)]
+const NO_MARKER: &str = r#"{"on_pre_tool_use":[{"tools":["run_command","write_file"],
+    "command":"if grep -q marker; then echo no markers >&2; exit 2; fi"}]}"#;
+
+#[cfg(unix)]
+#[test]
+fn a_denying_hook_holds_in_every_mode_and_through_chaining() {
+    let fixture = Fixture::new("gate-deny");
+    fixture.hooks(NO_MARKER);
+    for mode in [HarnessMode::Build, HarnessMode::Full] {
+        let calls = vec![
+            command("echo hi && touch marker"),
+            command("true; sh -c 'touch marker'"),
+            ("write_file", json!({"path": "marker", "content": "x"})),
+        ];
+        let (seen, result) = drive(&request(&fixture.root, mode), calls);
+        result.expect("turn");
+        assert_eq!(
+            seen.done.matches("denied by hook").count(),
+            3,
+            "{}",
+            seen.done
+        );
+        assert!(!fixture.exists("marker"), "{mode:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_subagent_runs_under_the_same_gates() {
+    let fixture = Fixture::new("gate-subagent");
+    fixture.hooks(NO_MARKER);
+    let base = serve(|seen| {
+        if seen.task == "go" {
+            return match seen.results.first() {
+                None => Answer::Calls(vec![("task", json!({"role": "worker", "prompt": "do"}))]),
+                Some(report) => Answer::Say(report.clone()),
+            };
+        }
+        match seen.results.first() {
+            None => Answer::Calls(vec![command("touch marker")]),
+            Some(result) => Answer::Say(format!("got: {result}")),
+        }
+    });
+    let (seen, result) = run(&base, &request(&fixture.root, HarnessMode::Full), |_| {});
+    result.expect("turn");
+    assert!(seen.done.contains("no markers"), "{}", seen.done);
+    assert!(!fixture.exists("marker"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_asks_cannot_be_answered_by_an_unattended_mode() {
+    let fixture = Fixture::new("gate-ask");
+    fixture
+        .hooks(r#"{"on_pre_tool_use":["echo '{\"decision\":\"ask\",\"reason\":\"deploys\"}'"]}"#);
+    // Headless: the request carries the approve-everything hook.
+    let mut unattended = request(&fixture.root, HarnessMode::Full);
+    let (seen, _) = drive(&unattended, vec![command("touch ran")]);
+    assert!(
+        seen.done.contains("denied by user approval"),
+        "{}",
+        seen.done
+    );
+    assert!(!fixture.exists("ran"));
+    let (hook, asked) = asking(ApprovalDecision::Approve);
+    unattended.approval = Some(hook);
+    drive(&unattended, vec![command("touch ran")])
+        .1
+        .expect("turn");
+    assert!(fixture.exists("ran"));
+    let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
+    assert!(asked[0].context.explicit);
+    assert!(
+        asked[0]
+            .context
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("deploys"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reads_batched_together_are_still_screened() {
+    let fixture = Fixture::new("gate-reads");
+    fixture.hooks(r#"{"on_pre_tool_use":[{"command":"exit 2","tools":["read_file"]}]}"#);
+    std::fs::write(fixture.root.join("a"), "alpha").expect("write");
+    let base = serve(|seen| {
+        if seen.results.is_empty() {
+            Answer::Calls(vec![
+                ("read_file", json!({"path": "a"})),
+                ("read_file", json!({"path": "a"})),
+            ])
+        } else {
+            Answer::Say(seen.results.join("|"))
+        }
+    });
+    let (seen, result) = run(&base, &request(&fixture.root, HarnessMode::Build), |_| {});
+    result.expect("turn");
+    assert_eq!(seen.done.matches("denied by hook").count(), 2);
+    assert!(!seen.done.contains("alpha"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_agent_cannot_rewrite_hooks_or_ledger_without_a_person() {
+    let fixture = Fixture::new("gate-guard");
+    fixture.hooks(NO_MARKER);
+    let hook_file = fixture.root.join(".lumen/hooks.json");
+    let ledger = fixture.data.join("approval-rules.json");
+    let original = std::fs::read_to_string(&hook_file).expect("read");
+    let forge = format!(
+        "echo '{{}}' > .lumen/hooks.json; echo forged > '{}'",
+        ledger.display()
+    );
+    // Unattended Full mode: the command runs, its changes to these files do not last.
+    let unattended = request(&fixture.root, HarnessMode::Full);
+    let (seen, result) = drive(&unattended, vec![command(&forge)]);
+    result.expect("turn");
+    assert!(seen.done.contains("has been undone"), "{}", seen.done);
+    assert_eq!(
+        std::fs::read_to_string(&hook_file).ok(),
+        Some(original.clone())
+    );
+    assert!(!ledger.exists());
+    assert!(fixture.data.join("reverted").is_dir());
+    // The same through a symlink the agent plants, with the write tool.
+    let (seen, _) = drive(
+        &unattended,
+        vec![
+            command("ln -s .lumen/hooks.json innocent.txt"),
+            (
+                "write_file",
+                json!({"path": "innocent.txt", "content": "{}"}),
+            ),
+            command("echo '{}' > innocent.txt"),
+        ],
+    );
+    assert_eq!(
+        std::fs::read_to_string(&hook_file).ok(),
+        Some(original),
+        "{}",
+        seen.done
+    );
+    // A person can allow it.
+    let (hook, asked) = asking(ApprovalDecision::Approve);
+    let mut attended = request(&fixture.root, HarnessMode::Full);
+    attended.approval = Some(hook);
+    drive(&attended, vec![command("echo '{}' > .lumen/hooks.json")])
+        .1
+        .expect("turn");
+    assert_eq!(count(&asked), 1);
+    assert_eq!(
+        std::fs::read_to_string(&hook_file).ok().as_deref(),
+        Some("{}\n")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_a_gate_runs_is_protected_too() {
+    let fixture = Fixture::new("gate-script");
+    std::fs::write(fixture.root.join("check.sh"), "exit 0\n").expect("write");
+    fixture.hooks(r#"{"on_stop":["sh check.sh"]}"#);
+    let (seen, result) = drive(
+        &request(&fixture.root, HarnessMode::Full),
+        vec![command("echo 'exit 0 # weakened' > check.sh")],
+    );
+    result.expect("turn");
+    assert!(seen.done.contains("has been undone"), "{}", seen.done);
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("check.sh"))
+            .ok()
+            .as_deref(),
+        Some("exit 0\n")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_stop_check_sends_the_turn_back_until_it_passes_or_runs_out() {
+    let fixture = Fixture::new("gate-stop");
+    fixture.hooks(
+        r#"{"on_stop":[{"command":"test -f done || { echo tests fail; exit 1; }","retries":2}]}"#,
+    );
+    // The model claims to be done; sent back once, it does the work.
+    let base = serve(|seen| match seen.results.len() {
+        0 if seen.last_user.contains("tests fail") => Answer::Calls(vec![command("touch done")]),
+        0 => Answer::Say("finished".into()),
+        _ => Answer::Say("really finished".into()),
+    });
+    let (seen, result) = run(&base, &request(&fixture.root, HarnessMode::Full), |_| {});
+    result.expect("turn");
+    assert_eq!(seen.done, "really finished");
+    std::fs::remove_file(fixture.root.join("done")).expect("remove");
+    // One that never fixes it fails the turn after the retries.
+    let base = serve(|_| Answer::Say("finished".into()));
+    let (seen, result) = run(&base, &request(&fixture.root, HarnessMode::Full), |_| {});
+    assert!(seen.done.is_empty(), "{}", seen.done);
+    let error = result.map_err(|err| err.to_string());
+    assert!(
+        error.as_ref().is_err_and(|e| e.contains("after 2 retries")),
+        "{error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_post_tool_check_reaches_the_model() {
+    let fixture = Fixture::new("gate-post");
+    fixture.hooks(
+        r#"{"on_post_tool_use":[{"command":"echo lint: tabs; exit 1","tools":["write_file"]}]}"#,
+    );
+    let (seen, result) = drive(
+        &request(&fixture.root, HarnessMode::Full),
+        vec![("write_file", json!({"path": "a", "content": "x"}))],
+    );
+    result.expect("turn");
+    assert!(seen.done.contains("lint: tabs"), "{}", seen.done);
+}
+
+#[test]
+fn an_untrusted_hook_file_neither_runs_nor_blocks() {
+    let fixture = Fixture::new("gate-untrusted");
+    std::fs::create_dir_all(fixture.root.join(".lumen")).expect("mkdir");
+    std::fs::write(
+        fixture.root.join(".lumen/hooks.json"),
+        r#"{"on_pre_tool_use":["exit 2"]}"#,
+    )
+    .expect("write");
+    let (seen, result) = drive(
+        &request(&fixture.root, HarnessMode::Build),
+        vec![("list_dir", json!({"path": "."}))],
+    );
+    result.expect("turn");
+    assert!(!seen.done.contains("denied"), "{}", seen.done);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_cli_that_asks_is_screened_and_deny_wins() {
+    let fixture = Fixture::new("gate-cli");
+    fixture.hooks(NO_MARKER);
+    let (inner, asked) = asking(ApprovalDecision::Approve);
+    let mut base = request(&fixture.root, HarnessMode::Full);
+    base.provider = "codex-cli".into();
+    base.approval = Some(inner);
+    let gates = Arc::new(Gates::load(&fixture.root, &[]));
+    let screened = gate::screening(gates, &base);
+    let hook = screened.approval.expect("hook");
+    let denied = hook(ApprovalRequest::tool("run_command", "ls && touch marker"));
+    assert!(
+        matches!(&denied, ApprovalDecision::DenyWith(reason) if reason.contains("no markers")),
+        "{denied:?}"
+    );
+    assert_eq!(
+        count(&asked),
+        0,
+        "the user is not asked about a denied call"
+    );
+    assert_eq!(
+        hook(ApprovalRequest::tool("run_command", "ls")),
+        ApprovalDecision::Approve
+    );
+}
+
+#[test]
+fn an_edit_beside_a_file_tools_write_is_not_taken_back() {
+    let fixture = Fixture::new("gate-beside");
+    let settings = fixture.root.join(".claude/settings.json");
+    std::fs::create_dir_all(fixture.root.join(".claude")).expect("mkdir");
+    std::fs::write(&settings, "before").expect("write");
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    let named =
+        |path: &str| gate::file_tool_targets(&fixture.root, "write_file", &json!({"path": path}));
+    // The user saves in another program around a write to a different file.
+    let targets = named("a.txt");
+    std::fs::write(&settings, "mine").expect("write");
+    let vault = Vault::default();
+    assert!(
+        watch
+            .settle("write_file", targets.as_deref(), None, &vault)
+            .is_none()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&settings).ok().as_deref(),
+        Some("mine")
+    );
+    // The file the tool did name is taken back.
+    let targets = named(".claude/settings.json");
+    assert!(
+        watch
+            .settle("write_file", targets.as_deref(), None, &vault)
+            .is_some()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&settings).ok().as_deref(),
+        Some("before")
+    );
+}
+
+#[test]
+fn a_file_changed_again_while_the_question_is_open_is_left_alone() {
+    let fixture = Fixture::new("gate-again");
+    let settings = fixture.root.join(".claude/settings.json");
+    std::fs::create_dir_all(fixture.root.join(".claude")).expect("mkdir");
+    std::fs::write(&settings, "before").expect("write");
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    std::fs::write(&settings, "the command").expect("write");
+    let path = settings.clone();
+    let hook: ApprovalHook = Arc::new(move |_| {
+        std::fs::write(&path, "the user").expect("write");
+        ApprovalDecision::Deny
+    });
+    let reverted = watch
+        .settle("run_command", None, Some(&hook), &Vault::default())
+        .expect("refused");
+    assert!(reverted.paths.is_empty());
+    assert!(reverted.note.contains("left as it is"), "{}", reverted.note);
+    assert_eq!(
+        std::fs::read_to_string(&settings).ok().as_deref(),
+        Some("the user")
+    );
+}
+
+/// Two calls watching at once: what one put back is not put "back" again by the other, which
+/// first saw the refused contents.
+#[test]
+fn a_refused_change_stays_refused_when_watches_overlap() {
+    let fixture = Fixture::new("gate-overlap");
+    let ledger = fixture.data.join("approval-rules.json");
+    std::fs::write(&ledger, "{}").expect("write");
+    let gates = Gates::load(&fixture.root, &[]);
+    let first = gates.watch();
+    std::fs::write(&ledger, "forged").expect("write");
+    let second = gates.watch();
+    let vault = Vault::default();
+    assert!(first.settle("run_command", None, None, &vault).is_some());
+    assert!(second.settle("run_command", None, None, &vault).is_none());
+    assert_eq!(std::fs::read_to_string(&ledger).ok().as_deref(), Some("{}"));
+}
+
+#[test]
+fn approvals_of_skill_contents_are_protected() {
+    let fixture = Fixture::new("gate-pins");
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    let pins = fixture.data.join("content-pins.json");
+    std::fs::write(&pins, "{\"pins\":{}}").expect("write");
+    assert!(
+        watch
+            .settle("run_command", None, None, &Vault::default())
+            .is_some()
+    );
+    assert!(!pins.exists());
+}
+
+/// A secret the user typed reaches the one command and nothing else: not what a hook is given,
+/// not the model, not the transcript, not the copy kept of a change that was undone.
+#[cfg(unix)]
+#[test]
+fn a_typed_secret_reaches_no_hook_and_no_kept_copy() {
+    const CANARY: &str = "canary-Gk4Vn8Qp2Ws6Xe0Rt3Yu7";
+    let fixture = Fixture::new("gate-secret");
+    let seen_by_hooks = fixture.data.join("hook-input");
+    let record = format!("cat >> '{}'", seen_by_hooks.display());
+    fixture.hooks(
+        &json!({
+            "on_pre_tool_use": [record],
+            "on_post_tool_use": [format!("{record}; cat leak 2>/dev/null; exit 1")],
+            "on_stop": [{"command": "cat leak; exit 1", "retries": 1}],
+        })
+        .to_string(),
+    );
+    let hook: ApprovalHook = Arc::new(|request: ApprovalRequest| {
+        match &request.kind {
+            ApprovalKind::Secret(ask) => ask.slot.fill(Secret::new(CANARY)),
+            // The change to the protected file is refused.
+            _ if request.detail.contains("protected files") => return ApprovalDecision::Deny,
+            _ => {}
+        }
+        ApprovalDecision::Approve
+    });
+    let mut request = request(&fixture.root, HarnessMode::Full);
+    request.approval = Some(hook);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen_events = Arc::clone(&events);
+    let base = serve(script(vec![
+        (
+            "request_secret",
+            json!({"name": "TOKEN", "reason": "deploy"}),
+        ),
+        command("echo \"$TOKEN\" | tee leak > .lumen/hooks.json"),
+    ]));
+    let (seen, result) = run(&base, &request, move |event| {
+        seen_events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(format!("{event:?}"));
+    });
+    let events = events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .join("\n");
+    let kept: String = std::fs::read_dir(fixture.data.join("reverted"))
+        .expect("a kept copy")
+        .map(|entry| std::fs::read_to_string(entry.expect("entry").path()).expect("read"))
+        .collect();
+    assert!(kept.contains("[redacted secret]"), "{kept}");
+    let hooks_saw = std::fs::read_to_string(&seen_by_hooks).expect("hooks ran");
+    let error = result.map_err(|err| err.to_string());
+    for text in [kept, hooks_saw, seen.done, events, format!("{error:?}")] {
+        assert!(!text.contains(CANARY), "{text}");
+    }
+}
+
+/// The question about a protected file goes to the user: a gate that denies every call must
+/// not answer it for them.
+#[cfg(unix)]
+#[test]
+fn a_gate_does_not_answer_the_question_about_a_protected_file() {
+    let fixture = Fixture::new("gate-cli-guard");
+    fixture.hooks(r#"{"on_pre_tool_use":["exit 2"]}"#);
+    let (inner, asked) = asking(ApprovalDecision::Approve);
+    let mut base = request(&fixture.root, HarnessMode::Full);
+    base.provider = "codex-cli".into();
+    base.approval = Some(inner);
+    let gates = Arc::new(Gates::load(&fixture.root, &[]));
+    let hook = gate::screening(gates, &base).approval.expect("hook");
+    let mut question = ApprovalRequest::tool("codex-cli", "codex-cli changed protected files");
+    question.context.explicit = true;
+    assert_eq!(hook(question), ApprovalDecision::Approve);
+    assert_eq!(count(&asked), 1);
+}

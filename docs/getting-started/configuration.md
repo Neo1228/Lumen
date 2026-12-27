@@ -45,6 +45,7 @@ For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DA
 | `provider.json` | Account profiles and active provider block when `LUMEN_PROVIDER_CONFIG` is unset (0600) |
 | `model-catalog.json`, `tool-oauth.json` | Reported models and commands; MCP sign-in tokens (0600) |
 | `skills-state.json` | Disabled skills and commands from the Skills page |
+| `content-pins.json` | Approved contents of skills, commands and project instruction files |
 | `exports/` | `/export` Markdown output and usage CSV exports |
 
 See [File formats and data layout](../reference/file-formats.md) for fields.

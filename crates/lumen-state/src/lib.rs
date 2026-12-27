@@ -63,6 +63,7 @@ mod clock;
 mod common;
 mod composer_field;
 mod connections;
+mod content_pins;
 mod context_info;
 mod crash;
 mod dap;
@@ -74,6 +75,7 @@ mod draft;
 mod drag;
 mod model_catalog;
 mod os_ui;
+mod user_input_cards;
 pub use drag::WorkspaceDropZone;
 mod continue_in;
 mod editor;
@@ -153,6 +155,7 @@ pub mod settings_b_parts;
 mod sharing;
 pub mod sidebar_home_parts;
 mod sidebar_plan;
+mod skill_review;
 mod skills;
 mod slash;
 mod slash_popup;
@@ -235,6 +238,7 @@ pub use self::plugin_host::{
 pub use self::sidebar_plan::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
 };
+pub use self::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
@@ -427,8 +431,10 @@ pub use self::settings::{
 };
 pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use self::sidebar_plan::SidebarPlan;
+pub use self::skill_review::{ReviewLine, ReviewLineKind, SkillReview};
 pub use self::skills::{
-    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope, SkillTab,
+    ContentReview, InstalledSkill, LoadMode, SkillEntry, SkillFilter, SkillFreshness, SkillKind,
+    SkillScope, SkillTab,
 };
 pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
@@ -480,6 +486,7 @@ pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
 pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_share::ImportPreview as SkillImportPreview;
+pub use lumen_share::content_scan::{FileFinding, FindingKind};
 pub use lumen_share::{DestinationKind, SharedLink, destination_label};
 /// The persistent terminal daemon, for `lumen terminal-daemon`.
 pub use lumen_terminal::daemon::{

@@ -141,7 +141,8 @@ fn the_built_in_agent_refuses_without_asking_even_with_full_access() {
             &json!({}),
             "d".into(),
             None,
-            Some(&hook)
+            Some(&hook),
+            None
         )
         .is_err()
     );

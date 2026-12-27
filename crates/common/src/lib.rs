@@ -17,6 +17,7 @@
 
 pub mod admin_policy;
 pub mod fslock;
+pub mod guarded;
 pub mod hash;
 pub mod host;
 pub mod net_proxy;

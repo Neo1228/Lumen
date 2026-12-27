@@ -52,6 +52,12 @@ fn redact_approvals(state: &mut Value) {
         if let Some(Value::String(tool)) = approval.get_mut("tool") {
             *tool = reveal(tool).into_owned();
         }
+        // Model-written words shown beside the field or the steps.
+        for key in ["reason", "instructions"] {
+            if let Some(Value::String(words)) = approval.get_mut(key) {
+                *words = reveal_prose(&lumen_share::redact_text(words, None).0).into_owned();
+            }
+        }
         // The label starts with the words of the subagent's task.
         if let Some(Value::String(label)) = approval.get_mut("subagent") {
             *label = reveal_prose(&lumen_share::redact_text(label, None).0).into_owned();

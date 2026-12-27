@@ -631,7 +631,67 @@ pub enum ApprovalKind {
     PlanReview { markdown: String },
     /// Answer one or more questions from the agent.
     Questions(Vec<AgentQuestion>),
+    /// Type a secret the agent's next command needs. It goes into [`SecretAsk::slot`], never
+    /// into the decision.
+    Secret(SecretAsk),
+    /// Do something only a person can do, then say it is done.
+    ManualStep { instructions: String },
 }
+
+/// What a secret card asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretAsk {
+    /// Environment variable the next command receives.
+    pub name: String,
+    /// Why the agent needs it, in its own words.
+    pub reason: String,
+    /// The variable holds the path of a private temporary file instead of the value.
+    pub as_file: bool,
+    /// Filled by the surface that asks the user, before it approves.
+    pub slot: SecretSlot,
+}
+
+/// Where the typed value is handed from the card to the waiting tool call. It is not part of the
+/// decision, which is shown, relayed and recorded.
+#[derive(Clone, Default)]
+pub struct SecretSlot(Arc<std::sync::Mutex<Option<lumen_common::secrets::Secret>>>);
+
+impl SecretSlot {
+    pub fn fill(&self, value: lumen_common::secrets::Secret) {
+        *self.lock() = Some(value);
+    }
+
+    /// The value, which the slot no longer holds afterwards.
+    #[must_use]
+    pub fn take(&self) -> Option<lumen_common::secrets::Secret> {
+        self.lock().take()
+    }
+
+    #[must_use]
+    pub fn is_filled(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<lumen_common::secrets::Secret>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl std::fmt::Debug for SecretSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretSlot")
+    }
+}
+
+impl PartialEq for SecretSlot {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SecretSlot {}
 
 /// Extra context a provider attaches to a tool approval: a sentence about what the call does, why
 /// the agent asks (its permission-rule reason) and a path outside the allowed roots it needs.
@@ -647,6 +707,11 @@ pub struct ApprovalContext {
     pub subagent: Option<SubagentRef>,
     /// Set when the provider can take the request back; a host drops its card then.
     pub withdrawn: Option<Withdrawal>,
+    /// Names of the secrets this call receives in its environment.
+    pub secrets: Vec<String>,
+    /// A person has to decide: a hook asked, or the call changed a protected file. No mode,
+    /// saved rule or unattended hook approves it.
+    pub explicit: bool,
 }
 
 /// Shared mark that the provider no longer waits for an answer.
@@ -822,7 +887,7 @@ pub type ApprovalHook = Arc<dyn Fn(ApprovalRequest) -> ApprovalDecision + Send +
 #[must_use]
 pub fn auto_approve_hook() -> ApprovalHook {
     Arc::new(|request| match request.kind {
-        ApprovalKind::Tool => ApprovalDecision::Approve,
+        ApprovalKind::Tool if !request.context.explicit => ApprovalDecision::Approve,
         _ => ApprovalDecision::Deny,
     })
 }

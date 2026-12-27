@@ -8,11 +8,13 @@ use serde_json::Value;
 use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
+use crate::native::gate::{self, Gates, StopGate};
 use crate::native::{
-    Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, approval_detail, asks_first, cancel_scope,
-    execute_tool_traced, parse_tool_arguments, plan_denial_detail, plan_denied, preview_for_call,
-    request_approval, requires_approval, split_image_result, start_mcp, tool_definitions_for,
-    tool_summary,
+    Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, Vault, approval_detail, asks_first,
+    cancel_scope, execute_tool_traced, is_user_input, parse_tool_arguments, plan_denial_detail,
+    plan_denied, preview_for_call, request_approval, requires_approval, run_user_input,
+    split_image_result, start_mcp, tool_definitions_for, tool_summary, user_input_definitions,
+    vault_scope,
 };
 use crate::types::{ChatEvent, ChatRequest, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
@@ -68,8 +70,12 @@ pub(crate) struct ToolRuntime {
     mcp: McpManager,
     scope: ToolScope,
     repeats: RepeatGuard,
+    /// What the user typed for this turn; dropped, and overwritten, with it.
+    vault: Vault,
     /// The model kept repeating a failing call.
     pub(crate) stuck: bool,
+    gates: Gates,
+    stop: StopGate,
 }
 
 impl ToolRuntime {
@@ -90,11 +96,19 @@ impl ToolRuntime {
             })?;
         let mcp = start_mcp(&root, request, emit);
         let scope = ToolScope::detect(&root, request);
+        let gates = if request.side {
+            Gates::default()
+        } else {
+            Gates::load(&root, &[])
+        };
         Ok(Self {
+            gates,
+            stop: StopGate::default(),
             root,
             mcp,
             scope,
             repeats: RepeatGuard::default(),
+            vault: Vault::default(),
             stuck: false,
         })
     }
@@ -113,7 +127,10 @@ impl ToolRuntime {
     pub(crate) fn definitions(&mut self) -> Vec<Value> {
         let mcp_tools = self.mcp.tool_definitions();
         match tool_definitions_for(&mcp_tools, false, self.scope) {
-            Value::Array(items) => items,
+            Value::Array(mut items) => {
+                items.extend(user_input_definitions());
+                items
+            }
             _ => Vec::new(),
         }
     }
@@ -161,17 +178,25 @@ impl ToolRuntime {
             }));
             return detail;
         }
-        if let Err(detail) = crate::native::admin_check(name, &args) {
-            emit(ChatEvent::Tool(ToolActivity {
-                id: String::new(),
-                parent: String::new(),
-                name: name.to_string(),
-                detail: summary,
-                status: ToolStatus::Denied,
-                result: truncate_chars(&detail, 2_000),
-            }));
-            return detail;
-        }
+        let screened = crate::native::admin_check(name, &args).and_then(|()| {
+            let call = gate::call(name, &args, false);
+            gate::screened(self.gates.before(call, &self.root, &request.cancel))
+        });
+        let required = match screened {
+            Ok(required) => required.map(|reason| self.vault.scrub(reason)),
+            Err(detail) => {
+                let detail = self.vault.scrub(detail);
+                emit(ChatEvent::Tool(ToolActivity {
+                    id: String::new(),
+                    parent: String::new(),
+                    name: name.to_string(),
+                    detail: summary,
+                    status: ToolStatus::Denied,
+                    result: truncate_chars(&detail, 2_000),
+                }));
+                return detail;
+            }
+        };
         let preview = if asks_first(request.mode)
             && requires_approval(name, &args)
             && request.approval.is_some()
@@ -193,14 +218,21 @@ impl ToolRuntime {
         } else {
             None
         };
-        let selection = match request_approval(
-            request.mode,
-            name,
-            &args,
-            approval_detail(name, &args),
-            preview,
-            request.approval.as_ref(),
-        ) {
+        let preview = preview.map(|mut preview| {
+            self.vault.scrub_preview(&mut preview);
+            preview
+        });
+        let selection = match vault_scope(&self.vault, || {
+            request_approval(
+                request.mode,
+                name,
+                &args,
+                approval_detail(name, &args),
+                preview,
+                request.approval.as_ref(),
+                required,
+            )
+        }) {
             Ok(selection) => selection,
             Err(detail) => {
                 let detail = detail.to_string();
@@ -234,24 +266,80 @@ impl ToolRuntime {
             }));
             return "Request cancelled".to_string();
         }
-        let (result, status) = if crate::mcp::runs_on_mcp(name) {
+        // Only a call that can change something can touch the protected files.
+        let watch = requires_approval(name, &args).then(|| self.gates.watch());
+        let targets = watch
+            .is_some()
+            .then(|| gate::file_tool_targets(&self.root, name, &args))
+            .flatten();
+        let mut reverted_paths = Vec::new();
+        let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
             match cancel_scope(&request.cancel, || self.mcp.call_tool(name, &args)) {
                 Ok(text) => (text, ToolStatus::Done),
                 Err(err) => (err.to_string(), ToolStatus::Error),
             }
+        } else if is_user_input(name) {
+            vault_scope(&self.vault, || run_user_input(name, &args, request))
         } else {
-            let (outcome, changes) = cancel_scope(&request.cancel, || {
-                execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref())
+            let (outcome, mut changes) = vault_scope(&self.vault, || {
+                cancel_scope(&request.cancel, || {
+                    execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref())
+                })
             });
-            for change in changes {
-                emit(ChatEvent::FileChange(change));
-            }
-            match outcome {
+            let undone = watch.as_ref().and_then(|watch| {
+                let written = gate::written(targets, &self.root, &changes);
+                watch.settle(
+                    name,
+                    written.as_deref(),
+                    request.approval.as_ref(),
+                    &self.vault,
+                )
+            });
+            self.vault.scrub_changes(&mut changes);
+            let (text, status) = match outcome {
                 ToolOutcome::Done(text) => (text, ToolStatus::Done),
                 ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
                 ToolOutcome::Error(text) => (text, ToolStatus::Error),
+            };
+            let (text, status) = match undone {
+                Some(reverted) => {
+                    reverted_paths = reverted.paths;
+                    (text + &reverted.note, ToolStatus::Error)
+                }
+                None => (text, status),
+            };
+            for change in changes {
+                if !reverted_paths
+                    .iter()
+                    .any(|path| path.ends_with(&change.path))
+                {
+                    emit(ChatEvent::FileChange(change));
+                }
             }
+            (text, status)
         };
+        if crate::mcp::runs_on_mcp(name)
+            && let Some(reverted) = watch
+                .and_then(|watch| watch.settle(name, None, request.approval.as_ref(), &self.vault))
+        {
+            result.push_str(&reverted.note);
+            status = ToolStatus::Error;
+        }
+        // Everything hooks, the model, the transcript and the logs get from here on.
+        result = self.vault.scrub(result);
+        if status != ToolStatus::Denied
+            && let Some(report) = self.gates.after(
+                gate::call(name, &args, false),
+                split_image_result(&result).0,
+                status == ToolStatus::Error,
+                &self.root,
+                &request.cancel,
+            )
+            // Appending to an image result would corrupt its data.
+            && split_image_result(&result).1.is_none()
+        {
+            result = format!("{result}\n{}", self.vault.scrub(report));
+        }
         let _ = id;
         emit(ChatEvent::Tool(ToolActivity {
             id: String::new(),
@@ -270,6 +358,23 @@ impl ToolRuntime {
                 result
             }
         }
+    }
+}
+
+impl ToolRuntime {
+    /// The stop checks, run when the model wants to finish: `Some(text)` sends it back.
+    pub(crate) fn stop_check(
+        &mut self,
+        request: &ChatRequest,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Option<String>, ProviderError> {
+        self.stop
+            .check(&self.gates, request, false, &self.vault, emit)
+    }
+
+    /// The error of a turn that ran out of steps while a stop check still failed.
+    pub(crate) fn unmet_stop(&self) -> Option<ProviderError> {
+        self.stop.unmet()
     }
 }
 
