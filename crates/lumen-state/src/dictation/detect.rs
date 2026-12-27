@@ -232,6 +232,7 @@ fn find_program(program: &str, path_var: &OsStr) -> Option<PathBuf> {
         return is_executable(direct).then(|| direct.to_path_buf());
     }
     lumen_core::proc::find_on_path(program, path_var)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 /// Build the recorder command line for `recorder` writing `wav` with `max_seconds` bound.
@@ -368,7 +369,7 @@ fn dshow_args(device: &str, wav: &str, secs: &str) -> Vec<String> {
 fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
     use std::process::{Command, Stdio};
     use std::time::Duration;
-    let mut command = Command::new(ffmpeg);
+    let mut command = Command::new(lumen_common::host::program(ffmpeg));
     command
         .args([
             "-hide_banner",

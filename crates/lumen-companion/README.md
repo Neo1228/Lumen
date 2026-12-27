@@ -12,7 +12,7 @@ Local-first PWA companion server and file-backed CLI queue for remote access fro
 
 ## Dependencies
 
-`lumen-core`, `serde`, `serde_json`, `sha2`, `rustls` (ring provider) and `rcgen` for built-in HTTPS on network binds.
+`lumen-core`, `serde`, `serde_json`, `sha2`, `rustls` (ring provider) and `rcgen` for built-in HTTPS on network binds. Also `lumen-common`, `lumen-platform`, `lumen-share`, `ureq`.
 
 ## Test
 

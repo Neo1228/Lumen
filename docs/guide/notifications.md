@@ -39,7 +39,7 @@ The inbox keeps up to 50 entries with read state and the source session id. Open
 - Filters: `All`, `Unread`, `Turns`, `Agents`, `Approvals`, `Jobs`, `Errors`. Use the filter chips or `/inbox filter <all|unread|turn|agent|approval|job|error>`.
 - Row actions mark an entry read/unread and open its source session; **Clear read** removes read entries and the clear action empties the inbox.
 - `/inbox <n>` opens entry `n` (1-based); `/inbox unread <n>` toggles its unread flag.
-- Finished turns and agents mark an inactive session unread. The Inbox button shows the unread count, because dock and taskbar badges are not available on any packaged backend (AppKit `dockTile` and shell overlay APIs have no in-tree binding).
+- Finished turns and agents mark an inactive session unread. The Inbox button shows the unread count. With **Settings → Notifications** set to show it, the number of unread workspaces also appears on the macOS Dock icon, or on Linux docks that support launcher badges. Windows has no taskbar badge.
 - Other commands: `/inbox read`, `/inbox unread <n>`, `/inbox clear`, `/inbox clear read`.
 
 ## Native desktop banners

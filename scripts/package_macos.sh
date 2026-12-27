@@ -197,11 +197,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf '%s\n%s\n' "$VERSION" "$BUILD_NUMBER" > "$APP/Contents/Resources/version.txt"
-mkdir -p "$APP/Contents/Resources/licenses/fonts"
-install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$APP/Contents/Resources/licenses/"
-for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
-  if [ -f "$license" ]; then install -m 644 "$license" "$APP/Contents/Resources/licenses/fonts/"; fi
-done
+"$ROOT/scripts/install_notices.sh" "$APP/Contents/Resources/licenses"
 
 if command -v plutil >/dev/null 2>&1; then
   plutil -lint "$APP/Contents/Info.plist" >/dev/null

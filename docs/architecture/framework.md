@@ -121,7 +121,7 @@ The macOS first-key Hangul issue is repaired in `framework/src/window/first_key.
 
 ## 10. Known gaps
 
-- First-party glyph shaping and rasterization replacement, outline text, hot reload, grid and block layout, a general framework vertical scroll container, multi-window, and JPEG/PDF decoding are not built.
+- First-party glyph shaping and rasterization replacement, outline text, hot reload, grid and block layout, a general framework vertical scroll container, more than one window per process (the app opens each extra window as its own process), and JPEG/PDF decoding are not built.
 - The framework text field is single-line; the composer is app-painted.
 - `MAX_TREE_DEPTH` truncates silently; there is no debug log or `debug_assert`.
 - Fullscreen, snap, and minimize behavior of the rounded borderless window are unverified live. Windows and Linux hosts are type-checked only.

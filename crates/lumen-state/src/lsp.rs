@@ -136,7 +136,7 @@ impl State {
     /// Spawn the server for `plan` (replacing a running one) and open the editor's document.
     pub(crate) fn lsp_start(&mut self, plan: LspPlan, open: &Path) {
         self.lsp_stop_session();
-        match Session::spawn(&plan.binary, &plan.args, &self.cwd) {
+        match Session::spawn_with(&plan.binary, &plan.args, &self.cwd, self.remote_schemas) {
             Ok(session) => {
                 self.tools.lsp = Some(session);
                 self.tools.lsp_command = Some(plan.label.clone());
@@ -164,7 +164,7 @@ impl State {
     }
 
     /// Drop the running session off the UI thread (shutdown waits for the process).
-    fn lsp_stop_session(&mut self) {
+    pub(crate) fn lsp_stop_session(&mut self) {
         if let Some(session) = self.tools.lsp.take() {
             std::thread::spawn(move || drop(session));
         }

@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use super::reread::ReadGuard;
 use crate::types::ProviderError;
 
 /// Characters per token used for in-loop size estimates.
@@ -17,9 +18,10 @@ const MIN_SAVING_CHARS: usize = 80_000;
 /// What an inline image counts as; its base64 length says nothing about its token cost.
 const IMAGE_CHARS: usize = 6_000;
 /// A result shorter than this is not worth replacing.
-const SMALL_RESULT_CHARS: usize = 600;
+pub(super) const SMALL_RESULT_CHARS: usize = 600;
 /// Start of a cleared result.
-const CLEARED: &str = "[older tool result cleared to save context; run the tool again if needed]";
+pub(super) const CLEARED: &str =
+    "[older tool result cleared to save context; run the tool again if needed]";
 /// Characters of the original kept in a cleared result, to say what it was.
 const CLEARED_HINT_CHARS: usize = 120;
 /// Identical failing calls before the model is told, and before the turn ends.
@@ -105,7 +107,7 @@ pub(crate) fn chars(value: &Value) -> usize {
 }
 
 /// The result texts of a transcript, oldest first, in any of the three wire shapes.
-fn result_slots(messages: &mut [Value]) -> Vec<&mut Value> {
+pub(super) fn result_slots(messages: &mut [Value]) -> Vec<&mut Value> {
     let mut slots = Vec::new();
     for message in messages {
         if message["role"] == "tool" {
@@ -256,15 +258,17 @@ pub(crate) enum Repeat {
     Stop,
 }
 
-/// Counts consecutive identical failing calls.
+/// What one tool loop has repeated: identical failing calls, and reads it already has.
 #[derive(Default)]
 pub(crate) struct RepeatGuard {
     last: String,
     count: usize,
+    reads: ReadGuard,
 }
 
 impl RepeatGuard {
     pub(crate) fn note(&mut self, name: &str, args: &str, result: &str, failed: bool) -> Repeat {
+        self.reads.note(name, args, result, failed);
         if !failed {
             self.count = 0;
             self.last.clear();
@@ -287,6 +291,18 @@ impl RepeatGuard {
         } else {
             Repeat::No
         }
+    }
+}
+
+impl RepeatGuard {
+    /// [`trim`] with re-reads shortened first. An error ends a turn that only re-reads.
+    pub(crate) fn trim(
+        &mut self,
+        messages: &mut [Value],
+        fixed: usize,
+        limits: Limits,
+    ) -> Result<usize, ProviderError> {
+        self.reads.trim(messages, fixed, limits)
     }
 }
 

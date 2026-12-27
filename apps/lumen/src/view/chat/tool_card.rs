@@ -228,6 +228,8 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         let row_key = format!("tool.link.{key}.{index}");
         let hovered = is_hovered(state, &row_key);
         let url_w = (text_width_px(url, FS_SMALL, false) + 1.0).ceil();
+        // A result's title and address come from the web: hidden characters are shown.
+        let title = &*lumen_core::visible::reveal(title);
         let title_room = (inner_w - url_w - 6.0).max(40.0);
         let title_shown = fit_mono_head(title, FS_SMALL, title_room);
         let title_w = text_width_px(&title_shown, FS_SMALL, false).ceil() + 1.0;

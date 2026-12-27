@@ -38,6 +38,8 @@ pub(crate) enum JumpTarget {
     Issue(String),
     Tab(lumen_core::tabs::TabKind),
     Bot(String),
+    /// A user turn of the open chat, by message index.
+    Prompt(usize),
 }
 
 /// The kind of a Jump palette row, used for filter chips, section headings and icons.
@@ -49,6 +51,7 @@ pub enum JumpKind {
     Issue,
     Tab,
     Bot,
+    Prompt,
 }
 
 /// What a Jump row's leading dot says about the thing it opens.
@@ -94,6 +97,7 @@ impl JumpEntry {
             JumpTarget::Issue(_) => JumpKind::Issue,
             JumpTarget::Tab(_) => JumpKind::Tab,
             JumpTarget::Bot(_) => JumpKind::Bot,
+            JumpTarget::Prompt(_) => JumpKind::Prompt,
         }
     }
 }

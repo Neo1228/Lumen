@@ -104,6 +104,7 @@ mod text_input;
 mod tick_turn;
 mod transcript_cold;
 mod ui_thread_io;
+mod ux_items;
 mod viewer_ext;
 mod vim_depth;
 mod vim_editing;

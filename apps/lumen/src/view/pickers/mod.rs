@@ -265,6 +265,8 @@ const JUMP_MENU_W: f32 = 184.0;
 fn jump_filter_label(filter: JumpFilter) -> String {
     if filter == JumpFilter::Bots {
         tr("bots.bots")
+    } else if filter == JumpFilter::Prompts {
+        tr("chat_agents.ux.outline.filter")
     } else {
         tr(&format!("picker.filter.{}", filter.slug()))
     }

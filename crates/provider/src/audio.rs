@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use lumen_common::secrets::Secret;
 use serde_json::Value;
 
 use crate::http::{is_success, new_agent, read_body_text, status_error};
@@ -25,7 +26,7 @@ const OPENAI_DEFAULT_BASE: &str = "https://api.openai.com/v1";
 #[derive(Clone, PartialEq, Eq)]
 pub struct TranscriptionTarget {
     pub endpoint: String,
-    pub keys: Vec<String>,
+    pub keys: Vec<Secret>,
 }
 
 impl std::fmt::Debug for TranscriptionTarget {
@@ -43,9 +44,9 @@ pub(crate) fn resolve_target(
     provider: &str,
     endpoint_override: &str,
     opengateway_bases: &[String],
-    opengateway_keys: &[String],
-    anthropic_keys: &[String],
-    gemini_keys: &[String],
+    opengateway_keys: &[Secret],
+    anthropic_keys: &[Secret],
+    gemini_keys: &[Secret],
 ) -> Result<TranscriptionTarget, String> {
     let override_url = endpoint_override.trim().trim_end_matches('/');
     let endpoint = if !override_url.is_empty() {
@@ -80,7 +81,7 @@ pub(crate) fn resolve_target(
             .find(|(bases, _)| bases.iter().any(|base| same_origin(&endpoint, base)))
             // A host no provider owns gets no key: one blank entry sends the upload without
             // an `Authorization` header.
-            .map_or_else(|| vec![String::new()], |(_, keys)| keys.to_vec())
+            .map_or_else(|| vec![Secret::default()], |(_, keys)| keys.to_vec())
     };
     Ok(TranscriptionTarget { endpoint, keys })
 }
@@ -160,7 +161,7 @@ fn default_endpoint(
 /// (omitted when blank), which biases the transcript toward those spellings.
 pub fn transcribe_audio_with_prompt(
     endpoint: &str,
-    keys: &[String],
+    keys: &[Secret],
     model: &str,
     wav: &[u8],
     filename: &str,
@@ -183,11 +184,14 @@ pub fn transcribe_audio_with_prompt(
         ));
     }
     // Blank entries only (see `resolve_target`) mean one upload without a credential.
-    let unauthenticated = !keys.is_empty() && keys.iter().all(|key| key.trim().is_empty());
-    let mut keys: Vec<&String> = keys.iter().filter(|key| !key.trim().is_empty()).collect();
-    let blank = String::new();
+    let unauthenticated = !keys.is_empty() && keys.iter().all(|key| key.expose().trim().is_empty());
+    let mut keys: Vec<&str> = keys
+        .iter()
+        .map(|key| key.expose().trim())
+        .filter(|key| !key.is_empty())
+        .collect();
     if unauthenticated {
-        keys.push(&blank);
+        keys.push("");
     }
     if keys.is_empty() {
         return Err(
@@ -231,8 +235,8 @@ pub fn transcribe_audio_with_prompt(
                 &format!("multipart/form-data; boundary={boundary}"),
             )
             .header("Accept", "application/json");
-        if !key.trim().is_empty() {
-            builder = builder.header("Authorization", &format!("Bearer {}", key.trim()));
+        if !key.is_empty() {
+            builder = builder.header("Authorization", &format!("Bearer {key}"));
         }
         let mut resp = match builder.send(body.bytes.as_slice()) {
             Ok(resp) => resp,
@@ -337,9 +341,9 @@ mod tests {
     #[test]
     fn each_endpoint_only_ever_gets_its_own_providers_key() {
         let gateway = ["https://gateway.test/v1".to_owned()];
-        let key = |name: &str| vec![name.to_owned()];
+        let key = |name: &str| vec![Secret::from(name)];
         let (gw, an, ge) = (key("gw-key"), key("an-key"), key("ge-key"));
-        let target = |provider: &str, url: &str, gw: &[String]| {
+        let target = |provider: &str, url: &str, gw: &[Secret]| {
             resolve_target(provider, url, &gateway, gw, &an, &ge).expect("target")
         };
         for provider in ["anthropic", "gemini", "claude-cli"] {
@@ -353,7 +357,11 @@ mod tests {
             "https://gateway.test@other.test/v1",
             "https://gateway.test:8443/v1",
         ] {
-            assert_eq!(target("anthropic", url, &gw).keys, [String::new()], "{url}");
+            assert_eq!(
+                target("anthropic", url, &gw).keys,
+                [Secret::default()],
+                "{url}"
+            );
         }
         assert_eq!(target("openai", "https://GATEWAY.test:443/x", &gw).keys, gw);
     }
@@ -373,7 +381,7 @@ mod tests {
         assert!(err.contains("No provider API key"));
         let err = transcribe_audio_with_prompt(
             "http://remote.test/audio",
-            &["k".to_owned()],
+            &["k".into()],
             "whisper-1",
             b"x",
             "a.wav",

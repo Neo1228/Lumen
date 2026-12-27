@@ -104,10 +104,7 @@ done
 install -m 755 "$BINARY" "$APPDIR/usr/bin/lumen"
 install -m 644 "$APPDIR/usr/share/icons/hicolor/512x512/apps/lumen.png" "$APPDIR/lumen.png"
 printf '%s\n' "$VERSION" > "$APPDIR/usr/share/lumen/version.txt"
-install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$APPDIR/usr/share/doc/lumen/licenses/"
-for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
-  if [ -f "$license" ]; then install -m 644 "$license" "$APPDIR/usr/share/doc/lumen/licenses/fonts/"; fi
-done
+"$ROOT/scripts/install_notices.sh" "$APPDIR/usr/share/doc/lumen/licenses"
 
 cat > "$APPDIR/lumen.desktop" <<DESKTOP
 [Desktop Entry]
@@ -181,10 +178,7 @@ if [ "${SKIP_DEB:-0}" != 1 ]; then
     install -m 644 "$APPDIR/lumen.desktop" "$DEB_ROOT/usr/share/applications/lumen.desktop"
     install -m 644 "$APPDIR/usr/share/metainfo/lumen.metainfo.xml" "$DEB_ROOT/usr/share/metainfo/lumen.metainfo.xml"
     printf '%s\n' "$VERSION" > "$DEB_ROOT/usr/share/lumen/version.txt"
-install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$DEB_ROOT/usr/share/doc/lumen/licenses/"
-for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
-  if [ -f "$license" ]; then install -m 644 "$license" "$DEB_ROOT/usr/share/doc/lumen/licenses/fonts/"; fi
-done
+"$ROOT/scripts/install_notices.sh" "$DEB_ROOT/usr/share/doc/lumen/licenses"
     INSTALLED_KB="$(du -sk "$DEB_ROOT/usr" | cut -f1)"
     cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
 Package: lumen

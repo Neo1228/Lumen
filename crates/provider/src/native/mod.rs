@@ -9,6 +9,7 @@ mod fs_tools;
 mod patch;
 mod paths;
 mod posix;
+mod reread;
 mod roots;
 mod shell;
 mod stream;
@@ -20,6 +21,8 @@ mod workspace_snapshot;
 
 #[cfg(test)]
 mod leak_tests;
+#[cfg(test)]
+mod mcp_tests;
 #[cfg(test)]
 mod patch_tests;
 #[cfg(test)]
@@ -46,8 +49,7 @@ pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;
 pub use context::head_tail;
 pub(crate) use context::{
-    Limits, Repeat, RepeatGuard, chars, is_context_overflow, send_with_retry, trim,
-    trim_after_overflow,
+    Limits, Repeat, RepeatGuard, chars, is_context_overflow, send_with_retry, trim_after_overflow,
 };
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};
 pub(crate) use fs_tools::ToolOutcome;

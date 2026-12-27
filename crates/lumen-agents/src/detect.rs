@@ -145,7 +145,7 @@ pub fn find_program(program: &str, search: &Search) -> Option<PathBuf> {
         }
         for name in &names {
             let candidate = dir.join(name);
-            if is_executable(&candidate) {
+            if is_executable(&candidate) && lumen_common::host::allows(&candidate) {
                 return Some(candidate);
             }
         }

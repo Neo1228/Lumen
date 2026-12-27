@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::discovery::{Catalog, CliModel};
 use crate::http::{new_agent, read_body_text};
 use crate::types::{ChatRequest, Effort, ModelSpec};
+use lumen_common::secrets::Secret;
 
 pub(crate) const PROVIDER_ID: &str = "openai";
 const LABEL: &str = "OpenAI-compatible";
@@ -21,7 +22,7 @@ const MAX_MODELS: usize = 200;
 #[derive(Clone)]
 pub(crate) struct Endpoint {
     pub(crate) base: String,
-    pub(crate) keys: Vec<String>,
+    pub(crate) keys: Vec<Secret>,
     /// A base URL was configured (a local server may need no key).
     pub(crate) custom_base: bool,
 }

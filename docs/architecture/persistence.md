@@ -2,7 +2,7 @@
 
 ## Data directory and path rules
 
-Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Windows `%APPDATA%\lumen\lumen`, otherwise `~/.local/share/lumen/lumen` (`lumen_provider::lumen_data_dir`). The data directory is created and tightened to `0700`.
+Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Windows `%APPDATA%\lumen\lumen`, otherwise `~/.local/share/lumen/lumen` (`lumen_provider::lumen_data_dir`). A directory left by an earlier release is used in place when the current one does not exist (see [Environment variables](../reference/environment.md)). The data directory is created and tightened to `0700`.
 
 | Purpose | Location |
 | --- | --- |
@@ -25,6 +25,8 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `preferences.json` | Data directory | Language (en/ko), turn and agent notifications, sound, indent width, terminal shell, scrollback, copy-on-select, density, editor and terminal font sizes, word wrap |
 | `transcripts/<pid>/` | Data directory | Cold session spill files. Folders of other processes older than 24 h are removed |
 | `workspace-trust.json` | Data directory | Workspace hook and MCP trust grants (0600, locked, atomic) |
+| `mcp-tools.json` | Data directory | Approved MCP tool definitions, token cost and last call per server (0600, locked, atomic) |
+| `folder-review.json` | Data directory | Hashes of the files shown on the folder review screen, used to mark changes (0600) |
 | `repo-trust.json` | Data directory | Per-repository settings trust grants (canonical repository root and SHA-256 of `.lumen/repo.json`) |
 | `keybindings.json` | Data directory | `{ "bindings": { "<action id>": ["Mod+Shift+T"] } }` |
 | `mcp.json` | Data directory or workspace | MCP server definitions (`mcpServers`) |

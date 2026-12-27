@@ -61,7 +61,7 @@ pub fn default_shell() -> ShellChoice {
         env_shell.as_deref(),
         account.as_deref(),
         cfg!(target_os = "macos"),
-        &|path| Path::new(path).is_file(),
+        &|path| Path::new(path).is_file() && lumen_core::host::allows(Path::new(path)),
     )
 }
 

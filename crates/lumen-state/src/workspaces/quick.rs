@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::create::FieldView;
 use super::dialog::{NavOverlay, edit_field, field};
 use crate::State;
+use crate::pane_prefs::AgentPermission;
 use crate::status::StatusMessage;
 
 const FILE: &str = "quick-commands.json";
@@ -85,6 +86,12 @@ pub struct QuickCommand {
     /// Agent id for an agent-prompt command (empty uses the default agent).
     #[serde(default)]
     pub agent: String,
+    /// Model for an agent preset (empty keeps the agent's saved model).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    /// Permission mode for an agent preset (`None` keeps the agent's saved mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<AgentPermission>,
     /// Run in a fresh terminal tab instead of the active shell.
     #[serde(default)]
     pub new_tab: bool,
@@ -377,6 +384,8 @@ impl State {
             } else {
                 String::new()
             },
+            model: String::new(),
+            permission: None,
             new_tab: quick.new_tab,
             workspace,
         });
@@ -429,7 +438,7 @@ impl State {
             if saved.new_tab {
                 self.terminal_new_tab();
             }
-            if self.launch_agent_cli_with(agent, None, Some(&saved.command)) {
+            if self.launch_agent_preset(agent, &saved.model, saved.permission, &saved.command) {
                 self.term.title = Some(saved.label.clone());
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.ran_quick_command_arg0",

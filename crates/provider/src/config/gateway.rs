@@ -1,6 +1,7 @@
 use crate::config::models_yml::clean_scalar;
 use crate::config::paths::omp_agent_dir;
 use crate::config::provider_config::provider_config;
+use lumen_common::secrets::Secret;
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -50,26 +51,32 @@ pub(crate) fn parse_dotenv(content: &str) -> HashMap<String, String> {
 }
 
 /// Split a key list on commas, semicolons, or newlines.
-pub(crate) fn parse_key_list(raw: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+pub(crate) fn parse_key_list(raw: &str) -> Vec<Secret> {
+    let mut out: Vec<Secret> = Vec::new();
     for part in raw.split([',', ';', '\n', '\r']) {
         push_unique(&mut out, part.trim());
     }
     out
 }
 
-pub(super) fn push_unique(out: &mut Vec<String>, value: &str) {
-    if value.is_empty() || out.iter().any(|existing| existing == value) {
+pub(super) fn push_unique<T>(out: &mut Vec<T>, value: &str)
+where
+    T: From<String> + PartialEq<T>,
+{
+    if value.is_empty() {
         return;
     }
-    out.push(value.to_string());
+    let value = T::from(value.to_string());
+    if !out.contains(&value) {
+        out.push(value);
+    }
 }
 
-fn env_key_sources_for(many: &str, single: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+fn env_key_sources_for(many: &str, single: &str) -> Vec<Secret> {
+    let mut out: Vec<Secret> = Vec::new();
     if let Ok(raw) = env::var(many) {
         for key in parse_key_list(&raw) {
-            push_unique(&mut out, &key);
+            push_unique(&mut out, key.expose());
         }
     }
     if let Ok(raw) = env::var(single) {
@@ -78,15 +85,15 @@ fn env_key_sources_for(many: &str, single: &str) -> Vec<String> {
     out
 }
 
-fn dotenv_key_sources_for(many: &str, single: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+fn dotenv_key_sources_for(many: &str, single: &str) -> Vec<Secret> {
+    let mut out: Vec<Secret> = Vec::new();
     if let Some(dir) = omp_agent_dir()
         && let Ok(content) = fs::read_to_string(dir.join(".env"))
     {
         let map = parse_dotenv(&content);
         if let Some(raw) = map.get(many) {
             for key in parse_key_list(raw) {
-                push_unique(&mut out, &key);
+                push_unique(&mut out, key.expose());
             }
         }
         if let Some(raw) = map.get(single) {
@@ -96,39 +103,41 @@ fn dotenv_key_sources_for(many: &str, single: &str) -> Vec<String> {
     out
 }
 
-fn env_key_sources() -> Vec<String> {
+fn env_key_sources() -> Vec<Secret> {
     env_key_sources_for(API_KEYS_ENV, API_KEY_ENV)
 }
 
-fn dotenv_key_sources() -> Vec<String> {
+fn dotenv_key_sources() -> Vec<Secret> {
     dotenv_key_sources_for(API_KEYS_ENV, API_KEY_ENV)
 }
 
 /// Replace `secret:<account>` references in config keys by the stored values; references that do not
 /// resolve are dropped. The secret store is only opened when a reference is present.
-pub(crate) fn resolve_config_keys(keys: &[String]) -> Vec<String> {
+pub(crate) fn resolve_config_keys(keys: &[Secret]) -> Vec<Secret> {
     if !keys.iter().any(|key| {
-        key.trim()
+        key.expose()
+            .trim()
             .starts_with(lumen_common::secrets::REFERENCE_PREFIX)
     }) {
         return keys.to_vec();
     }
     let store = lumen_common::secrets::global(&super::paths::lumen_data_dir());
     keys.iter()
-        .filter_map(|key| lumen_common::secrets::resolve_reference(&store, key))
+        .filter_map(|key| lumen_common::secrets::resolve_reference(&store, key.expose()))
+        .map(Secret::from)
         .collect()
 }
 
 /// Merge key sources in precedence order: env, provider config, dotenv.
 pub(crate) fn merge_key_sources(
-    env_keys: &[String],
-    config_keys: &[String],
-    dotenv_keys: &[String],
-) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+    env_keys: &[Secret],
+    config_keys: &[Secret],
+    dotenv_keys: &[Secret],
+) -> Vec<Secret> {
+    let mut out: Vec<Secret> = Vec::new();
     for source in [env_keys, config_keys, dotenv_keys] {
         for key in source {
-            push_unique(&mut out, key.trim());
+            push_unique(&mut out, key.expose().trim());
         }
     }
     out
@@ -139,7 +148,7 @@ pub(crate) fn merge_key_sources(
 /// Sources: env (`OPENGATEWAY_API_KEYS`, `OPENGATEWAY_API_KEY`), then
 /// `LUMEN_PROVIDER_CONFIG` `opengateway.api_keys`, then
 /// `~/.omp/agent/.env` (`OPENGATEWAY_API_KEYS`, `OPENGATEWAY_API_KEY`).
-pub(crate) fn opengateway_keys() -> Vec<String> {
+pub(crate) fn opengateway_keys() -> Vec<Secret> {
     let env_keys = env_key_sources();
     let config_keys = resolve_config_keys(&provider_config().opengateway.api_keys);
     let dotenv_keys = dotenv_key_sources();
@@ -235,7 +244,7 @@ pub(crate) fn openai_base() -> (String, bool) {
 
 /// Keys for OpenAI-compatible chat. A key belongs to the endpoint it was made for: with a custom
 /// base URL in the config file only the file's keys go there, never `OPENAI_API_KEY`.
-pub(crate) fn openai_chat_keys(custom_base: bool) -> Vec<String> {
+pub(crate) fn openai_chat_keys(custom_base: bool) -> Vec<Secret> {
     let section = provider_config().openai;
     let config_keys = resolve_config_keys(&section.api_keys);
     if custom_base && section.base_url.is_some() {
@@ -298,7 +307,7 @@ pub(crate) fn normalize_ollama_host(raw: &str) -> Option<String> {
 
 /// Keys for a direct API provider, merged in precedence order: env, provider config section,
 /// then `~/.omp/agent/.env`.
-pub(crate) fn direct_api_keys(provider: &str) -> Vec<String> {
+pub(crate) fn direct_api_keys(provider: &str) -> Vec<Secret> {
     let (many, single) = match provider {
         "anthropic" => (ANTHROPIC_KEYS_ENV, ANTHROPIC_KEY_ENV),
         "gemini" => (GEMINI_KEYS_ENV, GEMINI_KEY_ENV),
@@ -317,7 +326,7 @@ pub(crate) fn direct_api_keys(provider: &str) -> Vec<String> {
 
 /// OpenAI transcription keys: `OPENAI_API_KEYS` / `OPENAI_API_KEY` from the environment and
 /// `~/.omp/agent/.env`.
-pub(crate) fn openai_keys() -> Vec<String> {
+pub(crate) fn openai_keys() -> Vec<Secret> {
     let env_keys = env_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
     let dotenv_keys = dotenv_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
     merge_key_sources(&env_keys, &[], &dotenv_keys)

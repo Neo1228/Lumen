@@ -75,7 +75,8 @@ mod tests {
 
     #[test]
     fn a_log_result_is_cleaned_scrolled_and_dropped_when_stale() {
-        let mut state = State::new();
+        let dir = lumen_core::testutil::temp_dir("check-log");
+        let mut state = State::new_with_data_dir(dir.join("data"));
         state.forge.checks.log = Some(CheckLog {
             loading: true,
             ..CheckLog::default()

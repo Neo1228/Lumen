@@ -103,6 +103,8 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 
 In the Markdown preview a ```` ```mermaid ```` fence is drawn as a picture when the optional `mmdc` command (`@mermaid-js/mermaid-cli`) is on `PATH` (or in `/opt/homebrew/bin`, `/usr/local/bin`). Rendering runs once per diagram on the background worker (PNG at 2x, transparent background, cached by source) and the fence keeps its code block while it renders, when `mmdc` is missing and when it fails.
 
+The browser `mmdc` drives gets no network, so showing a diagram never contacts anyone. When a diagram names remote images or styles, its header says they were not loaded and offers **Load remote content**, which draws that diagram again with network access. Lumen passes `mmdc` its own `-p` browser settings for offline rendering; they replace settings a wrapper script passes earlier on the command line.
+
 ## Minimap and inline blame
 
 - **Settings → Editor → Minimap** draws the compressed file beside the code (one bar per line group, indentation and length kept, comment lines dimmer) with the visible window outlined; pressing the map scrolls the file to that part. It needs a pane at least 360 px wide.

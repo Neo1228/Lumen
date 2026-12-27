@@ -6,9 +6,11 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
-    OverlayDialogs, ShortcutsSheet, TrustKind, TrustState, UpdateStage, UpdateStatus,
+    OverlayDialogs, ShortcutsSheet, TrustChange, TrustGate, TrustItem, TrustKind, TrustState,
+    UpdateStage, UpdateStatus,
 };
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::fit_panel;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr as sheet_text;
@@ -20,6 +22,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{FS_XL, ICON_LG, ICON_MD, RADIUS_XS};
 use crate::view::widgets::checkbox;
+use crate::view::widgets::switch_control;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     popover_surface, scroll_thumb, spacer, thumb_len,
@@ -1029,82 +1032,118 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
 
 // ---- workspace trust ---------------------------------------------------------------
 
+const TRUST_ROW_H: f32 = 40.0;
+const TRUST_LINE_H: f32 = 16.0;
+/// Lines of one file shown on the trust screen; the rest is named, not drawn.
+const TRUST_MAX_LINES: usize = 40;
+
+fn trust_kind_label(kind: TrustKind) -> String {
+    match kind {
+        TrustKind::Hooks => tr("overlay.trust.hooks"),
+        TrustKind::Mcp => tr("overlay.trust.mcp"),
+        TrustKind::RepoSettings => tr("chat_agents.ux.trust.kind_repo"),
+        TrustKind::Plugin => tr("chat_agents.ux.trust.kind_plugin"),
+        TrustKind::Tasks => tr("chat_agents.ux.trust.kind_tasks"),
+        TrustKind::Launch => tr("chat_agents.ux.trust.kind_launch"),
+        TrustKind::GitHook => tr("chat_agents.ux.trust.kind_githook"),
+        TrustKind::Envrc => tr("chat_agents.ux.trust.kind_envrc"),
+        TrustKind::Devcontainer => tr("chat_agents.ux.trust.kind_devcontainer"),
+        TrustKind::AgentConfig => tr("chat_agents.ux.trust.kind_agent"),
+        TrustKind::Endpoint => tr("chat_agents.ux.trust.kind_endpoint"),
+    }
+}
+
+fn trust_gate_label(gate: TrustGate) -> String {
+    match gate {
+        TrustGate::AsksFirst => tr("chat_agents.ux.trust.gate_trust"),
+        TrustGate::PluginSettings => tr("chat_agents.ux.trust.gate_plugins"),
+        TrustGate::OnDemand => tr("chat_agents.ux.trust.gate_on_demand"),
+        TrustGate::Git => tr("chat_agents.ux.trust.gate_git"),
+        TrustGate::OtherTools => tr("chat_agents.ux.trust.gate_other"),
+    }
+}
+
+/// One row (kind, path, who decides, change badge) with its contents below when open.
+fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32) {
+    let badge = match item.change {
+        TrustChange::New => Some((tr("chat_agents.ux.trust.change_new"), yellow())),
+        TrustChange::Changed => Some((tr("chat_agents.ux.trust.change_changed"), yellow())),
+        TrustChange::Removed => Some((tr("chat_agents.ux.trust.change_removed"), muted())),
+        TrustChange::Unchanged => None,
+    };
+    let badge_w = badge.as_ref().map_or(0.0, |(text, _)| {
+        text_width_px(text, FS_TINY, true).ceil() + 2.0
+    });
+    let text_w = width - 16.0 - badge_w - 8.0;
+    let kind = trust_kind_label(item.kind);
+    let heading = fit_text(&format!("{kind} · {}", item.path), FS_SMALL, text_w, true);
+    let gate = fit_text(&trust_gate_label(item.kind.gate()), FS_TINY, text_w, false);
+    let mut header = row()
+        .key(format!("trust.item.{index}"))
+        .role("button")
+        .label(heading.clone())
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(TRUST_ROW_H))
+        .radius(RADIUS_SM)
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.trust_toggle_item(index))
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .child(fixed_label_medium(&heading, FS_SMALL, fg_text(), 20.0))
+                .child(fixed_label(&gate, FS_TINY, muted(), TRUST_LINE_H)),
+        );
+    if let Some((text, color)) = badge {
+        header = header.child(fixed_label_semibold(&text, FS_TINY, color, TRUST_LINE_H));
+    }
+    let mut block = col().gap(4.0).child(header);
+    let mut height = TRUST_ROW_H;
+    if item.open && !item.preview.is_empty() {
+        let mut lines = wrap_mono(&item.preview, FS_TINY, width - 24.0);
+        if lines.len() > TRUST_MAX_LINES {
+            lines.truncate(TRUST_MAX_LINES);
+            lines.push("…".to_owned());
+        }
+        let box_h = lines.len() as f32 * TRUST_LINE_H + 8.0;
+        let mut preview = col()
+            .size(Size::Fixed(width), Size::Fixed(box_h))
+            .fill(t().background)
+            .border(over(t().input, t().background), 1.0)
+            .radius(RADIUS_SM)
+            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .gap(0.0);
+        for line in lines {
+            preview = preview.child(
+                El::mono(line, FS_TINY, muted())
+                    .size(Size::Fixed(width - 24.0), Size::Fixed(TRUST_LINE_H)),
+            );
+        }
+        block = block.child(preview);
+        height += 4.0 + box_h;
+    }
+    (block.size(Size::Fixed(width), Size::Fixed(height)), height)
+}
+
 fn trust_overlay(state: &State, trust_state: &TrustState, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(360.0, 560.0);
+    let panel_w = (width - 48.0).clamp(360.0, 600.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
-    let label = tr("overlay.trust.title");
+    let granting = trust_state.needs_grant();
+    let label = if granting {
+        tr("overlay.trust.title")
+    } else {
+        tr("chat_agents.ux.trust.title_review")
+    };
     let (intro_el, intro_h) = wrapped_lines(
-        &tr("overlay.trust.body"),
+        &tr("chat_agents.ux.trust.body"),
         FS_BODY,
         muted(),
         inner_w,
         LINE_H_BODY,
     );
     let workspace = fit_text(&trust_state.workspace, FS_TINY, inner_w - 16.0, false);
-    let mut items_col = col().size(Size::Grow(1.0), Size::Grow(1.0)).gap(8.0);
-    let mut item_heights = 0.0_f32;
-    for item in trust_state.items.iter().take(2) {
-        let kind = match item.kind {
-            TrustKind::Hooks => tr("overlay.trust.hooks"),
-            TrustKind::Mcp => tr("overlay.trust.mcp"),
-        };
-        let path = fit_text(&item.path, FS_TINY, inner_w - 16.0, false);
-        let preview_lines = wrap_to_width(&item.preview, FS_TINY, inner_w - 24.0, true);
-        let preview_h = (preview_lines.len() as f32 * 16.0).min(64.0);
-        let mut preview_col = col()
-            .size(Size::Fixed(inner_w - 32.0), Size::Fixed(preview_h))
-            .gap(0.0);
-        for line in preview_lines.iter().take(4) {
-            preview_col = preview_col.child(
-                El::mono(line.clone(), FS_TINY, muted())
-                    .size(Size::Fixed(inner_w - 32.0), Size::Fixed(16.0)),
-            );
-        }
-        let box_h = preview_h + 8.0;
-        let block_h = 22.0 + 18.0 + 8.0 + box_h + 8.0;
-        item_heights += block_h + 8.0;
-        items_col = items_col.child(
-            col()
-                .size(Size::Fixed(inner_w), Size::Fixed(block_h))
-                .gap(2.0)
-                .child(fixed_label_medium(&kind, FS_BODY, fg_text(), 22.0))
-                .child(fixed_label(&path, FS_TINY, muted(), 16.0))
-                .child(
-                    col()
-                        .size(Size::Fixed(inner_w), Size::Fixed(box_h))
-                        .fill(t().background)
-                        .border(over(t().input, t().background), 1.0)
-                        .radius(RADIUS_SM)
-                        .padding(edges(8.0, 4.0, 8.0, 4.0))
-                        .gap(0.0)
-                        .child(preview_col),
-                ),
-        );
-    }
-    if trust_state.items.len() > 2 {
-        let more = tr_args(
-            "a11y_i18n.plural.overlay.trust.more_files",
-            &[("count", Arg::Usize(trust_state.items.len() - 2))],
-        );
-        item_heights += 18.0;
-        items_col = items_col.child(fixed_label(&more, FS_TINY, dim(), LINE_H_SMALL));
-    }
-    let panel_h = (2.0 * PANEL_PAD
-        + 2.0
-        + 24.0
-        + 8.0
-        + intro_h
-        + 8.0
-        + 24.0
-        + 8.0
-        + item_heights
-        + 12.0
-        + BUTTON_H
-        + 12.0)
-        .min((height - 48.0).max(280.0));
-    let cancel_focus = trust_state.focus == 0;
-    let trust_focus = trust_state.focus == 1;
-    let panel = dialog_surface("trust.dialog")
+    let mut panel = dialog_surface("trust.dialog")
         .padding(Edges::all(PANEL_PAD))
         .gap(8.0)
         .child(title_line(&label, inner_w))
@@ -1118,38 +1157,55 @@ fn trust_overlay(state: &State, trust_state: &TrustState, width: f32, height: f3
                 .padding(edges(8.0, 0.0, 8.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(&workspace, FS_TINY, muted(), LINE_H_SMALL)),
-        )
-        .child(items_col)
-        .child(spacer())
-        .child(footer_row(
-            inner_w,
-            vec![
-                fixed_label(&tr("overlay.trust.hint"), FS_TINY, dim(), LINE_H_SMALL),
-                spacer(),
-                dialog_button(
-                    state,
-                    "trust.cancel",
-                    &tr("overlay.trust.cancel"),
-                    ButtonTone::Outline,
-                    cancel_focus,
-                    |s: &mut State| s.trust_cancel(),
-                ),
-                dialog_button(
-                    state,
-                    "trust.accept",
-                    &tr("overlay.trust.trust"),
-                    ButtonTone::Primary,
-                    trust_focus,
-                    |s: &mut State| s.trust_accept(),
-                ),
-            ],
-        ));
+        );
+    let mut panel_h = 2.0 * PANEL_PAD + 2.0 + 24.0 + 8.0 + intro_h + 8.0 + 24.0 + 8.0 + BUTTON_H;
+    for (index, item) in trust_state.items.iter().enumerate() {
+        let (block, block_h) = trust_row(index, item, inner_w);
+        panel = panel.child(block);
+        panel_h += block_h + 8.0;
+    }
+    let cancel_focus = trust_state.focus == 0;
+    let trust_focus = trust_state.focus == 1;
+    let hint = if granting {
+        fit_text(&tr("overlay.trust.hint"), FS_TINY, inner_w - 260.0, false)
+    } else {
+        String::new()
+    };
+    let accept = if granting {
+        tr("overlay.trust.trust")
+    } else {
+        tr("chat_agents.ux.trust.mark_reviewed")
+    };
+    panel = panel.child(footer_row(
+        inner_w,
+        vec![
+            fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL),
+            spacer(),
+            dialog_button(
+                state,
+                "trust.cancel",
+                &tr("overlay.trust.cancel"),
+                ButtonTone::Outline,
+                cancel_focus,
+                |s: &mut State| s.trust_cancel(),
+            ),
+            dialog_button(
+                state,
+                "trust.accept",
+                &accept,
+                ButtonTone::Primary,
+                trust_focus,
+                |s: &mut State| s.trust_accept(),
+            ),
+        ],
+    ));
+    let fitted = fit_panel(state, "trust", panel, panel_w, panel_h, height, (3, 1));
     modal_frame(
         "trust.scrim",
         &label,
-        panel,
+        fitted.panel,
         panel_w,
-        panel_h,
+        fitted.panel_h,
         width,
         height,
         |s: &mut State| s.trust_cancel(),
@@ -1494,6 +1550,8 @@ fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32)
         + path_h
         + 8.0
         + note_h
+        + 8.0
+        + 24.0
         + 12.0
         + BUTTON_H
         + 12.0)
@@ -1520,6 +1578,30 @@ fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32)
         .child(fixed_label(&chars, FS_SMALL, muted(), LINE_H_SMALL))
         .child(path_col)
         .child(note_el)
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .gap(12.0)
+                .align(Align::Center)
+                .child(switch_control(
+                    state,
+                    "export.redact",
+                    &tr("chat_agents.ux.export.redact"),
+                    export.redact,
+                    |s: &mut State, _| s.export_toggle_redact(),
+                ))
+                .child(fixed_label(
+                    &fit_text(
+                        &tr("chat_agents.ux.export.redact"),
+                        FS_SMALL,
+                        inner_w - 56.0,
+                        false,
+                    ),
+                    FS_SMALL,
+                    fg_body(),
+                    LINE_H_SMALL,
+                )),
+        )
         .child(spacer())
         .child(footer_row(
             inner_w,

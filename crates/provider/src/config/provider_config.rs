@@ -1,4 +1,5 @@
 use crate::config::gateway::push_unique;
+use lumen_common::secrets::Secret;
 use serde_json::Value;
 use std::env;
 use std::fs;
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct ApiProviderConfig {
     pub base_url: Option<String>,
-    pub api_keys: Vec<String>,
+    pub api_keys: Vec<Secret>,
     /// `None` when the config does not define `models`; `Some` when it does.
     pub models: Option<Vec<(String, String)>>,
 }
@@ -47,10 +48,7 @@ fn parse_api_section(value: &Value, name: &str) -> ApiProviderConfig {
         }
     }
     if let Some(key) = section.get("api_key").and_then(Value::as_str) {
-        let trimmed = key.trim();
-        if !trimmed.is_empty() && !parsed.api_keys.iter().any(|existing| existing == trimmed) {
-            parsed.api_keys.push(trimmed.to_string());
-        }
+        push_unique(&mut parsed.api_keys, key.trim());
     }
     if let Some(keys) = section.get("api_keys").and_then(Value::as_array) {
         for key in keys {

@@ -73,6 +73,7 @@ Aliases include `/lsp status`, `/lsp problems`, `/lsp def`, `/lsp references`, `
 - Document sync centers on `didOpen`, diagnostics, and formatting. Servers that require full incremental sync during edits need separate verification.
 - Formatting uses the LSP server when it supports formatting, then falls back to the external formatter.
 - Debugging is a separate DAP session. See [Debugging](debugging.md).
+- The JSON and YAML servers download no schemas: not from `$schema`, not from a schema catalog. Turn on **Settings → Editor → Download JSON and YAML schemas** to allow it. Schemas in local files work either way.
 
 ## Related pages
 

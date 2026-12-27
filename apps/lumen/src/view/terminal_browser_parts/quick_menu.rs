@@ -8,12 +8,14 @@ use lumen_state::terminal_browser_parts::{
 };
 
 use super::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, danger_button, error_block, field, footer, frame, menu_frame,
-    panel_height, stacked, title_block,
+    BUTTON_H, FIELD_BLOCK_H, PAD, button, danger_button, error_block, field, footer, frame,
+    menu_frame, panel_height, stacked, title_block,
 };
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::i18n::Arg;
+use crate::state::{AgentPermission, QuickCommand};
+use crate::view::dialog_scroll::fit_panel;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
@@ -162,11 +164,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         let row_w = content - 8.0;
         let text_w = (row_w - 16.0 - 12.0 - 16.0 - 3.0 * 24.0 - 4.0).max(40.0);
         let label = fit_text(&command.label, FS_SMALL, text_w, true);
-        let body = fit_mono_text(
-            command.command.lines().next().unwrap_or_default(),
-            FS_TINY,
-            text_w,
-        );
+        let body = fit_mono_text(&preset_summary(state, command), FS_TINY, text_w);
         let mut actions = row()
             .gap(2.0)
             .align(Align::Center)
@@ -358,14 +356,18 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
         .child(field(
             state,
             "quick.edit.command",
-            &tr("terminal_browser.quick.command"),
+            &tr(if editor.agent_prompt {
+                "chat_agents.ux.preset.instructions"
+            } else {
+                "terminal_browser.quick.command"
+            }),
             &editor.command,
             &tr("terminal_browser.quick.command_hint"),
             inner,
             |s, text| s.quick_editor_set(QuickEditorField::Command, text),
             |s| s.quick_editor_submit(),
         ));
-    let switches_h = 24.0 + 8.0 + 24.0;
+    let switches_h = 3.0 * 24.0 + 2.0 * 8.0;
     let switches = col()
         .gap(8.0)
         .size(Size::Fixed(inner), Size::Fixed(switches_h))
@@ -379,6 +381,14 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
         ))
         .child(switch_line(
             state,
+            "quick.edit.agent",
+            &tr("chat_agents.ux.preset.switch"),
+            editor.agent_prompt,
+            |s, _| s.quick_editor_toggle_agent(),
+            inner,
+        ))
+        .child(switch_line(
+            state,
             "quick.edit.scope",
             &tr("terminal_browser.quick.project"),
             editor.project_scope,
@@ -387,6 +397,11 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
         ));
     let mut blocks = vec![title_el, fields, switches];
     let mut heights = vec![title_h, fields_h, switches_h];
+    if editor.agent_prompt {
+        let (el, h) = preset_choices(state, editor, inner);
+        blocks.push(el);
+        heights.push(h);
+    }
     if let Some(error) = &editor.error {
         let (el, h) = error_block(&editor_error(error), inner);
         blocks.push(el);
@@ -415,14 +430,106 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
     );
     blocks.push(buttons);
     heights.push(buttons_h);
+    // The preset form is taller than a small window: the title and buttons stay, the rest scrolls.
+    let fitted = fit_panel(
+        state,
+        "quick.edit",
+        stacked("quick.edit", blocks),
+        panel_w,
+        panel_height(&heights),
+        height,
+        (1, 1),
+    );
     frame(
         "quick.edit.scrim",
         &title,
-        stacked("quick.edit", blocks),
-        (panel_w, panel_height(&heights)),
+        fitted.panel,
+        (panel_w, fitted.panel_h),
         (width, height),
         |s: &mut State| s.quick_editor_close(),
     )
+}
+
+fn permission_label(mode: Option<AgentPermission>) -> String {
+    tr(match mode {
+        None => "chat_agents.ux.preset.permission_saved",
+        Some(AgentPermission::Ask) => "chat_agents.ux.preset.permission_ask",
+        Some(AgentPermission::Auto) => "chat_agents.ux.preset.permission_auto",
+        Some(AgentPermission::Full) => "chat_agents.ux.preset.permission_full",
+    })
+}
+
+/// A menu row's second line: an agent preset says what it starts before its instructions.
+fn preset_summary(state: &State, command: &QuickCommand) -> String {
+    let first = command.command.lines().next().unwrap_or_default();
+    if !command.is_agent_prompt() {
+        return first.to_owned();
+    }
+    let mut parts = vec![state.quick_preset_agent(&command.agent).to_owned()];
+    if !command.model.is_empty() {
+        parts.push(command.model.clone());
+    }
+    if command.permission.is_some() {
+        parts.push(permission_label(command.permission));
+    }
+    [parts.join(" · "), first.to_owned()].join(" — ")
+}
+
+/// Agent, model and permission mode of a preset; each button steps to the next choice.
+fn preset_choices(state: &State, editor: &QuickEditor, inner: f32) -> (El, f32) {
+    let agent = state.quick_preset_agent(&editor.agent).to_owned();
+    let model = if editor.model.is_empty() {
+        tr("chat_agents.ux.preset.permission_saved")
+    } else {
+        editor.model.clone()
+    };
+    let permission = permission_label(editor.permission);
+    let line = |children: Vec<El>| {
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(BUTTON_H))
+            .gap(8.0)
+            .align(Align::Center)
+            .children(children)
+    };
+    let block = col()
+        .size(Size::Fixed(inner), Size::Fixed(2.0 * BUTTON_H + 8.0))
+        .gap(8.0)
+        .child(line(vec![
+            button(
+                state,
+                "quick.edit.agent_id",
+                &tr_args(
+                    "chat_agents.ux.preset.agent",
+                    &[("agent", Arg::Str(&agent))],
+                ),
+                false,
+                true,
+                |s: &mut State| s.quick_editor_next_agent(),
+            ),
+            button(
+                state,
+                "quick.edit.model",
+                &tr_args(
+                    "chat_agents.ux.preset.model",
+                    &[("model", Arg::Str(&model))],
+                ),
+                false,
+                true,
+                |s: &mut State| s.quick_editor_next_model(),
+            ),
+        ]))
+        .child(line(vec![button(
+            state,
+            "quick.edit.permission",
+            &tr_args(
+                "chat_agents.ux.preset.permission",
+                &[("mode", Arg::Str(&permission))],
+            ),
+            false,
+            true,
+            |s: &mut State| s.quick_editor_next_permission(),
+        )]));
+    (block, 2.0 * BUTTON_H + 8.0)
 }
 
 fn delete_dialog(state: &State, index: usize, width: f32, height: f32) -> El {

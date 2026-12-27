@@ -476,6 +476,33 @@ fn a_command_override_replaces_the_detected_program_and_keeps_its_arguments_firs
 
 #[cfg(unix)]
 #[test]
+fn a_preset_starts_its_agent_with_its_model_and_permission_mode() {
+    let (mut state, dir) = fresh_state("agent-preset-launch");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let claude = fake_cli(&bin, "fake-claude", LOG_ARGS);
+    let out = dir.join("preset.log");
+    assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
+    state.set_agent_cli_status_for_test("claude", installed(&claude, "2.1.0"));
+    assert!(state.launch_agent_preset(
+        "claude",
+        "opus",
+        Some(AgentPermission::Full),
+        "Review the diff"
+    ));
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains("ENV:"))
+    });
+    let log = fs::read_to_string(&out).expect("launch log");
+    assert!(
+        log.contains("opus") && log.contains("Review the diff"),
+        "{log}"
+    );
+    assert!(log.contains("--dangerously-skip-permissions"), "{log}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
     let (mut state, dir) = fresh_state("history-resume");
     let bin = dir.join("bin");

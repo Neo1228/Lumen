@@ -15,8 +15,11 @@ use crate::view::chat::metrics::{
 };
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
+use crate::view::text::fit_text;
 use crate::view::theme::{FS_SMALL, RADIUS_LG, code_bg, code_border, dim, edges};
-use crate::view::widgets::blank;
+use crate::view::widgets::{
+    TextButtonTone, blank, fixed_label, spacer, text_button, text_button_metrics,
+};
 
 /// Tallest a diagram is drawn.
 const MAX_H: f32 = 440.0;
@@ -77,12 +80,38 @@ pub(super) fn mermaid_items(
         .min(1.0);
     let (w, h) = ((natural_w * scale).max(1.0), (natural_h * scale).max(1.0));
     let block_h = 2.0 * CODE_BORDER_PX + CODE_HEADER_H_PX + h + 2.0 * PAD;
-    let header = row()
+    let mut header = row()
         .size(Size::Grow(1.0), Size::Fixed(CODE_HEADER_H_PX))
         .padding(edges(CODE_HEADER_PAD_X_PX, 0.0, CODE_HEADER_PAD_X_PX, 0.0))
         .gap(CODE_HEADER_GAP_PX)
         .align(Align::Center)
         .child(El::text(tr("viewer.mermaid.label"), FS_SMALL, dim()).fit_content());
+    // The drawing was made without network: say what is missing and offer to fetch it.
+    if ctx.state.mermaid_remote_blocked(source) {
+        let load = tr("viewer.mermaid.load_remote");
+        let notice = tr("viewer.mermaid.remote_notice");
+        let (button_w, _) = text_button_metrics(&load, FS_SMALL, 0.0);
+        let room = (box_w - button_w - 120.0).max(0.0);
+        let wanted = source.to_owned();
+        header = header
+            .child(spacer())
+            .child(fixed_label(
+                &fit_text(&notice, FS_SMALL, room, false),
+                FS_SMALL,
+                dim(),
+                16.0,
+            ))
+            .child(text_button(
+                ctx.state,
+                "viewer.mermaid.load_remote",
+                &load,
+                TextButtonTone::Outline,
+                FS_SMALL,
+                24.0,
+                0.0,
+                move |s: &mut State| s.load_mermaid_remote(&wanted),
+            ));
+    }
     let picture = row()
         .size(Size::Grow(1.0), Size::Fixed(h + 2.0 * PAD))
         .center()

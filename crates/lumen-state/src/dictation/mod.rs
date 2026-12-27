@@ -181,7 +181,7 @@ pub(crate) struct DictationState {
     /// Test override for the built-in microphone; `None` opens the system's default one.
     pub(crate) microphone: Option<native::MicOpener>,
     /// Test override for provider keys; `None` reads the provider registry.
-    pub(crate) key_override: Option<Vec<String>>,
+    pub(crate) key_override: Option<Vec<lumen_common::secrets::Secret>>,
     /// Speech model download in flight (Voice settings pane).
     model_job: Option<models::ModelJob>,
     /// Test override for the model download base URL.
@@ -675,7 +675,7 @@ impl State {
                 )
             })?;
         let keys = self.dictation.key_override.clone().unwrap_or(target.keys);
-        if keys.iter().all(|key| key.trim().is_empty()) {
+        if keys.iter().all(|key| key.expose().trim().is_empty()) {
             return Err(tr("state.dictation.endpoint_no_key"));
         }
         let model = if prefs.dictation_model.trim().is_empty() {

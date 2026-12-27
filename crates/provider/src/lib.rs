@@ -58,11 +58,13 @@ pub use images::{
     base64_encode, image_media_type, is_image_path,
 };
 pub use mcp::{
-    BearerSource, McpConfig, McpError, McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo,
-    McpServerConfig, count_noun, get_mcp_prompt, list_mcp_prompts, list_mcp_resources,
-    load_mcp_config_from_paths, map_prompt_arguments, mcp_config_summary, parse_mcp_config,
-    pending_workspace_mcp, pending_workspace_mcp_in, read_mcp_resource, set_mcp_bearer_source,
-    set_shared_processes, trust_workspace_mcp_in, untrust_workspace_mcp_in,
+    BearerSource, McpConfig, McpDiffKind, McpDiffLine, McpError, McpPromptArgumentInfo,
+    McpPromptInfo, McpResourceInfo, McpServerConfig, McpServerStats, McpToolChange,
+    approve_mcp_tool, count_noun, get_mcp_prompt, list_mcp_prompts, list_mcp_resources,
+    load_mcp_config_from_paths, map_prompt_arguments, mcp_config_summary, mcp_server_stats,
+    mcp_tool_changes, parse_mcp_config, pending_workspace_mcp, pending_workspace_mcp_in,
+    read_mcp_resource, set_deferred_mcp_tools, set_mcp_bearer_source, set_shared_processes,
+    trust_workspace_mcp_in, unpinned_mcp_package, untrust_workspace_mcp_in,
 };
 /// The tool name of the rows that hold a subagent's own messages.
 pub const SUBAGENT_MESSAGE: &str = claude::SUBAGENT_TEXT;

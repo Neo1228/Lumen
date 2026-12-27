@@ -165,6 +165,7 @@ pub fn find_tool() -> Option<(MdnsTool, PathBuf)> {
 
 fn which(program: &str) -> Option<PathBuf> {
     lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 /// A running mDNS registration. Dropping it kills the publisher process.
@@ -191,7 +192,7 @@ impl Advertiser {
         tool: MdnsTool,
         record: ServiceRecord,
     ) -> Result<Self, String> {
-        let child = Command::new(program)
+        let child = Command::new(lumen_common::host::program(program))
             .args(record.args(tool))
             .stdin(Stdio::null())
             .stdout(Stdio::null())

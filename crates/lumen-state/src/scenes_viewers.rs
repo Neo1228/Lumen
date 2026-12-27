@@ -318,6 +318,20 @@ impl State {
         self.viewer_preview = true;
     }
 
+    /// A Markdown preview holding one already drawn Mermaid diagram of `source`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn preview_drawn_diagram(&mut self, source: &str) {
+        let lines: Vec<String> = std::iter::once("```mermaid")
+            .chain(source.lines())
+            .chain(std::iter::once("```"))
+            .map(str::to_owned)
+            .collect();
+        self.tools.ext.search_dirs = Some(Vec::new());
+        self.tools.ext.mermaid.set(source, Ok(Some(diagram_png())));
+        self.scene_viewer_file(plain_viewer("docs/diagram.md", false, 330, lines));
+        self.viewer_preview = true;
+    }
+
     /// A source file in the editor with the minimap and the inline blame of the caret line.
     pub(crate) fn scene_editor_minimap_blame(&mut self, blame: bool) {
         self.set_editor_minimap(true);

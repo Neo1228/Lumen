@@ -594,6 +594,12 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Editor,
+        "remote-schemas",
+        "Download JSON and YAML schemas",
+        "schema json yaml language server network",
+    ),
+    entry(
+        P::Editor,
         "indent",
         "Default indentation",
         "tab size spaces width",

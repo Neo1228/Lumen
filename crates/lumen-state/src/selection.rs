@@ -134,13 +134,18 @@ impl State {
             || on_text(&self.selection.preview.borrow().1, x, y)
     }
 
-    /// Plain text of every block of the open file's Markdown preview.
-    fn preview_blocks(&self) -> Option<Vec<String>> {
+    /// The Markdown behind the open file's preview.
+    fn preview_source(&self) -> Option<String> {
         let viewer = self.viewer.as_ref()?;
-        let text = match self.viewer_notebook_lines() {
+        Some(match self.viewer_notebook_lines() {
             Some(lines) => lines.join("\n"),
             None => viewer.lines.join("\n"),
-        };
+        })
+    }
+
+    /// Plain text of every block of the open file's Markdown preview.
+    fn preview_blocks(&self) -> Option<Vec<String>> {
+        let text = self.preview_source()?;
         let body =
             lumen_core::markdown::split_front_matter(&text).map_or(text.as_str(), |(_, body)| body);
         Some(
@@ -389,6 +394,7 @@ impl State {
             Some(_) => Some(self.preview_blocks()?),
             None => None,
         };
+        let document = blocks.as_ref().and_then(|_| self.preview_source());
         let mut parts = Vec::new();
         for msg in start.msg..=end.msg {
             let text = match &blocks {
@@ -401,11 +407,12 @@ impl State {
             } else {
                 usize::MAX
             };
-            let slice: String = text
-                .chars()
-                .skip(from)
-                .take(to.saturating_sub(from))
-                .collect();
+            let source = match &document {
+                Some(document) => document,
+                None => &self.active_session()?.messages.get(msg)?.text,
+            };
+            // Code is drawn with hidden characters spelled out; the copy holds the real ones.
+            let slice = lumen_core::visible::restored_slice(&text, from, to, source);
             if !slice.is_empty() {
                 parts.push(slice);
             }

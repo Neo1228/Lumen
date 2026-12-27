@@ -20,6 +20,11 @@ use lumen_core::session::fresh_session_id;
 /// Data-directory subfolder for exported transcripts.
 const EXPORTS_DIR: &str = "exports";
 
+/// `text` without secrets or home paths, as every export leaves this computer by default.
+pub(crate) fn shareable_text(text: &str) -> String {
+    lumen_share::redact_text(text, crate::util::home_dir().as_deref()).0
+}
+
 impl State {
     pub fn filtered_sessions(&self) -> Vec<usize> {
         let query = self.search.trim().to_lowercase();
@@ -336,6 +341,18 @@ impl State {
     /// Write the active transcript as markdown. Without `target` it goes to `<data dir>/exports/`
     /// (never the workspace, which would pollute `git status`); an explicit path is honoured.
     pub(super) fn export_markdown(&mut self, target: &str) {
+        // `/export --raw [path]` keeps secrets and home paths; every other export hides them.
+        let target = target.trim();
+        match target.strip_prefix("--raw") {
+            Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
+                self.export_transcript(rest.trim(), false);
+            }
+            _ => self.export_transcript(target, true),
+        }
+    }
+
+    /// [`Self::export_markdown`] with redaction chosen by the caller.
+    pub(super) fn export_transcript(&mut self, target: &str, redact: bool) {
         let Some(session) = self.active_session() else {
             return;
         };
@@ -348,8 +365,12 @@ impl State {
             };
             out.push_str(&format!("## {who}\n\n{}\n\n", msg.text));
         }
-        let slug: String = session
-            .title
+        let (out, title) = if redact {
+            (shareable_text(&out), shareable_text(&session.title))
+        } else {
+            (out, session.title.clone())
+        };
+        let slug: String = title
             .chars()
             .map(|c| {
                 if c.is_alphanumeric() {

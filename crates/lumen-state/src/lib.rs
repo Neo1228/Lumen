@@ -373,8 +373,8 @@ pub use self::os_ui::{
 };
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
-    OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState, UpdateDialog,
-    WORKSPACE_COLORS, WorkspaceDetails,
+    OverlayDialogs, ShortcutsSheet, TrustChange, TrustGate, TrustItem, TrustKind, TrustState,
+    UpdateDialog, WORKSPACE_COLORS, WorkspaceDetails,
 };
 pub use self::pages::PageKind;
 pub use self::palette::PaletteCommand;
@@ -407,8 +407,8 @@ pub use self::settings::{
     EDITOR_FONT_MIN, EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT,
     EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
     LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpAuth, McpCatalogEntry, McpEntry, McpForm,
-    McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi,
-    ReduceMotion, RepoEnvRow, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES,
+    McpNote, McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets,
+    PrivacyUi, ReduceMotion, RepoEnvRow, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES,
     SettingsEntry, SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane,
     SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
     TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
@@ -729,6 +729,8 @@ pub struct State {
     /// The person picked the entry without tools; do not move it at the next start.
     pub(crate) chat_only_picked: bool,
     pub(crate) hide_turn_diffs: bool,
+    /// The JSON and YAML language servers may download schemas.
+    pub(crate) remote_schemas: bool,
     pub(crate) lsp_diagnostics: Vec<lumen_editor::editor_tools::LspDiagnostic>,
     search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
     /// Slow commands (git, shell, forge, browser) running off the UI thread.
@@ -1129,6 +1131,7 @@ impl State {
             model_auto: false,
             chat_only_picked: false,
             hide_turn_diffs: false,
+            remote_schemas: false,
             lsp_diagnostics: Vec::new(),
             search_cache: RefCell::new(None),
             tasks: Vec::new(),

@@ -23,10 +23,12 @@ pub enum JumpFilter {
     Issues,
     Tabs,
     Bots,
+    /// The prompt outline of the open chat; not part of `All`.
+    Prompts,
 }
 
 impl JumpFilter {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::All,
         Self::Workspaces,
         Self::Sessions,
@@ -34,6 +36,7 @@ impl JumpFilter {
         Self::Issues,
         Self::Tabs,
         Self::Bots,
+        Self::Prompts,
     ];
 
     pub fn label(self) -> &'static str {
@@ -45,6 +48,7 @@ impl JumpFilter {
             Self::Issues => "Issues",
             Self::Tabs => "Tabs",
             Self::Bots => "Bots",
+            Self::Prompts => "Prompts",
         }
     }
 
@@ -57,18 +61,20 @@ impl JumpFilter {
             Self::Issues => "issues",
             Self::Tabs => "tabs",
             Self::Bots => "bots",
+            Self::Prompts => "prompts",
         }
     }
 
     pub fn matches(self, kind: JumpKind) -> bool {
         match self {
-            Self::All => true,
+            Self::All => kind != JumpKind::Prompt,
             Self::Workspaces => kind == JumpKind::Workspace,
             Self::Sessions => kind == JumpKind::Session,
             Self::PullRequests => kind == JumpKind::PullRequest,
             Self::Issues => kind == JumpKind::Issue,
             Self::Tabs => kind == JumpKind::Tab,
             Self::Bots => kind == JumpKind::Bot,
+            Self::Prompts => kind == JumpKind::Prompt,
         }
     }
 
@@ -109,6 +115,44 @@ pub(crate) fn compact_age(now: u64, then: u64) -> String {
 impl State {
     pub fn jump_filter(&self) -> JumpFilter {
         self.jump_filter
+    }
+
+    /// Open the outline of the active chat: one row per prompt, newest selected.
+    pub fn open_prompt_outline(&mut self) {
+        let id = self.active_session_id();
+        self.hydrate_session(&id);
+        self.open_jump_picker();
+        self.set_jump_filter(JumpFilter::Prompts);
+        self.picker_index = self.jump_results.len().saturating_sub(1);
+    }
+
+    /// The user turns of the active chat, oldest first.
+    fn prompt_entries(&self) -> Vec<JumpEntry> {
+        let Some(session) = self.active_session() else {
+            return Vec::new();
+        };
+        session
+            .messages
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| {
+                message.role == lumen_core::session::RoleKind::User
+                    && !message.text.trim().is_empty()
+            })
+            .enumerate()
+            .map(|(number, (index, message))| {
+                let first = message.text.trim().lines().next().unwrap_or_default();
+                JumpEntry {
+                    label: shorten(first.trim(), 96),
+                    detail: crate::i18n::tr_args(
+                        "chat_agents.ux.outline.number",
+                        &[("number", crate::i18n::Arg::Usize(number + 1))],
+                    ),
+                    target: JumpTarget::Prompt(index),
+                    meta: JumpMeta::default(),
+                }
+            })
+            .collect()
     }
 
     pub fn set_jump_filter(&mut self, filter: JumpFilter) {
@@ -341,6 +385,13 @@ impl State {
                 tab_index += 1;
             }
         }
+        if self.jump_filter == JumpFilter::Prompts {
+            // In chat order, so the outline reads like the chat; a query only narrows it.
+            let needle = query.trim().to_lowercase();
+            let mut prompts = self.prompt_entries();
+            prompts.retain(|entry| entry.label.to_lowercase().contains(&needle));
+            return prompts;
+        }
         let raw = query.trim();
         let bot_scope = raw.strip_prefix('@');
         let needle = bot_scope.unwrap_or(raw).trim();
@@ -468,6 +519,7 @@ impl State {
             JumpTarget::Bot(id) => {
                 self.bots_open(Some(&id));
             }
+            JumpTarget::Prompt(index) => self.request_chat_reveal(index, 0),
             JumpTarget::PullRequest(url) | JumpTarget::Issue(url) => {
                 self.open_jump_task(&url);
             }

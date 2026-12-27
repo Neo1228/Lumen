@@ -297,7 +297,7 @@ pub fn rollback_version(data_dir: &Path) -> Option<String> {
 pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
     let mut command;
     if target.os == Os::Windows {
-        command = Command::new("powershell.exe");
+        command = Command::new(lumen_common::host::program("powershell.exe"));
         command
             .args([
                 "-NoProfile",

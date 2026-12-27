@@ -140,7 +140,7 @@ pub(crate) fn provider_id(id: &str) -> String {
 }
 
 /// A user-defined ACP agent from `acp_agents.json`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct CustomAgent {
     pub id: String,
     #[serde(default)]
@@ -150,6 +150,17 @@ pub(crate) struct CustomAgent {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
+}
+
+impl std::fmt::Debug for CustomAgent {
+    /// `env` may hold API keys: only the names are printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CustomAgent")
+            .field("id", &self.id)
+            .field("command", &self.command)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Longest custom agent list read from disk.

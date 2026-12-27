@@ -241,9 +241,10 @@ impl State {
                 self.tools.ext.mermaid.mark_pending(&source);
                 let out = self.viewer_cache_dir("mermaid");
                 let sequence = self.tools.ext.mermaid.next_sequence();
+                let network = self.tools.ext.mermaid.network(&source);
                 self.tools.ext.job = Some(ExtJob {
                     job: Job::spawn(crate::i18n::inherit(move || Outcome::Mermaid {
-                        result: mermaid::render(&source, &dirs, &out, sequence),
+                        result: mermaid::render(&source, &dirs, &out, sequence, network),
                         source,
                     })),
                 });

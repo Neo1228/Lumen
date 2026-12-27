@@ -26,6 +26,24 @@ pub(super) enum Incoming {
     Rejected(String),
 }
 
+/// The messages of one unit off the wire. Revision 2025-03-26 lets a server send several in one
+/// array (a batch), which a client has to accept.
+pub(super) fn unbatch(incoming: Incoming) -> Vec<Incoming> {
+    match incoming {
+        Incoming::Message(Value::Array(items)) => {
+            items.into_iter().map(Incoming::Message).collect()
+        }
+        other => vec![other],
+    }
+}
+
+/// A line that is a JSON array of objects; a log line such as `[info] ready` is not one.
+fn parse_batch(text: &[u8]) -> Option<Value> {
+    let value: Value = serde_json::from_slice(text).ok()?;
+    let items = value.as_array()?;
+    (!items.is_empty() && items.iter().all(Value::is_object)).then_some(value)
+}
+
 /// Stdio transport framing for MCP 2024-11-05 / 2025-06-18: one JSON message per line, no embedded
 /// newlines (`serde_json::to_string` never emits one).
 pub(super) fn encode_line(payload: &str) -> String {
@@ -122,6 +140,11 @@ pub(super) fn read_message(reader: &mut impl BufRead) -> Result<Option<Incoming>
                 Ok(value) => Incoming::Message(value),
                 Err(err) => Incoming::Rejected(format!("invalid MCP JSON: {err}")),
             }));
+        }
+        if text.first() == Some(&b'[')
+            && let Some(batch) = parse_batch(text)
+        {
+            return Ok(Some(Incoming::Message(batch)));
         }
     }
 }

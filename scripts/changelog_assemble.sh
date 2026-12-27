@@ -9,7 +9,7 @@
 #                                                               fragments (D defaults to today, UTC)
 #
 # A fragment's first line is `section: Added|Changed|Fixed|Removed|Security`; the rest are Markdown
-# bullets. Owner order and valid owners come from docs/development/ownership.tsv.
+# bullets. A further `section:` line starts another block in the same fragment. Owner order and valid owners come from docs/development/ownership.tsv.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -71,19 +71,27 @@ for path in sorted((root / "changelog.d").glob("*.md")):
     slug = stem[len(owner) + 1:]
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
         errors.append(f"{path.name}: the slug must be kebab-case (lowercase letters, digits, dashes)")
-    lines = path.read_text(encoding="utf-8").splitlines()
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     head = lines[0].strip() if lines else ""
-    m = re.fullmatch(r"section:\s*(\w+)", head)
-    if not m or m.group(1) not in SECTIONS:
+    if not re.fullmatch(r"section:\s*(\w+)", head):
         errors.append(f"{path.name}: the first line must be `section: <{'|'.join(SECTIONS)}>`")
         continue
-    body = "\n".join(lines[1:]).strip("\n")
-    if not body.lstrip().startswith("- "):
-        errors.append(f"{path.name}: the body must be Markdown bullets starting with `- `")
-        continue
-    if re.search(r"^#{1,6} ", body, re.M):
-        errors.append(f"{path.name}: no headings inside a fragment, the section line sets it")
-    fragments.append((owners.index(owner), path.name, m.group(1), body, path))
+    # A fragment may carry several blocks, each opened by its own `section:` line.
+    parts = re.split(r"(?m)^section:[ \t]*(.*)$", text)
+    for section, chunk in zip(parts[1::2], parts[2::2]):
+        section, body = section.strip(), chunk.strip("\n")
+        if section not in SECTIONS:
+            errors.append(f"{path.name}: unknown section {section!r}, use {'|'.join(SECTIONS)}")
+        elif not body.lstrip().startswith("- "):
+            errors.append(f"{path.name}: each section body must be Markdown bullets starting with `- `")
+        elif re.search(r"^#{1,6} ", body, re.M):
+            errors.append(f"{path.name}: no headings inside a fragment, the section line sets it")
+        else:
+            fragments.append((owners.index(owner), path.name, section, body, path))
+
+if re.search(r"(?m)^section:", (root / "CHANGELOG.md").read_text(encoding="utf-8")):
+    errors.append("CHANGELOG.md: contains a fragment `section:` line; move its bullets under a heading")
 
 if errors:
     print(f"changelog: {len(errors)} problem(s)", file=sys.stderr)
@@ -127,7 +135,7 @@ if dry:
     print(f"changelog: dry run, {len(fragments)} fragment(s) not written", file=sys.stderr)
     sys.exit(0)
 changelog.write_text(new_text, encoding="utf-8")
-for f in fragments:
-    f[4].unlink()
+for path in {f[4] for f in fragments}:
+    path.unlink()
 print(f"changelog: wrote [{version}] from {len(fragments)} fragment(s) and removed them")
 PY

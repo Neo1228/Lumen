@@ -16,6 +16,7 @@ use lumen_core::textfield::{Lines, TextField};
 use lumen_input::{Chord, ChordKey, KeyInput};
 use serde::{Deserialize, Serialize};
 
+use crate::AgentPermission;
 use crate::State;
 use crate::agent_hibernate::{AgentLaunchRecord, HibernateState};
 use crate::agent_launch_detect::{AgentCliSpec, AgentCliStatus, detect_clis};
@@ -203,6 +204,7 @@ struct AgentCatalogFile {
 
 #[derive(Clone, Debug)]
 struct LaunchRequest {
+    permission: Option<AgentPermission>,
     agent_id: String,
     model: Option<String>,
     prompt: Option<String>,
@@ -943,9 +945,10 @@ impl State {
             return false;
         };
         self.agent_launch.failure = None;
-        self.launch_agent_cli_with(
+        self.launch_agent_with(
             &request.agent_id,
             request.model.as_deref(),
+            request.permission,
             request.prompt.as_deref(),
         )
     }
@@ -961,6 +964,28 @@ impl State {
         &mut self,
         id: &str,
         model_override: Option<&str>,
+        prompt_override: Option<&str>,
+    ) -> bool {
+        self.launch_agent_with(id, model_override, None, prompt_override)
+    }
+
+    /// Start a saved preset: the agent with its instructions, and the model and permission mode
+    /// when the preset names them. The administrator policy still limits the mode.
+    pub fn launch_agent_preset(
+        &mut self,
+        id: &str,
+        model: &str,
+        permission: Option<AgentPermission>,
+        instructions: &str,
+    ) -> bool {
+        self.launch_agent_with(id, Some(model), permission, Some(instructions))
+    }
+
+    fn launch_agent_with(
+        &mut self,
+        id: &str,
+        model_override: Option<&str>,
+        permission_override: Option<AgentPermission>,
         prompt_override: Option<&str>,
     ) -> bool {
         let Some((row, program, env)) = self.launch_target(id) else {
@@ -989,18 +1014,23 @@ impl State {
                 model: model.as_deref(),
                 prompt: prompt.as_deref(),
                 resume: None,
+                permission: permission_override,
             },
         );
         self.agent_launch.last_request = Some(LaunchRequest {
             agent_id: row.id.to_owned(),
             model: model_override.map(str::to_owned),
             prompt: prompt_override.map(str::to_owned),
+            permission: permission_override,
         });
         let mut planned = planned;
         add_task_roots(row.id, &mut planned.args, &self.task_extra_roots(&self.cwd));
         let ok = self.spawn_agent_program(&row, planned, row.name, true);
         if ok {
-            let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
+            let permission = permission_of(
+                permission_override
+                    .unwrap_or_else(|| self.agent_launch.prefs.permission_for(row.id)),
+            );
             self.register_tab_agent(AgentLaunchRecord {
                 agent: row.spec.id,
                 user_args: args,
@@ -1046,6 +1076,7 @@ impl State {
                 model: model.as_deref(),
                 prompt: None,
                 resume: Some(resume),
+                permission: None,
             },
         );
         let mut planned = planned;

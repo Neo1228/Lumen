@@ -266,14 +266,9 @@ pub(crate) fn tool_definitions_for(
     }
     defs.extend(super::agent_tools::definitions());
     defs.retain(|def| scope.allows(def["function"]["name"].as_str().unwrap_or_default()));
-    // A fixed order keeps the request prefix, and so the provider's cache, stable.
-    let mut mcp_tools = mcp_tools.to_vec();
-    mcp_tools.sort_by(|a, b| {
-        a["function"]["name"]
-            .as_str()
-            .cmp(&b["function"]["name"].as_str())
-    });
-    defs.extend(mcp_tools);
+    // The MCP manager already orders these so the request prefix, and so the provider's cache,
+    // stays stable.
+    defs.extend_from_slice(mcp_tools);
     Value::Array(defs)
 }
 
@@ -416,6 +411,10 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
         );
     }
     match name {
+        crate::mcp::TOOL_SEARCH => format!(
+            "tool_search {}",
+            truncate_chars(arg_str(args, "query").unwrap_or(""), SUMMARY_SHORT_CHARS)
+        ),
         "list_dir" => {
             let path = arg_str(args, "path").unwrap_or(".");
             format!("list_dir {path}")

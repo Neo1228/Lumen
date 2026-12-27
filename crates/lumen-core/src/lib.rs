@@ -12,7 +12,9 @@
     clippy::allow_attributes_without_reason
 )]
 
+pub use lumen_common::host;
 pub use lumen_common::proc;
+pub use lumen_common::visible;
 
 pub mod branch;
 pub mod dock;

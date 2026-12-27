@@ -13,17 +13,27 @@
 //! `notifications/tools/list_changed`), requests time out with `notifications/cancelled`, a server that
 //! dies is restarted with exponential backoff and its in-flight call fails, and live servers are kept
 //! between turns of the same workspace.
+//!
+//! Revisions 2025-11-25 and 2026-07-28 are not offered: the first lets a server drop an event stream
+//! that the client must resume, the second replaces the `initialize` handshake; neither is done here.
+//!
+//! Tool definitions are pinned on first sight and a changed one is withheld until approved
+//! (`pins`); large tool sets are loaded on demand (`deferred`). Agent CLIs that are handed the
+//! server list connect on their own, so neither applies to them.
 
 mod api;
 mod auth;
 mod client;
 mod config;
 mod content;
+mod deferred;
 mod error;
 mod http_transport;
 mod jsonrpc;
+mod launch;
 mod manager;
 mod names;
+mod pins;
 mod redact;
 mod summary;
 
@@ -33,6 +43,8 @@ mod http_tests;
 mod stub_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;
 
 pub use crate::mcp::api::{
     McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, get_mcp_prompt, list_mcp_prompts,
@@ -45,8 +57,25 @@ pub use config::{
     pending_workspace_mcp, pending_workspace_mcp_in, trust_workspace_mcp_in,
     untrust_workspace_mcp_in,
 };
+#[cfg(test)]
+pub(crate) use deferred::TEST_DEFER_OFF;
+pub(crate) use deferred::TOOL_SEARCH;
+pub use deferred::set_deferred_mcp_tools;
 pub use error::McpError;
+pub use launch::unpinned_mcp_package;
 pub(crate) use manager::McpManager;
 pub use manager::set_shared_processes;
 pub(crate) use names::{is_mcp_tool_name, parse_mcp_tool_name};
+#[cfg(test)]
+pub(crate) use pins::TEST_STORE;
+pub(crate) use pins::config_dir;
+pub use pins::{
+    McpDiffKind, McpDiffLine, McpServerStats, McpToolChange, approve_mcp_tool, mcp_server_stats,
+    mcp_tool_changes,
+};
+
+/// Whether a model's call to `name` is served by the MCP servers.
+pub(crate) fn runs_on_mcp(name: &str) -> bool {
+    is_mcp_tool_name(name) || name == TOOL_SEARCH
+}
 pub use summary::{count_noun, mcp_config_summary};

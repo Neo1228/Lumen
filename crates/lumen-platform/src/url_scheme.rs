@@ -46,7 +46,7 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&mut self, program: &str, args: &[String]) -> Result<Output, String> {
-        let output = Command::new(program)
+        let output = Command::new(lumen_common::host::program(program))
             .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())

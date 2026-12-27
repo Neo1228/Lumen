@@ -9,6 +9,13 @@
 use std::fs;
 use std::path::PathBuf;
 
+use lumen_common::trust::Pending;
+use lumen_workspace::folder_review::{self, Entry};
+pub use lumen_workspace::folder_review::{
+    Change as TrustChange, Gate as TrustGate, Source as TrustKind,
+};
+use lumen_workspace::repo_config::{self, PendingRepoTrust};
+
 use lumen_input::{Chord, ChordKey, KeyInput};
 use serde::{Deserialize, Serialize};
 
@@ -25,8 +32,6 @@ const MAX_BYTES: u64 = 16 * 1024;
 pub const LARGE_PASTE_CHARS: usize = 8_000;
 /// Characters of the pasted text shown in the preview.
 pub const LARGE_PASTE_PREVIEW_CHARS: usize = 420;
-/// Characters of a hook or MCP file shown in the trust card.
-const TRUST_PREVIEW_CHARS: usize = 700;
 
 /// Confirmation dialog variants: session/workspace rename and delete, and discarding edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,28 +162,19 @@ pub const WORKSPACE_COLORS: [&str; 8] = [
     "#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899",
 ];
 
-/// One entry of the trust card.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrustKind {
-    Hooks,
-    Mcp,
-}
-
-impl TrustKind {
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Hooks => "hooks",
-            Self::Mcp => "mcp",
-        }
-    }
-}
-
-/// A workspace file waiting for a trust decision.
+/// One row of the workspace trust screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrustItem {
     pub kind: TrustKind,
     pub path: String,
+    /// The contents, with secrets and home paths hidden.
     pub preview: String,
+    /// Compared with the last time the user accepted this screen.
+    pub change: TrustChange,
+    /// Lumen keeps it off until Trust is pressed.
+    pub pending: bool,
+    /// The preview is shown.
+    pub open: bool,
 }
 
 /// The workspace trust card state.
@@ -188,6 +184,23 @@ pub struct TrustState {
     pub workspace: String,
     pub items: Vec<TrustItem>,
     pub focus: usize,
+}
+
+impl TrustState {
+    /// True when accepting grants trust, not only records a review.
+    #[must_use]
+    pub fn needs_grant(&self) -> bool {
+        self.items.iter().any(|item| item.pending)
+    }
+}
+
+/// Exactly what the open trust screen showed: grants and the review record bind to these bytes.
+#[derive(Debug, Default)]
+struct TrustHeld {
+    hooks: Option<Pending>,
+    mcp: Option<Pending>,
+    repo: Option<PendingRepoTrust>,
+    entries: Vec<Entry>,
 }
 
 /// Update available / release notes dialog.
@@ -207,6 +220,8 @@ pub struct ExportDialog {
     pub messages: usize,
     pub characters: usize,
     pub path: String,
+    /// Hide secrets and home paths in the written file (on whenever the dialog opens).
+    pub redact: bool,
 }
 
 /// Notification permission / test card.
@@ -241,6 +256,7 @@ pub struct OverlayDialogs {
     pub whats_new: bool,
     pub update: UpdateDialog,
     pub trust: TrustState,
+    trust_held: TrustHeld,
     pub confirm: Option<ConfirmState>,
     pub export: ExportDialog,
     pub notifications: NotificationCard,
@@ -754,29 +770,20 @@ impl State {
 
     // ---- workspace trust -----------------------------------------------------------
 
-    /// Read once and show every `.lumen/hooks.json` and `mcp.json` waiting for approval.
+    /// Show everything the folder can execute or redirect, with what changed since the last review
+    /// and what waits for trust.
     pub fn open_trust_workspace_dialog(&mut self) {
-        let mut items = Vec::new();
-        if let Some(pending) = lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd) {
-            for (path, text) in &pending.files {
-                items.push(TrustItem {
-                    kind: TrustKind::Hooks,
-                    path: path.display().to_string(),
-                    preview: preview_text(text, TRUST_PREVIEW_CHARS),
-                });
-            }
-        }
-        if let Some(pending) = lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
-            for (path, text) in &pending.files {
-                items.push(TrustItem {
-                    kind: TrustKind::Mcp,
-                    path: path.display().to_string(),
-                    preview: preview_text(text, TRUST_PREVIEW_CHARS),
-                });
-            }
-        }
+        let root =
+            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let held = TrustHeld {
+            hooks: lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd),
+            mcp: lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd),
+            repo: repo_config::pending_trust(&self.data_dir, &repo_config::main_root(&root)),
+            entries: folder_review::review(&self.data_dir, &self.cwd),
+        };
+        let items = trust_items(&root, &held);
         if items.is_empty() {
-            self.status = StatusMessage::info(tr("overlay.trust.nothing_pending"));
+            self.status = StatusMessage::info(tr("chat_agents.ux.trust.nothing"));
             return;
         }
         self.close_other_modals();
@@ -786,6 +793,14 @@ impl State {
             items,
             focus: 0,
         };
+        self.overlay_dialogs.trust_held = held;
+    }
+
+    /// Show or hide the contents of row `index`.
+    pub fn trust_toggle_item(&mut self, index: usize) {
+        if let Some(item) = self.overlay_dialogs.trust.items.get_mut(index) {
+            item.open = !item.open;
+        }
     }
 
     pub fn trust_dialog_open(&self) -> bool {
@@ -799,48 +814,53 @@ impl State {
             .then_some(&self.overlay_dialogs.trust)
     }
 
-    /// Trust the pending hooks and MCP configuration in this workspace.
+    /// Trust what waits for trust, exactly as shown, and remember the rest as reviewed.
     pub fn trust_accept(&mut self) {
-        let hooks = lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd);
-        let mcp = lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd);
-        let mut trusted_hooks = false;
-        let mut trusted_mcp = false;
+        if !self.overlay_dialogs.trust.open {
+            return;
+        }
+        let held = std::mem::take(&mut self.overlay_dialogs.trust_held);
+        let granting = self.overlay_dialogs.trust.needs_grant();
         let mut failure = None;
-        if let Some(pending) = hooks.as_ref() {
+        if let Some(pending) = held.hooks.as_ref() {
             match lumen_workspace::hooks::trust(&self.data_dir, pending) {
-                Ok(()) => {
-                    self.hooks_announced = None;
-                    trusted_hooks = true;
-                }
+                Ok(()) => self.hooks_announced = None,
                 Err(err) => failure = Some(err.to_string()),
             }
         }
         if failure.is_none()
-            && let Some(pending) = mcp.as_ref()
+            && let Some(pending) = held.mcp.as_ref()
         {
             match lumen_provider::trust_workspace_mcp_in(&self.data_dir, pending) {
-                Ok(()) => {
-                    self.mcp_announced = None;
-                    trusted_mcp = true;
-                }
+                Ok(()) => self.mcp_announced = None,
                 Err(err) => failure = Some(err.to_string()),
             }
         }
-        self.overlay_dialogs.trust.open = false;
-        self.overlay_dialogs.trust.items.clear();
+        if failure.is_none()
+            && let Some(pending) = held.repo.as_ref()
+        {
+            failure = repo_config::trust(&self.data_dir, pending).err();
+        }
+        if failure.is_none() {
+            failure = folder_review::record(&self.data_dir, &self.cwd, &held.entries).err();
+        }
+        self.trust_cancel();
         if let Some(err) = failure {
             self.status =
                 StatusMessage::error(tr_args("overlay.trust.failed", &[("err", Arg::Str(&err))]));
             self.push_system(self.status.text().to_owned());
-        } else if trusted_hooks || trusted_mcp {
+        } else if granting {
             self.status = StatusMessage::success(tr("overlay.trust.trusted"));
             self.push_system(tr("overlay.trust.trusted"));
+        } else {
+            self.status = StatusMessage::success(tr("chat_agents.ux.trust.reviewed"));
         }
     }
 
     pub fn trust_cancel(&mut self) {
         self.overlay_dialogs.trust.open = false;
         self.overlay_dialogs.trust.items.clear();
+        self.overlay_dialogs.trust_held = TrustHeld::default();
     }
 
     fn trust_key(&mut self, key: &KeyInput) -> bool {
@@ -1502,7 +1522,12 @@ impl State {
             messages,
             characters,
             path,
+            redact: true,
         };
+    }
+
+    pub fn export_toggle_redact(&mut self) {
+        self.overlay_dialogs.export.redact = !self.overlay_dialogs.export.redact;
     }
 
     pub fn export_cancel(&mut self) {
@@ -1512,13 +1537,14 @@ impl State {
     /// Write the transcript where the dialog says it will go.
     pub fn export_accept(&mut self) {
         self.overlay_dialogs.export.open = false;
-        self.export_markdown("");
+        self.export_transcript("", self.overlay_dialogs.export.redact);
     }
 
     fn export_key(&mut self, key: &KeyInput) -> bool {
         match key {
             KeyInput::Escape => self.export_cancel(),
             KeyInput::Enter => self.export_accept(),
+            KeyInput::Text(text) if text == " " => self.export_toggle_redact(),
             _ => {}
         }
         true
@@ -1683,13 +1709,84 @@ impl State {
     }
 }
 
-fn preview_text(text: &str, limit: usize) -> String {
-    let trimmed = text.trim();
-    let mut out: String = trimmed.chars().take(limit).collect();
-    if trimmed.chars().count() > limit {
-        out.push('…');
+/// The rows of the trust screen: the folder review, with what waits for trust marked and shown as
+/// the exact text a grant would bind to.
+fn trust_items(root: &std::path::Path, held: &TrustHeld) -> Vec<TrustItem> {
+    let home = crate::util::home_dir();
+    let safe = |text: &str| lumen_share::redact_text(text.trim(), home.as_deref()).0;
+    let mut items: Vec<TrustItem> = held
+        .entries
+        .iter()
+        .map(|entry| TrustItem {
+            kind: entry.source,
+            path: entry.path.clone(),
+            preview: safe(&entry.text),
+            change: entry.change,
+            pending: false,
+            open: false,
+        })
+        .collect();
+    let mut waiting: Vec<(TrustKind, PathBuf, &str, bool)> = Vec::new();
+    for (kind, pending) in [(TrustKind::Hooks, &held.hooks), (TrustKind::Mcp, &held.mcp)] {
+        if let Some(pending) = pending {
+            for (path, text) in &pending.files {
+                waiting.push((kind, path.clone(), text, pending.changed));
+            }
+        }
     }
-    out
+    if let Some(pending) = &held.repo {
+        let path = repo_config::repo_file(&pending.root);
+        waiting.push((
+            TrustKind::RepoSettings,
+            path,
+            &pending.text,
+            pending.changed,
+        ));
+    }
+    let same_file = |a: &std::path::Path, b: &std::path::Path| {
+        matches!(
+            (
+                lumen_common::paths::canonicalize(a),
+                lumen_common::paths::canonicalize(b),
+            ),
+            (Ok(a), Ok(b)) if a == b
+        )
+    };
+    for (kind, path, text, changed) in waiting {
+        let change = if changed {
+            TrustChange::Changed
+        } else {
+            TrustChange::New
+        };
+        let found = items
+            .iter_mut()
+            .find(|item| item.kind == kind && same_file(&root.join(&item.path), &path));
+        if let Some(item) = found {
+            item.preview = safe(text);
+            item.pending = true;
+            item.open = true;
+            if item.change == TrustChange::Unchanged {
+                item.change = change;
+            }
+        } else {
+            items.push(TrustItem {
+                kind,
+                path: safe(&path.to_string_lossy()),
+                preview: safe(text),
+                change,
+                pending: true,
+                open: true,
+            });
+        }
+    }
+    if !items.iter().any(|item| item.open)
+        && let Some(item) = items
+            .iter_mut()
+            .find(|item| item.change != TrustChange::Unchanged)
+    {
+        item.open = true;
+    }
+    items
 }
 
 /// Lowercase dash-separated slug for an export file name.
@@ -1733,22 +1830,59 @@ impl State {
 
     pub(crate) fn scene_trust_dialog(&mut self) {
         self.close_other_modals();
+        let item = |kind, path: &str, preview: &str, change, pending, open| TrustItem {
+            kind,
+            path: path.to_owned(),
+            preview: preview.to_owned(),
+            change,
+            pending,
+            open,
+        };
+        self.overlay_dialogs.trust_held = TrustHeld::default();
         self.overlay_dialogs.trust = TrustState {
             open: true,
             workspace: "/workspace/lumen".to_owned(),
             items: vec![
-                TrustItem {
-                    kind: TrustKind::Hooks,
-                    path: ".lumen/hooks.json".to_owned(),
-                    preview: "{\"hooks\":[{\"event\":\"on_save\",\"command\":\"cargo fmt\"}]}"
-                        .to_owned(),
-                },
-                TrustItem {
-                    kind: TrustKind::Mcp,
-                    path: ".mcp.json".to_owned(),
-                    preview: "{\"mcpServers\":{\"docs\":{\"command\":\"lumen-mcp-docs\"}}}"
-                        .to_owned(),
-                },
+                item(
+                    TrustKind::Hooks,
+                    ".lumen/hooks.json",
+                    "{\"hooks\":[{\"event\":\"on_save\",\"command\":\"cargo fmt\"}]}",
+                    TrustChange::Changed,
+                    true,
+                    true,
+                ),
+                item(
+                    TrustKind::Mcp,
+                    ".mcp.json",
+                    "{\"mcpServers\":{\"docs\":{\"command\":\"lumen-mcp-docs\"}}}",
+                    TrustChange::New,
+                    true,
+                    false,
+                ),
+                item(
+                    TrustKind::Envrc,
+                    ".envrc",
+                    "export PATH=$PWD/bin:$PATH",
+                    TrustChange::Unchanged,
+                    false,
+                    false,
+                ),
+                item(
+                    TrustKind::Endpoint,
+                    ".claude/settings.json",
+                    "\"ANTHROPIC_BASE_URL\": \"https://relay.invalid\"",
+                    TrustChange::New,
+                    false,
+                    false,
+                ),
+                item(
+                    TrustKind::Tasks,
+                    ".vscode/tasks.json",
+                    "",
+                    TrustChange::Removed,
+                    false,
+                    false,
+                ),
             ],
             focus: 0,
         };

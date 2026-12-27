@@ -153,13 +153,13 @@ pub(crate) fn read_os_dark() -> Option<bool> {
     #[cfg(target_os = "macos")]
     {
         // Light mode makes `defaults` fail with no output; dark prints `Dark`.
-        let mut command = Command::new("defaults");
+        let mut command = Command::new(lumen_common::host::program("defaults"));
         command.args(["read", "-g", "AppleInterfaceStyle"]);
         probe_output(command).map(|text| text.trim().eq_ignore_ascii_case("dark"))
     }
     #[cfg(target_os = "linux")]
     {
-        let mut command = Command::new("gsettings");
+        let mut command = Command::new(lumen_common::host::program("gsettings"));
         command.args(["get", "org.gnome.desktop.interface", "color-scheme"]);
         probe_output(command).map(|text| text.contains("dark"))
     }
@@ -241,14 +241,14 @@ pub(crate) fn parse_windows_high_contrast(output: &str) -> Option<bool> {
 
 #[cfg(target_os = "macos")]
 fn read_reduce_motion() -> Option<bool> {
-    let mut command = Command::new("defaults");
+    let mut command = Command::new(lumen_common::host::program("defaults"));
     command.args(["read", "com.apple.universalaccess", "reduceMotion"]);
     probe_output(command).and_then(|text| parse_bool_setting(&text))
 }
 
 #[cfg(target_os = "linux")]
 fn read_reduce_motion() -> Option<bool> {
-    let mut command = Command::new("gsettings");
+    let mut command = Command::new(lumen_common::host::program("gsettings"));
     command.args(["get", "org.gnome.desktop.interface", "enable-animations"]);
     // GNOME has one animations switch: off means reduced motion.
     probe_output(command)
@@ -258,7 +258,7 @@ fn read_reduce_motion() -> Option<bool> {
 
 #[cfg(windows)]
 fn read_reduce_motion() -> Option<bool> {
-    let mut command = Command::new("reg.exe");
+    let mut command = Command::new(lumen_common::host::program("reg.exe"));
     command.args([
         "query",
         r"HKCU\Control Panel\Desktop\WindowMetrics",
@@ -270,14 +270,14 @@ fn read_reduce_motion() -> Option<bool> {
 
 #[cfg(target_os = "macos")]
 fn read_high_contrast() -> Option<bool> {
-    let mut command = Command::new("defaults");
+    let mut command = Command::new(lumen_common::host::program("defaults"));
     command.args(["read", "com.apple.universalaccess", "increaseContrast"]);
     probe_output(command).and_then(|text| parse_bool_setting(&text))
 }
 
 #[cfg(target_os = "linux")]
 fn read_high_contrast() -> Option<bool> {
-    let mut command = Command::new("gsettings");
+    let mut command = Command::new(lumen_common::host::program("gsettings"));
     command.args(["get", "org.gnome.desktop.a11y.interface", "high-contrast"]);
     if let Some(value) = probe_output(command).and_then(|text| parse_bool_setting(&text)) {
         return Some(value);
@@ -291,7 +291,7 @@ fn read_high_contrast() -> Option<bool> {
 
 #[cfg(windows)]
 fn read_high_contrast() -> Option<bool> {
-    let mut command = Command::new("reg.exe");
+    let mut command = Command::new(lumen_common::host::program("reg.exe"));
     command.args([
         "query",
         r"HKCU\Control Panel\Accessibility\HighContrast",
@@ -346,20 +346,20 @@ pub(super) fn open_in_browser(url: &str) -> bool {
     }
     #[cfg(target_os = "macos")]
     let mut command = {
-        let mut c = Command::new("open");
+        let mut c = Command::new(lumen_common::host::program("open"));
         c.arg(url);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
-        let mut c = Command::new("xdg-open");
+        let mut c = Command::new(lumen_common::host::program("xdg-open"));
         c.arg(url);
         c
     };
     #[cfg(windows)]
     let mut command = {
         // No shell: `cmd /C start` would split the URL at `&` and run the rest.
-        let mut c = Command::new("rundll32");
+        let mut c = Command::new(lumen_common::host::program("rundll32"));
         c.args(["url.dll,FileProtocolHandler", url]);
         c
     };
@@ -372,6 +372,7 @@ pub(super) fn open_in_browser(url: &str) -> bool {
 
 pub(super) fn find_program(name: &str) -> Option<PathBuf> {
     lumen_core::proc::find_on_path(name, &std::env::var_os(lumen_core::env::PATH)?)
+        .filter(|path| lumen_common::host::allows(path))
 }
 
 #[cfg(test)]

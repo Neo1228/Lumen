@@ -21,14 +21,14 @@ use crate::types::{
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What the fake model sees of one request.
-struct Seen {
+pub(super) struct Seen {
     /// The first user message: `go` for the parent, the task prompt for a subagent.
-    task: String,
+    pub(super) task: String,
     /// The tool results so far, oldest first.
-    results: Vec<String>,
+    pub(super) results: Vec<String>,
 }
 
-enum Answer {
+pub(super) enum Answer {
     Say(String),
     Calls(Vec<(&'static str, Value)>),
     Status(u16, &'static str),
@@ -72,7 +72,7 @@ fn reply(answer: &Answer) -> Option<String> {
     ))
 }
 
-fn serve(model: impl Fn(&Seen) -> Answer + Send + Sync + 'static) -> String {
+pub(super) fn serve(model: impl Fn(&Seen) -> Answer + Send + Sync + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let base = format!("http://{}", listener.local_addr().expect("address"));
     let model = Arc::new(model);
@@ -133,11 +133,11 @@ impl Meet {
 }
 
 #[derive(Default)]
-struct Run {
+pub(super) struct Run {
     rows: Vec<ToolActivity>,
     usage: (u64, u64),
     changed: Vec<String>,
-    done: String,
+    pub(super) done: String,
 }
 
 impl Run {
@@ -155,11 +155,11 @@ impl Run {
     }
 }
 
-fn workspace(tag: &str) -> TestDir {
+pub(super) fn workspace(tag: &str) -> TestDir {
     TestDir::with_prefix("lumen-subagents", tag).canonical()
 }
 
-fn request(root: &TestDir, mode: HarnessMode) -> ChatRequest {
+pub(super) fn request(root: &TestDir, mode: HarnessMode) -> ChatRequest {
     ChatRequest {
         provider: "lumen-native".into(),
         mode,
@@ -174,7 +174,7 @@ fn request(root: &TestDir, mode: HarnessMode) -> ChatRequest {
     }
 }
 
-fn run(
+pub(super) fn run(
     base: &str,
     request: &ChatRequest,
     mut watch: impl FnMut(&ToolActivity),

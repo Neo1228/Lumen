@@ -47,6 +47,18 @@ Test groups:
 - The current nextest list has 2,683 test items. Ignored items are opt-in benchmarks and real-tool tests.
 - `cargo test --doc` runs separately because nextest does not run doctests.
 
+## Tests and the host machine
+
+A test build takes nothing from the machine it runs on (`crates/common/src/host.rs`, on through the `test-support` feature):
+
+- The home folder is a per-process folder under the temp directory unless `HOME` already lies in one. Child processes get the same folder.
+- Installed tools that hold accounts or reach the network, devices or desktop (agent CLIs, `gh`, `ssh`, `adb`, `security`, `osascript`, …) count only when they lie in the temp directory, where tests put fakes. The login shell is never asked for its environment.
+- New code that starts such a tool passes the name through `host::program`; new code that reads the home folder uses `proc::home_dir`.
+
+`scripts/ci/host_guard.sh [nextest arguments]` runs the suite with an empty `HOME` and logging stand-ins first on `PATH`, and fails on any call or write. `scripts/check.sh`, the Linux CI slices and the macOS slices in `extended.yml` run through it.
+
+Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts/real-tools.sh` sets it.
+
 ## Deterministic golden and contract tests
 
 | Target | Location | Method |
@@ -63,7 +75,7 @@ Test groups:
 
 ### Pixel gate
 
-- The scene list is read from `crates/lumen-state/src/scenes.rs` (`BASE_SCENES`) and `scenes/parts/<owner>.rs`, so every scene is covered without editing the script — currently 344 unique scenes.
+- The scene list is read from `crates/lumen-state/src/scenes.rs` (`BASE_SCENES`) and `scenes/parts/<owner>.rs`, so every scene is covered without editing the script.
 - `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size. Those 5 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths and data sizes stripped). The remaining scenes compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically. Each scene renders with its own fixed home directory (`/tmp/lg-<scene>`), because several panes print that path and the width of random characters would move the pixels.
 - A scene must not depend on load or the wall clock. The headless pump waits for every background job that finishes by itself (`AppSpec::settle`, `State::settle_for_snapshot`, bounded at 20 s) instead of giving up after a fixed 500 ms, so a loaded machine renders the settled state, not "Working… Reading repository". Scenes that show elapsed time or animation pin it (the worker sheet's run seconds, the dictation timer, the pet frame).
 - PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 5 live scenes above. CI does not run either mode: hosted macOS renders were not deterministic (scenes needed retries), so the local gate is the pixel check.

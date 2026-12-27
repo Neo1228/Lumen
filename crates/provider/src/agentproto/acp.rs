@@ -40,7 +40,7 @@ const MAX_TRACKED_TOOLS: usize = 512;
 const RESULT_CHARS: usize = 2_000;
 
 /// How to start one ACP agent.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct AcpAgent {
     pub label: String,
     pub command: PathBuf,
@@ -50,13 +50,25 @@ pub(crate) struct AcpAgent {
     pub quirks: Quirks,
 }
 
+impl std::fmt::Debug for AcpAgent {
+    /// `env` may hold API keys: only the names are printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("AcpAgent")
+            .field("label", &self.label)
+            .field("command", &self.command)
+            .field("env", &names)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Start the agent and run one turn.
 pub(crate) fn send_acp(
     agent: &AcpAgent,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    let mut cmd = Command::new(&agent.command);
+    let mut cmd = Command::new(lumen_common::host::program(&agent.command));
     cmd.args(agent.quirks.args_for(&agent.args, request.mode))
         .current_dir(&request.cwd);
     for (key, value) in agent.quirks.env {
