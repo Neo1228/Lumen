@@ -246,6 +246,8 @@ impl Server {
     }
 
     fn start(&mut self) -> Result<(), McpError> {
+        // The one place a configured server is launched or connected to.
+        lumen_common::admin_policy::current().check_mcp(self.config.launch())?;
         if self.config.is_http() {
             let mut client = McpHttpClient::connect(&self.config)?;
             client.initialize()?;
@@ -488,6 +490,11 @@ impl McpManager {
         manager
     }
 
+    #[cfg(test)]
+    pub(crate) fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
     /// A manager with no servers (Plan mode: MCP tools are not offered, so nothing is spawned).
     pub(crate) fn none() -> Self {
         Self {
@@ -570,6 +577,7 @@ impl McpManager {
             return Err(format!("unknown MCP tool: {exposed_name}").into());
         };
         let (server_index, tool_name) = (route.server_index, route.tool_name.clone());
+        lumen_common::admin_policy::current().check_tool(exposed_name, None)?;
         let Some(server) = self.servers.get_mut(server_index) else {
             return Err(format!("MCP server for {exposed_name} is not running").into());
         };

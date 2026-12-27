@@ -10,6 +10,7 @@ mod conflict;
 mod diff;
 pub(crate) use diff::{ParsedDiff, matched_pairs};
 pub(crate) use scm::git_text;
+pub(crate) use scm::ops::create_request;
 mod notes;
 mod review;
 mod scm;

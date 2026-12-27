@@ -8,6 +8,7 @@ pub(super) mod dialogs;
 pub(super) mod dialogs_add;
 pub(super) mod dialogs_new;
 pub(super) mod dialogs_setup;
+pub(super) mod dialogs_task;
 pub(super) mod dock;
 pub(super) mod drawer;
 pub(super) mod editor_pane;

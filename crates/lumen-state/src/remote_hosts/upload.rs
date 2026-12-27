@@ -58,7 +58,7 @@ pub(crate) fn upload_bytes(
 ) -> Result<String, String> {
     let script = upload_script(&safe_name(name));
     let args = connect.command_args(&script);
-    let mut child = super::piped_command(&connect.program, &args, &connect.env)
+    let mut child = super::piped_command(&connect.program, &args, &connect.env)?
         .spawn()
         .map_err(|err| format!("could not run {}: {err}", connect.program))?;
     let written = child

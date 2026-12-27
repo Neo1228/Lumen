@@ -266,6 +266,11 @@ impl State {
     }
 
     pub fn select_mode(&mut self, mode: HarnessMode) {
+        if let Some(reason) = self.mode_lock(mode) {
+            self.status = StatusMessage::error(reason);
+            self.picker = PickerKind::None;
+            return;
+        }
         self.mode = mode;
         self.status = StatusMessage::info(crate::i18n::text_args(
             self.lang(),
@@ -536,12 +541,17 @@ impl State {
     }
 
     pub(super) fn cycle_mode(&mut self) {
-        self.mode = match self.mode {
-            HarnessMode::Plan => HarnessMode::Build,
-            HarnessMode::Build => HarnessMode::AcceptEdits,
-            HarnessMode::AcceptEdits => HarnessMode::Full,
-            HarnessMode::Full => HarnessMode::Plan,
-        };
+        // The next mode in the cycle that the administrator allows.
+        let at = HarnessMode::ALL
+            .iter()
+            .position(|mode| *mode == self.mode)
+            .unwrap_or(0);
+        if let Some(next) = (1..HarnessMode::ALL.len())
+            .filter_map(|step| HarnessMode::ALL.get((at + step) % HarnessMode::ALL.len()))
+            .find(|mode| self.mode_lock(**mode).is_none())
+        {
+            self.mode = *next;
+        }
         self.status = StatusMessage::info(crate::i18n::text_args(
             self.lang(),
             "state.settings.mode",

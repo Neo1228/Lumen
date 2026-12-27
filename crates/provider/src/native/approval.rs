@@ -54,6 +54,11 @@ pub(crate) fn plan_denial_detail(name: &str) -> String {
     }
 }
 
+/// The administrator policy's answer for one call of the built-in agent.
+pub(crate) fn admin_check(name: &str, args: &Value) -> Result<(), String> {
+    lumen_common::admin_policy::current().check_tool(name, super::defs::arg_str(args, "command"))
+}
+
 /// Preview for a mutating tool call, computed before asking the user. An error here is returned
 /// to the model without prompting: the patch is malformed or cannot apply as written.
 pub(crate) fn preview_for_call(
@@ -87,6 +92,8 @@ pub(crate) fn request_approval(
     preview: Option<ApprovalPreview>,
     hook: Option<&ApprovalHook>,
 ) -> Result<Option<Vec<String>>, ToolError> {
+    // Refused before anyone is asked; `execute_untraced` checks again with the raw arguments.
+    lumen_common::admin_policy::current().check_tool(name, None)?;
     if !asks_first(mode) || !requires_approval(name) {
         return Ok(None);
     }
@@ -164,6 +171,9 @@ fn execute_untraced(
 ) -> (ToolOutcome, Vec<FileChange>) {
     if plan_denied(mode, name) {
         return (ToolOutcome::Denied(plan_denial_detail(name)), Vec::new());
+    }
+    if let Err(reason) = admin_check(name, args) {
+        return (ToolOutcome::Denied(reason), Vec::new());
     }
     let allow_outside = mode == HarnessMode::Full;
     match name {

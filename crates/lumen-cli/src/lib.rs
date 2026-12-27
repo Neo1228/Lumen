@@ -17,6 +17,7 @@ mod remote;
 /// First arguments handled by the headless CLI (`cli::run`).
 const CLI_COMMANDS: &[&str] = &[
     "status",
+    "policy",
     "sessions",
     "ls",
     "ask",

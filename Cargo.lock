@@ -2672,6 +2672,7 @@ dependencies = [
  "accesskit",
  "lumen-agent-history",
  "lumen-cli",
+ "lumen-common",
  "lumen-computer",
  "lumen-core",
  "lumen-editor",

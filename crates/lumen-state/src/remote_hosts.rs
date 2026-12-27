@@ -398,7 +398,12 @@ impl RequestError {
 }
 
 /// `program args` with every stream piped. Spawned and waited for on worker threads only.
-fn piped_command(program: &str, args: &[String], env: &[(String, String)]) -> Command {
+fn piped_command(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<Command, String> {
+    crate::admin::check_ssh(program, args)?;
     let mut command = Command::new(program);
     command
         .args(args)
@@ -406,7 +411,7 @@ fn piped_command(program: &str, args: &[String], env: &[(String, String)]) -> Co
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    command
+    Ok(command)
 }
 
 /// Read `pipe` line by line on a thread of its own.
@@ -463,7 +468,7 @@ impl RemoteLink {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self, String> {
-        let mut child = piped_command(program, args, env)
+        let mut child = piped_command(program, args, env)?
             .spawn()
             .map_err(|err| format!("could not run {program}: {err}"))?;
         let stdin = child
@@ -1407,6 +1412,10 @@ impl State {
             session,
         };
         let title = self.remote_terminal_title(&remote);
+        if let Err(reason) = crate::admin::check_ssh(&program, &args) {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
         match self.open_terminal_program(&program, &args, &[], &title) {
             Ok(()) => self.term.remote = Some(remote),
             Err(err) => self.status = StatusMessage::error(err),
@@ -1606,6 +1615,10 @@ impl State {
             return;
         };
         let args = forward_args(&host, local_port, REMOTE_COMPANION_PORT);
+        if let Err(reason) = crate::admin::check_ssh(&program, &args) {
+            self.status = StatusMessage::error(reason);
+            return;
+        }
         let child = match Command::new(&program)
             .args(&args)
             .envs(env)

@@ -786,14 +786,14 @@ fn start(
         let (transport, reports) = (transport.clone(), reports.clone());
         std::thread::Builder::new()
             .name(format!("lumen-{}-{index}", job.role))
-            .spawn(move || {
+            .spawn(lumen_common::admin_policy::carried(move || {
                 let mut finish = Finish {
                     index,
                     reports: reports.clone(),
                     sent: false,
                 };
                 finish.send(run_child(&transport, &request, &sibling, &reports));
-            })
+            }))
             .map(|_| ())
             .map_err(|err| format!("subagent failed to start: {err}"))
     });

@@ -443,99 +443,23 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         .map(|value| value.trim().to_owned())
         .unwrap_or_default();
     let dest_canon = lumen_core::paths::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
-    let mut warnings = Vec::new();
     let data = resolved_data_dir(data_dir);
-    if run_setup {
-        let payload = json!({
-            "event": SETUP_EVENT,
-            "workspace": dest_canon.to_string_lossy(),
-            "repository": repo_canon.to_string_lossy(),
-            "branch": branch,
-        })
-        .to_string();
-        let cancel = AtomicBool::new(false);
-        let env = lumen_workspace::worktree_env::env_for(&data, &dest_canon);
-        let hooks = lumen_workspace::hooks::event_hooks(&data, &repo_canon, SETUP_EVENT);
-        if !hooks.is_empty() {
-            let mut sink = |stream: lumen_workspace::hooks::HookStream, line: &str| {
-                if stream == lumen_workspace::hooks::HookStream::Stderr {
-                    eprintln!("! {line}");
-                } else {
-                    eprintln!("{line}");
-                }
-            };
-            for outcome in lumen_workspace::hooks::run_commands_streaming(
-                &dest_canon,
-                SETUP_EVENT,
-                &payload,
-                &env,
-                &hooks,
-                &cancel,
-                &mut sink,
-            ) {
-                if !outcome.ok {
-                    warnings.push(describe_failure(&outcome));
-                }
-            }
-        }
+    let warnings = if run_setup {
         let explicit_script = parsed
             .value("--setup-script")
             .map(str::trim)
             .filter(|script| !script.is_empty());
-        let trusted = lumen_workspace::repo_config::load_trusted(&data, &repo_canon);
-        let (script, timeout) = if let Some(script) = explicit_script {
-            (
-                Some(script.to_owned()),
-                Duration::from_secs(u64::from(
-                    setup_timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT_SECS),
-                )),
-            )
-        } else if let Some(trusted) = trusted
-            && !trusted.setup_script.trim().is_empty()
-        {
-            let seconds = setup_timeout.unwrap_or_else(|| {
-                trusted
-                    .setup_timeout_seconds
-                    .clamp(1, MAX_SETUP_TIMEOUT_SECS)
-            });
-            (
-                Some(trusted.setup_script.trim().to_owned()),
-                Duration::from_secs(u64::from(seconds)),
-            )
-        } else {
-            if !settings.setup_script.trim().is_empty() {
-                warnings.push(
-                    "repository setup script skipped: .lumen/repo.json is not trusted · run `lumen worktree trust --repo PATH`"
-                        .to_owned(),
-                );
-            }
-            (None, Duration::from_secs(0))
-        };
-        if let Some(script) = script {
-            let mut sink = |stream: lumen_workspace::hooks::HookStream, line: &str| {
-                if stream == lumen_workspace::hooks::HookStream::Stderr {
-                    eprintln!("! {line}");
-                } else {
-                    eprintln!("{line}");
-                }
-            };
-            let outcome = lumen_workspace::hooks::run_shell_streaming(
-                &lumen_workspace::hooks::Script {
-                    cwd: &dest_canon,
-                    command: &script,
-                    env: &env,
-                },
-                SETUP_EVENT,
-                &payload,
-                timeout,
-                &cancel,
-                &mut sink,
-            );
-            if !outcome.ok {
-                warnings.push(describe_failure(&outcome));
-            }
-        }
-    }
+        run_setup_in(
+            &data,
+            &repo_canon,
+            &dest_canon,
+            &branch,
+            explicit_script,
+            setup_timeout,
+        )
+    } else {
+        Vec::new()
+    };
     for warning in &warnings {
         eprintln!("lumen: setup warning: {warning}");
     }
@@ -604,6 +528,100 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         }
     }
     Ok(0)
+}
+
+/// Run the trusted setup hooks and setup script of `repo` inside its new worktree `dest`,
+/// printing their output to stderr; returns what went wrong. `explicit_script` replaces the
+/// repository's script.
+pub(super) fn run_setup_in(
+    data: &Path,
+    repo: &Path,
+    dest: &Path,
+    branch: &str,
+    explicit_script: Option<&str>,
+    setup_timeout: Option<u32>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let settings = lumen_workspace::repo_config::load(repo);
+    let payload = json!({
+        "event": SETUP_EVENT,
+        "workspace": dest.to_string_lossy(),
+        "repository": repo.to_string_lossy(),
+        "branch": branch,
+    })
+    .to_string();
+    let cancel = AtomicBool::new(false);
+    let env = lumen_workspace::worktree_env::env_for(data, dest);
+    let hooks = lumen_workspace::hooks::event_hooks(data, repo, SETUP_EVENT);
+    let mut sink = |stream: lumen_workspace::hooks::HookStream, line: &str| {
+        if stream == lumen_workspace::hooks::HookStream::Stderr {
+            eprintln!("! {line}");
+        } else {
+            eprintln!("{line}");
+        }
+    };
+    if !hooks.is_empty() {
+        for outcome in lumen_workspace::hooks::run_commands_streaming(
+            dest,
+            SETUP_EVENT,
+            &payload,
+            &env,
+            &hooks,
+            &cancel,
+            &mut sink,
+        ) {
+            if !outcome.ok {
+                warnings.push(describe_failure(&outcome));
+            }
+        }
+    }
+    let trusted = lumen_workspace::repo_config::load_trusted(data, repo);
+    let (script, timeout) = if let Some(script) = explicit_script {
+        (
+            Some(script.to_owned()),
+            Duration::from_secs(u64::from(
+                setup_timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT_SECS),
+            )),
+        )
+    } else if let Some(trusted) = trusted
+        && !trusted.setup_script.trim().is_empty()
+    {
+        let seconds = setup_timeout.unwrap_or_else(|| {
+            trusted
+                .setup_timeout_seconds
+                .clamp(1, MAX_SETUP_TIMEOUT_SECS)
+        });
+        (
+            Some(trusted.setup_script.trim().to_owned()),
+            Duration::from_secs(u64::from(seconds)),
+        )
+    } else {
+        if !settings.setup_script.trim().is_empty() {
+            warnings.push(
+                "repository setup script skipped: .lumen/repo.json is not trusted · run `lumen worktree trust --repo PATH`"
+                    .to_owned(),
+            );
+        }
+        (None, Duration::from_secs(0))
+    };
+    if let Some(script) = script {
+        let outcome = lumen_workspace::hooks::run_shell_streaming(
+            &lumen_workspace::hooks::Script {
+                cwd: dest,
+                command: &script,
+                env: &env,
+            },
+            SETUP_EVENT,
+            &payload,
+            timeout,
+            &cancel,
+            &mut sink,
+        );
+        if !outcome.ok {
+            warnings.push(describe_failure(&outcome));
+        }
+    }
+    warnings
 }
 
 /// `lumen worktree remove --repo PATH (--name NAME | --path DIR) [--delete-branch] [--force] [--json]`.
@@ -866,6 +884,10 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
         settings.default_base = base.trim().to_owned();
         changed = true;
     }
+    if let Some(prefix) = parsed.value("--branch-prefix") {
+        settings.branch_prefix = prefix.trim().to_owned();
+        changed = true;
+    }
     if let Some(script) = parsed.value("--setup-script") {
         settings.setup_script = script.trim().to_owned();
         changed = true;
@@ -887,6 +909,7 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
     let payload = json!({
         "repo": repo_canon.to_string_lossy(),
         "defaultBase": settings.default_base,
+        "branchPrefix": settings.branch_prefix,
         "setupScript": settings.setup_script,
         "setupTimeoutSeconds": settings.setup_timeout_seconds,
         "includeGlobs": settings.include_globs,
@@ -897,6 +920,7 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
     } else {
         println!("Repository: {}", repo_canon.display());
         println!("defaultBase={}", settings.default_base);
+        println!("branchPrefix={}", settings.branch_prefix);
         println!("setupScript={}", settings.setup_script);
         println!("setupTimeoutSeconds={}", settings.setup_timeout_seconds);
         println!("includeGlobs={}", settings.include_globs.join(", "));

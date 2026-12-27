@@ -119,6 +119,12 @@ impl State {
         req.resume = resume;
         req.is_root = permission == Permission::Yolo && running_as_root();
         let planned = plan(&req);
+        if planned.notes.contains(&PlanNote::RestrictedByAdmin) {
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "admin.launch_limited",
+                &[("name", crate::i18n::Arg::Str(row.name))],
+            ));
+        }
         if planned.notes.contains(&PlanNote::RootBypassDropped) {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.name_does_not_use_full_access_as_root",

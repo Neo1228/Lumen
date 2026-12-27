@@ -129,6 +129,20 @@ impl State {
         self.nav.list.scene_waiting.insert(id);
     }
 
+    /// The creation dialog with two other projects chosen for one task.
+    pub(crate) fn scene_new_task(&mut self) {
+        self.scene_new_workspace();
+        self.seed_scene_task_choices();
+        self.handle_key(KeyInput::Text("login-redirect".to_owned()));
+    }
+
+    /// The grouped view of a task over three repositories, one of which failed.
+    pub(crate) fn scene_task_group(&mut self) {
+        self.isolate_nav_for_scene();
+        self.seed_scene_list();
+        self.seed_scene_task();
+    }
+
     /// The dialog as it opens: a blank terminal, an empty field and `Advanced` folded.
     pub(crate) fn scene_new_workspace(&mut self) {
         self.isolate_nav_for_scene();

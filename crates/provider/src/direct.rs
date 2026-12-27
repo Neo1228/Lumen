@@ -109,6 +109,17 @@ impl ToolRuntime {
             }));
             return detail;
         }
+        if let Err(detail) = crate::native::admin_check(name, &args) {
+            emit(ChatEvent::Tool(ToolActivity {
+                id: String::new(),
+                parent: String::new(),
+                name: name.to_string(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: truncate_chars(&detail, 2_000),
+            }));
+            return detail;
+        }
         let preview =
             if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
                 match preview_for_call(&self.root, request.mode, name, &args) {

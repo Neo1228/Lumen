@@ -3,7 +3,7 @@
 //! prompt and a queue of prompts, then create the worktree with its included files and trusted
 //! setup commands. Creation and setup run on a worker and stream their output into the dialog.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use lumen_input::KeyInput;
 use lumen_integrations::forge::tracker_issue;
 use lumen_workspace::hooks::{self, HookOutcome, HookStream};
 use lumen_workspace::repo_config::{self, RepoSettings, SparsePreset};
+use lumen_workspace::task_group::{self, Choice, Made, Problem, ProblemKind, TaskGroup};
 use lumen_workspace::worktree_scan::{self, CreateSpec, SetupSummary};
 
 use super::attach::{LinkRefKind, WorkspaceLink};
@@ -192,11 +193,41 @@ pub struct NewWorkspaceView {
     pub log: Vec<String>,
     /// Cancel was requested and the setup is stopping.
     pub cancelling: bool,
+    /// Other projects that can join the task; empty when there is only one.
+    pub also: Vec<AlsoProject>,
+    /// The other-projects list is open.
+    pub also_open: bool,
+}
+
+/// A project that can take the same branch as the chosen one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlsoProject {
+    pub name: String,
+    pub root: String,
+    pub selected: bool,
+    /// A plain folder cannot join.
+    pub git: bool,
+    /// The branch and folder it would get, or why it cannot get them.
+    pub detail: String,
+    pub failed: bool,
 }
 
 struct Created {
     path: PathBuf,
     warnings: Vec<String>,
+    /// A task across projects with repositories still missing: show its view.
+    incomplete: Option<String>,
+}
+
+impl Created {
+    /// One worktree on its own.
+    fn one(path: PathBuf, warnings: Vec<String>) -> Self {
+        Self {
+            path,
+            warnings,
+            incomplete: None,
+        }
+    }
 }
 
 struct CreateRun {
@@ -252,6 +283,9 @@ pub(crate) struct CreateState {
     pub(crate) prompt: TextField,
     pub(crate) link: TextField,
     pub(crate) queue: TextField,
+    /// Other repositories the task spans.
+    also: BTreeSet<PathBuf>,
+    also_open: bool,
     pub(crate) base_touched: bool,
     pub(crate) focus: CreateField,
     /// `Advanced` section open (base branch and setup rows).
@@ -316,6 +350,8 @@ impl Default for CreateState {
             prompt: multi_field(),
             link: field(""),
             queue: field(""),
+            also: BTreeSet::new(),
+            also_open: false,
             base_touched: false,
             focus: CreateField::Name,
             advanced: false,
@@ -494,6 +530,7 @@ impl State {
             }
             create.log = Arc::new(Mutex::new(SetupLog::default()));
             create.cancel = Arc::new(AtomicBool::new(false));
+            create.also.remove(&root);
         }
         let work_root = root.clone();
         // The repository's own base wins; the Git settings base fills in when it sets none.
@@ -674,7 +711,129 @@ impl State {
             progress,
             log,
             cancelling: create.cancel.load(Ordering::SeqCst),
+            also: self.also_projects(),
+            also_open: create.also_open,
         })
+    }
+
+    /// Every other project of the sidebar, with what the task would create in the chosen ones.
+    fn also_projects(&self) -> Vec<AlsoProject> {
+        let create = &self.nav.create;
+        let Some(primary) = create.root() else {
+            return Vec::new();
+        };
+        let name = create.name.text().trim().to_owned();
+        let prefix = self.task_prefix();
+        let home = crate::util::home_dir();
+        self.nav
+            .list
+            .repos
+            .iter()
+            .filter(|repo| repo.root != *primary)
+            .map(|repo| {
+                let selected = create.also.contains(&repo.root);
+                let (detail, failed) = if !repo.git {
+                    (crate::i18n::tr("task.dialog.not_git"), true)
+                } else if selected && !name.is_empty() {
+                    let spec = CreateSpec {
+                        name: name.clone(),
+                        branch: format!("{}{name}", task_group::branch_prefix(&repo.root, &prefix)),
+                        placement: create.placement.clone(),
+                        home: create.home.clone(),
+                        ..CreateSpec::default()
+                    };
+                    let path = spec.destination(&repo.root).unwrap_or_default();
+                    if path.exists() {
+                        let problem = Problem {
+                            label: String::new(),
+                            kind: ProblemKind::FolderExists(path),
+                        };
+                        (problem_text(&problem), true)
+                    } else {
+                        let path = crate::util::tilde_display(&path, home.as_deref());
+                        (format!("{} · {path}", spec.branch), false)
+                    }
+                } else {
+                    (
+                        crate::util::tilde_display(&repo.root, home.as_deref()),
+                        false,
+                    )
+                };
+                AlsoProject {
+                    name: repo
+                        .root
+                        .file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                    root: repo.root.to_string_lossy().into_owned(),
+                    selected,
+                    git: repo.git,
+                    detail,
+                    failed,
+                }
+            })
+            .collect()
+    }
+
+    /// The branch prefix of the Git settings; a repository's own setting wins over it.
+    fn task_prefix(&self) -> String {
+        let user = self
+            .settings_ui()
+            .git()
+            .user()
+            .to_lowercase()
+            .replace(' ', "-");
+        self.settings_ui().workflow().branch_prefix_for(&user)
+    }
+
+    /// Scenes: open the other-projects list with the first two git projects chosen.
+    pub(super) fn seed_scene_task_choices(&mut self) {
+        // One more repository and one plain folder, so both kinds of row are drawn.
+        for (root, git) in [("/work/harbor-web", true), ("/work/notes", false)] {
+            self.nav.list.repos.push(super::list::ScanRepo {
+                root: PathBuf::from(root),
+                base: "main".to_owned(),
+                hidden: Vec::new(),
+                git,
+                extras: Default::default(),
+                items: Vec::new(),
+            });
+        }
+        let primary = self.nav.create.root().cloned();
+        let others: BTreeSet<PathBuf> = self
+            .nav
+            .list
+            .repos
+            .iter()
+            .filter(|repo| repo.git && Some(&repo.root) != primary.as_ref())
+            .take(2)
+            .map(|repo| repo.root.clone())
+            .collect();
+        self.nav.create.also = others;
+        self.nav.create.also_open = true;
+    }
+
+    /// Open or close the list of other projects.
+    pub fn new_workspace_toggle_also_list(&mut self) {
+        self.nav.create.also_open = !self.nav.create.also_open;
+    }
+
+    /// Add the project at `root` to the task, or take it out.
+    pub fn new_workspace_toggle_also(&mut self, root: &str) {
+        let root = PathBuf::from(root);
+        let joins = self
+            .nav
+            .list
+            .repos
+            .iter()
+            .any(|repo| repo.git && repo.root == root);
+        let create = &mut self.nav.create;
+        if create.run.is_some() || !joins {
+            return;
+        }
+        if !create.also.remove(&root) && create.also.len() + 1 < task_group::MAX_MEMBERS {
+            create.also.insert(root);
+        }
+        create.error = None;
     }
 
     /// Focus `field`, opening the collapsed section or `Create from` source that holds it.
@@ -1043,6 +1202,10 @@ impl State {
         if queued.len() > MAX_QUEUED_PROMPTS {
             queued.truncate(MAX_QUEUED_PROMPTS);
         }
+        if !self.nav.create.also.is_empty() {
+            self.submit_task(root, spec, run_setup, update_base, queued, prompt);
+            return;
+        }
         let create = &mut self.nav.create;
         let progress = Arc::new(Mutex::new(
             if spec.fetch {
@@ -1076,6 +1239,119 @@ impl State {
                     created.warnings.extend(stale.map(|err| err.to_string()));
                     created
                 })
+            })),
+            progress,
+            name,
+            branch,
+            prompt,
+            queued,
+        });
+    }
+
+    /// Create the same branch in the chosen repository and every other selected one.
+    fn submit_task(
+        &mut self,
+        root: PathBuf,
+        spec: CreateSpec,
+        run_setup: bool,
+        update_base: bool,
+        queued: Vec<String>,
+        prompt: String,
+    ) {
+        let prefix = self.task_prefix();
+        let settings_base = self.settings_ui().workflow().default_base.trim().to_owned();
+        let mut choices = vec![Choice {
+            repo: root,
+            base: spec.base.clone(),
+            default_prefix: prefix.clone(),
+            fetch: spec.fetch,
+            sparse: spec.sparse.clone(),
+        }];
+        choices.extend(self.nav.create.also.iter().map(|repo| {
+            let own = repo_config::load(repo).default_base;
+            Choice {
+                repo: repo.clone(),
+                base: if own.trim().is_empty() {
+                    settings_base.clone()
+                } else {
+                    String::new()
+                },
+                default_prefix: prefix.clone(),
+                fetch: !self
+                    .nav
+                    .list
+                    .prefs
+                    .fetch_off
+                    .contains(repo.to_string_lossy().as_ref()),
+                sparse: Vec::new(),
+            }
+        }));
+        let data_dir = self.data_dir.clone();
+        let name = spec.name.clone();
+        let branch = format!(
+            "{}{name}",
+            task_group::branch_prefix(&choices[0].repo, &prefix)
+        );
+        let create = &mut self.nav.create;
+        let progress = Arc::new(Mutex::new(crate::i18n::tr(
+            "korean.msg.creating_the_worktree",
+        )));
+        let worker_progress = Arc::clone(&progress);
+        let log = Arc::clone(&create.log);
+        let cancel = Arc::clone(&create.cancel);
+        let task_name = name.clone();
+        create.run = Some(CreateRun {
+            job: Job::spawn(crate::i18n::inherit(move || {
+                let group = task_group::plan(
+                    &data_dir,
+                    &task_name,
+                    &choices,
+                    &spec.placement,
+                    spec.home.as_deref(),
+                )
+                .map_err(|problems| {
+                    problems
+                        .iter()
+                        .map(problem_text)
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })?;
+                task_group::begin(&data_dir, &group).map_err(|err| err.to_string())?;
+                let report = task_group::run(
+                    &data_dir,
+                    &task_name,
+                    spec.home.as_deref(),
+                    &cancel,
+                    &mut |member, spec| {
+                        // Best effort, as for a single worktree.
+                        let stale = update_base
+                            .then(|| {
+                                worktree_scan::update_local_base(&member.repo, &spec.base).err()
+                            })
+                            .flatten();
+                        if let Ok(mut log) = log.lock() {
+                            log.push(&format!("— {} —", member.label));
+                        }
+                        create_worker(
+                            &member.repo,
+                            spec,
+                            run_setup,
+                            &data_dir,
+                            &worker_progress,
+                            &log,
+                            &cancel,
+                        )
+                        .map(|mut created| {
+                            created.warnings.extend(stale.map(|err| err.to_string()));
+                            Made {
+                                path: created.path,
+                                warnings: created.warnings,
+                            }
+                        })
+                    },
+                )
+                .map_err(|err| err.to_string())?;
+                task_result(&data_dir, report)
             })),
             progress,
             name,
@@ -1154,7 +1430,12 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Ok(created)) => {
+                    let incomplete = created.incomplete.clone();
                     self.finish_create(&run.name, &run.branch, &run.prompt, &run.queued, created);
+                    if let Some(task) = incomplete {
+                        // Some repositories are missing: show them, with retry and roll back.
+                        self.open_task_group(&task);
+                    }
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
@@ -1179,6 +1460,7 @@ impl State {
         create.prompt.set_text("");
         create.queue.set_text("");
         create.queued.clear();
+        create.also.clear();
         create.linked = None;
         create.tracker_link = None;
         create.tracker_job = None;
@@ -1203,6 +1485,8 @@ impl State {
         queued: &[String],
         created: Created,
     ) {
+        self.reload_task_groups();
+        self.nav.create.also.clear();
         let start_agent = self.nav.create.agent_on;
         let links = self.create_links();
         if !links.is_empty() {
@@ -1485,12 +1769,12 @@ fn create_worker(
     let path = worktree_scan::create(root, spec)?;
     push(&crate::i18n::tr("korean.msg.worktree_created"));
     if !run_setup {
-        return Ok(Created { path, warnings });
+        return Ok(Created::one(path, warnings));
     }
     if cancel.load(Ordering::SeqCst) {
         push(&cancelled);
         warnings.push(cancelled.clone());
-        return Ok(Created { path, warnings });
+        return Ok(Created::one(path, warnings));
     }
     let payload = serde_json::json!({
         "event": SETUP_EVENT,
@@ -1572,5 +1856,98 @@ fn create_worker(
     } else {
         push("Setup finished with warnings");
     }
-    Ok(Created { path, warnings })
+    Ok(Created::one(path, warnings))
+}
+
+/// The workspace to open after creating a task: its first ready repository. A task where nothing
+/// could be created is forgotten, so the dialog can simply be corrected and submitted again.
+fn task_result(data_dir: &Path, report: task_group::Report) -> Result<Created, String> {
+    let mut warnings: Vec<String> = report
+        .warnings
+        .iter()
+        .map(|(label, warning)| format!("{label}: {warning}"))
+        .collect();
+    let mut failures = Vec::new();
+    for member in &report.group.members {
+        if let task_group::MemberState::Failed(reason) = &member.state {
+            failures.push(format!("{}: {reason}", member.label));
+        }
+    }
+    let Some(path) = report
+        .group
+        .members
+        .iter()
+        .find(|member| member.ready())
+        .map(|member| member.path.clone())
+    else {
+        task_group::forget(data_dir, &report.group.name).map_err(|err| err.to_string())?;
+        return Err(if failures.is_empty() {
+            crate::i18n::tr_source("Setup cancelled")
+        } else {
+            failures.join(" · ")
+        });
+    };
+    warnings.extend(failures);
+    Ok(Created {
+        path,
+        warnings,
+        incomplete: (!report.group.complete()).then_some(report.group.name),
+    })
+}
+
+/// Create the worktrees a task still misses, with the same setup as at first.
+pub(super) fn resume_task(
+    data_dir: &Path,
+    name: &str,
+) -> Result<(TaskGroup, Vec<(String, String)>), String> {
+    let cancel = AtomicBool::new(false);
+    let progress = Mutex::new(String::new());
+    let log = Mutex::new(SetupLog::default());
+    let report = task_group::run(
+        data_dir,
+        name,
+        crate::util::home_dir().as_deref(),
+        &cancel,
+        &mut |member, spec| {
+            create_worker(&member.repo, spec, true, data_dir, &progress, &log, &cancel).map(
+                |created| Made {
+                    path: created.path,
+                    warnings: created.warnings,
+                },
+            )
+        },
+    )
+    .map_err(|err| err.to_string())?;
+    Ok((report.group, report.warnings))
+}
+
+/// A planning problem in the user's language.
+fn problem_text(problem: &Problem) -> String {
+    use crate::i18n::{Arg, tr, tr_args};
+    let text = match &problem.kind {
+        ProblemKind::Count => tr("task.problem.count"),
+        ProblemKind::Name => tr("task.problem.name"),
+        ProblemKind::TaskExists => tr("task.problem.exists"),
+        ProblemKind::Remote => tr("task.problem.remote"),
+        ProblemKind::NotGit => tr("task.dialog.not_git"),
+        ProblemKind::Duplicate => tr("task.problem.duplicate"),
+        ProblemKind::BranchExists(branch) => tr_args(
+            "task.problem.branch_exists",
+            &[("branch", Arg::Str(branch))],
+        ),
+        ProblemKind::FolderExists(path) => tr_args(
+            "task.problem.folder_exists",
+            &[("path", Arg::Str(&path.display().to_string()))],
+        ),
+        ProblemKind::FolderShared(path) => tr_args(
+            "task.problem.folder_shared",
+            &[("path", Arg::Str(&path.display().to_string()))],
+        ),
+        ProblemKind::Invalid(reason) => crate::error_text::localize(reason),
+    };
+    if problem.label.is_empty() {
+        text
+    } else {
+        format!("{}: {text}", problem.label)
+    }
 }

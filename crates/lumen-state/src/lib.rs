@@ -15,6 +15,7 @@
 
 pub mod a11y_i18n_parts;
 mod accounts;
+mod admin;
 mod agent_backend;
 mod agent_handoff;
 mod agent_hibernate;
@@ -41,6 +42,7 @@ mod artifacts;
 mod attach_picker;
 mod attachments;
 mod attention;
+mod authorship;
 mod automation;
 mod automations_ui;
 mod bots_ui;
@@ -53,7 +55,6 @@ mod chat_extras;
 mod chat_mention;
 mod chat_options;
 mod chat_queue;
-mod authorship;
 mod checkpoints;
 mod cli_accounts;
 mod clipboard;
@@ -231,7 +232,9 @@ pub use self::plugin_host::{
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
     UreqNet as PluginNet,
 };
-pub use self::sidebar_plan::{BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H};
+pub use self::sidebar_plan::{
+    BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
+};
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
@@ -255,6 +258,7 @@ pub mod bots {
     pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }
+pub use self::authorship::{AuthorFilter, LineAuthor};
 pub use self::automations_ui::{
     AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab,
 };
@@ -317,7 +321,6 @@ pub use self::git::{
     FailureKind, GraphRow, HistoryLoad, LANE_COLORS, OperationKind, OperationStep, PrDialog,
     PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView, StashEntry, TopPiece,
 };
-pub use self::authorship::{AuthorFilter, LineAuthor};
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
     ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffFile, DiffLayout,
@@ -450,19 +453,20 @@ pub use self::workspace_search::{
 };
 pub use self::workspaces::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, AgentMark, AgentMarkState,
-    BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter,
-    CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView, CleanupView, CreateField,
-    EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind, LinkTab,
-    LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
+    AlsoProject, BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS,
+    CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView, CleanupView,
+    CreateField, EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind,
+    LinkTab, LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
     NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand, QuickField,
     QuickManageView, QuickScope, RowOverlap, SetupAction, SetupGuideView, SetupMilestone,
-    SetupStepView, SidebarSection, SortBy, SourceTab, TabAction, ViewFilter,
-    WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H,
-    WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceAgent,
-    WorkspaceGroupView, WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr,
-    WorkspaceRowView, WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for,
-    looks_like_git_url, parse_clone_progress, parse_reference, repo_name_from_url, row_height,
-    row_two_line, set_hidden_kind,
+    SetupStepView, SidebarSection, SortBy, SourceTab, TabAction, TaskAction, TaskConfirmView,
+    TaskGroupView, TaskMemberView, TaskNote, TaskRowView, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
+    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceAgent, WorkspaceGroupView,
+    WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView,
+    WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for, looks_like_git_url,
+    parse_clone_progress, parse_reference, repo_name_from_url, row_height, row_two_line,
+    set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
@@ -1292,6 +1296,8 @@ impl State {
             self.refresh_model_catalog();
         }
         self.agent_status_startup();
+        self.enforce_admin_policy();
+        self.report_admin_policy();
         if !self.headless {
             if self.has_restore_seed() {
                 self.tree.viewer_restore_path.clear();

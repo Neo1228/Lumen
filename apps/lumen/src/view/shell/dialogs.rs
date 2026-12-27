@@ -70,6 +70,12 @@ pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32
             Some(quick_manage_dialog(state, &view, width, height))
         }
         NavOverlay::Board => crate::view::shell::board::board_dialog(state, width, height),
+        NavOverlay::TaskGroup => {
+            let view = state.task_group_view()?;
+            Some(super::dialogs_task::task_group_dialog(
+                state, &view, width, height,
+            ))
+        }
         NavOverlay::None
         | NavOverlay::QuickMenu
         | NavOverlay::Ports

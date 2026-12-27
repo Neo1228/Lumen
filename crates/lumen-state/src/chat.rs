@@ -579,11 +579,7 @@ impl State {
             None => self.folder_system_prompt(&cwd, mode, phone),
         };
         let model_budget = lumen_provider::input_budget(spec.context_window());
-        let memory_files = if cwd == self.cwd {
-            self.memory_files()
-        } else {
-            crate::chat_context::load_memory_files(&cwd)
-        };
+        let memory_files = self.memory_files_in(&cwd);
         let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
         let memory_tokens: usize = memory_files
             .iter()
@@ -634,6 +630,7 @@ impl State {
             effort,
             mode,
             cwd: cwd.clone(),
+            extra_roots: self.turn_extra_roots(bot_binding.is_some(), &cwd),
             system: String::new(),
             messages: history,
             cancel: Arc::clone(&cancel),
@@ -660,11 +657,22 @@ impl State {
         true
     }
 
+    /// The memory files of a turn in `cwd`; the open workspace's are already loaded.
+    fn memory_files_in(&self, cwd: &Path) -> Vec<crate::chat_context::MemoryFile> {
+        if cwd == self.cwd {
+            self.memory_files()
+        } else {
+            crate::chat_context::load_memory_files(cwd)
+        }
+    }
+
     /// The system prompt of a turn in `cwd`.
     fn folder_system_prompt(&self, cwd: &Path, mode: HarnessMode, phone: bool) -> String {
         // The standing goal belongs to the folder on screen.
         let goal = self.goal_for_prompt().filter(|_| !phone && cwd == self.cwd);
-        base_system_prompt(cwd, mode, goal)
+        let mut prompt = base_system_prompt(cwd, mode, goal);
+        prompt.push_str(&self.task_prompt_section(cwd));
+        prompt
     }
 
     /// Say so when the chat's own folder is gone and its turn runs in `cwd` instead. Returns

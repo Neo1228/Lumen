@@ -10,6 +10,7 @@ use crate::native::context::{
 };
 use crate::native::defs::{approval_detail, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
+use crate::native::roots::{absolute_changes, absolute_preview, label_output, root_for_call};
 use crate::native::stream;
 use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
 use crate::native::tool_json::parse_tool_arguments;
@@ -239,7 +240,7 @@ fn run_reads_together(
     } else {
         return Vec::new();
     }
-    let (root, request) = (ctx.root, ctx.request);
+    let (primary, request) = (ctx.root, ctx.request);
     let mut results = Vec::with_capacity(pending.len());
     for (calls, args) in pending
         .chunks(PARALLEL_LIMIT)
@@ -251,11 +252,16 @@ fn run_reads_together(
                 .zip(args)
                 .map(|(call, args)| {
                     args.as_ref().map(|args| {
-                        threads.spawn(move || {
+                        threads.spawn(lumen_common::admin_policy::carried(move || {
                             super::cancel::scope(&request.cancel, || {
-                                execute_tool_traced(root, request.mode, &call.name, args, None)
+                                let root =
+                                    root_for_call(primary, &request.extra_roots, &call.name, args)
+                                        .unwrap_or(primary);
+                                let (outcome, changes) =
+                                    execute_tool_traced(root, request.mode, &call.name, args, None);
+                                (labelled(primary, root, &call.name, outcome), changes)
                             })
-                        })
+                        }))
                     })
                 })
                 .collect();
@@ -268,6 +274,19 @@ fn run_reads_together(
         });
     }
     results
+}
+
+/// A finished listing or search in another repository says which folder its paths belong to.
+fn labelled(
+    primary: &std::path::Path,
+    root: &std::path::Path,
+    name: &str,
+    outcome: ToolOutcome,
+) -> ToolOutcome {
+    match outcome {
+        ToolOutcome::Done(text) => ToolOutcome::Done(label_output(primary, root, name, text)),
+        other => other,
+    }
 }
 
 /// The id of a call's row. A subagent's rows need one, to stay apart from its siblings' and from
@@ -330,11 +349,40 @@ fn run_call(
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
         return true;
     }
+    if let Err(detail) = super::approval::admin_check(name, &args) {
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+            result: bounded_tool_result(&detail),
+        }));
+        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+        return true;
+    }
+    // The folder this call works in: the working directory or another chosen repository.
+    let root = match root_for_call(ctx.root, &request.extra_roots, name, &args) {
+        Ok(root) => root,
+        Err(detail) => {
+            let detail = detail.to_string();
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Error,
+                result: bounded_tool_result(&detail),
+            }));
+            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+            return true;
+        }
+    };
     // What changes the workspace, the desktop or the browser; siblings take turns at these.
     let changes_something = requires_approval(name) || name == "todo";
     let sibling = ctx.sibling.filter(|_| changes_something);
     // Do not ask the user about a write that would be refused anyway.
-    if let Some(message) = sibling.and_then(|sibling| sibling.conflict(ctx.root, name, &args)) {
+    if let Some(message) = sibling.and_then(|sibling| sibling.conflict(root, name, &args)) {
         emit(ChatEvent::Tool(ToolActivity {
             id: row_id.to_owned(),
             parent: String::new(),
@@ -348,8 +396,8 @@ fn run_call(
     }
     let preview =
         if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
-            match preview_for_call(ctx.root, request.mode, name, &args) {
-                Ok(preview) => preview,
+            match preview_for_call(root, request.mode, name, &args) {
+                Ok(preview) => absolute_preview(ctx.root, root, preview),
                 Err(message) => {
                     emit(ChatEvent::Tool(ToolActivity {
                         id: row_id.to_owned(),
@@ -408,27 +456,30 @@ fn run_call(
             && reads_one_file(name)
             && prefetched.is_none()
         {
-            sibling.note_read(ctx.root, &args);
+            sibling.note_read(root, &args);
         }
         let turn = sibling.map(Sibling::take_turn);
         // A sibling may have changed the file while this call waited for approval or its turn.
         let refusal = match &turn {
             Some(None) => Some("stopped before the tool ran".to_string()),
-            _ => sibling.and_then(|sibling| sibling.conflict(ctx.root, name, &args)),
+            _ => sibling.and_then(|sibling| sibling.conflict(root, name, &args)),
         };
         if let Some(message) = refusal {
             (message, ToolStatus::Error)
         } else {
-            let (outcome, changes) = prefetched.unwrap_or_else(|| {
+            let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
                 super::cancel::scope(&request.cancel, || {
-                    execute_tool_traced(ctx.root, request.mode, name, &args, selection.as_deref())
+                    let (outcome, changes) =
+                        execute_tool_traced(root, request.mode, name, &args, selection.as_deref());
+                    (labelled(ctx.root, root, name, outcome), changes)
                 })
             });
             if let Some(sibling) = sibling
                 && (matches!(outcome, ToolOutcome::Done(_)) || !changes.is_empty())
             {
-                sibling.note_changes(ctx.root, name, &args, &changes);
+                sibling.note_changes(root, name, &args, &changes);
             }
+            absolute_changes(ctx.root, root, &mut changes);
             // Sent while the turn is held, so changes are recorded in the order they happened.
             for change in changes {
                 emit(ChatEvent::FileChange(change));

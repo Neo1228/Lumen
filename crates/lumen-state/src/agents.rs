@@ -313,10 +313,11 @@ impl State {
         }
         let expanded = expand_mentions(prompt, &cwd);
         let base_system = format!(
-            "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.",
+            "{} Working directory: {}. Harness mode: {}. Never reveal or request secrets.{}",
             role.system_prompt(),
             cwd.display(),
-            mode.label()
+            mode.label(),
+            self.task_prompt_section(&cwd)
         );
         let disabled = self.disabled_skill_paths();
         let system = crate::skills::filter_disabled_skills(
@@ -334,6 +335,7 @@ impl State {
             model,
             effort,
             mode,
+            extra_roots: self.task_extra_roots(&cwd),
             cwd,
             system,
             messages: vec![ChatMessage {

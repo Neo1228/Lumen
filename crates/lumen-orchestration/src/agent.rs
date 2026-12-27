@@ -73,7 +73,9 @@ pub fn run_agent_until(
         return Err("no agent program configured".to_owned());
     }
     let mut command = Command::new(lumen_common::proc::resolve_program(&config.program));
-    command.args(&config.args);
+    let flags =
+        lumen_common::admin_policy::current().check_agent_command(&config.program, &config.args)?;
+    command.args(&config.args).args(flags);
     if !prompt.is_empty() {
         command.arg(prompt);
     }

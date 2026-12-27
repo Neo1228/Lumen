@@ -742,6 +742,7 @@ pub(crate) fn send_claude(
     );
     let mut cmd = Command::new(executable);
     cmd.args(command_args(request));
+    cmd.args(lumen_common::admin_policy::current().claude_flags());
     let child = match StreamingChild::spawn(cmd, Some(&prompt)) {
         Ok(child) => child,
         Err(err) => return fail(emit, err),

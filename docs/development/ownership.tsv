@@ -499,6 +499,8 @@ Git	crates/lumen-workspace/src/worktree_scan.rs
 Git	crates/lumen-workspace/src/worktree_scan/*
 Git	crates/lumen-workspace/src/worktree_sources.rs
 Git	crates/lumen-workspace/src/repo_config.rs
+Git	crates/lumen-workspace/src/task_group.rs
+Git	crates/lumen-workspace/src/task_group/*
 Git	docs/guide/forge.md
 Git	docs/guide/git-source-control.md
 Git	apps/lumen/src/view/git_parts.rs
@@ -594,6 +596,8 @@ PlatformCli	crates/lumen-platform/*
 PlatformCli	crates/lumen-companion/*
 PlatformCli	crates/lumen-share/*
 PlatformCli	crates/common/*
+PlatformCli	crates/lumen-state/src/admin.rs
+PlatformCli	docs/guide/administrator-policy.md
 PlatformCli	crates/provider/src/mcp/*
 PlatformCli	crates/lumen-workspace/src/plugins/*
 PlatformCli	crates/lumen-integrations/src/accounts.rs

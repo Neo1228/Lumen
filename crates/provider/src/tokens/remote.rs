@@ -37,6 +37,11 @@ pub fn count_remote_provider(
         .first()
         .ok_or_else(|| TokenError::new("no API key configured for remote token counting"))?;
     let base = crate::config::direct_api_base(provider);
+    let policy = lumen_common::admin_policy::current();
+    policy
+        .check_provider(provider)
+        .and_then(|()| policy.check_base_url(&base))
+        .map_err(TokenError::new)?;
     let agent = crate::http::new_agent(|config| {
         config
             .timeout_connect(Some(CONNECT_TIMEOUT))

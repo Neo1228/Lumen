@@ -75,6 +75,17 @@ pub(super) fn without_userinfo(url: &str) -> String {
 }
 
 impl McpServerConfig {
+    /// What the administrator policy judges.
+    pub(crate) fn launch(&self) -> lumen_common::admin_policy::McpLaunch<'_> {
+        lumen_common::admin_policy::McpLaunch {
+            name: &self.name,
+            command: &self.command,
+            args: &self.args,
+            url: self.url.as_deref(),
+            env: &self.env,
+        }
+    }
+
     /// True when this server is reached over streamable HTTP rather than a child process.
     pub fn is_http(&self) -> bool {
         self.url.is_some()

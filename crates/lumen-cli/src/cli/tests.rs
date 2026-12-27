@@ -673,3 +673,23 @@ fn worktree_set_queues_the_comment_for_the_app() -> Result<(), String> {
     assert!(cli_queue::take_all(&data).is_empty());
     Ok(())
 }
+
+#[test]
+fn policy_command_reports_the_injected_policy() {
+    use lumen_common::admin_policy::{AdminPolicy, scoped};
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+        run_with_data_dir(&args, None).map_err(|err| err.to_string())
+    };
+    assert_eq!(run(&["policy"]), Ok(0));
+    assert_eq!(run(&["policy", "--json"]), Ok(0));
+    assert!(run(&["policy", "edit"]).is_err());
+    let path = Path::new("/policy.json");
+    let _policy = scoped(AdminPolicy::parse(
+        path,
+        r#"{"version":1,"companion":false}"#,
+    ));
+    assert_eq!(run(&["policy"]), Ok(0));
+    let _broken = scoped(AdminPolicy::parse(path, "{"));
+    assert_eq!(run(&["policy"]), Ok(1));
+}

@@ -1351,6 +1351,7 @@ pub enum SettingsField {
     AccountModel,
     AccountModels,
     RepoBase,
+    RepoPrefix,
     RepoScript,
     RepoTimeout,
     RepoGlobs,
@@ -1458,6 +1459,7 @@ impl SettingsField {
             Self::AccountModel => "account-model",
             Self::AccountModels => "account-models",
             Self::RepoBase => "repo-base",
+            Self::RepoPrefix => "repo-prefix",
             Self::RepoScript => "repo-script",
             Self::RepoTimeout => "repo-timeout",
             Self::RepoGlobs => "repo-globs",
@@ -1542,7 +1544,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 97] = [
+    pub const ALL: [Self; 98] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1559,6 +1561,7 @@ impl SettingsField {
         Self::AccountModel,
         Self::AccountModels,
         Self::RepoBase,
+        Self::RepoPrefix,
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
@@ -1667,8 +1670,9 @@ impl SettingsField {
         Self::DictationWhisperModel,
     ];
 
-    pub(crate) const REPO_FORM: [Self; 5] = [
+    pub(crate) const REPO_FORM: [Self; 6] = [
         Self::RepoBase,
+        Self::RepoPrefix,
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
@@ -2502,6 +2506,7 @@ impl State {
             | SettingsField::AccountModel
             | SettingsField::AccountModels => self.accounts_save_form(),
             SettingsField::RepoBase
+            | SettingsField::RepoPrefix
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs
@@ -2673,6 +2678,7 @@ impl State {
             | SettingsField::IntegrationProject
             | SettingsField::IntegrationClientId => self.settings_blur(),
             SettingsField::RepoBase
+            | SettingsField::RepoPrefix
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs

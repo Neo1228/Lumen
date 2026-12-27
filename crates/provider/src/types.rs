@@ -595,6 +595,9 @@ pub struct ChatRequest {
     pub effort: Effort,
     pub mode: HarnessMode,
     pub cwd: PathBuf,
+    /// Folders the agent may read and change besides `cwd`: the other repositories of a task.
+    /// Each is checked with the same rules as `cwd`.
+    pub extra_roots: Vec<PathBuf>,
     pub system: String,
     pub messages: Vec<ChatMessage>,
     pub cancel: Arc<AtomicBool>,
@@ -630,6 +633,7 @@ impl ChatRequest {
             effort: Effort::High,
             mode: HarnessMode::Plan,
             cwd: std::env::temp_dir(),
+            extra_roots: Vec::new(),
             system: String::new(),
             messages: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -651,6 +655,7 @@ impl std::fmt::Debug for ChatRequest {
             .field("effort", &self.effort)
             .field("mode", &self.mode)
             .field("cwd", &self.cwd)
+            .field("extra_roots", &self.extra_roots)
             .field("system_bytes", &self.system.len())
             .field("messages", &self.messages.len())
             .field("approval", &self.approval.is_some())

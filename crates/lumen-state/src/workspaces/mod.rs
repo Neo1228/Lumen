@@ -27,6 +27,9 @@ mod run;
 mod scene;
 mod setup_guide;
 mod tab_ops;
+mod task;
+#[cfg(test)]
+mod task_tests;
 #[cfg(test)]
 mod tests;
 
@@ -44,7 +47,9 @@ pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult,
     CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
 };
-pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab, WorkspaceAgent};
+pub use self::create::{
+    AlsoProject, CreateField, FieldView, NewWorkspaceView, SourceTab, WorkspaceAgent,
+};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
@@ -62,6 +67,9 @@ pub use self::quick::{
 };
 pub use self::setup_guide::{SetupAction, SetupGuideView, SetupMilestone, SetupStepView};
 pub use self::tab_ops::TabAction;
+pub use self::task::{
+    TaskAction, TaskConfirmView, TaskGroupView, TaskMemberView, TaskNote, TaskRowView,
+};
 
 /// Look up one issue or pull request from the forge of `root` for the workspace dialogs and CLI.
 ///
@@ -85,6 +93,7 @@ pub(crate) struct NavState {
     pub(crate) create: create::CreateState,
     cleanup: cleanup::CleanupState,
     pub(crate) add_repo: add_repo::AddRepoState,
+    pub(crate) tasks: task::TaskState,
     pub(crate) setup: setup_guide::SetupState,
     ports: ports::PortsState,
     pub(crate) quick: quick::QuickState,
@@ -110,6 +119,7 @@ impl NavState {
             create: create::CreateState::default(),
             cleanup: cleanup::CleanupState::default(),
             add_repo: add_repo::AddRepoState::default(),
+            tasks: task::TaskState::load(data_dir),
             setup: setup_guide::SetupState::default(),
             ports: ports::PortsState::default(),
             quick: quick::QuickState::load(data_dir),
@@ -145,6 +155,7 @@ impl State {
         match self.nav.overlay {
             NavOverlay::None => return false,
             NavOverlay::NewWorkspace => self.new_workspace_key(key),
+            NavOverlay::TaskGroup => self.task_key(key),
             NavOverlay::Cleanup => self.cleanup_key(key),
             NavOverlay::AddRepo => self.add_repo_key(key),
             NavOverlay::SetupGuide => self.setup_guide_key(key),
@@ -240,6 +251,7 @@ impl State {
         let mut changed = self.poll_create();
         changed |= self.poll_cleanup();
         changed |= self.poll_add_repo();
+        changed |= self.poll_task_group();
         changed |= self.poll_setup_guide();
         changed |= self.poll_workspace_list();
         changed |= self.poll_ports();
@@ -255,6 +267,7 @@ impl State {
             || self.create_pending()
             || self.cleanup_pending()
             || self.add_repo_pending()
+            || self.task_group_pending()
             || self.ports_pending()
             || self.blame_pending()
             || self.prs_pending()
