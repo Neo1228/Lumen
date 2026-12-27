@@ -18,13 +18,15 @@ Aliases: `/automation`, `/automations`. New automations start disabled. Enable o
 
 The **Settings → Agents** pane (Automations section) lists definitions with enable, run now, and remove controls.
 
+The editor offers a preset only when it can write the schedule back unchanged; anything else opens as **Custom cron**. **Hourly** edits the minute alone. Removing an automation also removes its run history. **Settings → General → Confirm deleting an automation** turns the confirmation off.
+
 ## Schedule syntax
 
 ```text
 [TZ=<zone>] [CATCHUP=skip|once|all] <preset | min hour dom mon dow>
 ```
 
-- Default time zone is UTC. `TZ=` accepts a fixed offset (`+09:00`, `±HHMM`, `±HH`, `UTC`, `Z`, `-12:00` to `+14:00`) or an IANA region such as `America/New_York` read from the system tz database (Windows has none, so Lumen carries its own copy).
+- A schedule without `TZ=` runs in UTC. The Automations editor starts a new schedule in this computer's time zone. `TZ=` accepts a fixed offset (`+09:00`, `±HHMM`, `±HH`, `UTC`, `Z`, `-12:00` to `+14:00`) or an IANA region such as `America/New_York` read from the system tz database (Windows has none, so Lumen carries its own copy).
 - Presets: `@hourly`, `@daily`, `@weekdays`, `@weekends`, `daily@HH:MM`, `weekdays@HH:MM`, `weekends@HH:MM`, `hourly@MM`.
 - Cron fields: `min hour dom mon dow` with `*`, `*/n`, `a-b`, `a-b/n`, comma lists, and single values.
 - `CATCHUP=skip` (default) runs a missed slot only while it is at most 5 minutes late.
@@ -50,7 +52,7 @@ Only one precheck job runs at a time. Dispatch cursors and per-automation leases
 ## Runtime behavior
 
 - Scheduled polling runs in the desktop app and in `lumen serve`. One-shot `lumen ask` and other headless CLI commands disable external polling.
-- A due automation starts a new chat (or agent terminal) in its workspace without switching the window to it, and records the run. A run that cannot start records the reason. Sleeping or archived workspaces are skipped without being woken; wake them from the workspace list, board or `lumen worktree sleep --wake` to let their automations run again.
+- A due automation starts a new session (or agent terminal) in its workspace without switching the window to it, and records the run. A run that cannot start records the reason. Sleeping or archived workspaces are skipped without being woken; wake them from the workspace list, board or `lumen worktree sleep --wake` to let their automations run again.
 - `/automate history` prints the latest 20 runs with id, status, and detail.
 
 ## Related pages

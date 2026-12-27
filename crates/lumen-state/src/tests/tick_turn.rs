@@ -51,6 +51,8 @@ fn tool_events_update_in_place_and_only_finished_writes_ask_for_diagnostics() {
         ("write_file", ToolStatus::Running, false),
         ("write_file", ToolStatus::Done, true),
         ("replace_in_file", ToolStatus::Done, true),
+        ("Edit", ToolStatus::Done, true),
+        ("file_change", ToolStatus::Done, true),
     ];
     for (name, status, expect) in cases {
         let (mut state, _dir, tx) = streaming_state("tt-tool-diag");
@@ -220,6 +222,49 @@ fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
     });
     state.tick();
     assert_eq!(state.turn_kind(), PhaseKind::Idle);
+}
+
+#[test]
+fn what_a_stopped_turn_still_reports_is_kept_and_checkpointed_when_it_ends() {
+    let (mut state, dir, tx) = streaming_state("tt-late");
+    let session = state.active_session().map(|s| s.id.clone()).unwrap();
+    let message = last_msg_index(&state);
+    state.stop();
+    // The command the person stopped is only now being killed.
+    std::fs::write(dir.join("made.txt"), "partial").unwrap();
+    let _ = tx.send(ChatEvent::FileChange(lumen_provider::FileChange {
+        path: "made.txt".into(),
+        before: lumen_provider::FileContent::Absent,
+        after: lumen_provider::FileContent::Bytes(b"partial".to_vec()),
+        added: 1,
+        removed: 0,
+        executable: false,
+    }));
+    let _ = tx.send(ChatEvent::Usage {
+        input_tokens: 30,
+        output_tokens: 4,
+        cached_input_tokens: 0,
+        cost_usd: 0.0,
+    });
+    state.tick();
+    assert_eq!(state.turn_kind(), PhaseKind::Stopping);
+    assert!(state.turn_checkpoint(&session, message).is_none());
+    assert_eq!(last_msg(&state).tokens, 34);
+    let _ = tx.send(ChatEvent::Done {
+        text: String::new(),
+    });
+    state.tick();
+    let turn = state
+        .turn_checkpoint(&session, message)
+        .expect("checkpoint");
+    assert_eq!(turn.files[0].path, "made.txt");
+    assert_eq!(last_msg(&state).text, "_Stopped_");
+}
+
+fn last_msg_index(state: &State) -> usize {
+    state
+        .active_session()
+        .map_or(0, |session| session.messages.len().saturating_sub(1))
 }
 
 #[test]

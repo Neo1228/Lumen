@@ -270,6 +270,7 @@ impl State {
         match key {
             "newws.link" => Some(&self.nav.create.link),
             "newws.name" => Some(&self.nav.create.name),
+            "newws.branch" => Some(&self.nav.create.branch_field),
             "newws.base" => Some(&self.nav.create.base),
             "newws.prompt" => Some(&self.nav.create.prompt),
             "newws.queue" => Some(&self.nav.create.queue),
@@ -324,6 +325,7 @@ impl State {
         match key {
             "newws.link" => Some(&mut self.nav.create.link),
             "newws.name" => Some(&mut self.nav.create.name),
+            "newws.branch" => Some(&mut self.nav.create.branch_field),
             "newws.base" => Some(&mut self.nav.create.base),
             "newws.prompt" => Some(&mut self.nav.create.prompt),
             "newws.queue" => Some(&mut self.nav.create.queue),
@@ -463,6 +465,7 @@ impl State {
         match key {
             "newws.link" => self.new_workspace_focus(crate::CreateField::Link),
             "newws.name" => self.new_workspace_focus(crate::CreateField::Name),
+            "newws.branch" => self.new_workspace_focus(crate::CreateField::Branch),
             "newws.base" => self.new_workspace_focus(crate::CreateField::Base),
             "newws.prompt" => self.new_workspace_focus(crate::CreateField::Prompt),
             "newws.queue" => self.new_workspace_focus(crate::CreateField::Queue),
@@ -520,6 +523,7 @@ impl State {
                 match self.nav.create.focus {
                     crate::CreateField::Link => "newws.link",
                     crate::CreateField::Name => "newws.name",
+                    crate::CreateField::Branch => "newws.branch",
                     crate::CreateField::Base => "newws.base",
                     crate::CreateField::Prompt => "newws.prompt",
                     crate::CreateField::Queue => "newws.queue",

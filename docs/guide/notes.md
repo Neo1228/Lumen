@@ -10,6 +10,8 @@ Notes are plain Markdown files under `.lumen/notes` in the workspace. They open 
 
 Open an existing note from the Notes tab. Notes open only when the editor has no unsaved buffer for another file; save or discard first.
 
+Right-click a note for **Rename** and **Move Note to Trash**. A note's name is its first heading, so **Rename** opens the note with that heading selected.
+
 ## Notes list and preview
 
 - The list is sorted newest first and keeps up to 300 entries.

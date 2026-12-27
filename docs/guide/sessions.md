@@ -11,7 +11,7 @@ A session groups a chat transcript, title, fork lineage, workspace, and usage to
 | Rename | `/rename <title>`, rename the active tab (`Cmd/Ctrl+R`), or palette **Rename current session…** (a dialog with a title field) |
 | Search sessions | `/search <query>` or the sidebar search (also matches workspace names; hover shows the shortcut keycap) |
 | Close a tab | `Cmd/Ctrl+W`, or middle-click the tab or a split-pane tab. History stays in the store |
-| New tab | The `+` button opens a menu: **New chat**, **New terminal**, **Open browser**, **New workspace**, **Tasks** and **Settings**; arrow keys and Enter/Space choose a row |
+| New tab | The `+` button opens a menu: **New session**, **New terminal**, **Open browser**, **New workspace**, **Tasks** and **Settings**; arrow keys and Enter/Space choose a row |
 | Fold sidebar sections | Press the chevron beside **Sessions**; folded sessions keep the header and count, and the choice persists in `workspace-nav.json` |
 | Getting started | The sidebar shows a **Getting started** row with a progress ring; press **Hide** to fold it away |
 | Usage details | Press the tokens/cost status-bar chip to open the usage popover (session tokens, cached tokens and cost; app provider, totals and cost); Escape or a press outside closes it |
@@ -23,13 +23,13 @@ Session history persists across restarts. Open tabs and the active session retur
 
 ```text
 /retry                 retry the last turn
-/undo                  undo the last change
+/undo                  same as /rewind 1
 /rewind [n]            rewind the transcript to an earlier turn
 /rewind restore        restore the rewound transcript
 /rewind files [n]      prepare a workspace file restore to the latest (or n-th earlier) turn
 /rewind confirm        apply the pending file restore
 /rewind cancel         drop the pending file restore
-/clear                 clear messages in the current session
+/clear                 clear messages (/rewind restore brings them back)
 /copy                  copy the last answer
 /export [path]         export as Markdown
 ```
@@ -65,7 +65,7 @@ Forking from the page creates a new session at the top of the list with `parent_
 The **Artifacts** page (`/artifacts` or palette `Open artifacts`) collects files the agent created or changed from the edit tool events in every session transcript: `write_file`, `replace_in_file`, Codex `file_change` entries and Claude `Write`/`Edit` tool calls that finished successfully. Denied, failed and read-only tools are ignored.
 
 - Filter by session with the toolbar button; **Refresh** rescans the transcripts.
-- The preview panel shows up to 64 KiB of the selected file (text only; binary files report their size), with **Copy path**, **Copy content** and **Reveal** (opens the file in the inspector viewer).
+- The preview panel shows up to 64 KiB of the selected file (text only; binary files report their size), with **Copy path**, **Copy content** and **Open** (shows the file in the inspector viewer).
 - Paths resolve against the workspace recorded for the session in the usage ledger, falling back to the current workspace.
 
 ## Persistence and recovery

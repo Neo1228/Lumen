@@ -527,7 +527,7 @@ fn run_child(
     reports: &Sender<Report>,
 ) -> Result<String, String> {
     let mut text = String::new();
-    let mut error: Option<String> = None;
+    let mut error: Option<crate::types::Failure> = None;
     let mut capped = false;
     let index = sibling.index;
     let result = super::agent_loop::send_native_depth(

@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,9 @@ struct Shared {
     runs: Mutex<HashMap<String, Run>>,
     approvals: Arc<PendingApprovals>,
     posters: HashMap<ConnectorKind, Arc<dyn Poster>>,
+    /// Posts of the dispatcher, one poster thread per connector: a slow connector must not delay
+    /// `/stop` or a yes/no answer of another conversation.
+    outboxes: HashMap<ConnectorKind, mpsc::Sender<(Inbound, String)>>,
     configs: Mutex<HashMap<ConnectorKind, ConnectorConfig>>,
     statuses: Vec<(ConnectorKind, StatusCell)>,
     stop: AtomicBool,
@@ -112,6 +115,13 @@ impl BotHost {
             connectors.push(handle);
         }
         drop(tx);
+        let mut outboxes = HashMap::new();
+        let mut outgoing = Vec::new();
+        for kind in posters.keys() {
+            let (send, receive) = mpsc::channel();
+            outboxes.insert(*kind, send);
+            outgoing.push(receive);
+        }
         let shared = Arc::new(Shared {
             bot: bot.clone(),
             deps: deps.clone(),
@@ -119,6 +129,7 @@ impl BotHost {
             runs: Mutex::new(HashMap::new()),
             approvals: Arc::new(PendingApprovals::default()),
             posters,
+            outboxes,
             configs: Mutex::new(configs),
             statuses,
             stop: AtomicBool::new(false),
@@ -127,6 +138,10 @@ impl BotHost {
             .deps
             .hub
             .note(&bot.id, EventKind::Started, format!("{} started", bot.name));
+        for receive in outgoing {
+            let worker = shared.clone();
+            std::thread::spawn(move || post_outbox(&worker, &receive));
+        }
         let worker = shared.clone();
         let dispatcher = std::thread::spawn(move || dispatch(&worker, &rx));
         Self {
@@ -249,6 +264,47 @@ fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Inbound>) {
     }
 }
 
+fn post_outbox(shared: &Shared, rx: &mpsc::Receiver<(Inbound, String)>) {
+    while !shared.stop.load(Ordering::SeqCst) {
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok((inbound, text)) => Replier::new(shared, &inbound).say(&text),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// Answer `inbound` from the dispatcher without waiting for the connector.
+fn post_later(shared: &Shared, inbound: &Inbound, text: impl Into<String>) {
+    if let Some(outbox) = shared.outboxes.get(&inbound.kind) {
+        let _ = outbox.send((inbound.clone(), text.into()));
+    }
+}
+
+/// Frees a conversation when its worker ends by any way out, a panic included.
+struct RunGuard {
+    shared: Arc<Shared>,
+    key: String,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        let mut runs = self
+            .shared
+            .runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // A later run of the same conversation has its own flag and stays.
+        if runs
+            .get(&self.key)
+            .is_some_and(|run| Arc::ptr_eq(&run.cancel, &self.cancel))
+        {
+            runs.remove(&self.key);
+        }
+    }
+}
+
 /// Sends the pieces of one answer; only the first reply points at the message that asked.
 struct Replier<'a> {
     shared: &'a Shared,
@@ -332,18 +388,27 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                     EventKind::Command,
                     format!("Telegram {} paired", inbound.user),
                 );
-                Replier::new(shared, &inbound)
-                    .say("Paired. You are now this bot's owner and can talk to it here.");
+                post_later(
+                    shared,
+                    &inbound,
+                    "Paired. You are now this bot's owner and can talk to it here.",
+                );
                 return;
             }
             ClaimCheck::Wrong => {
-                Replier::new(shared, &inbound)
-                    .say("That pairing code is not right. Check the code in Lumen and try again.");
+                post_later(
+                    shared,
+                    &inbound,
+                    "That pairing code is not right. Check the code in Lumen and try again.",
+                );
                 return;
             }
             ClaimCheck::Locked => {
-                Replier::new(shared, &inbound)
-                    .say("Too many wrong pairing codes. Try again in an hour.");
+                post_later(
+                    shared,
+                    &inbound,
+                    "Too many wrong pairing codes. Try again in an hour.",
+                );
                 return;
             }
             ClaimCheck::NotAGuess => {}
@@ -378,10 +443,14 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                 format!("{} {} not allowed", inbound.kind.title(), inbound.user),
             );
             if notify {
-                Replier::new(shared, &inbound).say(&format!(
-                    "You are not on this bot's allow-list. Ask its owner to allow chat {} or user {}.",
-                    inbound.chat, inbound.user
-                ));
+                post_later(
+                    shared,
+                    &inbound,
+                    format!(
+                        "You are not on this bot's allow-list. Ask its owner to allow chat {} or user {}.",
+                        inbound.chat, inbound.user
+                    ),
+                );
             }
             hub.request_access(AccessRequest {
                 bot_id: bot_id.to_owned(),
@@ -400,8 +469,11 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                 format!("{} {} rate limited", inbound.kind.title(), inbound.user),
             );
             if notify {
-                Replier::new(shared, &inbound)
-                    .say("You are sending messages too fast. Wait a minute and try again.");
+                post_later(
+                    shared,
+                    &inbound,
+                    "You are sending messages too fast. Wait a minute and try again.",
+                );
             }
         }
         Decision::Command(command) => run_command(shared, &inbound, command),
@@ -412,8 +484,11 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
             {
                 Reply::NoRequest => start_or_queue(shared, inbound),
                 Reply::Resolved => {}
-                Reply::Reminder => Replier::new(shared, &inbound)
-                    .say("I am waiting for your answer: reply yes or no, or send /stop."),
+                Reply::Reminder => post_later(
+                    shared,
+                    &inbound,
+                    "I am waiting for your answer: reply yes or no, or send /stop.",
+                ),
             }
         }
     }
@@ -421,19 +496,22 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
 
 fn run_command(shared: &Arc<Shared>, inbound: &Inbound, command: Command) {
     let key = inbound.conversation();
-    let mut replier = Replier::new(shared, inbound);
+    let say = |text: String| post_later(shared, inbound, text);
     shared
         .deps
         .hub
         .note(&shared.bot.id, EventKind::Command, inbound.text.clone());
     match command {
-        Command::Help => replier.say(&format!(
+        Command::Help => say(format!(
             "I am {}. Send me a message and I will work on it.\n/status - what I am doing\n/stop - stop the current work\n/reset - forget this conversation\n/help - this list",
             shared.bot.name
         )),
         Command::Reset => {
-            chatlog::clear(&home::chat_log_path(&shared.deps.store.home_dir(&shared.bot), &key));
-            replier.say("Started a fresh conversation.");
+            chatlog::clear(&home::chat_log_path(
+                &shared.deps.store.home_dir(&shared.bot),
+                &key,
+            ));
+            say("Started a fresh conversation.".to_owned());
         }
         Command::Stop => {
             let stopped = shared.runs.lock().is_ok_and(|mut runs| {
@@ -443,9 +521,14 @@ fn run_command(shared: &Arc<Shared>, inbound: &Inbound, command: Command) {
                     true
                 })
             });
-            replier.say(if stopped { "Stopping." } else { "Nothing is running here." });
+            say(if stopped {
+                "Stopping."
+            } else {
+                "Nothing is running here."
+            }
+            .to_owned());
         }
-        Command::Status => replier.say(&status_text(shared, &key)),
+        Command::Status => say(status_text(shared, &key)),
     }
 }
 
@@ -503,17 +586,22 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
     if let Some(run) = runs.get_mut(&key) {
         if run.queue.len() >= MAX_QUEUE {
             drop(runs);
-            Replier::new(shared, &inbound)
-                .say("I am busy and too many messages are waiting. Try again soon, or send /stop.");
+            post_later(
+                shared,
+                &inbound,
+                "I am busy and too many messages are waiting. Try again soon, or send /stop.",
+            );
         } else {
             run.queue.push_back(inbound.clone());
             let ahead = run.queue.len();
             let quiet = run.answered && ahead == 1;
             drop(runs);
             if !quiet {
-                Replier::new(shared, &inbound).say(&format!(
-                    "Working on something else. Queued ({ahead} waiting)."
-                ));
+                post_later(
+                    shared,
+                    &inbound,
+                    format!("Working on something else. Queued ({ahead} waiting)."),
+                );
             }
         }
         return;
@@ -531,6 +619,11 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
     drop(runs);
     let worker = shared.clone();
     std::thread::spawn(move || {
+        let _guard = RunGuard {
+            shared: worker.clone(),
+            key: key.clone(),
+            cancel: cancel.clone(),
+        };
         let mut next = Some(inbound);
         while let Some(mut message) = next.take() {
             // Only now: nothing is downloaded for a sender the bot turned away.

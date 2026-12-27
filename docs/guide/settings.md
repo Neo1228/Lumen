@@ -21,8 +21,8 @@ Settings that an [administrator policy](administrator-policy.md) limits are labe
 | AI Accounts | Agents & models | Claude and Codex logins, provider account profiles, switch on rate limit |
 | Bots | Agents & models | Enable bots, create and configure bots ([Bots](bots.md)) |
 | Voice | Agents & models | Dictation engine and language, silence stop, filler-word removal, transcription endpoint, local Whisper model |
-| Workspaces & input | Workspace | Multi-repository project list and active project |
-| Repository | Workspace | Base branch, setup script, include globs, worktree location, branch name pattern, repository and workspace trust, checkpoint |
+| Workspaces | Workspace | Multi-repository project list and active project |
+| Repository | Workspace | Base branch, setup script, include globs, branch name pattern, repository and workspace trust, status note |
 | Git & source control | Workspace | Branch prefix, commit style and message prompt, comparison base, pull request defaults, forge API budgets |
 | Task sources | Workspace | Default task source, type, state and merge method |
 | Editor | Editor & terminal | Vim bindings, fonts, indentation, wrap, format on save, minimap, inline blame, diff view defaults, Markdown view |
@@ -33,7 +33,7 @@ Settings that an [administrator policy](administrator-policy.md) limits are labe
 | Browser & computer use | Connections | Search engine, home page, zoom, session data, agent browser tools, computer use |
 | SSH hosts | Connections | Saved SSH hosts: add, edit, remove, import from `~/.ssh/config`, connect ([Remote](remote-companion.md)) |
 | Mobile | Connections | Companion server, pairing, paired devices, Tailscale, local discovery |
-| Advanced | Advanced | Diagnostics, environment doctor, experimental features (pet, idle-agent sleep, app rail, Activity Center) |
+| Advanced | Advanced | Diagnostics, environment doctor, experimental features (pet) |
 | About | Advanced | Version and update check |
 
 ## Rows and controls
@@ -55,7 +55,9 @@ The Keyboard shortcuts pane has a find box and **All / Modified / Unassigned / C
 
 The working directory and other long paths keep their end and lose the middle; the full path shows on hover.
 
-**Experimental** features are rows at the bottom of the **Advanced** pane. Each reads and writes a real setting, stored in `preferences.json` or `workflow.json`.
+**Experimental** features are rows at the bottom of the **Advanced** pane; today that is the pet. **App rail**, **Inbox button** and **Multiple windows** are on for a new profile and sit in **Appearance**. Idle-agent sleep is set in **Agents**.
+
+**General → Workspace directory** and **Folder per project** decide where new worktrees go, from the New workspace dialog and from `/worktree new` alike.
 
 **Default base branch** applies to `/worktree new` and the New workspace dialog when the repository's own `.lumen/repo.json` sets none.
 
@@ -103,7 +105,7 @@ The Settings search filters the catalogue of every setting row across panes, up 
 
 **Density** (`Comfortable` or `Compact`) changes spacing in Settings and across the app: sidebar session, agent and activity rows, file-tree rows, context-menu rows and Settings rows. **Reduce motion** has `System`, `Reduced` and `Full`: `System` reads the host setting off the UI thread — macOS Reduce Motion, Linux GNOME `enable-animations` (off means reduced), or Windows `MinAnimate` (`0` means reduced). When motion is reduced, carets stop blinking, pet animation holds still, hover, press and focus fades land at once, loading placeholders stop pulsing, and spring transitions snap to their targets. On macOS, scrollbars fade out after about a second without scrolling and return when you scroll or point at them.
 
-**Notification sounds** play when a turn or agent finishes, through the same worker path that raises the desktop banner. Each event has its own sound choice (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); `Notification sounds` is the master switch, and muted workspaces stay silent. See [Notifications and inbox](notifications.md) for delivery rules, quiet hours and the inbox.
+Notification sounds play through the same worker path that raises the desktop banner. **Settings → Notifications** has two sound pickers: **Agent task sound** for finished agent tasks and **Notification sound** for every other event (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None). Muted workspaces stay silent. See [Notifications and inbox](notifications.md) for delivery rules, quiet hours and the inbox.
 
 ## Persistence split
 

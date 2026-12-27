@@ -1,3 +1,4 @@
+use super::agent_tools::AgentTool;
 use super::error::ToolError;
 use super::fs_tools::{
     ToolOutcome, preview_write_or_replace, run_replace_in_file, run_write_file, tool_file_hash,
@@ -11,13 +12,88 @@ use crate::types::{
 use serde_json::Value;
 use std::path::Path;
 
-pub(crate) fn requires_approval(name: &str) -> bool {
-    crate::mcp::is_mcp_tool_name(name)
-        || matches!(
-            name,
-            "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
-        )
-        || super::agent_tools::needs_approval(name)
+/// What a tool call can do, decided from its name and arguments. It is the one input to both
+/// the approval prompt and the Plan-mode refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// Changes nothing.
+    Reads,
+    /// Changes nothing but drives the browser: refused in Plan mode, never asked about.
+    Observes,
+    /// Changes files, the machine, the browser or a remote service.
+    Mutates,
+}
+
+/// The built-in tools. A new one cannot run without an entry here and in [`Tool::effect`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tool {
+    ListDir,
+    ReadFile,
+    WriteFile,
+    ReplaceInFile,
+    ApplyPatch,
+    Edit,
+    FileHash,
+    SearchFiles,
+    Glob,
+    RunCommand,
+    WebFetch,
+    Todo,
+    Agent(AgentTool),
+}
+
+impl Tool {
+    /// `None` for a name this build does not execute.
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "list_dir" => Self::ListDir,
+            "read_file" => Self::ReadFile,
+            "write_file" => Self::WriteFile,
+            "replace_in_file" => Self::ReplaceInFile,
+            "apply_patch" => Self::ApplyPatch,
+            "edit" => Self::Edit,
+            "file_hash" => Self::FileHash,
+            "search_files" => Self::SearchFiles,
+            "glob" => Self::Glob,
+            "run_command" => Self::RunCommand,
+            "web_fetch" => Self::WebFetch,
+            "todo" => Self::Todo,
+            other => Self::Agent(AgentTool::parse(other)?),
+        })
+    }
+
+    pub(crate) fn effect(self, args: &Value) -> Effect {
+        match self {
+            Self::ListDir
+            | Self::ReadFile
+            | Self::FileHash
+            | Self::SearchFiles
+            | Self::Glob
+            | Self::WebFetch
+            // The task list is the plan itself.
+            | Self::Todo => Effect::Reads,
+            Self::WriteFile
+            | Self::ReplaceInFile
+            | Self::ApplyPatch
+            | Self::Edit
+            | Self::RunCommand => Effect::Mutates,
+            Self::Agent(tool) => tool.effect(args),
+        }
+    }
+}
+
+/// The effect of any call. MCP tools are opaque, so they count as mutating; an unknown name
+/// runs nothing.
+fn effect_of(name: &str, args: &Value) -> Effect {
+    if crate::mcp::is_mcp_tool_name(name) {
+        Effect::Mutates
+    } else {
+        Tool::parse(name).map_or(Effect::Reads, |tool| tool.effect(args))
+    }
+}
+
+pub(crate) fn requires_approval(name: &str, args: &Value) -> bool {
+    effect_of(name, args) == Effect::Mutates
 }
 
 /// Modes in which mutating calls go to the approval hook. In Accept edits the caller's hook
@@ -26,14 +102,8 @@ pub(crate) fn asks_first(mode: HarnessMode) -> bool {
     matches!(mode, HarnessMode::Build | HarnessMode::AcceptEdits)
 }
 
-pub(crate) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
-    mode == HarnessMode::Plan
-        && (crate::mcp::is_mcp_tool_name(name)
-            || matches!(
-                name,
-                "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
-            )
-            || super::agent_tools::plan_denied_tool(name))
+pub(crate) fn plan_denied(mode: HarnessMode, name: &str, args: &Value) -> bool {
+    mode == HarnessMode::Plan && effect_of(name, args) != Effect::Reads
 }
 
 pub(crate) fn plan_denial_detail(name: &str) -> String {
@@ -43,7 +113,7 @@ pub(crate) fn plan_denial_detail(name: &str) -> String {
         )
     } else if crate::mcp::is_mcp_tool_name(name) {
         format!("{name} not permitted in Plan mode; MCP tools are disabled in Plan mode")
-    } else if super::agent_tools::plan_denied_tool(name) {
+    } else if AgentTool::parse(name).is_some() {
         format!(
             "{name} not permitted in Plan mode; browser and computer actions are disabled in Plan mode"
         )
@@ -88,13 +158,14 @@ pub(crate) fn preview_for_call(
 pub(crate) fn request_approval(
     mode: HarnessMode,
     name: &str,
+    args: &Value,
     detail: String,
     preview: Option<ApprovalPreview>,
     hook: Option<&ApprovalHook>,
 ) -> Result<Option<Vec<String>>, ToolError> {
     // Refused before anyone is asked; `execute_untraced` checks again with the raw arguments.
     lumen_common::admin_policy::current().check_tool(name, None)?;
-    if !asks_first(mode) || !requires_approval(name) {
+    if !asks_first(mode) || !requires_approval(name, args) {
         return Ok(None);
     }
     if name.starts_with("computer_")
@@ -136,6 +207,29 @@ pub(crate) fn request_approval(
 }
 
 #[cfg(test)]
+mod effect_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn closing_or_opening_a_tab_needs_approval_and_is_refused_in_plan_mode() {
+        for action in ["new", "close", "switch"] {
+            let args = json!({"action": action, "id": "tab-1"});
+            assert!(requires_approval("browser_tabs", &args), "{action}");
+            assert!(plan_denied(HarnessMode::Plan, "browser_tabs", &args));
+        }
+        for args in [json!({}), json!({"action": "list"})] {
+            assert!(!requires_approval("browser_tabs", &args));
+            assert!(!plan_denied(HarnessMode::Plan, "browser_tabs", &args));
+        }
+        let wait = json!({});
+        assert!(!requires_approval("browser_wait", &wait));
+        assert!(plan_denied(HarnessMode::Plan, "browser_wait", &wait));
+        assert!(requires_approval("mcp__server__tool", &wait));
+    }
+}
+
+#[cfg(test)]
 mod accept_edits_tests {
     use super::*;
     use std::sync::Arc;
@@ -159,7 +253,7 @@ pub(crate) fn check_tool_approval(
     detail: &str,
     hook: Option<&ApprovalHook>,
 ) -> Result<(), ToolError> {
-    request_approval(mode, name, detail.to_string(), None, hook).map(|_| ())
+    request_approval(mode, name, &Value::Null, detail.to_string(), None, hook).map(|_| ())
 }
 
 fn execute_untraced(
@@ -169,17 +263,21 @@ fn execute_untraced(
     args: &Value,
     selection: Option<&[String]>,
 ) -> (ToolOutcome, Vec<FileChange>) {
-    if plan_denied(mode, name) {
+    if plan_denied(mode, name, args) {
         return (ToolOutcome::Denied(plan_denial_detail(name)), Vec::new());
     }
     if let Err(reason) = admin_check(name, args) {
         return (ToolOutcome::Denied(reason), Vec::new());
     }
     let allow_outside = mode == HarnessMode::Full;
-    match name {
-        "list_dir" => (tool_list_dir(root, args, allow_outside), Vec::new()),
-        "read_file" => (tool_read_file(root, args, allow_outside), Vec::new()),
-        "write_file" => {
+    let Some(tool) = Tool::parse(name) else {
+        let unknown = format!("unknown tool: {name}");
+        return (ToolOutcome::Error(unknown), Vec::new());
+    };
+    match tool {
+        Tool::ListDir => (tool_list_dir(root, args, allow_outside), Vec::new()),
+        Tool::ReadFile => (tool_read_file(root, args, allow_outside), Vec::new()),
+        Tool::WriteFile => {
             let preview = preview_write_or_replace(root, name, args, allow_outside)
                 .ok()
                 .flatten();
@@ -201,7 +299,7 @@ fn execute_untraced(
             let run = run_write_file(root, args, allow_outside);
             (run.outcome, run.change.into_iter().collect())
         }
-        "replace_in_file" => {
+        Tool::ReplaceInFile => {
             let preview = preview_write_or_replace(root, name, args, allow_outside)
                 .ok()
                 .flatten();
@@ -223,32 +321,26 @@ fn execute_untraced(
             let run = run_replace_in_file(root, args, allow_outside);
             (run.outcome, run.change.into_iter().collect())
         }
-        "apply_patch" => {
+        Tool::ApplyPatch => {
             let result = apply_patch(root, args, allow_outside, selection);
             (result.outcome, result.changes)
         }
-        "edit" => {
+        Tool::Edit => {
             let result = apply_edit(root, args, allow_outside, selection);
             (result.outcome, result.changes)
         }
-        "file_hash" => (tool_file_hash(root, args, allow_outside), Vec::new()),
-        "search_files" => (tool_search_files(root, args, allow_outside), Vec::new()),
-        "glob" => (tool_glob(root, args, allow_outside), Vec::new()),
-        "run_command" => {
+        Tool::FileHash => (tool_file_hash(root, args, allow_outside), Vec::new()),
+        Tool::SearchFiles => (tool_search_files(root, args, allow_outside), Vec::new()),
+        Tool::Glob => (tool_glob(root, args, allow_outside), Vec::new()),
+        Tool::RunCommand => {
             let before = super::workspace_snapshot::capture(root);
             let outcome = tool_run_command(root, args);
             let after = super::workspace_snapshot::capture(root);
             (outcome, super::workspace_snapshot::diff(&before, &after))
         }
-        "web_fetch" => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
-        "todo" => (crate::todo::tool_todo(root, args), Vec::new()),
-        name if super::agent_tools::is_agent_tool(name) => {
-            (super::agent_tools::execute(root, name, args), Vec::new())
-        }
-        other => (
-            ToolOutcome::Error(format!("unknown tool: {other}")),
-            Vec::new(),
-        ),
+        Tool::WebFetch => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
+        Tool::Todo => (crate::todo::tool_todo(root, args), Vec::new()),
+        Tool::Agent(_) => (super::agent_tools::execute(root, name, args), Vec::new()),
     }
 }
 
@@ -296,8 +388,8 @@ fn apply_write_selection(
             super::patch::tally_change(before.as_deref().unwrap_or(""), &updated);
         FileChange {
             path,
-            before: before.as_ref().map(|text| text.as_bytes().to_vec()),
-            after: Some(updated.as_bytes().to_vec()),
+            before: before.as_ref().map(|text| text.as_bytes().to_vec()).into(),
+            after: Some(updated.as_bytes().to_vec()).into(),
             added,
             removed,
             executable: false,
@@ -349,8 +441,8 @@ fn apply_replace_selection(
         let (added, removed) = super::patch::tally_change(&before, &updated);
         FileChange {
             path,
-            before: Some(before.as_bytes().to_vec()),
-            after: Some(updated.as_bytes().to_vec()),
+            before: Some(before.as_bytes().to_vec()).into(),
+            after: Some(updated.as_bytes().to_vec()).into(),
             added,
             removed,
             executable: false,

@@ -249,7 +249,7 @@ fn restart_recovery_requeues_interrupted_dispatch() {
                 "d-live",
                 50,
             );
-            let task = run.task("a").cloned().ok_or("task missing")?;
+            let task = run.task("a").cloned().ok_or("task missing".to_owned())?;
             store.append_event(&run_id, &Event::TaskUpdated { task })?;
             Ok(())
         })

@@ -250,7 +250,7 @@ impl WorkflowPrefs {
         }
     }
 
-    fn save(&self, dir: &Path) -> Result<(), String> {
+    pub(super) fn save(&self, dir: &Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
         std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
         lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
@@ -524,22 +524,6 @@ impl State {
 
 impl State {
     // Git
-
-    /// Folder `/worktree new` puts worktrees in; `None` puts them next to the repository.
-    pub(crate) fn worktree_location_dir(&self) -> Option<std::path::PathBuf> {
-        if !self.settings_ui.workflow.worktrees_in_data_dir() {
-            return None;
-        }
-        let dir = self.data_dir.join("worktrees");
-        std::fs::create_dir_all(&dir).ok()?;
-        Some(dir)
-    }
-
-    pub fn settings_set_worktree_location(&mut self, in_data_dir: bool) {
-        self.settings_ui.workflow.worktree_location =
-            if in_data_dir { "data" } else { "sibling" }.to_owned();
-        self.save_workflow();
-    }
 
     pub fn settings_set_commit_conventional(&mut self, on: bool) {
         self.settings_ui.workflow.commit_style =

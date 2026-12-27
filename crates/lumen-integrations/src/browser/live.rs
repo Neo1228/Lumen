@@ -210,6 +210,8 @@ pub struct DownloadNotice {
     pub state: DownloadState,
     pub received_bytes: u64,
     pub total_bytes: Option<u64>,
+    /// Where the browser saved the file, when it says.
+    pub path: Option<PathBuf>,
 }
 
 impl DownloadNotice {
@@ -2260,6 +2262,7 @@ impl Session {
                     state: DownloadState::InProgress,
                     received_bytes: 0,
                     total_bytes: params.get("totalBytes").and_then(Value::as_u64),
+                    path: None,
                 };
                 self.shared.update(|snapshot| {
                     snapshot.downloads.retain(|entry| entry.guid != notice.guid);
@@ -2290,6 +2293,11 @@ impl Session {
                     .get("totalBytes")
                     .and_then(Value::as_u64)
                     .filter(|total| *total > 0);
+                let saved = params
+                    .get("filePath")
+                    .and_then(Value::as_str)
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from);
                 self.shared.update(|snapshot| {
                     let label = if let Some(entry) =
                         snapshot.downloads.iter_mut().find(|e| e.guid == guid)
@@ -2301,6 +2309,9 @@ impl Session {
                         if total.is_some() {
                             entry.total_bytes = total;
                         }
+                        if saved.is_some() {
+                            entry.path.clone_from(&saved);
+                        }
                         entry.label()
                     } else {
                         let entry = DownloadNotice {
@@ -2309,6 +2320,7 @@ impl Session {
                             state,
                             received_bytes: received.unwrap_or(0),
                             total_bytes: total,
+                            path: saved,
                         };
                         let label = entry.label();
                         snapshot.downloads.push(entry);

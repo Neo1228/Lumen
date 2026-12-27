@@ -180,7 +180,7 @@ impl AgentRunner for ProviderRunner {
                 streamed.push_str(&text);
             }
             ChatEvent::Done { text } => done = Some(text),
-            ChatEvent::Error(message) => failure = Some(message),
+            ChatEvent::Error(error) => failure = Some(error.message),
             _ => {}
         });
         if request.cancel.load(Ordering::SeqCst) {

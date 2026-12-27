@@ -120,7 +120,7 @@ impl TlsContext {
             read_text(&key_path).ok_or_else(|| format!("could not read {}", key_path.display()))?;
         let cert_der = pem_to_der(&cert_pem, "CERTIFICATE")?;
         let key = private_key_der(&key_pem)?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(ring_provider());
         let server_config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|err| format!("tls protocol versions: {err}"))?
@@ -241,7 +241,7 @@ impl TlsContext {
     ) -> Result<Self, String> {
         let cert_der = pem_to_der(leaf_pem, "CERTIFICATE")?;
         let key_der = pem_to_der(leaf_key_pem, "PRIVATE KEY")?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(ring_provider());
         let config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|err| format!("tls protocol versions: {err}"))?
@@ -574,6 +574,18 @@ pub(crate) fn pem_to_der(pem: &str, label: &str) -> Result<Vec<u8>, String> {
 /// Files created under `<data dir>/companion-tls/`.
 pub(crate) fn tls_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(TLS_DIR_NAME)
+}
+
+/// The ring provider, deprecated upstream only for lacking post-quantum groups. P-384 is left
+/// out: rustls ranks it above X25519, and clients send no P-384 key share, so keeping it costs
+/// an extra handshake round trip.
+#[expect(deprecated, reason = "aws-lc-rs needs a C build")]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::ring;
+    rustls::crypto::CryptoProvider {
+        kx_groups: vec![ring::kx_group::X25519, ring::kx_group::SECP256R1],
+        ..ring::default_provider()
+    }
 }
 
 #[cfg(test)]

@@ -386,6 +386,7 @@ pub(super) fn open_in(state: &mut State, path: &str) {
 /// A state with a turn streaming into a new session; the sender feeds its events.
 pub(super) fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
     let (mut state, dir) = fresh_state(tag);
+    state.diag.check = Some(|_, _| Vec::new());
     state.new_session();
     let index = state.active_index();
     if let Some(session) = state.sessions.get_mut(index) {

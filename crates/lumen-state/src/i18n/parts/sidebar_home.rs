@@ -188,7 +188,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!(
         "sidebar_home.menu.delete_selected",
         en: "Delete {n} workspaces…",
-        ko: "작업 공간 {n}개 삭제…",
+        ko: "워크스페이스 {n}개 삭제…",
         zh: "删除 {n} 个工作区…",
         zh_hant: "刪除 {n} 個工作區…",
         ja: "ワークスペース {n} 件を削除…",
@@ -339,7 +339,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         en: "Provider", ko: "제공자", zh: "提供方", zh_hant: "提供者", ja: "プロバイダー", es: "Proveedor",
         fr: "Fournisseur", pt: "Provedor", ru: "Провайдер", tr: "Sağlayıcı", de: "Anbieter"),
     msg!("sidebar_home.pane.open_file_here",
-        en: "Edit {name} in this pane", ko: "이 창에서 {name} 편집", zh: "在此窗格中编辑 {name}", zh_hant: "在此窗格編輯 {name}", ja: "このペインで {name} を編集", es: "Editar {name} en este panel",
+        en: "Edit {name} in this pane", ko: "이 패널에서 {name} 편집", zh: "在此窗格中编辑 {name}", zh_hant: "在此窗格編輯 {name}", ja: "このペインで {name} を編集", es: "Editar {name} en este panel",
         fr: "Modifier {name} dans ce volet", pt: "Editar {name} neste painel", ru: "Редактировать {name} в этой панели", tr: "{name} dosyasını bu bölmede düzenle", de: "{name} in diesem Bereich bearbeiten"),
     msg!("sidebar_home.pane.press_to_edit",
         en: "Click to edit here", ko: "여기서 편집하려면 클릭", zh: "点击即可在此编辑", zh_hant: "按一下即可在此編輯", ja: "クリックしてここで編集", es: "Haz clic para editar aquí",
@@ -354,7 +354,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("sidebar_home.remote.files",
         en: "Files on {name}", ko: "{name}의 파일", zh: "{name} 上的文件", zh_hant: "{name} 上的檔案", ja: "{name} のファイル", es: "Archivos en {name}", fr: "Fichiers sur {name}", pt: "Arquivos em {name}", ru: "Файлы на {name}", tr: "{name} üzerindeki dosyalar", de: "Dateien auf {name}"),
     msg!("sidebar_home.remote.new_chat",
-        en: "New chat on {name}", ko: "{name}에서 새 채팅", zh: "在 {name} 上新建对话", zh_hant: "在 {name} 上新增對話", ja: "{name} で新しいチャット", es: "Nuevo chat en {name}", fr: "Nouvelle discussion sur {name}", pt: "Novo chat em {name}", ru: "Новый чат на {name}", tr: "{name} üzerinde yeni sohbet", de: "Neuer Chat auf {name}"),
+        en: "New session on {name}", ko: "{name}에서 새 세션", zh: "在 {name} 上新建会话", zh_hant: "在 {name} 上新增工作階段", ja: "{name} で新しいセッション", es: "Nueva sesión en {name}", fr: "Nouvelle session sur {name}", pt: "Nova sessão em {name}", ru: "Новая сессия на {name}", tr: "{name} üzerinde yeni oturum", de: "Neue Sitzung auf {name}"),
     msg!("sidebar_home.remote.terminal",
         en: "Terminal on {name}", ko: "{name}의 터미널", zh: "{name} 上的终端", zh_hant: "{name} 上的終端機", ja: "{name} のターミナル", es: "Terminal en {name}", fr: "Terminal sur {name}", pt: "Terminal em {name}", ru: "Терминал на {name}", tr: "{name} üzerindeki terminal", de: "Terminal auf {name}"),
     msg!(

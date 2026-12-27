@@ -166,6 +166,7 @@ The **Skills & commands** page (`/skills`, or palette `Open skills & commands`) 
 - Each row shows the kind, name, description, scope (`user` or `workspace`), root and file path.
 - **On/Off** and **Enable/Disable** toggle the entry; disabled paths persist in `<data dir>/skills-state.json`. Disabled skills are removed from the system-prompt skills index on the next turn, and a disabled workspace command is refused by the slash router with a message pointing to the page.
 - **Open** opens the file in the inspector editor; **New skill** and **New command** create templated files under `.lumen/skills/<name>/SKILL.md` and `.lumen/commands/<name>.md` without overwriting existing ones.
+- **Remove** (press twice) moves a user or workspace skill folder, or a command file, to the Trash; `/undelete` brings it back. `lumen skills remove --skill NAME` does the same. A plugin's skills go with the plugin.
 - `/skills new` and `/skills command` open the page and create the respective template.
 
 ## Subagents

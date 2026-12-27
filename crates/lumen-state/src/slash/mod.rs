@@ -29,7 +29,9 @@ impl State {
         self.handle_command_depth(raw, 0);
     }
 
-    pub(super) fn handle_command_depth(&mut self, raw: &str, depth: usize) {
+    /// Run a command line. False when nothing took the text (unknown command, or a prompt that
+    /// was refused), so the composer must keep it.
+    pub(crate) fn handle_command_depth(&mut self, raw: &str, depth: usize) -> bool {
         let raw = raw.trim();
         if depth < MAX_ALIAS_DEPTH
             && raw.starts_with('/')
@@ -42,8 +44,7 @@ impl State {
             } else {
                 format!("/{mapped}")
             };
-            self.handle_command_depth(&mapped, depth + 1);
-            return;
+            return self.handle_command_depth(&mapped, depth + 1);
         }
         let (command, rest) = match raw.split_once(char::is_whitespace) {
             Some((command, rest)) => (command, rest.trim()),
@@ -56,10 +57,10 @@ impl State {
                 .any(|name| name.eq_ignore_ascii_case(command))
         }) else {
             if self.try_mcp_slash(command, rest) {
-                return;
+                return true;
             }
-            if self.try_skill_slash(command, rest) {
-                return;
+            if let Some(sent) = self.try_skill_slash(command, rest) {
+                return sent;
             }
             // Commands the agent runs itself go to it as typed.
             if self.agent_runs_command(command) {
@@ -68,10 +69,9 @@ impl State {
                         "korean.msg.command_is_disabled_on_the_skills_page_e",
                         &[("command", &command)],
                     ));
-                } else {
-                    self.send_prompt_text(raw);
+                    return false;
                 }
-                return;
+                return self.send_prompt_text(raw);
             }
             if let Some(expanded) =
                 crate::chat_context::expand_custom_command(&self.cwd, command, rest)
@@ -83,28 +83,27 @@ impl State {
                                 "korean.msg.command_is_disabled_on_the_skills_page_e",
                                 &[("command", &command)],
                             ));
-                            return;
+                            return false;
                         }
-                        self.send_prompt_text(&prompt);
+                        return self.send_prompt_text(&prompt);
                     }
                     Err(message) => self.push_system(message),
                 }
-                return;
+                return false;
             }
             let other = command.to_ascii_lowercase();
             if self.forwards_unknown_command(&other) {
-                self.send_prompt_text(raw);
-                return;
+                return self.send_prompt_text(raw);
             }
             let hint = match suggest_command(&other) {
                 Some(name) => crate::i18n::tr_with("korean.msg.did_you_mean", &[("name", &name)]),
-                None => " Try /help.".to_owned(),
+                None => crate::i18n::tr("fixup.depth.slash.try_help"),
             };
             self.push_system(crate::i18n::tr_with(
                 "korean.msg.unknown_command",
                 &[("other", &other), ("hint", &hint)],
             ));
-            return;
+            return false;
         };
         // `/save!` shares `/save`'s handler: the bang is the same as passing `!`.
         let rest = if command.eq_ignore_ascii_case("/save!") {
@@ -113,6 +112,10 @@ impl State {
             rest
         };
         (entry.run)(self, rest);
+        if command.eq_ignore_ascii_case("/checkpoint") {
+            self.push_system(crate::i18n::tr("fixup.depth.note.checkpoint_alias"));
+        }
+        true
     }
 }
 

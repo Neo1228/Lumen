@@ -917,6 +917,13 @@ pub(super) const EXTRA_COMMANDS: &[Command] = &[
         summary: "List skills",
     },
     Command {
+        path: &["skills", "remove"],
+        aliases: &[],
+        positional: "",
+        flags: &[valued("--skill", None, "SKILL", "Skill name or file path")],
+        summary: "Move a user or workspace skill to the Trash",
+    },
+    Command {
         path: &["skills", "share"],
         aliases: &[],
         positional: "",

@@ -20,7 +20,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_picker_row, settings_select_row, settings_switch_row,
-    settings_toggle_row, taller,
+    settings_toggle_row, settings_toggle_row_locked, taller,
 };
 use crate::view::settings_a_parts::bare_segments::bare_segment_row;
 use crate::view::theme::{fg_text, wash};
@@ -96,7 +96,7 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             state,
             kp,
             "mode",
-            settings_toggle_row(
+            settings_toggle_row_locked(
                 state,
                 cols,
                 "settings.mode",
@@ -129,6 +129,13 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 ),
                 kp,
                 State::select_mode,
+                &[
+                    HarnessMode::Plan,
+                    HarnessMode::Build,
+                    HarnessMode::AcceptEdits,
+                    HarnessMode::Full,
+                ]
+                .map(|mode| state.mode_lock(mode).is_some()),
             ),
         ),
         anchored(
@@ -565,26 +572,6 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         settings_group_marker_desc(
             "settings.voice_speech_model",
             "settings.voice_speech_model_desc",
-        ),
-        anchored(
-            state,
-            kp,
-            "voice-model-location",
-            settings_toggle_row(
-                state,
-                small,
-                "settings_a.voice.model_location",
-                "settings_a.voice.model_location_desc",
-                &choice_options(
-                    prefs.voice_model_location,
-                    &[
-                        ("settings_a.voice.local", "settings.voice.local", 0u8),
-                        ("settings_a.voice.cloud", "settings.voice.cloud", 1u8),
-                    ],
-                ),
-                kp,
-                State::set_voice_model_location,
-            ),
         ),
         anchored(
             state,

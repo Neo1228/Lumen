@@ -24,7 +24,7 @@ sha2.workspace = true
 serde_json.workspace = true
 # Local HTTPS for network binds: rustls with the ring provider (no aws-lc-sys/cmake build) and
 # rcgen for the local CA and leaf certificate. Both are MIT/Apache-2.0 (rustls: Apache-2.0 OR ISC OR MIT).
-rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12", "logging"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "ring", "tls12", "logging"] }
 rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
 # Web Push: ECDH, HKDF, AES-GCM and ES256 from the ring that rustls already builds.
 ring = "0.17.14"

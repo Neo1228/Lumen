@@ -169,7 +169,7 @@ impl CodexParser {
             return;
         }
         self.last_error = Some(message.clone());
-        emit(ChatEvent::Error(message));
+        emit(ChatEvent::Error(message.into()));
     }
 
     pub(crate) fn parse_line(&mut self, line: &str, emit: &mut dyn FnMut(ChatEvent)) {

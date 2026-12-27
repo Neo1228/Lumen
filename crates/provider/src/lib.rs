@@ -94,9 +94,10 @@ pub use tokens::{
 pub use types::{
     AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind,
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
-    ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment, ModelSpec, PreviewFile,
-    PreviewHunk, PreviewLine, ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role,
-    SubagentRef, TokenBudget, ToolActivity, auto_approve_hook, deny_all_hook,
+    ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
+    ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
+    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SubagentRef, TokenBudget, ToolActivity,
+    ToolKind, Withdrawal, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

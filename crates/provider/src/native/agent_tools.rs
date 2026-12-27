@@ -18,67 +18,115 @@ use lumen_integrations::browser::{
 };
 use serde_json::{Value, json};
 
+use super::approval::Effect;
 use super::defs::arg_str;
 use super::fs_tools::ToolOutcome;
 use crate::types::{ChatRequest, HarnessMode, Role};
 
-/// Tool names that mutate a page or the desktop and therefore need approval.
-pub(super) const APPROVAL_TOOLS: [&str; 10] = [
-    "browser_navigate",
-    "browser_click",
-    "browser_type",
-    "browser_evaluate",
-    "computer_activate",
-    "computer_mouse_move",
-    "computer_click",
-    "computer_drag",
-    "computer_type",
-    "computer_key",
-];
-
-/// Tool names (all browser and computer tools) handled by this module.
-pub(super) const ALL_TOOLS: [&str; 18] = [
-    "browser_navigate",
-    "browser_click",
-    "browser_type",
-    "browser_screenshot",
-    "browser_snapshot",
-    "browser_evaluate",
-    "browser_tabs",
-    "browser_wait",
-    "browser_network",
-    "computer_activate",
-    "computer_screenshot",
-    "computer_mouse_move",
-    "computer_click",
-    "computer_drag",
-    "computer_type",
-    "computer_key",
-    "computer_scroll",
-    "browser_allow_origin",
-];
-
 /// Marker appended to a tool result carrying a base64 image for the model.
 pub(crate) const IMAGE_MARKER: &str = "\n[LUMEN_IMAGE:";
 
-/// True when `name` is one of the browser/computer tools.
-pub(super) fn is_agent_tool(name: &str) -> bool {
-    ALL_TOOLS.contains(&name)
+/// The browser and computer tools handled by this module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AgentTool {
+    BrowserNavigate,
+    BrowserClick,
+    BrowserType,
+    BrowserScreenshot,
+    BrowserSnapshot,
+    BrowserEvaluate,
+    BrowserTabs,
+    BrowserWait,
+    BrowserNetwork,
+    BrowserAllowOrigin,
+    ComputerActivate,
+    ComputerScreenshot,
+    ComputerMouseMove,
+    ComputerClick,
+    ComputerDrag,
+    ComputerType,
+    ComputerKey,
+    ComputerScroll,
 }
 
-/// True when the tool changes browser state or the desktop.
-pub(super) fn needs_approval(name: &str) -> bool {
-    APPROVAL_TOOLS.contains(&name) || name == "computer_scroll" || name == "browser_allow_origin"
-}
+impl AgentTool {
+    const ALL: [Self; 18] = [
+        Self::BrowserNavigate,
+        Self::BrowserClick,
+        Self::BrowserType,
+        Self::BrowserScreenshot,
+        Self::BrowserSnapshot,
+        Self::BrowserEvaluate,
+        Self::BrowserTabs,
+        Self::BrowserWait,
+        Self::BrowserNetwork,
+        Self::BrowserAllowOrigin,
+        Self::ComputerActivate,
+        Self::ComputerScreenshot,
+        Self::ComputerMouseMove,
+        Self::ComputerClick,
+        Self::ComputerDrag,
+        Self::ComputerType,
+        Self::ComputerKey,
+        Self::ComputerScroll,
+    ];
 
-/// True when Plan mode must refuse the tool (everything except read-only snapshots).
-pub(super) fn plan_denied_tool(name: &str) -> bool {
-    is_agent_tool(name)
-        && name != "browser_snapshot"
-        && name != "browser_tabs"
-        && name != "browser_network"
-        && name != "browser_screenshot"
-        && name != "computer_screenshot"
+    fn name(self) -> &'static str {
+        match self {
+            Self::BrowserNavigate => "browser_navigate",
+            Self::BrowserClick => "browser_click",
+            Self::BrowserType => "browser_type",
+            Self::BrowserScreenshot => "browser_screenshot",
+            Self::BrowserSnapshot => "browser_snapshot",
+            Self::BrowserEvaluate => "browser_evaluate",
+            Self::BrowserTabs => "browser_tabs",
+            Self::BrowserWait => "browser_wait",
+            Self::BrowserNetwork => "browser_network",
+            Self::BrowserAllowOrigin => "browser_allow_origin",
+            Self::ComputerActivate => "computer_activate",
+            Self::ComputerScreenshot => "computer_screenshot",
+            Self::ComputerMouseMove => "computer_mouse_move",
+            Self::ComputerClick => "computer_click",
+            Self::ComputerDrag => "computer_drag",
+            Self::ComputerType => "computer_type",
+            Self::ComputerKey => "computer_key",
+            Self::ComputerScroll => "computer_scroll",
+        }
+    }
+
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tool| tool.name() == name)
+    }
+
+    /// What this call does; `browser_tabs` depends on its `action`.
+    pub(super) fn effect(self, args: &Value) -> Effect {
+        match self {
+            Self::BrowserSnapshot
+            | Self::BrowserScreenshot
+            | Self::BrowserNetwork
+            | Self::ComputerScreenshot => Effect::Reads,
+            Self::BrowserTabs => {
+                if arg_str(args, "action").unwrap_or("list") == "list" {
+                    Effect::Reads
+                } else {
+                    Effect::Mutates
+                }
+            }
+            Self::BrowserWait => Effect::Observes,
+            Self::BrowserNavigate
+            | Self::BrowserClick
+            | Self::BrowserType
+            | Self::BrowserEvaluate
+            | Self::BrowserAllowOrigin
+            | Self::ComputerActivate
+            | Self::ComputerMouseMove
+            | Self::ComputerClick
+            | Self::ComputerDrag
+            | Self::ComputerType
+            | Self::ComputerKey
+            | Self::ComputerScroll => Effect::Mutates,
+        }
+    }
 }
 
 /// Split a tool result into its text and optional `(mime, base64)` image.
@@ -164,7 +212,7 @@ impl ToolScope {
         !UNLISTED_TOOLS.contains(&name)
             && (self.browser || !name.starts_with("browser_"))
             && (self.computer || !name.starts_with("computer_"))
-            && !(self.plan && super::approval::plan_denied(HarnessMode::Plan, name))
+            && !(self.plan && super::approval::plan_denied(HarnessMode::Plan, name, &Value::Null))
     }
 }
 
@@ -798,14 +846,29 @@ mod tests {
                 names.iter().any(|name| name == required),
                 "missing {required}"
             );
-            assert!(is_agent_tool(required), "{required} not in ALL_TOOLS");
+            assert!(
+                AgentTool::parse(required).is_some(),
+                "{required} not a tool"
+            );
         }
-        assert!(needs_approval("browser_evaluate"));
-        assert!(needs_approval("computer_click"));
-        assert!(!needs_approval("browser_snapshot"));
-        assert!(!needs_approval("computer_screenshot"));
-        assert!(plan_denied_tool("browser_click"));
-        assert!(!plan_denied_tool("browser_snapshot"));
+        let effect =
+            |name: &str, args: Value| AgentTool::parse(name).map(|tool| tool.effect(&args));
+        assert_eq!(effect("browser_evaluate", json!({})), Some(Effect::Mutates));
+        assert_eq!(effect("computer_click", json!({})), Some(Effect::Mutates));
+        assert_eq!(effect("browser_snapshot", json!({})), Some(Effect::Reads));
+        assert_eq!(
+            effect("computer_screenshot", json!({})),
+            Some(Effect::Reads)
+        );
+        assert_eq!(effect("browser_tabs", json!({})), Some(Effect::Reads));
+        for action in ["new", "close", "switch"] {
+            let args = json!({"action": action});
+            assert_eq!(
+                effect("browser_tabs", args),
+                Some(Effect::Mutates),
+                "{action}"
+            );
+        }
     }
 
     #[test]

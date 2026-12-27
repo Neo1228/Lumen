@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lumen_provider::FileChange;
+use lumen_provider::{FileChange, FileContent};
 use serde_json::Value;
 
 use super::{AuthorFilter, LineAuthor, MAX_FILE_BYTES, Tracker, hooks};
@@ -113,12 +113,16 @@ impl State {
 
     /// An agent tool changed `change.path` in `folder`.
     pub(crate) fn authorship_record_agent(&self, folder: &Path, change: &FileChange) {
+        // An unseen side would read as "did not exist" and credit the whole file to the agent.
+        if change.before == FileContent::Unknown || change.after == FileContent::Unknown {
+            return;
+        }
         if let Some(tracker) = self.authorship_tracker() {
             tracker.record(
                 folder,
                 Path::new(&change.path),
-                change.before.as_deref(),
-                change.after.as_deref(),
+                change.before.bytes(),
+                change.after.bytes(),
                 LineAuthor::Agent,
             );
         }

@@ -27,7 +27,7 @@ use crate::chat_context::{
 use crate::model::{Msg, NEW_SESSION_TITLE, RoleKind};
 use crate::plugins::plugin_mcp_servers;
 use crate::status::StatusMessage;
-use crate::turn_machine::{Blocked, Run};
+use crate::turn_machine::{Blocked, PhaseKind, Run};
 use crate::util::{clamp_boundary, shorten};
 use lumen_core::text::is_slash_command;
 
@@ -156,7 +156,7 @@ fn compact_before_turn(
     let outcome = match summarize(providers, &summary_request, Some(&mut *emit)) {
         Ok(outcome) => outcome,
         Err(_) if request.cancel.load(std::sync::atomic::Ordering::SeqCst) => {
-            emit(ChatEvent::Error("cancelled".to_string()));
+            emit(ChatEvent::Error("cancelled".into()));
             return false;
         }
         Err(error) => {
@@ -388,11 +388,18 @@ impl State {
             return;
         }
         if is_slash_command(&raw) {
-            self.draft.clear();
+            let draft_before = std::mem::take(&mut self.draft);
+            let cursor_before = self.cursor;
             self.cursor = 0;
             self.preedit.clear();
             self.clear_draft_history();
-            self.handle_command(&raw);
+            if !self.handle_command_depth(&raw, 0) && self.draft.is_empty() {
+                // A mistyped command must not cost the user the message.
+                self.draft = draft_before;
+                self.cursor = clamp_boundary(&self.draft, cursor_before);
+                self.draft_dirty = true;
+                self.status = StatusMessage::info(crate::i18n::tr("fixup.depth.slash.kept_draft"));
+            }
             return;
         }
         let id = self.active_session_id();
@@ -841,9 +848,7 @@ impl State {
                 self.approval.gate.deny_owner(Owner::Turn(run.id));
             }
             stopped_message = machine.request_stop(now).map(|stopped| stopped.message);
-            machine.poll_stopping(now);
         }
-        self.turn.prune();
         self.approval.last_pending = self.approval.gate.pending_count();
         if let Some(message) = stopped_message
             && let Some(msg) = position
@@ -857,8 +862,18 @@ impl State {
                 msg.text.push_str("\n\n_Stopped_");
             }
         }
-        self.checkpoint_commit_turn(id);
-        self.scm_reread_turn_scope();
+        // A provider that already ended settles here; a slow one settles in `tick`, and its
+        // checkpoint stays open until then.
+        self.wind_down_turn(id, now);
+        self.turn.prune();
+        let winding_down = self
+            .turn
+            .chat(id)
+            .is_some_and(|machine| machine.kind() == PhaseKind::Stopping);
+        if !winding_down {
+            self.checkpoint_commit_turn(id);
+            self.scm_reread_turn_scope();
+        }
         self.flush_agent_sessions();
     }
 
@@ -867,21 +882,31 @@ impl State {
     pub(super) fn interrupt_turn_for_exit(&mut self) {
         let mut marked = false;
         for id in self.turn.sessions() {
+            // A stopped turn's reply is already marked; only what it wrote is still owed.
+            let stopping = self
+                .turn
+                .chat(&id)
+                .is_some_and(|machine| machine.kind() == PhaseKind::Stopping);
             let Some(run) = self.turn.abort(&id) else {
                 continue;
             };
             let mut partial = String::new();
             if let Some(rx) = &run.rx {
                 while let Ok(event) = rx.try_recv() {
-                    if let ChatEvent::Delta(delta) = event {
-                        partial.push_str(&delta);
+                    match event {
+                        ChatEvent::Delta(delta) if !stopping => partial.push_str(&delta),
+                        ChatEvent::FileChange(change) => {
+                            self.checkpoint_record_change(&id, change);
+                        }
+                        _ => {}
                     }
                 }
             }
-            if let Some(msg) = self
-                .session_position(&id)
-                .and_then(|index| self.sessions.get_mut(index))
-                .and_then(|session| session.messages.get_mut(run.message))
+            if !stopping
+                && let Some(msg) = self
+                    .session_position(&id)
+                    .and_then(|index| self.sessions.get_mut(index))
+                    .and_then(|session| session.messages.get_mut(run.message))
             {
                 msg.text.push_str(&partial);
                 mark_interrupted(msg);

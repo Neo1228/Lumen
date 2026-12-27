@@ -79,6 +79,24 @@ pub fn record_outcome(
     Ok(run)
 }
 
+/// Drop every recorded run of `automation_id`: deleting an automation deletes its history.
+pub(super) fn forget_history(data_dir: &Path, automation_id: &str) -> Result<(), WorkspaceError> {
+    let path = data_dir.join(RUNS_FILE);
+    let Some(bytes) = read_tail(&path, MAX_RUNS_FILE_BYTES) else {
+        return Ok(());
+    };
+    let mut kept = Vec::with_capacity(bytes.len());
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        let owned = serde_json::from_slice::<AutomationRun>(line.trim_ascii())
+            .is_ok_and(|run| run.automation_id == automation_id);
+        if !owned {
+            kept.extend_from_slice(line);
+        }
+    }
+    Ok(lumen_core::fsutil::write_atomic(&path, kept)
+        .map_err(|err| format!("failed to rewrite {}: {err}", path.display()))?)
+}
+
 fn read_tail(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();

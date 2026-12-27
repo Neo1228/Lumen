@@ -808,6 +808,42 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
                 },
             )
         }
+        "remove" => {
+            let requested = parsed
+                .value("--skill")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument("skills remove requires --skill SKILL"))?;
+            let matches: Vec<String> = entries
+                .iter()
+                .filter(|entry| {
+                    entry.name == requested || entry.path.display().to_string() == requested
+                })
+                .map(|entry| entry.path.to_string_lossy().into_owned())
+                .collect();
+            let path = match matches.as_slice() {
+                [only] => only,
+                [] => {
+                    return Err(CliError::coded(
+                        "not_found",
+                        format!("no skill '{requested}'"),
+                    ));
+                }
+                _ => {
+                    return Err(invalid_argument(format!(
+                        "several skills are named '{requested}'; pass one path: {}",
+                        matches.join(", ")
+                    )));
+                }
+            };
+            let removed = state
+                .skills_remove_path(path)
+                .map_err(|err| CliError::coded("invalid", err))?;
+            let removed = removed.display().to_string();
+            emit(&json!({"removed": removed}), json_out, || {
+                println!("moved to the Trash: {removed}");
+            })
+        }
         "share" => {
             let requested = parsed
                 .value("--skill")

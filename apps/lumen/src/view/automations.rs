@@ -1696,6 +1696,14 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             fg_text(),
             17.0,
         ));
+        let hourly = draft.preset == AutomationPreset::Hourly;
+        let step_minutes = if hourly { 5 } else { 60 };
+        // Hourly edits only the minute, so its field never shows a clock time.
+        let placeholder = if hourly {
+            "00".to_owned() // i18n-ignore
+        } else {
+            tr("automations.editor.time_placeholder")
+        };
         let step = 24.0;
         let field_w = (inner - step * 2.0 - 8.0).max(60.0);
         rows.push(
@@ -1713,12 +1721,12 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         12.0,
                         muted(),
                     )
-                    .on_press(|s: &mut State| s.automation_editor_step_time(-60)),
+                    .on_press(move |s: &mut State| s.automation_editor_step_time(-step_minutes)),
                 )
                 .child(field_row(
                     state,
                     "automation.field.time",
-                    &tr("automations.editor.time_placeholder"),
+                    &placeholder,
                     &draft.time,
                     draft.field == AutomationField::Time,
                     field_w,
@@ -1732,7 +1740,7 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         12.0,
                         muted(),
                     )
-                    .on_press(|s: &mut State| s.automation_editor_step_time(60)),
+                    .on_press(move |s: &mut State| s.automation_editor_step_time(step_minutes)),
                 ),
         );
     }

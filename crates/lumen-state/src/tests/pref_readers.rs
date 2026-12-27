@@ -124,13 +124,8 @@ fn every_preference_has_a_reader_outside_the_settings_views() {
 
 #[test]
 fn every_feature_flag_is_backed_by_a_reader() {
-    // These four are views of a preference, which the test above covers.
-    let mirrored = [
-        FeatureFlag::NativeMenu,
-        FeatureFlag::Translucency,
-        FeatureFlag::Pet,
-        FeatureFlag::Hibernate,
-    ];
+    // The pet is a view of a preference, which the test above covers.
+    let mirrored = [FeatureFlag::Pet];
     let lines = effect_lines();
     for flag in FeatureFlag::ALL {
         if mirrored.contains(&flag) {

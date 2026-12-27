@@ -398,6 +398,41 @@ impl State {
     }
 
     /// Dismiss the download banner and stored notices.
+    /// Show a finished download in the file manager: where the browser said it saved it, else
+    /// under its name in the Downloads folder.
+    pub fn browser_reveal_download(&mut self, guid: &str) {
+        let Some(download) = self
+            .browser_ui
+            .downloads
+            .iter()
+            .find(|download| download.guid == guid)
+        else {
+            return;
+        };
+        let found = download
+            .path
+            .clone()
+            .or_else(|| {
+                crate::util::home_dir().map(|home| home.join("Downloads").join(&download.filename))
+            })
+            .filter(|path| path.is_file());
+        self.status = match found {
+            Some(path) if crate::menus::file_ops::reveal_in_file_manager(&path) => {
+                StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.revealed_rel",
+                    &[(
+                        "rel",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path.display())),
+                    )],
+                ))
+            }
+            Some(_) => {
+                StatusMessage::error(crate::i18n::tr("state.msg.could_not_open_the_file_manager"))
+            }
+            None => StatusMessage::info(crate::i18n::tr("fixup.browser.download_gone")),
+        };
+    }
+
     pub fn browser_dismiss_downloads(&mut self) {
         self.browser_ui.downloads.clear();
         if self
@@ -1206,6 +1241,7 @@ impl State {
                 state: DownloadState::InProgress,
                 received_bytes: 42,
                 total_bytes: Some(100),
+                path: None,
             }],
             cursor: lumen_integrations::browser::PageCursor::Text,
             preedit: "ㅎ".into(),

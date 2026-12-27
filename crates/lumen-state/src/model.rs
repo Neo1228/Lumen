@@ -11,6 +11,8 @@ pub use lumen_core::session::{
 pub(super) struct RewindBackup {
     pub(super) session_id: String,
     pub(super) messages: Vec<Msg>,
+    /// The whole transcript was cleared, so it goes back in front.
+    pub(super) cleared: bool,
 }
 
 /// How many rewinds stay restorable.

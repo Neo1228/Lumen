@@ -204,6 +204,43 @@ pub struct ToolActivity {
     pub parent: String,
 }
 
+impl ToolActivity {
+    #[must_use]
+    pub fn kind(&self) -> ToolKind {
+        ToolKind::of(&self.name)
+    }
+}
+
+/// What a tool call does, whichever harness named it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolKind {
+    /// Writes workspace files.
+    Edit,
+    /// Runs a command.
+    Command,
+    /// Updates the task list.
+    Todo,
+    Other,
+}
+
+impl ToolKind {
+    /// The one table of the names the built-in agent and the external harnesses report.
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        match name {
+            // Built-in agent; `edit` also covers ACP agents.
+            "write_file" | "replace_in_file" | "apply_patch" | "edit"
+            // Claude Code.
+            | "Write" | "Edit" | "MultiEdit" | "NotebookEdit"
+            // Codex.
+            | "file_change" => Self::Edit,
+            "run_command" | "Bash" | "shell" => Self::Command,
+            "todo" | "TodoWrite" => Self::Todo,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Rate-limit, retry and request-id headers captured from the provider's HTTP response.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResponseHeaders {
@@ -236,13 +273,43 @@ impl ResponseHeaders {
     }
 }
 
-/// One workspace file changed by an agent tool: bytes before and after (`None` means absent).
+/// What one side of a file change held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileContent {
+    /// The file did not exist.
+    Absent,
+    /// The whole file.
+    Bytes(Vec<u8>),
+    /// The file existed, but its bytes were not captured (too large, past a snapshot cap). It
+    /// cannot be restored from this record and must never be deleted to undo the change.
+    Unknown,
+}
+
+impl FileContent {
+    /// The captured bytes; `None` when the file was absent or its bytes are unknown.
+    #[must_use]
+    pub fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Bytes(bytes) => Some(bytes),
+            Self::Absent | Self::Unknown => None,
+        }
+    }
+}
+
+/// `None` is a file that did not exist.
+impl From<Option<Vec<u8>>> for FileContent {
+    fn from(bytes: Option<Vec<u8>>) -> Self {
+        bytes.map_or(Self::Absent, Self::Bytes)
+    }
+}
+
+/// One workspace file changed by an agent tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
     /// Workspace-relative path with `/` separators.
     pub path: String,
-    pub before: Option<Vec<u8>>,
-    pub after: Option<Vec<u8>>,
+    pub before: FileContent,
+    pub after: FileContent,
     pub added: u32,
     pub removed: u32,
     /// The `before` file was executable; only needed when the change removed it.
@@ -274,7 +341,160 @@ pub enum ChatEvent {
     Done {
         text: String,
     },
-    Error(String),
+    Error(Failure),
+}
+
+/// Why a request failed, decided once by the code that saw the error.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FailureCause {
+    /// A short rate-limit window; it lifts by itself.
+    RateLimit,
+    /// The plan's or account's allowance is spent.
+    UsageLimit,
+    /// Credentials were refused or are missing.
+    Auth,
+    /// The user or the host cancelled the request.
+    Cancelled,
+    /// The provider's server failed.
+    Server,
+    #[default]
+    Other,
+}
+
+/// A failed request as hosts see it: the typed cause next to the text to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub cause: FailureCause,
+    /// HTTP status, when the failure carried one.
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl Failure {
+    /// Classify a failure that arrives as text only (an agent CLI, a remote host, a transcript).
+    /// A status is read only where the text names it as one, so digits in a request id or a crash
+    /// report do not count; limit phrases count only when no other status contradicts them.
+    #[must_use]
+    pub fn from_text(message: impl Into<String>) -> Self {
+        let message = message.into();
+        let lower = message.to_ascii_lowercase();
+        let status = stated_status(&lower);
+        let cause = if lower == "cancelled" || lower == "request cancelled" {
+            FailureCause::Cancelled
+        } else if status == Some(402) || mentions_usage_limit(&lower) {
+            FailureCause::UsageLimit
+        } else {
+            match status {
+                Some(status) => cause_of_status(status),
+                None if [
+                    "rate limit",
+                    "rate-limit",
+                    "rate_limit",
+                    "too many requests",
+                ]
+                .iter()
+                .any(|phrase| lower.contains(phrase)) =>
+                {
+                    FailureCause::RateLimit
+                }
+                None => FailureCause::Other,
+            }
+        };
+        Self {
+            cause,
+            status,
+            message,
+        }
+    }
+}
+
+fn mentions_usage_limit(lower: &str) -> bool {
+    ["usage limit", "usage_limit", "insufficient_quota", "quota"]
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+}
+
+/// The status a message states as `HTTP 429`, `status 429`, `status: 429` or `code: 429`.
+fn stated_status(lower: &str) -> Option<u16> {
+    ["http ", "status ", "status: ", "code: "]
+        .iter()
+        .filter_map(|marker| {
+            let at = lower.find(marker)? + marker.len();
+            let digits: String = lower[at..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            let status = digits.parse::<u16>().ok()?;
+            (100..600).contains(&status).then_some((at, status))
+        })
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, status)| status)
+}
+
+fn cause_of_status(status: u16) -> FailureCause {
+    match status {
+        401 | 403 => FailureCause::Auth,
+        402 => FailureCause::UsageLimit,
+        429 => FailureCause::RateLimit,
+        500..=599 => FailureCause::Server,
+        _ => FailureCause::Other,
+    }
+}
+
+impl From<&ProviderError> for Failure {
+    fn from(err: &ProviderError) -> Self {
+        let message = err.to_string();
+        let (cause, status) = match err {
+            ProviderError::Cancelled => (FailureCause::Cancelled, None),
+            ProviderError::MissingKey(_) => (FailureCause::Auth, None),
+            ProviderError::Status {
+                status,
+                message: body,
+                ..
+            } => {
+                let spent = mentions_usage_limit(&body.to_ascii_lowercase());
+                let cause = if spent {
+                    FailureCause::UsageLimit
+                } else {
+                    cause_of_status(*status)
+                };
+                (cause, Some(*status))
+            }
+            ProviderError::Stream {
+                status: Some(status),
+                ..
+            } => (cause_of_status(*status), Some(*status)),
+            // Text the server or the harness reported: it may name the limit.
+            ProviderError::Stream { .. } | ProviderError::Api(_) => {
+                return Self::from_text(message);
+            }
+            // Everything else, a crash report included, is never read for limit phrases.
+            _ => (FailureCause::Other, None),
+        };
+        Self {
+            cause,
+            status,
+            message,
+        }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::from_text(message)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        Self::from_text(message)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -425,7 +645,32 @@ pub struct ApprovalContext {
     pub blocked_path: Option<String>,
     /// The subagent that asks; `None` when the main agent does.
     pub subagent: Option<SubagentRef>,
+    /// Set when the provider can take the request back; a host drops its card then.
+    pub withdrawn: Option<Withdrawal>,
 }
+
+/// Shared mark that the provider no longer waits for an answer.
+#[derive(Clone, Debug, Default)]
+pub struct Withdrawal(Arc<AtomicBool>);
+
+impl Withdrawal {
+    pub fn withdraw(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_withdrawn(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl PartialEq for Withdrawal {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Withdrawal {}
 
 /// Which subagent raised a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -735,5 +980,60 @@ impl ProviderError {
             Self::Status { retry_after, .. } => *retry_after,
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    fn cause(text: &str) -> FailureCause {
+        Failure::from_text(text).cause
+    }
+
+    #[test]
+    fn digits_and_crash_reports_are_not_rate_limits() {
+        assert_eq!(
+            cause("API error: HTTP 500: boom, request id req_8429f"),
+            FailureCause::Server
+        );
+        assert_eq!(cause("job 4290 failed"), FailureCause::Other);
+        let crash = ProviderError::Other("Codex exited unexpectedly: rate limit table".to_string());
+        assert_eq!(Failure::from(&crash).cause, FailureCause::Other);
+    }
+
+    #[test]
+    fn each_cause_is_read_from_its_status_or_the_adapters_own_text() {
+        assert_eq!(cause("API error: HTTP 429: slow"), FailureCause::RateLimit);
+        assert_eq!(cause("rate limit reached"), FailureCause::RateLimit);
+        assert_eq!(cause("usage_limit_reached"), FailureCause::UsageLimit);
+        assert_eq!(cause("API error: HTTP 402: x"), FailureCause::UsageLimit);
+        assert_eq!(cause("HTTP 401: no"), FailureCause::Auth);
+        assert_eq!(cause("Request cancelled"), FailureCause::Cancelled);
+        let spent = ProviderError::Status {
+            status: 429,
+            message: "insufficient_quota".to_string(),
+            retry_after: None,
+        };
+        let spent = Failure::from(&spent);
+        assert_eq!(
+            (spent.cause, spent.status),
+            (FailureCause::UsageLimit, Some(429))
+        );
+    }
+
+    #[test]
+    fn every_harness_names_its_edit_tools() {
+        for name in [
+            "write_file",
+            "edit",
+            "Edit",
+            "Write",
+            "MultiEdit",
+            "file_change",
+        ] {
+            assert_eq!(ToolKind::of(name), ToolKind::Edit, "{name}");
+        }
+        assert_eq!(ToolKind::of("Read"), ToolKind::Other);
     }
 }

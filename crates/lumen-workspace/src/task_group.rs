@@ -218,6 +218,8 @@ pub struct Choice {
     pub base: String,
     /// Branch prefix used when the repository sets none of its own.
     pub default_prefix: String,
+    /// The whole branch name, when the caller already chose it; empty takes prefix and name.
+    pub branch: String,
     pub fetch: bool,
     pub sparse: Vec<String>,
 }
@@ -379,7 +381,11 @@ pub fn plan(
             .into_iter()
             .find(|base| !base.is_empty())
             .map_or_else(|| worktree_scan::default_base(&repo), str::to_owned);
-        let branch = format!("{}{name}", branch_prefix(&repo, &choice.default_prefix));
+        let branch = if choice.branch.is_empty() {
+            format!("{}{name}", branch_prefix(&repo, &choice.default_prefix))
+        } else {
+            choice.branch.clone()
+        };
         let mut member = Member {
             label,
             repo,

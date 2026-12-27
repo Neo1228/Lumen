@@ -25,13 +25,13 @@ fn a_session_row_says_waiting_or_failed_and_nothing_when_idle() {
         .agent_sessions
         .insert(7, state.sessions[index].id.clone());
     if let Ok(mut inner) = state.approval.gate.inner.lock() {
-        inner.pending.push(PendingApproval {
+        inner.pending.push(std::sync::Arc::new(PendingApproval {
             id: 1,
             tool: "Bash".into(),
             detail: "ls".into(),
             preview: None,
             owner: Owner::Agent(7),
-        });
+        }));
     }
     assert_eq!(state.session_state(index), Some(AgentMarkState::Waiting));
 }

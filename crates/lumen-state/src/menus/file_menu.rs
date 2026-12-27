@@ -202,6 +202,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
         }
         MenuAction::FindInFolder(rel) => state.find_in_folder(&rel),
         MenuAction::RenamePath(rel) => state.start_inline_rename(&rel),
+        MenuAction::RenameNote(file) => state.rename_note(&file),
         MenuAction::DeletePath { path, is_dir } => {
             // Slash command path kept for callers that still send `/rm` to the composer.
             let flag = if is_dir { "-r " } else { "" };

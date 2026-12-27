@@ -99,8 +99,8 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
         &session,
         lumen_provider::FileChange {
             path: "turn.txt".into(),
-            before: Some(b"old\n".to_vec()),
-            after: Some(b"new\n".to_vec()),
+            before: Some(b"old\n".to_vec()).into(),
+            after: Some(b"new\n".to_vec()).into(),
             added: 1,
             removed: 1,
             executable: false,

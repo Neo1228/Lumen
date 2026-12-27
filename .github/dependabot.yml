@@ -7,7 +7,16 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(deps)"
+    ignore:
+      # 0.14 drops abstract unix sockets and duplicates the 0.13 that winit, arboard and
+      # enigo still use. Remove this rule when they move.
+      - dependency-name: x11rb
+        versions: ["0.14.x"]
     groups:
+      # These crates share types, so they only build when bumped together. Keep this group
+      # first: a dependency joins the first group that matches it.
+      apple-core:
+        patterns: ["core-foundation*", "core-graphics*"]
       rust-minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
@@ -16,3 +25,8 @@ updates:
       interval: weekly
     commit-message:
       prefix: "ci(deps)"
+    ignore:
+      # This action publishes refs ahead of Rust releases, so Dependabot can pick a
+      # toolchain that does not exist. Bump rust-toolchain.toml, `rust-version` and the
+      # workflows together by hand.
+      - dependency-name: dtolnay/rust-toolchain

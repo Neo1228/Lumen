@@ -205,8 +205,8 @@ fn an_edit_in_another_repository_is_checkpointed_there() {
         &session,
         lumen_provider::FileChange {
             path: second.join("a.txt").to_string_lossy().into_owned(),
-            before: Some(b"one\n".to_vec()),
-            after: Some(b"two\n".to_vec()),
+            before: Some(b"one\n".to_vec()).into(),
+            after: Some(b"two\n".to_vec()).into(),
             added: 1,
             removed: 1,
             executable: false,

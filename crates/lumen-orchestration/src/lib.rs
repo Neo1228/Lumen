@@ -17,6 +17,7 @@
 
 pub mod agent;
 pub mod decompose;
+pub mod error;
 pub mod graph;
 pub mod mcp;
 pub mod model;
@@ -25,12 +26,13 @@ pub mod server;
 pub mod store;
 
 pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
+pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
     AgentConfig, AgentRole, Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec,
     Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run,
     RunMeta, RunState, Task, TaskSpec, TaskState,
 };
-pub use runtime::Orchestrator;
+pub use runtime::{Continuation, Orchestrator};
 pub use server::{ServerHandle, start_server};
 pub use store::{ApiEndpoint, RunSummary, Store, fresh_id, now_secs, summarize};

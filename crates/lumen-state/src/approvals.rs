@@ -108,7 +108,8 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const APPROVAL_WAIT_SLICE: Duration = Duration::from_millis(250);
 
 pub(super) struct GateInner {
-    pub(super) pending: Vec<PendingApproval>,
+    /// Shared, not copied: a card's diff preview can be large and every frame reads the list.
+    pub(super) pending: Vec<Arc<PendingApproval>>,
     pub(super) decisions: HashMap<u64, ApprovalDecision>,
     /// What each pending request asks for beyond a tool call (question, plan review, "always").
     pub(super) extras: HashMap<u64, ApprovalExtra>,
@@ -155,6 +156,7 @@ impl ApprovalGate {
                 &request.context,
             )
             .is_some();
+        let withdrawn = request.context.withdrawn.clone();
         let Ok(mut inner) = self.inner.lock() else {
             return ApprovalDecision::Deny;
         };
@@ -168,20 +170,21 @@ impl ApprovalGate {
             },
         );
         inner.raised.insert(id, lumen_core::timeutil::now_secs());
-        inner.pending.push(PendingApproval {
+        inner.pending.push(Arc::new(PendingApproval {
             id,
             tool: request.tool,
             detail: request.detail,
             preview: request.preview,
             owner,
-        });
+        }));
         let deadline = Instant::now() + APPROVAL_TIMEOUT;
         loop {
             if let Some(decision) = inner.decisions.remove(&id) {
                 return decision;
             }
             let now = Instant::now();
-            if now >= deadline {
+            // A withdrawn request takes its card with it: answering it would do nothing.
+            if now >= deadline || withdrawn.as_ref().is_some_and(|mark| mark.is_withdrawn()) {
                 inner.extras.remove(&id);
                 inner.raised.remove(&id);
                 inner.pending.retain(|item| item.id != id);
@@ -195,7 +198,7 @@ impl ApprovalGate {
         }
     }
 
-    pub(crate) fn pending(&self) -> Vec<PendingApproval> {
+    pub(crate) fn pending(&self) -> Vec<Arc<PendingApproval>> {
         self.inner
             .lock()
             .map(|inner| inner.pending.clone())
@@ -294,7 +297,7 @@ impl State {
 
     /// The waiting tool calls, the chat on screen's first: the card and its keys answer the first
     /// one, which must not be another chat's while this one is asking.
-    pub fn pending_approvals(&self) -> Vec<PendingApproval> {
+    pub fn pending_approvals(&self) -> Vec<Arc<PendingApproval>> {
         let mut pending = self.approval.gate.pending();
         if pending.len() > 1 {
             pending.sort_by_key(|item| {
@@ -315,7 +318,7 @@ impl State {
 
     /// The requests the card and its keys may answer: those of the chat on screen.
     #[must_use]
-    pub fn visible_approvals(&self) -> Vec<PendingApproval> {
+    pub fn visible_approvals(&self) -> Vec<Arc<PendingApproval>> {
         let mut pending = self.approval.gate.pending();
         pending.retain(|item| self.approval_is_here(item));
         pending
@@ -709,5 +712,30 @@ impl ApprovalState {
             ui: ApprovalUi::default(),
             agent_sessions: crate::agent_backend::AgentSessions::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod withdrawal_tests {
+    use super::*;
+
+    #[test]
+    fn a_withdrawn_request_takes_its_card_with_it() {
+        let gate = Arc::new(ApprovalGate::new());
+        let mark = lumen_provider::Withdrawal::default();
+        let mut request = ApprovalRequest::tool("run_command", "ls");
+        request.context.withdrawn = Some(mark.clone());
+        let asking = Arc::clone(&gate);
+        let waiter = std::thread::spawn(move || asking.request(MAIN_TURN_OWNER, request));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while gate.pending_count() == 0 && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(gate.pending_count(), 1);
+        // Every reader shares one card: its diff is not copied per frame.
+        assert!(Arc::ptr_eq(&gate.pending()[0], &gate.pending()[0]));
+        mark.withdraw();
+        assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Deny));
+        assert_eq!(gate.pending_count(), 0);
     }
 }

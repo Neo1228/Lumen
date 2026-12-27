@@ -631,6 +631,20 @@ impl Drop for RemoteLink {
     }
 }
 
+/// A running port forward: the ssh process and the local address it serves always go together.
+#[derive(Debug)]
+struct Forward {
+    child: Child,
+    url: String,
+}
+
+impl Forward {
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Runtime state of one saved host.
 #[derive(Debug)]
 pub struct RemoteSession {
@@ -653,8 +667,6 @@ pub struct RemoteSession {
     pub tree: Vec<RemoteEntry>,
     /// Ports listening on the host, as last asked.
     pub(crate) ports: Vec<RemotePort>,
-    /// Local address of a `-L` port forward to the remote companion, while one runs.
-    pub forward_url: Option<String>,
     pub reconnect_attempts: u32,
     /// Connected once and not closed by the user: a drop is retried.
     wanted: bool,
@@ -667,7 +679,8 @@ pub struct RemoteSession {
     /// Identity of this runtime session; a finished action for an older one is dropped.
     generation: u64,
     transport: Option<RemoteLink>,
-    forward: Option<Child>,
+    /// The `-L` port forward to the remote companion, while one runs.
+    forward: Option<Forward>,
     expanded: Vec<String>,
     program: String,
 }
@@ -688,7 +701,6 @@ impl RemoteSession {
             root: None,
             tree: Vec::new(),
             ports: Vec::new(),
-            forward_url: None,
             reconnect_attempts: 0,
             wanted: false,
             retry_at: None,
@@ -717,6 +729,12 @@ impl RemoteSession {
         self.transport.is_some() || (self.busy && self.status == RemoteStatus::Connected)
     }
 
+    /// Local address of the port forward, while one runs.
+    #[must_use]
+    pub fn forward_url(&self) -> Option<&str> {
+        self.forward.as_ref().map(|forward| forward.url.as_str())
+    }
+
     /// Close the stdio session and any port forward.
     pub fn disconnect(&mut self) {
         self.wanted = false;
@@ -725,11 +743,9 @@ impl RemoteSession {
         // A running action is abandoned: its result no longer matches this generation.
         self.busy = false;
         self.generation = self.generation.wrapping_add(1 << 32);
-        if let Some(mut child) = self.forward.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(forward) = self.forward.take() {
+            forward.stop();
         }
-        self.forward_url = None;
         self.status = RemoteStatus::Disconnected;
         self.error = None;
         self.tree.clear();
@@ -1476,10 +1492,9 @@ impl State {
                 changed = true;
             }
             if let Some(forward) = session.forward.as_mut()
-                && !matches!(forward.try_wait(), Ok(None))
+                && !matches!(forward.child.try_wait(), Ok(None))
             {
                 session.forward = None;
-                session.forward_url = None;
                 changed = true;
             }
         }
@@ -1640,12 +1655,13 @@ impl State {
             }
         };
         if let Some(session) = self.settings_ui.remote.session_mut(index) {
-            if let Some(mut old) = session.forward.take() {
-                let _ = old.kill();
-                let _ = old.wait();
+            if let Some(old) = session.forward.take() {
+                old.stop();
             }
-            session.forward = Some(child);
-            session.forward_url = Some(format!("http://127.0.0.1:{local_port}"));
+            session.forward = Some(Forward {
+                child,
+                url: format!("http://127.0.0.1:{local_port}"),
+            });
         }
         self.settings_note(crate::i18n::tr_with(
             "korean.msg.ssh_forward_http_127_0_0_1",
@@ -1659,12 +1675,10 @@ impl State {
 
     /// Stop the `-L` port forward of host `index`.
     pub fn settings_remote_stop_forward(&mut self, index: usize) {
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
-            if let Some(mut child) = session.forward.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            session.forward_url = None;
+        if let Some(session) = self.settings_ui.remote.session_mut(index)
+            && let Some(forward) = session.forward.take()
+        {
+            forward.stop();
         }
     }
 
@@ -1690,7 +1704,7 @@ impl State {
     pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
         let url = self
             .remote_session(index)
-            .and_then(|session| session.forward_url.clone());
+            .and_then(|session| session.forward_url().map(str::to_owned));
         if let Some(url) = url {
             self.clipboard_set(&url);
             self.settings_note(crate::i18n::tr("korean.msg.forward_address_copied"));

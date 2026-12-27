@@ -366,6 +366,7 @@ pub(crate) struct SkillsState {
     pub(crate) install_open: bool,
     install_source: lumen_core::textfield::TextField,
     pub(crate) share_path: Option<String>,
+    remove_armed: Option<String>,
     /// Import preview awaiting the trust decision, with its verified archive.
     pub(crate) import_preview: Option<lumen_share::ImportPreview>,
     pub(crate) import_error: Option<String>,
@@ -388,6 +389,7 @@ impl Default for SkillsState {
             install_open: false,
             install_source: crate::workspaces::dialog::field(""),
             share_path: None,
+            remove_armed: None,
             import_preview: None,
             import_error: None,
         }
@@ -807,6 +809,70 @@ impl State {
     pub fn skills_set_tab(&mut self, tab: SkillTab) {
         self.pages.skills.tab = tab;
         self.pages.skills.selected = 0;
+    }
+
+    /// True when the Remove button of the skill at `path` waits for its confirming press.
+    pub fn skills_remove_armed(&self, path: &str) -> bool {
+        self.pages.skills.remove_armed.as_deref() == Some(path)
+    }
+
+    /// The row's Remove button: the first press arms it, the second moves the skill to the Trash.
+    pub fn skills_remove_press(&mut self, path: &str) {
+        if !self.skills_remove_armed(path) {
+            self.pages.skills.remove_armed = Some(path.to_owned());
+            return;
+        }
+        self.pages.skills.remove_armed = None;
+        if let Err(message) = self.skills_remove_path(path) {
+            self.status = StatusMessage::error(message);
+        }
+    }
+
+    /// Move the user or workspace skill (its folder) or command (its file) at `path` to the
+    /// Trash; `/undelete` brings it back. Returns what was removed.
+    ///
+    /// # Errors
+    ///
+    /// The reason nothing was removed.
+    pub fn skills_remove_path(&mut self, path: &str) -> Result<PathBuf, String> {
+        self.skills_ensure_loaded();
+        let entry = self
+            .pages
+            .skills
+            .entries
+            .iter()
+            .find(|entry| entry.path.to_string_lossy() == path)
+            .cloned()
+            .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
+        if entry.scope == SkillScope::Plugin {
+            return Err(crate::i18n::tr("fixup.skills.remove_plugin"));
+        }
+        let target = match entry.kind {
+            SkillKind::Skill => entry.path.parent().map(Path::to_path_buf),
+            SkillKind::Command => Some(entry.path.clone()),
+        }
+        .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
+        let trash = self
+            .trash_dir
+            .clone()
+            .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_no_trash"))?;
+        let trashed =
+            crate::file_trash::move_to_trash(&target, &trash).map_err(|err| match err {
+                crate::file_trash::TrashError::Unavailable => {
+                    crate::i18n::tr("fixup.skills.remove_no_trash")
+                }
+                crate::file_trash::TrashError::Failed(reason) => reason,
+            })?;
+        self.last_trashed = Some(trashed);
+        self.pages.skills.installed.retain(|item| item.key != path);
+        self.pages.skills.disabled.remove(path);
+        self.skills_save_disabled();
+        self.refresh_skills();
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "fixup.skills.removed",
+            &[("name", crate::i18n::Arg::Str(&entry.name))],
+        ));
+        Ok(target)
     }
 
     /// Open the share dialog for the selected skill (or the first visible one).

@@ -20,6 +20,48 @@ use lumen_common::ToolStatus;
 /// Longest malformed-argument summary shown for a failed call.
 const ARGS_PREVIEW_CHARS: usize = 160;
 
+/// Tokens billed by the steps of one request, reported once however the request ends.
+#[derive(Default)]
+pub(crate) struct LoopUsage {
+    pub(crate) input: u64,
+    pub(crate) output: u64,
+    pub(crate) cached: u64,
+}
+
+impl LoopUsage {
+    pub(crate) fn add(&mut self, input: u64, output: u64, cached: u64) {
+        self.input = self.input.saturating_add(input);
+        self.output = self.output.saturating_add(output);
+        self.cached = self.cached.saturating_add(cached);
+    }
+
+    pub(crate) fn emit(&self, emit: &mut dyn FnMut(ChatEvent)) {
+        if self.input > 0 || self.output > 0 || self.cached > 0 {
+            emit(ChatEvent::Usage {
+                input_tokens: self.input,
+                output_tokens: self.output,
+                cached_input_tokens: self.cached,
+                cost_usd: 0.0,
+            });
+        }
+    }
+}
+
+/// How a tool loop that did not fail ended.
+pub(crate) struct LoopEnd {
+    pub(crate) status: Option<String>,
+    pub(crate) text: String,
+}
+
+impl LoopEnd {
+    pub(crate) fn emit(self, emit: &mut dyn FnMut(ChatEvent)) {
+        if let Some(status) = self.status {
+            emit(ChatEvent::Status(status));
+        }
+        emit(ChatEvent::Done { text: self.text });
+    }
+}
+
 /// Per-request tool runtime: the canonical workspace root and live MCP servers.
 pub(crate) struct ToolRuntime {
     root: PathBuf,
@@ -97,7 +139,7 @@ impl ToolRuntime {
             }
         };
         let summary = tool_summary(name, &args);
-        if plan_denied(request.mode, name) {
+        if plan_denied(request.mode, name, &args) {
             let detail = plan_denial_detail(name);
             emit(ChatEvent::Tool(ToolActivity {
                 id: String::new(),
@@ -120,28 +162,31 @@ impl ToolRuntime {
             }));
             return detail;
         }
-        let preview =
-            if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
-                match preview_for_call(&self.root, request.mode, name, &args) {
-                    Ok(preview) => preview,
-                    Err(message) => {
-                        emit(ChatEvent::Tool(ToolActivity {
-                            id: String::new(),
-                            parent: String::new(),
-                            name: name.to_string(),
-                            detail: summary,
-                            status: ToolStatus::Error,
-                            result: truncate_chars(&message, 2_000),
-                        }));
-                        return message;
-                    }
+        let preview = if asks_first(request.mode)
+            && requires_approval(name, &args)
+            && request.approval.is_some()
+        {
+            match preview_for_call(&self.root, request.mode, name, &args) {
+                Ok(preview) => preview,
+                Err(message) => {
+                    emit(ChatEvent::Tool(ToolActivity {
+                        id: String::new(),
+                        parent: String::new(),
+                        name: name.to_string(),
+                        detail: summary,
+                        status: ToolStatus::Error,
+                        result: truncate_chars(&message, 2_000),
+                    }));
+                    return message;
                 }
-            } else {
-                None
-            };
+            }
+        } else {
+            None
+        };
         let selection = match request_approval(
             request.mode,
             name,
+            &args,
             approval_detail(name, &args),
             preview,
             request.approval.as_ref(),

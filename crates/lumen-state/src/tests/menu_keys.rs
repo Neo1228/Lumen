@@ -208,7 +208,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
             vec![
                 "Pin Tab",
                 "Rename",
-                "Tab Color",
+                "Tab Colour",
                 "Copy Tab ID",
                 "Fork",
                 "Close tab",
@@ -231,7 +231,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
             vec![
                 "Pin Tab",
                 "Rename",
-                "Tab Color",
+                "Tab Colour",
                 "Copy Tab ID",
                 "Fork",
                 "Close tab",

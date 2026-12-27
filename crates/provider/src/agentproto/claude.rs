@@ -144,7 +144,7 @@ pub(crate) fn run_collecting(
         let mut forward = |event: ChatEvent| {
             if resumed
                 && let ChatEvent::Error(message) = &event
-                && message.contains("No conversation found")
+                && message.message.contains("No conversation found")
             {
                 resume_failed = true;
                 held.push(event);
@@ -372,6 +372,7 @@ impl Turn<'_> {
                 Some(Inbox::Answer { token, decision }) => self.on_answer(token, decision)?,
                 Some(Inbox::Line(line)) if self.on_line(&line)? => return self.finish(),
                 Some(Inbox::Line(_)) => {}
+                Some(Inbox::Oversized { bytes }) => return Err(super::wire::oversized(bytes)),
             }
         }
     }
@@ -450,11 +451,18 @@ impl Turn<'_> {
             "control_cancel_request" => {
                 // The CLI abandoned a pending permission prompt: forget it.
                 if let Some(id) = value.get("request_id") {
-                    self.asks.retain(|_, ask| match ask {
+                    let wire = &mut self.wire;
+                    self.asks.retain(|token, ask| match ask {
                         PendingAsk::Tool { request_id, .. }
                         | PendingAsk::Questions { request_id, .. }
                         | PendingAsk::Plan { request_id, .. }
-                        | PendingAsk::Elicitation { request_id, .. } => request_id != id,
+                        | PendingAsk::Elicitation { request_id, .. } => {
+                            let kept = request_id != id;
+                            if !kept {
+                                wire.withdraw(*token);
+                            }
+                            kept
+                        }
                     });
                 }
                 Ok(false)
@@ -945,6 +953,7 @@ fn approval_context(body: &Value) -> ApprovalContext {
         reason: text("decision_reason"),
         blocked_path: text("blocked_path"),
         subagent: None,
+        withdrawn: None,
     }
 }
 

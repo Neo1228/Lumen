@@ -20,6 +20,7 @@ use crate::registry::{
 use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity};
 use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Model round trips (each may run tools) per user message unless `LUMEN_NATIVE_MAX_TURNS` says otherwise.
@@ -87,6 +88,28 @@ impl Totals {
             });
         }
     }
+}
+
+/// A chat completions request that borrows the transcript: screenshots make it large.
+#[derive(Serialize)]
+struct ChatBody<'a> {
+    model: &'a str,
+    messages: &'a [Value],
+    stream: bool,
+    stream_options: StreamOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct StreamOptions {
+    include_usage: bool,
 }
 
 /// One tool call of the model, with its arguments as sent.
@@ -336,7 +359,7 @@ fn run_call(
         }
     };
     let summary = tool_summary(name, &args);
-    if plan_denied(request.mode, name) {
+    if plan_denied(request.mode, name, &args) {
         let detail = plan_denial_detail(name);
         emit(ChatEvent::Tool(ToolActivity {
             id: row_id.to_owned(),
@@ -379,7 +402,7 @@ fn run_call(
         }
     };
     // What changes the workspace, the desktop or the browser; siblings take turns at these.
-    let changes_something = requires_approval(name) || name == "todo";
+    let changes_something = requires_approval(name, &args) || name == "todo";
     let sibling = ctx.sibling.filter(|_| changes_something);
     // Do not ask the user about a write that would be refused anyway.
     if let Some(message) = sibling.and_then(|sibling| sibling.conflict(root, name, &args)) {
@@ -395,7 +418,8 @@ fn run_call(
         return true;
     }
     let preview =
-        if asks_first(request.mode) && requires_approval(name) && request.approval.is_some() {
+        if asks_first(request.mode) && requires_approval(name, &args) && request.approval.is_some()
+        {
             match preview_for_call(root, request.mode, name, &args) {
                 Ok(preview) => absolute_preview(ctx.root, root, preview),
                 Err(message) => {
@@ -417,6 +441,7 @@ fn run_call(
     let selection = match request_approval(
         request.mode,
         name,
+        &args,
         approval_detail(name, &args),
         preview,
         request.approval.as_ref(),
@@ -535,17 +560,18 @@ const SCREENSHOT_NOTE: &str = "Screenshots returned by the tool calls above, in 
 fn lift_tool_images(messages: &mut Vec<Value>, start: usize) {
     let mut images: Vec<Value> = Vec::new();
     for message in messages.iter_mut().skip(start) {
-        let Some(parts) = message["content"].as_array() else {
+        let content = &mut message["content"];
+        let Value::Array(parts) = content else {
             continue;
         };
-        let (mut found, text): (Vec<Value>, Vec<Value>) = parts
-            .iter()
-            .cloned()
+        let (mut found, text): (Vec<Value>, Vec<Value>) = std::mem::take(parts)
+            .into_iter()
             .partition(|part| part["type"] == "image_url");
         images.append(&mut found);
-        message["content"] = text
-            .first()
-            .map_or_else(|| json!(""), |part| part["text"].clone());
+        *content = text
+            .into_iter()
+            .next()
+            .map_or_else(|| json!(""), |mut part| part["text"].take());
     }
     if images.is_empty() {
         return;
@@ -620,26 +646,65 @@ pub(super) fn send_native_depth(
     };
     check_cancel(request, emit)?;
 
+    let mut totals = Totals {
+        live: sibling.is_some(),
+        ..Totals::default()
+    };
+    let ended = run_steps(
+        agent,
+        base,
+        key,
+        request,
+        &root,
+        depth,
+        sibling,
+        &mut totals,
+        emit,
+    );
+    // Every exit reports what was billed, and before the event that ends the turn.
+    totals.emit(emit);
+    match ended {
+        Ok(text) => {
+            emit(ChatEvent::Done { text });
+            Ok(())
+        }
+        Err(ProviderError::Cancelled) => cancelled(emit),
+        Err(err) => fail(emit, err),
+    }
+}
+
+/// The model steps of one request, up to the final answer's text.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "transport, request, subagent context and the two sinks are all explicit"
+)]
+fn run_steps(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    root: &std::path::Path,
+    depth: usize,
+    sibling: Option<&Sibling>,
+    totals: &mut Totals,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<String, ProviderError> {
     // Subagents use the built-in tools only: they must not spawn a second copy of every MCP server.
     let mut mcp = if depth == 0 && !request.side {
-        start_mcp(&root, request, emit)
+        start_mcp(root, request, emit)
     } else {
         crate::mcp::McpManager::none()
     };
     let ctx = StepContext {
         request,
-        root: &root,
+        root,
         depth,
         sibling,
     };
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
-    let mut totals = Totals {
-        live: sibling.is_some(),
-        ..Totals::default()
-    };
     let mut last_content = String::new();
     let mut streamed_text = false;
-    let scope = crate::native::ToolScope::detect(&root, request);
+    let scope = crate::native::ToolScope::detect(root, request);
     let limits = Limits::for_model("lumen-native", &request.model);
     let mut repeats = RepeatGuard::default();
     let mut overflowed = false;
@@ -647,11 +712,10 @@ pub(super) fn send_native_depth(
     let max_turns = max_turns();
     for turn in 0..max_turns {
         if sibling.is_some_and(Sibling::stopped) || is_cancelled(request) {
-            return cancelled(emit);
+            return Err(ProviderError::Cancelled);
         }
         let cap = request.budget.own;
         if cap > 0 && totals.input.saturating_add(totals.output) >= cap {
-            totals.emit(emit);
             emit(ChatEvent::Tool(ToolActivity {
                 id: String::new(),
                 parent: String::new(),
@@ -660,8 +724,7 @@ pub(super) fn send_native_depth(
                 status: ToolStatus::Done,
                 result: String::new(),
             }));
-            emit(ChatEvent::Done { text: last_content });
-            return Ok(());
+            return Ok(last_content);
         }
         let tools = if request.side {
             Value::Array(Vec::new())
@@ -669,30 +732,28 @@ pub(super) fn send_native_depth(
             tool_definitions_for(&mcp.tool_definitions(), depth == 0, scope)
         };
         trim(&mut messages, chars(&tools), limits);
-        let mut body = json!({
-            "model": request.model,
-            "messages": messages,
-            "stream": true,
-            "stream_options": {"include_usage": true},
-        });
-        if !request.side {
-            body["tools"] = tools;
-            body["tool_choice"] = json!("auto");
-        }
-        if base.contains("api.openai.com") {
+        let body = ChatBody {
+            model: &request.model,
+            messages: &messages,
+            stream: true,
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
+            tool_choice: (!request.side).then_some("auto"),
+            tools: (!request.side).then_some(tools),
             // One routing key per conversation keeps its requests on the same cache.
-            body["prompt_cache_key"] = json!(cache_key(&root, request));
-        }
-        if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
-            body["reasoning_effort"] = json!(effort);
-        }
+            prompt_cache_key: base
+                .contains("api.openai.com")
+                .then(|| cache_key(root, request)),
+            reasoning_effort: crate::openai_compat::reasoning_effort(request),
+        };
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
         let mut turn_text = String::new();
         let mut attempt = 0;
         let outcome = loop {
             if sibling.is_some_and(|sibling| !sibling.wait_to_send()) {
-                return cancelled(emit);
+                return Err(ProviderError::Cancelled);
             }
             let mut first_piece = true;
             let streamed_before = streamed_text;
@@ -744,7 +805,6 @@ pub(super) fn send_native_depth(
         };
         let (response, streamed) = match outcome {
             Ok(pair) => pair,
-            Err(ProviderError::Cancelled) => return cancelled(emit),
             Err(err)
                 if !overflowed
                     && is_context_overflow(&err)
@@ -753,7 +813,7 @@ pub(super) fn send_native_depth(
                 overflowed = true;
                 continue;
             }
-            Err(err) => return fail(emit, err),
+            Err(err) => return Err(err),
         };
         if streamed && !turn_text.is_empty() {
             streamed_text = true;
@@ -763,10 +823,9 @@ pub(super) fn send_native_depth(
         }
         let Some(message) = response.pointer("/choices/0/message") else {
             let detail = truncate_chars(&response.to_string(), 400);
-            return fail(
-                emit,
-                ProviderError::Parse(format!("response missing choices[0].message: {detail}")),
-            );
+            return Err(ProviderError::Parse(format!(
+                "response missing choices[0].message: {detail}"
+            )));
         };
         if !streamed && let Some(thought) = reasoning_text(message) {
             emit(ChatEvent::Thought(thought.to_string()));
@@ -791,10 +850,9 @@ pub(super) fn send_native_depth(
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        if tool_calls.is_empty() {
-            totals.emit(emit);
-            emit(ChatEvent::Done { text: content });
-            return Ok(());
+        // A side request offers no tools: whatever the model asks for is not run.
+        if tool_calls.is_empty() || request.side {
+            return Ok(content);
         }
 
         let (sanitized_calls, pending) = collect_calls(&tool_calls, turn);
@@ -834,7 +892,7 @@ pub(super) fn send_native_depth(
                     base: base.to_owned(),
                     key: key.to_owned(),
                 };
-                let results = run_batch(tasks, request, &root, &transport, emit);
+                let results = run_batch(tasks, request, root, &transport, emit);
                 for ((_, call), result) in batch.into_iter().zip(results) {
                     messages.push(
                         json!({"role": "tool", "tool_call_id": call.id, "content": result.text}),
@@ -867,31 +925,22 @@ pub(super) fn send_native_depth(
             stuck |= note_repeat(&mut repeats, &mut messages, &name, &args, failed);
         }
         if stuck {
-            totals.emit(emit);
-            return fail(
-                emit,
-                ProviderError::Api(
-                    "the agent repeated the same failing tool call and was stopped".to_string(),
-                ),
-            );
+            return Err(ProviderError::Api(
+                "the agent repeated the same failing tool call and was stopped".to_string(),
+            ));
         }
         lift_tool_images(&mut messages, before);
     }
 
-    totals.emit(emit);
     if last_content.is_empty() {
-        fail(
-            emit,
-            ProviderError::Api(format!(
-                "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
-            )),
-        )
+        Err(ProviderError::Api(format!(
+            "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
+        )))
     } else {
         emit(ChatEvent::Status(format!(
             "Paused after {max_turns} tool turns; send \"continue\" to keep going"
         )));
-        emit(ChatEvent::Done { text: last_content });
-        Ok(())
+        Ok(last_content)
     }
 }
 

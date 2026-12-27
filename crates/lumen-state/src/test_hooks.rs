@@ -129,7 +129,7 @@ impl State {
         };
         self.term.session = Some(session);
         self.show_tab(TabKind::Terminal);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             self.tick();
             let shown = self.term.session.as_ref().is_some_and(|terminal| {

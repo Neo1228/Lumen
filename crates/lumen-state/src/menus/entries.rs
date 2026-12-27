@@ -39,6 +39,22 @@ impl State {
         if key == crate::terminal::LINK_MENU_KEY {
             return Some(self.terminal_link_menu_entries());
         }
+        if let Some(file) = key.strip_prefix("notes.row.") {
+            let path = format!("{}/{file}", crate::notes::NOTES_DIR);
+            return Some(vec![
+                entry("Rename", MenuAction::RenameNote(file.to_owned())),
+                MenuEntry {
+                    destructive: true,
+                    ..after_separator(entry(
+                        "Move Note to Trash",
+                        MenuAction::DeleteTargets {
+                            path,
+                            is_dir: false,
+                        },
+                    ))
+                },
+            ]);
+        }
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
         }
@@ -379,7 +395,7 @@ impl State {
     /// Menu of the tab strip's new-tab button: create actions first, then the workspace views.
     fn new_tab_menu_entries(&self) -> Vec<MenuEntry> {
         let mut rows = vec![
-            entry("New chat", MenuAction::NewSession),
+            entry("New session", MenuAction::NewSession),
             entry("New terminal", MenuAction::OpenTerminalTab),
             entry("Open browser", MenuAction::OpenBrowserPanel),
             after_separator(entry("New workspace", MenuAction::NewWorkspace)),
@@ -779,7 +795,7 @@ impl State {
         let current_color = self.bench.group(group).and_then(|m| m.color_of(kind));
         let mut color_rows = vec![disabled_unless(
             entry(
-                "No Color",
+                "No Colour",
                 tab(TabAction::SetColor {
                     group,
                     kind: kind.clone(),
@@ -803,7 +819,7 @@ impl State {
         }
         rows.push(MenuEntry {
             submenu: color_rows,
-            ..entry("Tab Color", MenuAction::OpenSubmenu)
+            ..entry("Tab Colour", MenuAction::OpenSubmenu)
         });
         rows.push(entry(
             "Copy Tab ID",

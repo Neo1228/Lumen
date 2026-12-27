@@ -422,7 +422,17 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
+        let id = self.active_session_id();
+        self.hydrate_session(&id);
+        let kept = self
+            .active_session()
+            .map(|session| session.messages.clone())
+            .unwrap_or_default();
         self.clear_current();
+        if !kept.is_empty() {
+            self.keep_rewound(id, kept, true);
+            self.status = StatusMessage::success(crate::i18n::tr("fixup.depth.session.cleared"));
+        }
     }
 
     pub(super) fn clear_current(&mut self) {
@@ -467,32 +477,6 @@ impl State {
         } else {
             self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_copy"));
         }
-    }
-
-    pub(super) fn undo_last(&mut self) {
-        self.stop_turn_here();
-        let mut changed = false;
-        if let Some(session) = self.active_session_mut() {
-            if let Some(index) = session
-                .messages
-                .iter()
-                .rposition(|m| m.role == RoleKind::User)
-            {
-                session.messages.truncate(index);
-                changed = true;
-            } else if !session.messages.is_empty() {
-                session.messages.clear();
-                changed = true;
-            }
-            session.updated = now_secs();
-        }
-        self.status = StatusMessage::from(if changed {
-            crate::i18n::tr("state.status.undone")
-        } else {
-            crate::status::nothing_to_undo()
-        });
-        self.picker = PickerKind::None;
-        self.save();
     }
 
     /// Whether the code block `key` wraps long lines in the active session.
@@ -603,6 +587,7 @@ impl State {
     /// rewind backup and the message text returns to the composer. False if `index` is not a user message.
     pub fn rewind_to_message(&mut self, index: usize) -> bool {
         self.stop_turn_here();
+        self.checkpoint_commit_stopping();
         let Some(session) = self.active_session_mut() else {
             return false;
         };
@@ -617,13 +602,7 @@ impl State {
         session.updated = now_secs();
         let session_id = session.id.clone();
         let active_id = session_id.clone();
-        self.rewind_backups.push(RewindBackup {
-            session_id,
-            messages: removed,
-        });
-        if self.rewind_backups.len() > REWIND_BACKUP_LIMIT {
-            self.rewind_backups.remove(0);
-        }
+        self.keep_rewound(session_id, removed, false);
         self.draft = text;
         self.cursor = self.draft.len();
         self.picker = PickerKind::None;
@@ -668,7 +647,20 @@ impl State {
         }
     }
 
-    /// Put back the transcript removed by the latest rewind of the active session.
+    /// Keep messages cut from `session_id` so `/rewind restore` can put them back. `cleared`
+    /// marks a whole transcript, which returns in front of anything written since.
+    fn keep_rewound(&mut self, session_id: String, messages: Vec<Msg>, cleared: bool) {
+        self.rewind_backups.push(RewindBackup {
+            session_id,
+            messages,
+            cleared,
+        });
+        if self.rewind_backups.len() > REWIND_BACKUP_LIMIT {
+            self.rewind_backups.remove(0);
+        }
+    }
+
+    /// Put back the transcript removed by the latest rewind or clear of the active session.
     pub(super) fn restore_rewind(&mut self) -> bool {
         let active = self
             .active_session()
@@ -683,12 +675,24 @@ impl State {
             return false;
         };
         let backup = self.rewind_backups.remove(position);
+        // Only the rewound message the composer was handed back is dropped; typed text stays.
+        let handed_back = !backup.cleared
+            && backup
+                .messages
+                .first()
+                .is_some_and(|message| message.text == self.draft);
         if let Some(session) = self.active_session_mut() {
-            session.messages.extend(backup.messages);
+            if backup.cleared {
+                session.messages.splice(0..0, backup.messages);
+            } else {
+                session.messages.extend(backup.messages);
+            }
             session.updated = now_secs();
         }
-        self.draft.clear();
-        self.cursor = 0;
+        if handed_back {
+            self.draft.clear();
+            self.cursor = 0;
+        }
         self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true

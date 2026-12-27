@@ -1318,20 +1318,49 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                     } else {
                         crate::view::text::format_bytes(download.received_bytes)
                     };
-                body = body.child(
-                    col()
-                        .key(format!("browser.downloads.row.{index}"))
-                        .size(Size::Fixed(inner_w), Size::Fixed(36.0))
-                        .padding(Edges::xy(6.0, 2.0))
-                        .child(
-                            El::text(label, FS_SMALL, fg_text())
-                                .size(Size::Fixed(inner_w - 8.0), Size::Fixed(16.0)),
+                let done = download.state == lumen_integrations::browser::DownloadState::Completed;
+                let show = tr("fixup.browser.show_in_folder");
+                let show_w = if done {
+                    (text_width_px(&show, FS_SMALL, true) + 20.0).min(inner_w / 2.0)
+                } else {
+                    0.0
+                };
+                let text_w = inner_w - 8.0 - show_w - if done { 6.0 } else { 0.0 };
+                let mut line = row()
+                    .key(format!("browser.downloads.row.{index}"))
+                    .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                    .padding(Edges::xy(6.0, 2.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(
+                        col()
+                            .size(Size::Fixed(text_w), Size::Fixed(32.0))
+                            .child(
+                                El::text(
+                                    fit_text(&label, FS_SMALL, text_w, false),
+                                    FS_SMALL,
+                                    fg_text(),
+                                )
+                                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                            )
+                            .child(
+                                El::text(detail, FS_TINY, muted())
+                                    .size(Size::Fixed(text_w), Size::Fixed(15.0)),
+                            ),
+                    );
+                if done {
+                    let guid = download.guid.clone();
+                    line = line.child(
+                        small_button(
+                            state,
+                            &show,
+                            &format!("browser.downloads.show.{index}"),
+                            show_w,
                         )
-                        .child(
-                            El::text(detail, FS_TINY, muted())
-                                .size(Size::Fixed(inner_w - 8.0), Size::Fixed(15.0)),
-                        ),
-                );
+                        .on_press(move |s: &mut State| s.browser_reveal_download(&guid)),
+                    );
+                }
+                body = body.child(line);
             }
             if !ui.downloads.is_empty() {
                 body = body.child(

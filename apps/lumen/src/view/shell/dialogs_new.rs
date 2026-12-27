@@ -1002,22 +1002,48 @@ pub(super) fn new_workspace_dialog(
     );
     if view.advanced_open {
         stack.push(rule(), 1.0);
-        // Branch the worktree gets, and where it goes.
-        let branch = if view.name.is_empty() && !view.from_link {
-            tr("newws.branch_auto")
-        } else if view.destination.is_empty() {
-            view.branch.clone()
-        } else {
-            format!("{} · {}", view.branch, view.destination)
-        };
-        let branch = fit_text(&branch, FS_BODY, inner - KEY_W, false);
-        stack.push(
-            property_row(
-                &tr("newws.branch"),
-                fixed_label(&branch, FS_BODY, dim(), 18.0),
-            ),
-            ROW_H,
-        );
+        // The branch the worktree gets (editable), then where the folder goes.
+        let branch_focus = view.focus == CreateField::Branch;
+        let branch_w = (inner - KEY_W - 8.0).max(40.0);
+        let value = row()
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+            .align(Align::Center)
+            .child(field_text(
+                state,
+                "newws.branch",
+                &tr("newws.branch_auto"),
+                branch_focus,
+                branch_w,
+            ));
+        let branch_row = row()
+            .key("newws.branch.row")
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+            .align(Align::Center)
+            .child(
+                crate::view::widgets::press::Pressable::new("newws.branch", tr("newws.branch"))
+                    .build(
+                        row()
+                            .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &tr("newws.branch"),
+                                FS_BODY,
+                                if branch_focus { fg_text() } else { muted() },
+                                18.0,
+                            )),
+                        |s: &mut State| s.new_workspace_focus(CreateField::Branch),
+                    ),
+            )
+            .child(value);
+        let branch_y = stack.push(branch_row, ROW_H);
+        fields.push(("newws.branch", branch_y, KEY_W, branch_w));
+        if !view.destination.is_empty() && !view.name.is_empty() {
+            let destination = fit_text(&view.destination, FS_TINY, inner - KEY_W, false);
+            stack.push(
+                property_row("", fixed_label(&destination, FS_TINY, dim(), 16.0)),
+                20.0,
+            );
+        }
         stack.push(rule(), 1.0);
         // Base branch with a fetch toggle.
         let base_focus = view.focus == CreateField::Base;

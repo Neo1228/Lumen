@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::error::OrchestrationError;
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
 use crate::runtime::Orchestrator;
 use crate::store::{ApiEndpoint, Store, secure_token};
@@ -364,6 +365,19 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// The HTTP status that goes with an engine error.
+fn http_status(err: OrchestrationError) -> (u16, String) {
+    let code = match &err {
+        OrchestrationError::NotFound(_) => 404,
+        OrchestrationError::Invalid(_) => 400,
+        OrchestrationError::Busy(_) => 503,
+        OrchestrationError::Io { .. }
+        | OrchestrationError::Full(_)
+        | OrchestrationError::Corrupt(_) => 500,
+    };
+    (code, err.to_string())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per route keeps the HTTP table in one place"
@@ -380,7 +394,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             let store = Store::new(&state.data_dir);
             match store.list_runs() {
                 Ok(runs) => Response::ok(json!({"runs": runs})),
-                Err(err) => Response::err(500, err),
+                Err(err) => Response::err(500, err.to_string()),
             }
         }
         ("GET", ["runs", "latest"]) => {
@@ -388,18 +402,18 @@ fn route(request: &Request, state: &ServerState) -> Response {
             match store.latest_run_id() {
                 Ok(Some(id)) => Response::ok(json!({"run": id})),
                 Ok(None) => Response::err(404, "no runs yet"),
-                Err(err) => Response::err(500, err),
+                Err(err) => Response::err(500, err.to_string()),
             }
         }
         ("GET", ["runs", id]) => with_orchestrator(state, |orch| {
-            let run = orch.run(id).map_err(|err| (404, err))?;
+            let run = orch.run(id).map_err(http_status)?;
             Ok(json!(run))
         }),
         ("GET", ["runs", id, "inbox"]) => {
             let agent = query_value(&request.query, "agent").unwrap_or_default();
             let peek = query_value(&request.query, "peek").is_some_and(|value| value != "0");
             with_orchestrator(state, |orch| {
-                let messages = orch.inbox(id, agent, peek).map_err(|err| (400, err))?;
+                let messages = orch.inbox(id, agent, peek).map_err(http_status)?;
                 Ok(json!({"messages": messages}))
             })
         }
@@ -417,7 +431,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             with_orchestrator(state, |orch| {
                 let message = orch
                     .send(id, &from, &to, kind, &subject, &text, task.as_deref())
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!(message))
             })
         }
@@ -439,7 +453,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             with_orchestrator(state, |orch| {
                 let run = orch
                     .mark_done(id, &task, ok, summary.as_deref())
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!(run))
             })
         }
@@ -457,12 +471,12 @@ fn route(request: &Request, state: &ServerState) -> Response {
             with_orchestrator(state, |orch| {
                 let run = orch
                     .gate_decision(id, &task, approved, note.as_deref())
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!(run))
             })
         }
         ("GET", ["runs", id, "permissions"]) => with_orchestrator(state, |orch| {
-            let run = orch.run(id).map_err(|err| (404, err))?;
+            let run = orch.run(id).map_err(http_status)?;
             Ok(json!({"permissions": run.permissions}))
         }),
         ("POST", ["runs", id, "permissions"]) => {
@@ -476,7 +490,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             with_orchestrator(state, |orch| {
                 let request = orch
                     .request_permission(id, &task, &action, &reason)
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!(request))
             })
         }
@@ -497,7 +511,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
                         crate::model::Decider::Coordinator,
                         &reason,
                     )
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!(request))
             })
         }
@@ -505,7 +519,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             let body = json_body(request).unwrap_or_else(|_| json!({}));
             let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
-                let run = orch.cancel(id, task.as_deref()).map_err(|err| (400, err))?;
+                let run = orch.cancel(id, task.as_deref()).map_err(http_status)?;
                 Ok(json!(run))
             })
         }
@@ -550,7 +564,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             let result = with_orchestrator(state, |orch| {
                 let run = orch
                     .start(&goal, repo.as_deref(), base.as_deref(), Some(&temp), 0)
-                    .map_err(|err| (400, err))?;
+                    .map_err(http_status)?;
                 Ok(json!({"run": run.meta.id, "state": run.state}))
             });
             let _ = std::fs::remove_file(&temp);

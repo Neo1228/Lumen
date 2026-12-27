@@ -480,8 +480,8 @@ fn file_change(
         super::patch::line_counts(before.as_deref().unwrap_or_default(), Some(&after));
     Some(crate::types::FileChange {
         path: relative_for_change(root, target)?,
-        before,
-        after: Some(after),
+        before: before.into(),
+        after: Some(after).into(),
         added,
         removed,
         executable: false,

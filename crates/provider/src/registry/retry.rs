@@ -15,26 +15,6 @@ pub(crate) enum FailureKind {
     Cancelled,
 }
 
-fn parse_http_status(message: &str) -> Option<u16> {
-    let rest = message.trim_start().strip_prefix("HTTP ")?;
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    digits.parse::<u16>().ok()
-}
-
-/// Status of the first `HTTP <digits>` in an event message (`API error: HTTP 401: ...` too).
-fn message_http_status(message: &str) -> Option<u16> {
-    let at = message.find("HTTP ")?;
-    parse_http_status(&message[at..])
-}
-
-pub(crate) fn is_auth_message(message: &str) -> bool {
-    message_http_status(message)
-        .is_some_and(|status| classify_http_status(status) == FailureKind::Auth)
-}
-
 fn classify_http_status(status: u16) -> FailureKind {
     match status {
         401 | 403 => FailureKind::Auth,

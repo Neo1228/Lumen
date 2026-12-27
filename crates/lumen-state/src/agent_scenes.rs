@@ -28,13 +28,13 @@ impl State {
             gate.next_id.store(0, Ordering::Relaxed);
             let id = gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
             inner.extras.insert(id, extra);
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: tool.into(),
                 preview: None,
                 detail: detail.into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
         self.simulate_turn(None);
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
@@ -60,13 +60,13 @@ impl State {
                     },
                 },
             );
-            inner.pending.push(PendingApproval {
+            inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "edit".into(),
                 preview: None,
                 detail: "edit src/backoff_tests.rs".into(),
                 owner: MAIN_TURN_OWNER,
-            });
+            }));
         }
     }
 
@@ -145,6 +145,7 @@ impl State {
                     reason: Some("The command writes build output outside the workspace".into()),
                     blocked_path: Some("/var/cache/lumen/target/debug/deps".into()),
                     subagent: None,
+                    withdrawn: None,
                 },
             },
         );

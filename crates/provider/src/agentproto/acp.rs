@@ -460,6 +460,7 @@ impl Turn<'_> {
                 Ok(None)
             }
             Some(Inbox::Line(line)) => Ok(rpc::parse(&line)),
+            Some(Inbox::Oversized { bytes }) => Err(super::wire::oversized(bytes)),
         }
     }
 
@@ -1218,8 +1219,8 @@ impl Turn<'_> {
                 .map_or((0, 0), |file| (file.added, file.removed));
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before: old.map(String::into_bytes),
-                after: Some(new.into_bytes()),
+                before: old.map(String::into_bytes).into(),
+                after: Some(new.into_bytes()).into(),
                 added,
                 removed,
                 executable: false,
@@ -1734,8 +1735,8 @@ impl Turn<'_> {
         self.written.insert(full.to_path_buf());
         self.emit(ChatEvent::FileChange(FileChange {
             path: rel,
-            before: before.map(String::into_bytes),
-            after: Some(content.as_bytes().to_vec()),
+            before: before.map(String::into_bytes).into(),
+            after: Some(content.as_bytes().to_vec()).into(),
             added,
             removed,
             executable: false,

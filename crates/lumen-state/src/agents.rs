@@ -198,7 +198,7 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             true
         }
         ChatEvent::Error(error) => {
-            let error = crate::error_text::localize(&error);
+            let error = crate::error_text::localize(&error.message);
             let shown = crate::i18n::tr_args(
                 "state.msg.error_arg0",
                 &[("arg0", crate::i18n::Arg::Str(&error))],
@@ -554,10 +554,7 @@ impl State {
                         }
                         if let ChatEvent::Tool(tool) = &event
                             && tool.status == ToolStatus::Done
-                            && matches!(
-                                tool.name.as_str(),
-                                "write_file" | "replace_in_file" | "apply_patch" | "edit"
-                            )
+                            && tool.kind() == lumen_provider::ToolKind::Edit
                         {
                             self.diag.auto_pending = true;
                         }

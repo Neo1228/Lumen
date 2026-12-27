@@ -1,6 +1,7 @@
 //! State tests: keep-awake, automation pre-checks, session fork rows, inbox clearing and worker-sheet scroll.
 
 use std::fs;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::support::*;
@@ -51,13 +52,13 @@ fn opening_and_approving_a_toast_targets_the_source_session_and_pending_call() {
     {
         let mut inner = state.approval.gate.inner.lock().unwrap();
         let approval_id = state.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-        inner.pending.push(approvals::PendingApproval {
+        inner.pending.push(Arc::new(approvals::PendingApproval {
             id: approval_id,
             tool: "run_command".into(),
             detail: "cargo test".into(),
             preview: None,
             owner: approvals::MAIN_TURN_OWNER,
-        });
+        }));
     }
     assert!(state.sync_approval_notifications());
     let approval_toast = state

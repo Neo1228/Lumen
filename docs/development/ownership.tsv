@@ -246,6 +246,7 @@ ChatAgents	crates/lumen-state/src/tests/send_queue.rs
 ChatAgents	crates/lumen-state/src/tests/slash_paths.rs
 ChatAgents	crates/lumen-state/src/tests/text_input.rs
 ChatAgents	crates/lumen-state/src/tests/tick_turn.rs
+ChatAgents	crates/lumen-state/src/tests/rust_fix.rs
 ChatAgents	crates/lumen-state/src/tests/transcript_cold.rs
 ChatAgents	crates/lumen-state/src/tests/session_history.rs
 ChatAgents	crates/lumen-state/src/tests/store_memory.rs
@@ -850,6 +851,8 @@ Fixup	crates/lumen-state/src/drag.rs
 Fixup	crates/lumen-state/src/test_hooks.rs
 Fixup	crates/lumen-state/src/tests/mod.rs
 Fixup	crates/lumen-state/src/tests/cold_readers.rs
+Fixup	crates/lumen-state/src/tests/depth_fix.rs
+Fixup	apps/lumen/src/view/tests/depth_fix.rs
 Fixup	crates/lumen-state/src/tests/support.rs
 Fixup	crates/lumen-state/src/scenes.rs
 Fixup	crates/lumen-state/src/scenes/parts/mod.rs

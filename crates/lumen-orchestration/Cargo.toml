@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 lumen-common.workspace = true
+lumen-core.workspace = true
 lumen-workspace.workspace = true
 rand.workspace = true
 serde.workspace = true

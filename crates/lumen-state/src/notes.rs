@@ -49,6 +49,8 @@ pub(crate) struct NotesState {
     pub(crate) split: bool,
     /// Note path waiting for its viewer load so the editor can take over.
     pending_edit: Option<String>,
+    /// The pending note opens with its heading selected, ready to be retyped.
+    pending_title: bool,
     /// Modification stamp of the open note last seen, so a save refreshes its title.
     viewer_stamp: Option<(String, u128, u64)>,
 }
@@ -61,6 +63,7 @@ impl Default for NotesState {
             dir_stamp: None,
             split: true,
             pending_edit: None,
+            pending_title: false,
             viewer_stamp: None,
         }
     }
@@ -143,6 +146,21 @@ fn file_stamp(path: &Path) -> Option<(u128, u64)> {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |elapsed| elapsed.as_nanos());
     Some((nanos, meta.len()))
+}
+
+/// The byte range of the first Markdown heading's text.
+fn heading_range(text: &str) -> Option<std::ops::Range<usize>> {
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let title = body.trim_start().trim_start_matches('#');
+        if body.trim_start().starts_with('#') && !title.trim().is_empty() {
+            let from = start + body.len() - title.trim_start().len();
+            return Some(from..start + body.trim_end().len());
+        }
+        start += line.len();
+    }
+    None
 }
 
 fn note_title(path: &Path, file: &str) -> String {
@@ -288,6 +306,14 @@ impl State {
             if !self.edit_mode {
                 self.enter_edit_mode();
             }
+            if std::mem::take(&mut self.notes.pending_title)
+                && let Some(range) = self
+                    .editor
+                    .as_ref()
+                    .and_then(|editor| heading_range(&editor.text))
+            {
+                self.select_range(range.start, range.end);
+            }
             changed = true;
         }
         changed
@@ -365,6 +391,16 @@ impl State {
         self.refresh_notes();
         self.open_note_file(&rel);
         Some(rel)
+    }
+
+    /// Rename a note: its name is its first heading, so open it with that text selected.
+    pub fn rename_note(&mut self, file: &str) {
+        self.notes.pending_title = true;
+        if self.open_note(file) {
+            self.status = StatusMessage::info(crate::i18n::tr("fixup.notes.rename_hint"));
+        } else {
+            self.notes.pending_title = false;
+        }
     }
 
     /// Open an existing note from the notes folder by file name.

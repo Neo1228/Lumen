@@ -124,6 +124,7 @@ fn live_snapshot_updates_page_logs_downloads_and_notice_once() {
             state: DownloadState::Completed,
             received_bytes: 10,
             total_bytes: Some(10),
+            path: None,
         }],
         cursor: PageCursor::Text,
         find: Some(FindResult {

@@ -65,7 +65,7 @@ fn a_refused_provider_or_mode_never_reaches_the_model() {
         let mut errors = Vec::new();
         let result = registry.send(&turn(provider, mode), &mut |event| {
             if let ChatEvent::Error(text) = event {
-                errors.push(text);
+                errors.push(text.message);
             }
         });
         assert!(result.is_err(), "{provider} {mode:?}");
@@ -138,6 +138,7 @@ fn the_built_in_agent_refuses_without_asking_even_with_full_access() {
         request_approval(
             HarnessMode::Build,
             "write_file",
+            &json!({}),
             "d".into(),
             None,
             Some(&hook)
