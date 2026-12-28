@@ -322,6 +322,9 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
             assert_eq!(reply["result"]["decision"], "accept");
             // Codex applies the whole change.
             std::fs::write(&file, &after).unwrap();
+            // A second name for what Codex wrote: the revert must replace the file whole, not
+            // rewrite it in place.
+            std::fs::hard_link(&file, std::path::Path::new(&file).with_extension("kept")).unwrap();
             notify(
                 &mut agent,
                 "item/completed",
@@ -354,6 +357,8 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
     );
     assert!(!on_disk.contains("line11 CHANGED"));
     assert_ne!(on_disk, before);
+    let kept = std::fs::read_to_string(std::path::Path::new(&file).with_extension("kept")).unwrap();
+    assert_eq!(kept, after);
     assert!(steer_seen.lock().unwrap().contains("accepted only some"));
     assert!(events.iter().any(
         |e| matches!(e, ChatEvent::Status(s) if s.contains("Reverted the declined hunks in b.txt"))
@@ -367,6 +372,74 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
         })
         .expect("file change");
     assert_eq!(change.after.bytes(), Some(on_disk.as_bytes()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A change that moves a file onto a name that already exists: the card names both paths, shows
+/// the source going away and what the destination holds now, and offers no per-hunk pick.
+#[test]
+fn a_move_onto_an_existing_file_shows_the_destination_and_what_it_replaces() {
+    let dir = std::env::temp_dir().join(format!("lumen-codex-move-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, _before, _after, diff) = two_hunk_case(&dir);
+    let dest = dir.join("kept.txt");
+    std::fs::write(&dest, "the user's own notes\n").unwrap();
+    let item = |status: &str| {
+        json!({"type": "fileChange", "id": "fc1", "status": status,
+            "changes": [{"path": file.to_string_lossy(),
+                "kind": {"type": "update", "move_path": dest.to_string_lossy()}, "diff": diff}]})
+    };
+    let wire = {
+        let started = item("inProgress");
+        connect(move |mut agent| {
+            start(&mut agent);
+            notify(
+                &mut agent,
+                "item/started",
+                json!({"threadId": "thr_1", "turnId": "turn_1", "item": started}),
+            );
+            let reply = ask(
+                &mut agent,
+                9,
+                "item/fileChange/requestApproval",
+                json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "fc1"}),
+            );
+            assert_eq!(reply["result"]["decision"], "decline");
+            completed(&mut agent, "completed");
+        })
+    };
+    let (hook, seen) = recording_hook(|request| {
+        assert!(
+            request.detail.contains("b.txt") && request.detail.contains("kept.txt"),
+            "the card names the source and the destination: {}",
+            request.detail
+        );
+        let preview = request.preview.as_ref().expect("a preview of the move");
+        let paths: Vec<&str> = preview.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.iter().any(|p| p.ends_with("b.txt")), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with("kept.txt")), "{paths:?}");
+        let dest_file = preview
+            .files
+            .iter()
+            .find(|f| f.path.ends_with("kept.txt"))
+            .expect("destination side");
+        let shown: String = dest_file
+            .hunks
+            .iter()
+            .flat_map(|h| h.lines.iter().map(|l| l.text.clone()))
+            .collect();
+        assert!(
+            shown.contains("the user's own notes"),
+            "the card shows what the move replaces: {shown}"
+        );
+        ApprovalDecision::Deny
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = dir.clone();
+    let mut events = Vec::new();
+    run(wire, &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -9,7 +9,7 @@ use crate::view::widgets::{ScrollThumb, scroll_thumb, thumb_len};
 pub(in crate::view) const DIALOG_MARGIN: f32 = 16.0;
 
 /// Summed height of a column whose children all have fixed heights.
-fn content_height(col: &El) -> f32 {
+pub(in crate::view) fn content_height(col: &El) -> f32 {
     let flow = || {
         col.children
             .iter()

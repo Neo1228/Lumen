@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::shake::ShakeMark;
 pub use lumen_common::ToolStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +103,10 @@ pub struct Msg {
     /// Prompt tokens of this turn served from the provider cache (included in `tokens`).
     #[serde(default)]
     pub cached_tokens: u64,
+    /// Prompt tokens of this turn written to the provider cache (included in `tokens`). Not
+    /// written while zero, so earlier files keep their exact bytes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cache_write_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
     /// When the message was created, in Unix seconds. `0` means unknown (sessions saved by
@@ -111,6 +116,14 @@ pub struct Msg {
     /// Set on the rolling context note: how many earlier messages were left out of requests.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted: u64,
+    /// What of this message is left out of requests (see [`crate::shake`]). Not written while
+    /// nothing is, so unshaken files keep their exact bytes.
+    #[serde(default, skip_serializing_if = "ShakeMark::is_none")]
+    pub shake: ShakeMark,
+    /// The prompt as it was sent, its `@file` attachments included, when that differs from
+    /// `text`: later turns replay it, so an attachment does not vanish after one turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached: Option<String>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -132,9 +145,12 @@ impl Msg {
             error: false,
             tokens: 0,
             cached_tokens: 0,
+            cache_write_tokens: 0,
             cost_usd: 0.0,
             timestamp: 0,
             omitted: 0,
+            shake: ShakeMark::default(),
+            attached: None,
         }
     }
 
@@ -156,6 +172,49 @@ impl Msg {
     pub fn system(text: impl Into<String>) -> Self {
         Self::with_role(RoleKind::System, text)
     }
+}
+
+/// Reply quote carried by a sent message: `> Replying to <head>:` then the quoted lines, a blank
+/// line and the user's own words. Returns `(head, first quoted line, remaining body)`.
+pub fn reply_quote(text: &str) -> Option<(&str, &str, &str)> {
+    let (head, after) = text.split_once('\n')?;
+    let head = head.strip_prefix("> Replying to ")?.strip_suffix(':')?; // i18n-ignore
+    let mut excerpt: Option<&str> = None;
+    let mut offset = 0_usize;
+    let mut saw_quote = false;
+    for line in after.split_inclusive('\n') {
+        let stripped = line.strip_suffix('\n').unwrap_or(line);
+        if let Some(quoted) = stripped.strip_prefix("> ") {
+            saw_quote = true;
+            if excerpt.is_none() && !quoted.trim().is_empty() {
+                excerpt = Some(quoted);
+            }
+            offset += line.len();
+            continue;
+        }
+        if stripped == ">" || stripped.trim().is_empty() {
+            offset += line.len();
+            if saw_quote {
+                break;
+            }
+            continue;
+        }
+        if saw_quote {
+            break;
+        }
+        return None;
+    }
+    let excerpt = excerpt?;
+    let rest = after.get(offset..)?;
+    Some((head, excerpt, rest))
+}
+
+/// What a prompt's bubble shows, and what selection and find offsets into a prompt count in:
+/// the words after its reply quote, inline markers removed.
+#[must_use]
+pub fn prompt_plain(text: &str) -> String {
+    let body = reply_quote(text).map_or(text, |(_, _, rest)| rest);
+    crate::markdown::inline_plain(body)
 }
 
 /// Longest quote a reply carries.
@@ -255,6 +314,9 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     fp_mix(&mut hash, u64::from(msg.error));
     fp_mix(&mut hash, msg.tokens);
     fp_mix(&mut hash, msg.cached_tokens);
+    if msg.cache_write_tokens != 0 {
+        fp_mix(&mut hash, msg.cache_write_tokens);
+    }
     fp_mix(&mut hash, msg.cost_usd.to_bits());
     // Mixed only when set, so a message without a time keeps its earlier fingerprint.
     if msg.timestamp != 0 {
@@ -279,6 +341,26 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix_text(&mut hash, &image.media_type);
         fp_mix_text(&mut hash, &image.sha256);
         fp_mix(&mut hash, image.bytes);
+    }
+    // Mixed only when set, so an unshaken message keeps its earlier fingerprint.
+    if !msg.shake.is_none() {
+        fp_mix(&mut hash, u64::from(msg.shake.tools));
+        fp_mix(&mut hash, u64::from(msg.shake.images));
+        fp_mix(&mut hash, u64::from(msg.shake.blocks_over));
+    }
+    if let Some(attached) = &msg.attached {
+        fp_mix_text(&mut hash, attached);
+    }
+    hash
+}
+
+/// Fingerprint of a run of `(role, text)` rows, the same in every process: what a later turn
+/// compares to tell whether the conversation an agent remembers is still the one on screen.
+pub fn rows_fingerprint<'a>(rows: impl IntoIterator<Item = (RoleKind, &'a str)>) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for (role, text) in rows {
+        fp_mix(&mut hash, role as u64);
+        fp_mix_text(&mut hash, text);
     }
     hash
 }

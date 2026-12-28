@@ -1052,6 +1052,11 @@ impl State {
         }
     }
 
+    pub(crate) fn skills_set_filter(&mut self, filter: SkillFilter) {
+        self.pages.skills.filter = filter;
+        self.pages.skills.selected = 0;
+    }
+
     pub fn skills_cycle_filter(&mut self) {
         self.skills_ensure_loaded();
         self.pages.skills.filter = self.pages.skills.filter.next();

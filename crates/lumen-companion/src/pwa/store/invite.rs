@@ -90,7 +90,9 @@ pub(crate) fn record_miss(data_dir: &Path, limit: u32) {
 /// Whether `code` is the unexpired invitation.
 pub(crate) fn matches(data_dir: &Path, code: &str, now: u64, ttl_secs: u64) -> bool {
     load(data_dir).is_some_and(|invite| {
-        now.saturating_sub(invite.issued_unix) <= ttl_secs
+        // A clock that reads before the invitation was made cannot tell its age.
+        invite.issued_unix <= now.saturating_add(crate::pwa::auth::pairing::CLOCK_SKEW_SECS)
+            && now.saturating_sub(invite.issued_unix) <= ttl_secs
             && constant_time_eq(code.as_bytes(), invite.code.as_bytes())
     })
 }
@@ -111,6 +113,7 @@ mod tests {
         assert!(matches(&dir, "123456", 160, 600));
         assert!(!matches(&dir, "654321", 160, 600));
         assert!(!matches(&dir, "123456", 701, 600));
+        assert!(!matches(&dir, "123456", 50, 600), "clock set back");
         consume(&dir);
         assert!(!matches(&dir, "123456", 160, 600));
 

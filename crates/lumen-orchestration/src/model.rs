@@ -223,6 +223,39 @@ impl AgentConfig {
     }
 }
 
+/// How a role's agent is run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "String")]
+pub enum AgentKind {
+    /// `program args... <prompt>`, started directly. Nothing screens what it does.
+    #[default]
+    Command,
+    /// A turn of the provider `program` names, through Lumen's own safety checks: administrator
+    /// policy, gates, approvals, usage and the evidence ledger.
+    Provider,
+}
+
+impl From<String> for AgentKind {
+    /// A kind a newer Lumen wrote reads as the gated one, never as an ungated command.
+    fn from(kind: String) -> Self {
+        if kind == "command" {
+            Self::Command
+        } else {
+            Self::Provider
+        }
+    }
+}
+
+impl AgentKind {
+    /// What settings and command output call this kind.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Command => "command: ungated",
+            Self::Provider => "provider: gated",
+        }
+    }
+}
+
 /// Roles that pick an agent CLI from settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentRole {
@@ -266,6 +299,10 @@ pub struct OrchestrationConfig {
     pub coordinator_agent: AgentConfig,
     pub worker_agent: AgentConfig,
     pub reviewer_agent: AgentConfig,
+    /// How the worker agent runs; `command` unless opted in.
+    pub worker_kind: AgentKind,
+    /// How the reviewer agent runs; `command` unless opted in.
+    pub reviewer_kind: AgentKind,
     /// Add a tests gate to tasks decomposed by the coordinator unless the plan sets gates.
     pub default_tests_gate: bool,
     /// Command for the default tests gate.
@@ -291,6 +328,8 @@ impl Default for OrchestrationConfig {
             coordinator_agent: AgentConfig::new("claude", &["-p"]),
             worker_agent: AgentConfig::new("claude", &["-p"]),
             reviewer_agent: AgentConfig::new("claude", &["-p"]),
+            worker_kind: AgentKind::Command,
+            reviewer_kind: AgentKind::Command,
             default_tests_gate: false,
             test_command: vec!["cargo".into(), "test".into()],
             default_review_gate: false,
@@ -592,10 +631,103 @@ fn default_true() -> bool {
 
 /// Who answered a permission request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", from = "String")]
 pub enum Decider {
     User,
     Coordinator,
+    /// Nobody: the request's time ran out and it was denied.
+    Timeout,
+    /// Written by a newer Lumen; what was decided still stands.
+    Other,
+}
+
+impl From<String> for Decider {
+    fn from(label: String) -> Self {
+        match label.as_str() {
+            "user" => Self::User,
+            "coordinator" => Self::Coordinator,
+            "timeout" => Self::Timeout,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How a decider is written to the run log. An earlier Lumen knows only `user` and
+/// `coordinator`, and would drop the whole line (or the snapshot of the whole run) for any
+/// other word. A time-out is therefore written as `coordinator`, which no person is, with
+/// `timed_out` beside it.
+fn wire_decider(by: Decider) -> (Decider, bool) {
+    match by {
+        Decider::Timeout => (Decider::Coordinator, true),
+        other => (other, false),
+    }
+}
+
+fn read_decider(by: Decider, timed_out: bool) -> Decider {
+    if timed_out { Decider::Timeout } else { by }
+}
+
+/// The `by` field of a [`Event::PermissionDecided`] record.
+mod event_decider {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::Decider;
+
+    #[derive(Serialize, Deserialize)]
+    struct Wire {
+        by: Decider,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        timed_out: bool,
+    }
+
+    pub(super) fn serialize<S: Serializer>(by: &Decider, out: S) -> Result<S::Ok, S::Error> {
+        let (by, timed_out) = super::wire_decider(*by);
+        Wire { by, timed_out }.serialize(out)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Decider, D::Error> {
+        let wire = Wire::deserialize(input)?;
+        Ok(super::read_decider(wire.by, wire.timed_out))
+    }
+}
+
+/// The `decided_by` field of a [`PermissionRequest`].
+mod request_decider {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::Decider;
+
+    #[derive(Serialize, Deserialize)]
+    struct Wire {
+        #[serde(default)]
+        decided_by: Option<Decider>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        timed_out: bool,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        by: &Option<Decider>,
+        out: S,
+    ) -> Result<S::Ok, S::Error> {
+        let (decided_by, timed_out) = by.map_or((None, false), |by| {
+            let (by, timed_out) = super::wire_decider(by);
+            (Some(by), timed_out)
+        });
+        Wire {
+            decided_by,
+            timed_out,
+        }
+        .serialize(out)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<Option<Decider>, D::Error> {
+        let wire = Wire::deserialize(input)?;
+        Ok(wire
+            .decided_by
+            .map(|by| super::read_decider(by, wire.timed_out)))
+    }
 }
 
 impl Decider {
@@ -603,6 +735,8 @@ impl Decider {
         match self {
             Self::User => "user",
             Self::Coordinator => "coordinator",
+            Self::Timeout => "timeout",
+            Self::Other => "other",
         }
     }
 }
@@ -641,7 +775,7 @@ pub struct PermissionRequest {
     pub reason: String,
     #[serde(default)]
     pub status: PermissionStatus,
-    #[serde(default)]
+    #[serde(flatten, with = "request_decider")]
     pub decided_by: Option<Decider>,
     /// The deciding party's reason; required from a coordinator.
     #[serde(default)]
@@ -765,6 +899,7 @@ pub enum Event {
     PermissionDecided {
         id: String,
         allowed: bool,
+        #[serde(flatten, with = "event_decider")]
         by: Decider,
         #[serde(default)]
         reason: String,

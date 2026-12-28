@@ -140,7 +140,76 @@ fn the_host_zone_is_named_from_its_file_path_or_windows_id() {
         Some("Asia/Seoul")
     );
     assert_eq!(zone_name_of_path("/etc/localtime"), None);
-    let seoul = windows_zone("Korea Standard Time").expect("known id");
-    assert!(bundled_zone(seoul).is_some());
+    assert_eq!(
+        windows_zone("Korea Standard Time"),
+        Some(("Asia/Seoul", false))
+    );
     assert_eq!(windows_zone("Nowhere Standard Time"), None);
+    assert_eq!(windows_zone("Nowhere Standard Time_dstoff"), None);
+}
+
+// Noon UTC of the named day.
+const MARCH_2006: i64 = 1_142_424_000; // 2006-03-15
+const MARCH_2007: i64 = 1_173_960_000; // 2007-03-15
+const JULY_2009: i64 = 1_247_659_200; // 2009-07-15
+const JULY_2012: i64 = 1_342_353_600; // 2012-07-15
+const JANUARY_2026: i64 = 1_768_478_400; // 2026-01-15
+const JULY_2026: i64 = 1_784_116_800; // 2026-07-15
+
+#[test]
+fn every_cldr_windows_zone_is_in_the_embedded_database() {
+    assert_eq!(windows::ZONES.len(), 142);
+    for (id, region) in windows::ZONES {
+        assert!(
+            matches!(bundled_zone(region), Some(Ok(_))),
+            "{id} -> {region}"
+        );
+    }
+}
+
+#[test]
+fn windows_ids_follow_the_rules_of_their_own_year() {
+    let at = |id: &str, when: i64| windows_clock(id).expect(id).offset_at(when) / 60;
+    // The United States moved the start of daylight saving in 2007.
+    assert_eq!(at("Eastern Standard Time", MARCH_2006), -300);
+    assert_eq!(at("Eastern Standard Time", MARCH_2007), -240);
+    // Moscow kept what had been summer time as standard time from 2011 to 2014.
+    assert_eq!(at("Russian Standard Time", JULY_2009), 240);
+    assert_eq!(at("Russian Standard Time", JULY_2012), 240);
+    assert_eq!(at("Russian Standard Time", JANUARY_2026), 180);
+    assert_eq!(at("Nepal Standard Time", JULY_2026), 345);
+    assert_eq!(at("Newfoundland Standard Time", JULY_2026), -150);
+    assert_eq!(at("AUS Eastern Standard Time", JANUARY_2026), 660);
+    assert_eq!(at("Central Brazilian Standard Time", JANUARY_2026), -240);
+}
+
+#[test]
+fn windows_with_daylight_saving_off_stays_on_standard_time() {
+    let at = |id: &str, when: i64| windows_clock(id).expect(id).offset_at(when) / 60;
+    assert_eq!(at("Pacific Standard Time", JULY_2026), -420);
+    assert_eq!(at("Pacific Standard Time_dstoff", JULY_2026), -480);
+    assert_eq!(at("Pacific Standard Time_dstoff", MARCH_2007), -480);
+    assert_eq!(at("GMT Standard Time_dstoff", JULY_2026), 0);
+    // The standard offset itself still has its history.
+    assert_eq!(at("Russian Standard Time_dstoff", JULY_2009), 180);
+    assert_eq!(at("Russian Standard Time_dstoff", JULY_2012), 240);
+
+    let name = |id: &str| windows_zone_name(id, JULY_2026);
+    assert_eq!(
+        name("Pacific Standard Time").as_deref(),
+        Some("America/Los_Angeles")
+    );
+    assert_eq!(
+        name("Pacific Standard Time_dstoff").as_deref(),
+        Some("-08:00")
+    );
+    assert_eq!(
+        name("W. Europe Standard Time_dstoff").as_deref(),
+        Some("+01:00")
+    );
+    // Nothing to turn off: the region name stays.
+    assert_eq!(
+        name("Korea Standard Time_dstoff").as_deref(),
+        Some("Asia/Seoul")
+    );
 }

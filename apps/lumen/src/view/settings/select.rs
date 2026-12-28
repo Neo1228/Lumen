@@ -14,8 +14,8 @@ use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text,
-    green, muted,
+    ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border,
+    fg_text, green, muted,
 };
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
@@ -30,6 +30,8 @@ const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
 const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices (`text-sm`).
 pub(in crate::view) const FS_TITLE: f32 = 14.0;
+/// Height of a select that filters a page: the height of the toolbar pills beside it.
+pub(in crate::view) const FILTER_TRIGGER_H: f32 = 26.0;
 /// Height of one choice (`py-1.5 text-sm`).
 const ITEM_H: f32 = 32.0;
 /// Panel padding: `p-1` plus the 1px border.
@@ -105,6 +107,40 @@ pub(in crate::view) fn button(
     width: f32,
     open: bool,
 ) -> El {
+    sized_button(
+        state,
+        key,
+        title,
+        selected_label,
+        width,
+        open,
+        (FS_TITLE, TRIGGER_H),
+    )
+}
+
+/// The trigger of a page filter: the type size and height of the toolbar pills in the same
+/// filter rows, so one page shows one size for all of its filters.
+pub(in crate::view) fn filter_button(state: &State, key: &str, label: &str, width: f32) -> El {
+    sized_button(
+        state,
+        key,
+        label,
+        label,
+        width,
+        false,
+        (FS_SMALL, FILTER_TRIGGER_H),
+    )
+}
+
+fn sized_button(
+    state: &State,
+    key: &str,
+    title: &str,
+    selected_label: &str,
+    width: f32,
+    open: bool,
+    (font, height): (f32, f32),
+) -> El {
     let full_access = key.ends_with("settings.select.agent_permission")
         && selected_label == tr("picker.mode.full");
     let key = key.to_owned();
@@ -116,7 +152,7 @@ pub(in crate::view) fn button(
     } else {
         fit_text_weight(
             selected_label,
-            FS_TITLE,
+            font,
             text_budget,
             lumen_framework::FontWeight::Medium,
         )
@@ -126,7 +162,7 @@ pub(in crate::view) fn button(
         .role("button")
         .label(title.to_owned())
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(TRIGGER_H))
+        .size(Size::Fixed(width), Size::Fixed(height))
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
@@ -149,19 +185,31 @@ pub(in crate::view) fn button(
     }
     trigger
         .child(
-            El::text(
-                shown,
-                FS_TITLE,
-                if full_access { green() } else { fg_text() },
-            )
-            .medium()
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            El::text(shown, font, if full_access { green() } else { fg_text() })
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(El::icon(
             icons::svg(AppIcon::ChevronsUpDown),
             ICON_MD,
             muted(),
         ))
+}
+
+/// A select whose choices are the menu of its own key (`State::context_menu_entries`): arrows,
+/// Enter and Escape work, and the current choice carries the check mark. For pickers outside the
+/// settings pages, where no page places an open list.
+pub(in crate::view) fn menu_button(
+    state: &State,
+    key: &str,
+    title: &str,
+    shown: &str,
+    width: f32,
+) -> El {
+    let menu_key = key.to_owned();
+    button(state, key, title, shown, width, false)
+        .access(lumen_framework::AccessInfo::default().with_menu_popup())
+        .on_press(move |s: &mut State| s.open_row_menu(&menu_key))
 }
 
 /// Key of the trigger of the select `id`.

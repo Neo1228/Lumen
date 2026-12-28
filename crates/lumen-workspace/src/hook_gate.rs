@@ -19,6 +19,8 @@ use lumen_common::sandbox::{self, Level};
 use lumen_common::trust::{self, Access, Kind};
 use serde_json::{Value, json};
 
+use crate::command_binding::{Binding, bind_with};
+
 use crate::hooks::{self, HookOutcome, Script};
 
 /// Runs before a tool call and may deny it or require the user's approval.
@@ -31,6 +33,10 @@ const GATE_EVENTS: [&str; 3] = [PRE_TOOL_EVENT, POST_TOOL_EVENT, STOP_EVENT];
 
 /// Which workspaces have trusted gates, in the data directory.
 pub const GATE_STORE: &str = "hook-gates.json";
+/// Second copy of [`GATE_STORE`], so one damaged file forgets nothing.
+pub const GATE_STORE_BACKUP: &str = "hook-gates.backup.json";
+const GATE_STORE_LOCK: &str = "hook-gates.lock";
+const GATE_STORE_WAIT: Duration = Duration::from_secs(5);
 
 const TOOL_HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
@@ -78,6 +84,51 @@ struct Gate {
     retries: u32,
     /// `false` opts this command out of the command sandbox.
     sandboxed: bool,
+    /// The scripts a pre-tool command ran when the gates were read.
+    pinned: Option<Pinned>,
+}
+
+/// The content of the scripts of one command, so a rewritten script is not believed.
+#[derive(Clone, Debug)]
+struct Pinned {
+    binding: Binding,
+    /// Per script, how often Lumen or the user's approval had written it.
+    generations: Vec<(PathBuf, u64)>,
+}
+
+impl Pinned {
+    fn of(workspace: &Path, command: &str) -> Option<Self> {
+        let binding = bind_with(workspace, command, &[])?;
+        let generations = binding
+            .files
+            .iter()
+            .map(|file| {
+                let path = workspace.join(&file.path);
+                let generation = lumen_common::guarded::generation(&path);
+                (path, generation)
+            })
+            .collect();
+        Some(Self {
+            binding,
+            generations,
+        })
+    }
+
+    /// The script that changed behind Lumen's back since the gates were read.
+    fn changed(&self, workspace: &Path, command: &str) -> Option<String> {
+        let now = bind_with(workspace, command, &[]).unwrap_or_default();
+        self.binding
+            .files
+            .iter()
+            .find(|file| {
+                let path = workspace.join(&file.path);
+                !now.files.contains(file)
+                    && self.generations.iter().any(|(known, generation)| {
+                        *known == path && lumen_common::guarded::generation(known) == *generation
+                    })
+            })
+            .map(|file| file.path.clone())
+    }
 }
 
 /// The gates of one workspace, read once so a turn keeps the rules it started with.
@@ -98,36 +149,61 @@ fn marker_key(cwd: &Path) -> String {
         .into_owned()
 }
 
-fn markers(data_dir: &Path) -> serde_json::Map<String, Value> {
-    std::fs::read_to_string(data_dir.join(GATE_STORE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// One copy of the store; `Ok(None)` when it was never written.
+fn read_store(path: &Path) -> Result<Option<serde_json::Map<String, Value>>, ()> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|_damage| ()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
+/// The folders with trusted gates. `Err` when the store exists and neither copy can be read.
+fn markers(data_dir: &Path) -> Result<serde_json::Map<String, Value>, ()> {
+    let primary = read_store(&data_dir.join(GATE_STORE));
+    if let Ok(Some(store)) = primary {
+        return Ok(store);
+    }
+    match (primary, read_store(&data_dir.join(GATE_STORE_BACKUP))) {
+        (_, Ok(Some(store))) => Ok(store),
+        (Ok(None), Ok(None)) => Ok(serde_json::Map::new()),
+        _ => Err(()),
+    }
+}
+
+/// Whether `cwd` had trusted gates. A damaged memory says yes: it may not open anything.
 fn marked(data_dir: &Path, cwd: &Path) -> bool {
-    markers(data_dir).contains_key(&marker_key(cwd))
+    markers(data_dir).map_or(true, |store| store.contains_key(&marker_key(cwd)))
 }
 
-/// Remember (or forget) that `cwd` has trusted gates.
+/// Remember (or forget) that `cwd` has trusted gates. A store that cannot be read is left alone,
+/// which keeps every folder closed until the user deletes it.
 pub(crate) fn remember(data_dir: &Path, cwd: &Path, has_gates: bool) {
-    let mut store = markers(data_dir);
     let key = marker_key(cwd);
-    if store.contains_key(&key) == has_gates {
+    if markers(data_dir).is_ok_and(|store| store.contains_key(&key) == has_gates) {
         return;
     }
+    let Ok(_lock) =
+        lumen_common::fslock::lock_file(&data_dir.join(GATE_STORE_LOCK), GATE_STORE_WAIT)
+    else {
+        return;
+    };
+    let Ok(mut store) = markers(data_dir) else {
+        return;
+    };
     if has_gates {
         store.insert(key, Value::Bool(true));
     } else {
         store.remove(&key);
     }
-    let path = data_dir.join(GATE_STORE);
-    let temporary = data_dir.join(format!("{GATE_STORE}.tmp-{}", std::process::id()));
-    lumen_common::guarded::wrote(&path);
-    // A marker that cannot be saved only loses the fail-closed memory, never adds a permission.
-    let _ = std::fs::create_dir_all(data_dir)
-        .and_then(|()| std::fs::write(&temporary, Value::Object(store).to_string()))
-        .and_then(|()| std::fs::rename(&temporary, &path));
+    let text = Value::Object(store).to_string();
+    for name in [GATE_STORE, GATE_STORE_BACKUP] {
+        let path = data_dir.join(name);
+        lumen_common::guarded::wrote(&path);
+        // A marker that cannot be saved only loses the fail-closed memory, never adds a
+        // permission.
+        let _ = lumen_core::fsutil::write_private(&path, &text);
+    }
 }
 
 /// Whether hook file `text` declares any gate.
@@ -175,6 +251,7 @@ fn parse(text: &str) -> Option<Vec<Gate>> {
                     Some(sandboxed) => sandboxed.as_bool()?,
                     None => true,
                 },
+                pinned: None,
             });
         }
     }
@@ -196,14 +273,20 @@ pub fn unsandboxed(text: &str) -> Vec<String> {
 /// Other agents' names for the same actions, so one `tools` list covers them.
 fn aliases(tool: &str) -> &'static [&'static str] {
     match tool {
+        // Every shell of Claude Code and the others; a rule may name the tool or `Bash`.
         "Bash" => &["run_command"],
+        "Execute" | "run_shell_command" | "PowerShell" | "Monitor" => &["run_command", "Bash"],
         "Read" => &["read_file"],
-        "Write" => &["write_file"],
+        "Write" | "Create" => &["write_file"],
+        "ApplyPatch" => &["apply_patch"],
+        "replace" => &["replace_in_file", "apply_patch"],
         "Edit" | "MultiEdit" | "NotebookEdit" => &["edit", "replace_in_file", "apply_patch"],
         "Glob" => &["glob"],
         "Grep" => &["search_files"],
         "WebFetch" => &["web_fetch"],
         "Task" => &["task"],
+        // The kinds the Agent Client Protocol and Codex give a change to a file.
+        "edit" | "delete" | "move" => &["write_file", "replace_in_file", "apply_patch"],
         _ => &[],
     }
 }
@@ -246,13 +329,60 @@ enum Decision {
 }
 
 fn decision(stdout: &str) -> Decision {
-    let text = stdout.trim();
-    if !text.starts_with('{') {
-        return Decision::None;
+    let text = stdout.trim_start_matches('\u{feff}').trim();
+    if text.starts_with('{')
+        && let Ok(value) = serde_json::from_str::<Value>(text)
+    {
+        return said(&value);
     }
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return Decision::Unreadable;
-    };
+    // Other output came first (a shell profile, a log line): every object that starts a line
+    // counts, and the most restrictive one wins.
+    let mut found: Option<(u8, Decision)> = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        let lead = line.trim_start_matches([' ', '\t', '\u{feff}']);
+        if !lead.starts_with('{') {
+            continue;
+        }
+        let rest = text
+            .get(start + line.len() - lead.len()..)
+            .unwrap_or_default();
+        let Some(Ok(value)) = serde_json::Deserializer::from_str(rest)
+            .into_iter::<Value>()
+            .next()
+        else {
+            continue;
+        };
+        let next = said(&value);
+        let rank = match &next {
+            Decision::None => continue,
+            Decision::Said { word, .. } => match word.as_str() {
+                "allow" | "approve" => 0,
+                "ask" => 1,
+                _ => 2,
+            },
+            Decision::Unreadable => 3,
+        };
+        if found.as_ref().is_none_or(|(known, _)| rank > *known) {
+            found = Some((rank, next));
+        }
+    }
+    match found {
+        Some((_, decision)) => decision,
+        None if text.starts_with('{')
+            || text.contains("\"decision\"")
+            || text.contains("permissionDecision") =>
+        {
+            Decision::Unreadable
+        }
+        None => Decision::None,
+    }
+}
+
+/// The decision one JSON object carries.
+fn said(value: &Value) -> Decision {
     let specific = value.get("hookSpecificOutput");
     let field = |key: &str, nested: &str| {
         value
@@ -309,7 +439,10 @@ impl HookGate {
             Ok(Access::Trusted(files)) => {
                 let text = files.first().map_or("", |(_, text)| text.as_str());
                 match parse(text) {
-                    Some(gates) => {
+                    Some(mut gates) => {
+                        for gate in gates.iter_mut().filter(|g| g.event == PRE_TOOL_EVENT) {
+                            gate.pinned = Pinned::of(cwd, &gate.command);
+                        }
                         remember(data_dir, cwd, !gates.is_empty());
                         Self {
                             workspace: cwd.to_path_buf(),
@@ -455,6 +588,17 @@ impl HookGate {
         });
         let mut ask = None;
         for gate in self.matching(PRE_TOOL_EVENT, call.tool) {
+            if let Some(script) = gate
+                .pinned
+                .as_ref()
+                .and_then(|pinned| pinned.changed(&self.workspace, &gate.command))
+            {
+                return Verdict::Deny(format!(
+                    "the script `{script}` of hook `{}` changed after the gates were read; \
+                     blocking hooks fail closed. Start a new turn to apply the new script",
+                    gate.command
+                ));
+            }
             let (outcome, lines) = self.run(gate, dir, &payload, cancel);
             if cancel.load(Ordering::SeqCst) {
                 return Verdict::Deny("stopped while a hook was running".to_owned());
@@ -469,6 +613,13 @@ impl HookGate {
                 return Verdict::Deny(message.trim_end().to_owned());
             }
             match decision(&outcome.stdout) {
+                // The capture is full: a decision may be in the part that was cut off.
+                Decision::None if outcome.stdout.len() >= hooks::MAX_OUTPUT_BYTES => {
+                    return Verdict::Deny(format!(
+                        "hook `{}` printed more than can be read; blocking hooks fail closed",
+                        gate.command
+                    ));
+                }
                 Decision::None => {}
                 Decision::Said { word, reason } => match word.as_str() {
                     "allow" | "approve" => {}
@@ -601,7 +752,8 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     let git_dir = cwd.join(text.trim().strip_prefix("gitdir: ")?);
     let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
     let real = |path: &Path| lumen_common::paths::canonicalize(path).ok();
-    if real(Path::new(back.trim()))? != real(&dot_git)? {
+    // `git worktree add --relative-paths` writes the link relative to the admin folder.
+    if real(&git_dir.join(back.trim()))? != real(&dot_git)? {
         return None;
     }
     let worktrees = git_dir.parent()?;
@@ -872,6 +1024,106 @@ mod tests {
             r#"{"on_stop":[{"command":"true","sandbox":"off"}]}"#,
         );
         denied(&fixture.before("read_file"), "not valid");
+    }
+
+    #[test]
+    fn a_relative_worktree_link_inherits_the_rules() {
+        let parent = TestDir::new("gate-relative");
+        let admin = parent.join("main/.git/worktrees/t");
+        let tree = parent.join("tree");
+        assert!(fs::create_dir_all(&admin).is_ok());
+        assert!(fs::create_dir_all(&tree).is_ok());
+        assert!(fs::write(tree.join(".git"), "gitdir: ../main/.git/worktrees/t\n").is_ok());
+        assert!(fs::write(admin.join("gitdir"), "../../../../tree/.git\n").is_ok());
+        assert_eq!(
+            main_checkout(&tree),
+            lumen_common::paths::canonicalize(parent.join("main")).ok()
+        );
+    }
+
+    #[test]
+    fn shell_rules_cover_every_shell_tool() {
+        for rule in ["run_command", "Bash"] {
+            let fixture = Fixture::new(
+                &format!("shells-{rule}"),
+                &format!(r#"{{"on_pre_tool_use":[{{"command":"exit 2","tools":["{rule}"]}}]}}"#),
+            );
+            for tool in ["Bash", "PowerShell", "Monitor"] {
+                denied(&fixture.before(tool), "denied by hook");
+            }
+        }
+    }
+
+    #[test]
+    fn a_decision_after_noise_still_counts() {
+        for (label, hook) in [
+            (
+                "noise",
+                r#""echo checking; echo '{\"decision\":\"deny\"}'""#,
+            ),
+            (
+                "bom",
+                r#""printf '\\357\\273\\277{\"decision\":\"deny\"}'""#,
+            ),
+            (
+                "same-line",
+                r#""printf 'checking...{\"decision\":\"deny\"}'""#,
+            ),
+            (
+                "flood",
+                r#""head -c 8000 /dev/zero | tr '\\0' x; echo; echo '{\"decision\":\"deny\"}'""#,
+            ),
+        ] {
+            let fixture = Fixture::new(label, &format!(r#"{{"on_pre_tool_use":[{hook}]}}"#));
+            denied(&fixture.before("run_command"), "hook");
+        }
+    }
+
+    #[test]
+    fn a_gate_whose_script_changed_after_load_refuses() {
+        let fixture = Fixture::new("pinned", r#"{"on_pre_tool_use":["sh gate.sh"]}"#);
+        assert!(fs::write(fixture.work.join("gate.sh"), "exit 0\n").is_ok());
+        let gate = fixture.load();
+        let args = json!({});
+        let call = GateCall {
+            tool: "run_command",
+            arguments: &args,
+            agent: "lumen",
+            subagent: false,
+        };
+        let never = AtomicBool::new(false);
+        assert_eq!(
+            gate.before_tool(call, &fixture.work, &never),
+            Verdict::Allow
+        );
+        assert!(fs::write(fixture.work.join("gate.sh"), "true\n").is_ok());
+        denied(&gate.before_tool(call, &fixture.work, &never), "changed");
+    }
+
+    #[test]
+    fn concurrent_and_damaged_gate_memory_stays_closed() {
+        let data = TestDir::new("gate-store-data");
+        let folders: Vec<TestDir> = (0..32)
+            .map(|n| TestDir::new(&format!("gate-store-{n}")))
+            .collect();
+        std::thread::scope(|scope| {
+            for folder in &folders {
+                let data = &data;
+                scope.spawn(move || remember(data, folder, true));
+            }
+        });
+        assert!(folders.iter().all(|folder| marked(&data, folder)));
+
+        let fixture = Fixture::new("damaged", r#"{"on_pre_tool_use":["true"]}"#);
+        assert!(fixture.load().screens_calls());
+        assert!(fs::remove_file(fixture.work.join(".lumen/hooks.json")).is_ok());
+        // One damaged copy forgets nothing, and two damaged copies open nothing.
+        assert!(fs::write(fixture.data.join(GATE_STORE), "{").is_ok());
+        denied(&fixture.before("read_file"), "removed");
+        assert!(fs::write(fixture.data.join(GATE_STORE_BACKUP), "{").is_ok());
+        assert!(fixture.load().screens_calls());
+        remember(&fixture.data, &fixture.work, false);
+        assert!(fixture.load().screens_calls());
     }
 
     #[test]

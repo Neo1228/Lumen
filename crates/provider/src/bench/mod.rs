@@ -65,6 +65,10 @@ pub enum FakeStep {
 pub struct Task {
     pub id: String,
     pub prompt: String,
+    /// Further prompts of the same chat, each sent after the reply to the one before, with the
+    /// earlier prompts and replies as history. The checks read the last reply.
+    #[serde(default)]
+    pub followups: Vec<String>,
     /// Files of the fresh workspace, by relative path.
     #[serde(default)]
     pub files: BTreeMap<String, String>,
@@ -266,6 +270,19 @@ struct Observed {
 }
 
 impl Observed {
+    /// The chat after one more turn: its reply, and what both cost.
+    fn then(self, next: Self) -> Self {
+        Self {
+            reply: next.reply,
+            error: next.error,
+            input: self.input + next.input,
+            output: self.output + next.output,
+            cached: self.cached + next.cached,
+            cost: self.cost + next.cost,
+            unpriced: self.unpriced || next.unpriced,
+        }
+    }
+
     fn add(&mut self, options: &Options, model: &str, usage: (u64, u64, u64, f64)) {
         let (input, output, cached, reported) = usage;
         self.input += input;
@@ -408,7 +425,12 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
          answer briefly.",
         dir.display()
     ));
-    let request = ChatRequest {
+    let user = |content: &str| ChatMessage {
+        role: Role::User,
+        content: content.to_owned(),
+        images: Vec::new(),
+    };
+    let mut request = ChatRequest {
         provider: options.provider.clone(),
         model: job.arm.model.clone(),
         effort: Effort::Medium,
@@ -416,11 +438,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         cwd: dir.clone(),
         extra_roots: Vec::new(),
         system,
-        messages: vec![ChatMessage {
-            role: Role::User,
-            content: job.task.prompt.clone(),
-            images: Vec::new(),
-        }],
+        messages: vec![user(&job.task.prompt)],
         cancel: Arc::new(AtomicBool::new(false)),
         approval: Some(approval(options.allow_commands)),
         agent_session: None,
@@ -429,7 +447,20 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         side: false,
     };
     let started = Instant::now();
-    let seen = turn(options, job.arm, request);
+    let mut seen = turn(options, job.arm, request.clone());
+    for followup in &job.task.followups {
+        if seen.error.is_some() {
+            break;
+        }
+        request.messages.push(ChatMessage {
+            role: Role::Assistant,
+            content: seen.reply.clone(),
+            images: Vec::new(),
+        });
+        request.messages.push(user(followup));
+        request.cancel = Arc::new(AtomicBool::new(false));
+        seen = seen.then(turn(options, job.arm, request.clone()));
+    }
     let seconds = started.elapsed().as_secs_f64();
     let failure = seen
         .error

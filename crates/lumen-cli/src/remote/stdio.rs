@@ -23,8 +23,8 @@
 //! - `ports`: TCP ports listening on this host;
 //! - `prompt` (`text`; `stream`, `approvals`, `session`, `model`, `effort` optional): an agent
 //!   turn or one of the slash commands the SSH REPL allows;
-//! - `approve` (`approval`; `answers` to an agent's questions) / `deny` and `stop`: answer or
-//!   end the running turn;
+//! - `approve` (`approval`; `answers` to an agent's questions, `without_viewing` to allow files
+//!   that cannot be shown) / `deny` and `stop`: answer or end the running turn;
 //! - `turns`, `attach` (`turn`, `from`): find and follow a turn started on another connection;
 //! - `quit`: end the session.
 //!
@@ -343,6 +343,11 @@ impl Server<'_> {
             "ports" => Handled::Reply(Ok(files::ports(&self.state))),
             "prompt" => self.prompt(&id, &request),
             "approve" | "deny" => Handled::Reply(self.control(&request, false)),
+            "restore" => Handled::Reply(if self.turn.is_some() {
+                Err("a turn is running in this session".to_owned())
+            } else {
+                turns::restore(&mut self.state, &request)
+            }),
             "stop" => Handled::Reply(self.control(&request, true)),
             "turns" => Handled::Reply(Ok(turns::list(&self.turn_dir))),
             "attach" => self.attach(

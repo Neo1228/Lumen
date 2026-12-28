@@ -102,6 +102,7 @@ impl State {
                 separator_before: rows.is_empty(),
                 destructive: false,
                 enabled: true,
+                checked: false,
                 submenu: Vec::new(),
             });
         }
@@ -125,6 +126,7 @@ impl State {
                 separator_before: index == 0,
                 destructive: false,
                 enabled: true,
+                checked: false,
                 submenu: Vec::new(),
             })
             .collect()

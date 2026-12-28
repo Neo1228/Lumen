@@ -9,17 +9,18 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ICON_SM};
+use crate::view::text::{
+    fit_mono_left, fit_text, format_bytes, humanize_tool, mono_width, text_width_px,
+};
+use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
     red,
 };
-use crate::view::theme::{ICON_MD, RADIUS_LG, RADIUS_XS};
-use crate::view::widgets::ElExt as _;
+use crate::view::theme::{ICON_MD, RADIUS_LG};
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{
-    self, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
+    self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
 
 const TOOLBAR_H: f32 = 34.0;
@@ -445,32 +446,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
             row()
                 .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .center()
-                .child(
-                    row()
-                        .size(Size::Fixed(18.0), Size::Fixed(18.0))
-                        .fill(if checked {
-                            t().primary
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .border(
-                            if checked {
-                                Color::TRANSPARENT
-                            } else {
-                                t().input
-                            },
-                            1.0,
-                        )
-                        .radius(RADIUS_XS)
-                        .center()
-                        .then_if(checked, |el| {
-                            el.child(El::icon(
-                                icons::svg(AppIcon::Check),
-                                ICON_SM,
-                                t().primary_foreground,
-                            ))
-                        }),
-                ),
+                .child(checkbox(checked, false)),
             move |s: &mut State| s.artifacts_toggle_checked(&check_path),
         ),
     )
@@ -481,7 +457,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
             .gap(2.0)
             .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
             .child(fixed_label(
-                &fit_text(&artifact.tool, FS_TINY, name_w, false),
+                &fit_text(&humanize_tool(&artifact.tool), FS_TINY, name_w, false),
                 FS_TINY,
                 muted(),
                 LINE_H_SMALL,
@@ -529,7 +505,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                 "{} · {} · {}",
                 action_text(artifact.action),
                 artifact.session_title,
-                artifact.tool
+                humanize_tool(&artifact.tool)
             ),
         ),
         None => (tr("artifacts.no_selected"), String::new()),

@@ -37,8 +37,8 @@ pub use self::hook_server::{
     HookEndpoint, HookServer, MAX_HOOK_BODY_BYTES, MAX_HOOK_HEAD_BYTES, tokens_match,
 };
 pub use self::install::{
-    ConfigStyle, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install, install_all,
-    installer_spec, remove, remove_all, status, status_all, user_home,
+    ConfigStyle, GATED_AGENTS, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install,
+    install_all, installer_spec, remove, remove_all, status, status_all, user_home,
 };
 pub use self::model::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
@@ -49,9 +49,9 @@ pub use self::model::{
 pub use self::normalize::normalize_hook;
 pub use self::presence::{ForegroundProcess, agent_from_argv, foreground_process};
 pub use self::scripts::{
-    AGENT_HOOKS_DIR, ENDPOINT_FILE, HookIngress, SCRIPTS_DIR, SPOOL_DIR, agent_hooks_dir,
-    endpoint_path, hook_command, posix_script, script_path, spool_dir, windows_script,
-    write_endpoint_file, write_hook_script,
+    AGENT_HOOKS_DIR, ENDPOINT_FILE, GATE_EVERYWHERE, HookIngress, SCRIPTS_DIR, SPOOL_DIR,
+    agent_hooks_dir, endpoint_path, hook_command, posix_script, script_path, spool_dir,
+    windows_script, write_endpoint_file, write_hook_script,
 };
 pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
 pub use self::title::{TitleStatus, classify_title};
@@ -280,6 +280,9 @@ impl State {
             let _ = self.agent_status_start_server();
         }
         if let Some(home) = user_home() {
+            if self.settings_ui.prefs.agent_status_hooks {
+                install::refresh_gates(&home, &self.data_dir);
+            }
             self.agent_status.install_statuses = status_all(&home, &self.data_dir);
         }
     }

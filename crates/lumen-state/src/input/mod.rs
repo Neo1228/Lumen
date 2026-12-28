@@ -4,6 +4,7 @@ mod key;
 mod key_chat;
 mod key_picker;
 mod key_terminal;
+pub(crate) mod layers;
 mod pointer;
 
 #[cfg(test)]

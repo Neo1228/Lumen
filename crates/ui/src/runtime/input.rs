@@ -117,7 +117,7 @@ impl<S: 'static> Runtime<S> {
         self.scene
             .hits
             .iter()
-            .any(|hit| hit.layer == self.active_layer && hit.key.as_deref() == Some(key))
+            .any(|hit| hit.takes_input(self.active_layer) && hit.key.as_deref() == Some(key))
     }
 
     /// Current text of the input `key`.

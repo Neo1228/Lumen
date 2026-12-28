@@ -444,6 +444,40 @@ impl CheckpointState {
         }
     }
 
+    /// A row was added to (`added`) or removed from chat `session_id` at index `at`: keep every
+    /// checkpoint on the reply it belongs to. Checkpoints name replies by their row.
+    pub(crate) fn move_rows(&mut self, session_id: &str, at: usize, added: bool) {
+        let moves = |index: usize| if added { index >= at } else { index > at };
+        let step = |index: &mut usize| {
+            *index = if added {
+                index.saturating_add(1)
+            } else {
+                index.saturating_sub(1)
+            };
+        };
+        for turn in self.pending.values_mut() {
+            if turn.session_id == session_id && moves(turn.message_index) {
+                step(&mut turn.message_index);
+            }
+        }
+        let moved =
+            |turn: &CheckpointTurn| turn.session_id == session_id && moves(turn.message_index);
+        if !self.turns.iter().any(moved) {
+            return;
+        }
+        let lock =
+            lumen_core::fsutil::FileLock::acquire(&self.dir().join(INDEX_LOCK), INDEX_LOCK_WAIT);
+        if lock.is_some() {
+            self.reload();
+        }
+        for turn in &mut self.turns {
+            if turn.session_id == session_id && moves(turn.message_index) {
+                step(&mut turn.message_index);
+            }
+        }
+        self.save_locked(lock.is_some());
+    }
+
     pub(crate) fn begin_turn(&mut self, session_id: &str, message_index: usize, workspace: &Path) {
         self.commit_turn(session_id);
         self.open_pending(session_id, session_id, message_index, workspace);

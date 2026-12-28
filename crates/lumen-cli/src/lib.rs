@@ -48,6 +48,7 @@ const CLI_COMMANDS: &[&str] = &[
     "version",
     "help",
     "agent",
+    "hook",
     // Extended reference-compatible command groups.
     "account",
     "agent-context",

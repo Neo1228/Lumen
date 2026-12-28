@@ -34,9 +34,11 @@ mod chat_polish;
 mod clicks;
 mod composer;
 mod controls;
+mod declutter;
 mod depth_fix;
 mod determinism;
 mod dock;
+mod edge_menu_layout;
 mod editor_chrome;
 mod editor_files_parts;
 mod editor_lsp;
@@ -82,6 +84,7 @@ mod tailscale;
 mod terminal_browser_parts;
 mod token_guard;
 mod transcript;
+mod ui_polish;
 mod viewer_large;
 mod visual_geometry;
 mod visual_regressions;
@@ -143,6 +146,26 @@ fn click(runtime: &mut Runtime<State>, key: &str) {
     runtime.pointer_down(cx, cy);
     runtime.pointer_up(cx, cy);
     runtime.frame(0.0);
+}
+
+/// Click the row labelled `label` of the open context menu.
+fn menu_click(runtime: &mut Runtime<State>, label: &str) {
+    let key = runtime
+        .state()
+        .input()
+        .context_menu
+        .and_then(|menu| menu.key.clone())
+        .expect("an open menu");
+    let rows = runtime.state().context_menu_entries(&key);
+    let index = rows
+        .iter()
+        .position(|row| row.label == label)
+        .unwrap_or_else(|| panic!("no {label} row in {:?}", menu_labels(&rows)));
+    click(runtime, &format!("context.item.{index}"));
+}
+
+fn menu_labels(rows: &[crate::state::MenuEntry]) -> Vec<&str> {
+    rows.iter().map(|row| row.label.as_str()).collect()
 }
 
 /// First key in the rendered tree that starts with `prefix` (for rows keyed by an index or id).

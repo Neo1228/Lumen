@@ -1,6 +1,7 @@
 //! File-explorer visibility, git decorations, selection, drag-drop, inline inputs and filter.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
 
@@ -14,6 +15,14 @@ use super::view::{FileInlineView, InlineMode, SelectMode};
 use crate::State;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+
+/// A git status read rests this many times its own duration before an observed change reads
+/// again.
+const GIT_REST_FACTOR: u32 = 5;
+/// The shortest rest, so a quick repository is not read for every batch of changes.
+const GIT_REST_MIN: Duration = Duration::from_secs(1);
+/// The longest rest, so a slow repository still shows changes within seconds.
+const GIT_REST_MAX: Duration = Duration::from_secs(5);
 
 impl State {
     // ---- visibility and decorations ---------------------------------------------------------
@@ -64,6 +73,9 @@ impl State {
             return;
         }
         self.tree.explorer.git_dirty = false;
+        self.tree.explorer.git_churn = false;
+        self.tree.explorer.git_due = None;
+        self.tree.explorer.git_started = Some(Instant::now());
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
         let dir = cwd.clone();
@@ -71,8 +83,37 @@ impl State {
             Some((cwd, Job::spawn(move || read_git_status(&dir, timeout))));
     }
 
+    /// The file watcher saw a change. Unlike [`Self::start_file_git_job`], which answers a
+    /// command at once, this waits until the last read has rested in proportion to how long it
+    /// took, so a stream of edits does not keep `git` running back to back.
+    pub(crate) fn file_git_changed(&mut self) {
+        let explorer = &mut self.tree.explorer;
+        if explorer
+            .git_job
+            .as_ref()
+            .is_some_and(|(cwd, _)| *cwd == self.cwd)
+        {
+            explorer.git_churn = true;
+            return;
+        }
+        match &explorer.git_rest {
+            Some((read, until)) if *read == self.cwd && Instant::now() < *until => {
+                explorer.git_due = Some(*until);
+            }
+            _ => self.start_file_git_job(),
+        }
+    }
+
     pub(crate) fn poll_file_git_status(&mut self) -> bool {
         let Some((cwd, job)) = self.tree.explorer.git_job.as_ref() else {
+            if self
+                .tree
+                .explorer
+                .git_due
+                .is_some_and(|due| Instant::now() >= due)
+            {
+                self.start_file_git_job();
+            }
             return false;
         };
         let current = *cwd == self.cwd;
@@ -81,7 +122,17 @@ impl State {
             JobPoll::Done(read) => Some(read),
             JobPoll::Lost => None,
         };
-        self.tree.explorer.git_job = None;
+        if let Some((cwd, _)) = self.tree.explorer.git_job.take() {
+            let took = self
+                .tree
+                .explorer
+                .git_started
+                .map_or(Duration::ZERO, |at| at.elapsed());
+            let rest = took
+                .saturating_mul(GIT_REST_FACTOR)
+                .clamp(GIT_REST_MIN, GIT_REST_MAX);
+            self.tree.explorer.git_rest = Some((cwd, Instant::now() + rest));
+        }
         let changed = match read {
             Some(read) if current => {
                 self.tree.explorer.git = read;
@@ -93,6 +144,8 @@ impl State {
         };
         if self.tree.explorer.git_dirty {
             self.start_file_git_job();
+        } else if std::mem::take(&mut self.tree.explorer.git_churn) {
+            self.file_git_changed();
         }
         changed
     }
@@ -611,5 +664,39 @@ mod git_job_tests {
             state.tree.explorer.git_job.is_none()
         });
         assert!(!state.tree.explorer.git_dirty);
+    }
+
+    #[test]
+    fn an_observed_change_waits_out_the_rest_and_a_command_does_not() {
+        let dir = lumen_core::testutil::TestDir::new("git-rest");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.tree.explorer.git_job = None;
+        state.start_file_git_job();
+        lumen_core::testutil::wait_for("the first read", || {
+            state.poll_file_git_status();
+            state.tree.explorer.git_job.is_none()
+        });
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        state.tree.explorer.git_rest = Some((state.cwd.clone(), until));
+        state.file_git_changed();
+        assert!(state.tree.explorer.git_job.is_none(), "resting");
+        assert_eq!(state.tree.explorer.git_due, Some(until));
+        assert!(!state.has_pending_io() || state.tree.explorer.git_job.is_none());
+        state.start_file_git_job();
+        assert!(
+            state.tree.explorer.git_job.is_some(),
+            "a command reads at once"
+        );
+        assert!(state.tree.explorer.git_due.is_none());
+        // A change during the read asks for one more once it has rested.
+        state.file_git_changed();
+        assert!(state.tree.explorer.git_churn);
+        lumen_core::testutil::wait_for("that read", || {
+            state.poll_file_git_status();
+            state.tree.explorer.git_job.is_none() || state.tree.explorer.git_due.is_some()
+        });
+        state.tree.explorer.git_due = Some(std::time::Instant::now());
+        state.poll_file_git_status();
+        assert!(state.tree.explorer.git_due.is_none());
     }
 }

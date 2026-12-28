@@ -277,7 +277,8 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .role("status")
                     .label(note.clone())
                     .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
-                    .padding(Edges::xy(8.0, 0.0))
+                    // The trailing button's own padding completes the 8px inset.
+                    .padding(edges(8.0, 0.0, 2.0, 0.0))
                     .gap(6.0)
                     .align(Align::Center)
                     .children(
@@ -697,16 +698,7 @@ pub(super) fn elapsed_label(activity: Option<u64>) -> String {
         return String::new();
     };
     let now = lumen_core::timeutil::now_secs();
-    let mins = now.saturating_sub(stamp) / 60;
-    if mins < 1 {
-        "now".to_owned()
-    } else if mins < 60 {
-        format!("{mins}m")
-    } else if mins < 60 * 24 {
-        format!("{}h", mins / 60)
-    } else {
-        format!("{}d", mins / (60 * 24))
-    }
+    crate::view::text::short_time_ago(stamp, now)
 }
 
 /// The review icon tone: merged is violet, an open request takes its checks' tone (green when

@@ -10,7 +10,9 @@
 //! guarded file that changed while it ran is asked about. A file that changes again while the
 //! question is open is left alone, and so is one Lumen wrote itself.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -20,15 +22,18 @@ use lumen_workspace::command_binding::bind_with;
 use crate::native::paths::resolve_tool_path;
 use crate::native::subagents::{file_key, targets};
 use lumen_workspace::hook_gate::{
-    GATE_STORE, GateCall, HookGate, POST_TOOL_EVENT, PRE_TOOL_EVENT, STOP_EVENT, Verdict,
-    main_checkout,
+    GATE_STORE, GATE_STORE_BACKUP, GateCall, POST_TOOL_EVENT, PRE_TOOL_EVENT, STOP_EVENT, Verdict,
 };
-use serde_json::Value;
+use lumen_workspace::tool_pipeline::{
+    FailedCheck, Feedback, GateSet, Guard, Pipeline, Reverted, ToolCall, Watching, shown_paths,
+};
+use serde_json::{Map, Value};
 
+use crate::native::approval::requires_approval;
 use crate::native::user_input::Vault;
 use crate::types::{
     ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent,
-    ChatRequest, FileChange, HarnessMode, ProviderError, ToolActivity,
+    ChatRequest, HarnessMode, ProviderError, ToolActivity,
 };
 
 /// Time beyond the hooks' own limits a CLI waits for a hook answer (a person may be asked).
@@ -39,11 +44,12 @@ pub(crate) const BUILTIN_AGENT: &str = "lumen";
 const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
 /// files the user approved.
-const GUARDED_DATA: [&str; 4] = [
+const GUARDED_DATA: [&str; 5] = [
     "approval-rules.json",
     "workspace-trust.json",
     "content-pins.json",
     GATE_STORE,
+    GATE_STORE_BACKUP,
 ];
 /// Guarded files of a workspace: its hook and tool-server configuration, ours and the CLIs'.
 const GUARDED_WORKSPACE: [&str; 4] = [
@@ -56,10 +62,8 @@ const GUARDED_WORKSPACE: [&str; 4] = [
 /// The gates that apply to a turn.
 #[derive(Debug, Default)]
 pub(crate) struct Gates {
-    /// The folders the turn may work in, the working directory first.
-    roots: Vec<PathBuf>,
-    /// Per folder, its gates.
-    gates: Vec<(PathBuf, HookGate)>,
+    /// The hooks, shared with the tool pipelines of the turn.
+    set: Arc<GateSet>,
     data_dir: PathBuf,
 }
 
@@ -67,54 +71,48 @@ impl Gates {
     /// Read the trusted gates of `cwd` and the extra folders.
     pub(crate) fn load(cwd: &Path, extra: &[PathBuf]) -> Self {
         let data_dir = crate::mcp::config_dir();
-        let mut roots = Vec::new();
-        let mut gates = Vec::new();
-        for folder in std::iter::once(cwd).chain(extra.iter().map(PathBuf::as_path)) {
-            let folder =
-                lumen_common::paths::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-            let own = HookGate::load(&data_dir, &folder);
-            if own.is_active() {
-                gates.push((folder.clone(), own));
-            }
-            // A linked worktree does not escape the rules of its repository.
-            if let Some(main) = main_checkout(&folder) {
-                let inherited = HookGate::load(&data_dir, &main).restrictions_only();
-                if inherited.is_active() {
-                    gates.push((folder.clone(), inherited));
-                }
-            }
-            roots.push(folder);
-        }
         Self {
-            roots,
-            gates,
+            set: Arc::new(GateSet::load(&data_dir, cwd, extra)),
             data_dir,
         }
     }
 
-    /// The gates of a call working in `root`: the working directory's and that folder's own.
-    fn applying<'a>(&'a self, root: &'a Path) -> impl Iterator<Item = &'a HookGate> {
-        let primary = self.roots.first();
-        self.gates
-            .iter()
-            .filter(move |(folder, _)| folder == root || Some(folder) == primary)
-            .map(|(_, gate)| gate)
+    /// The gates of an external agent's turn: a side request has no tools.
+    pub(crate) fn for_turn(request: &ChatRequest) -> Self {
+        if request.side {
+            Self::default()
+        } else {
+            Self::load(&request.cwd, &request.extra_roots)
+        }
+    }
+
+    /// The tool pipeline of a turn of the external agent `agent`.
+    pub(crate) fn pipeline(&self, request: &ChatRequest, agent: &str) -> Pipeline {
+        let pipeline = Pipeline::new(Arc::clone(&self.set), agent, Arc::clone(&request.cancel));
+        // Nothing can be fixed in Plan mode.
+        if request.mode == HarnessMode::Plan || request.side {
+            pipeline.without_stop_checks()
+        } else {
+            pipeline
+        }
     }
 
     /// The gates as the `hooks` of Claude Code's `initialize` request; `None` without any.
     pub(crate) fn cli_hooks(&self) -> Option<Value> {
-        let mut hooks = serde_json::Map::new();
+        let mut hooks = Map::new();
         for (event, name) in [
             ("PreToolUse", PRE_TOOL_EVENT),
             ("PostToolUse", POST_TOOL_EVENT),
+            // A call that failed may still have written: its checks run too.
+            ("PostToolUseFailure", POST_TOOL_EVENT),
             ("Stop", STOP_EVENT),
         ] {
-            let needed = self.gates.iter().any(|(_, gate)| gate.has(name));
+            let needed = self.set.iter().any(|(_, gate)| gate.has(name));
             if needed {
                 // The CLI waits this long for the answer; a gate that asks the user takes as
                 // long as the approval card allows.
                 let timeout: Duration = self
-                    .gates
+                    .set
                     .iter()
                     .map(|(_, gate)| gate.timeout_of(name))
                     .sum::<Duration>()
@@ -134,44 +132,12 @@ impl Gates {
 
     /// Whether calls have to be screened one by one before they run.
     pub(crate) fn screens_calls(&self) -> bool {
-        self.gates.iter().any(|(_, gate)| gate.screens_calls())
+        self.set.screens_calls()
     }
 
     /// Deny wins over ask, ask over allow.
     pub(crate) fn before(&self, call: GateCall<'_>, root: &Path, cancel: &AtomicBool) -> Verdict {
-        let mut ask = None;
-        for gate in self.applying(root) {
-            // A main checkout's rules inherited by a worktree run where they were trusted.
-            let dir = if gate.workspace() == root {
-                root
-            } else {
-                gate.workspace()
-            };
-            match gate.before_tool(call, dir, cancel) {
-                Verdict::Allow => {}
-                Verdict::Ask(reason) => {
-                    ask.get_or_insert(reason);
-                }
-                deny @ Verdict::Deny(_) => return deny,
-            }
-        }
-        ask.map_or(Verdict::Allow, Verdict::Ask)
-    }
-
-    /// What the post-tool checks report about a finished call.
-    pub(crate) fn after(
-        &self,
-        call: GateCall<'_>,
-        result: &str,
-        failed: bool,
-        root: &Path,
-        cancel: &AtomicBool,
-    ) -> Option<String> {
-        let reports: Vec<String> = self
-            .applying(root)
-            .filter_map(|gate| gate.after_tool(call, result, failed, root, cancel))
-            .collect();
-        (!reports.is_empty()).then(|| reports.join("\n"))
+        self.set.before(call, root, cancel)
     }
 
     fn guarded_files(&self) -> Vec<PathBuf> {
@@ -179,11 +145,11 @@ impl Gates {
             .iter()
             .map(|name| self.data_dir.join(name))
             .collect();
-        for root in &self.roots {
+        for root in self.set.roots() {
             files.extend(GUARDED_WORKSPACE.iter().map(|name| root.join(name)));
         }
         // The scripts the gates run are part of the gates.
-        for (folder, gate) in &self.gates {
+        for (folder, gate) in self.set.iter() {
             for command in gate.commands() {
                 let bound = bind_with(folder, command, &[]).unwrap_or_default();
                 files.extend(bound.files.iter().map(|file| folder.join(&file.path)));
@@ -265,21 +231,6 @@ pub(crate) fn file_tool_targets(root: &Path, name: &str, args: &Value) -> Option
     (!files.is_empty()).then_some(files)
 }
 
-/// [`file_tool_targets`] with what the call reports it changed (a patch may move a file).
-pub(crate) fn written(
-    targets: Option<Vec<String>>,
-    root: &Path,
-    changes: &[FileChange],
-) -> Option<Vec<String>> {
-    let mut files = targets?;
-    files.extend(
-        changes
-            .iter()
-            .map(|change| identity(&root.join(&change.path))),
-    );
-    Some(files)
-}
-
 /// The guarded files as they were before a call.
 pub(crate) struct Watch {
     data_dir: PathBuf,
@@ -333,15 +284,9 @@ impl Watch {
     }
 }
 
-/// A change the user did not approve, taken back.
-pub(crate) struct Reverted {
-    pub(crate) paths: Vec<PathBuf>,
-    pub(crate) note: String,
-}
-
 impl Watch {
     /// Keep the changes `what` made to guarded files only if the user approves them. `written`
-    /// limits the look to the files a file tool named ([`written`]).
+    /// limits the look to the files a file tool named.
     pub(crate) fn settle(
         &self,
         what: &str,
@@ -401,9 +346,15 @@ impl Watch {
                 continue;
             }
             match self.restore(file, vault) {
-                Ok(()) => {
+                Ok(backup) => {
                     lumen_common::guarded::wrote(&file.path);
                     restored.push(file.path.clone());
+                    if let Some(error) = backup {
+                        problems.push(format!(
+                            "{}: restored, but the replaced content could not be kept: {error}",
+                            file.path.display()
+                        ));
+                    }
                 }
                 Err(error) => problems.push(format!("{}: {error}", file.path.display())),
             }
@@ -427,7 +378,8 @@ impl Watch {
         })
     }
 
-    fn restore(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<()> {
+    /// Keep a copy of what is there now.
+    fn keep_replaced(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<()> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let now = State::of(&file.path);
         if let Some(bytes) = &now.bytes {
@@ -444,120 +396,290 @@ impl Watch {
                 vault.masked(bytes),
             )?;
         }
-        // Removed first: writing through a planted link would change its target instead.
-        match std::fs::remove_file(&file.path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+        Ok(())
+    }
+
+    /// Put the file back. A backup that cannot be written does not keep a refused change in
+    /// place; its error is returned beside the success.
+    fn restore(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<Option<std::io::Error>> {
+        let backup = self.keep_replaced(file, vault).err();
+        let remove = || match std::fs::remove_file(&file.path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
         #[cfg(unix)]
         if let Some(target) = &file.state.link {
-            return std::os::unix::fs::symlink(target, &file.path);
+            remove()?;
+            std::os::unix::fs::symlink(target, &file.path)?;
+            return Ok(backup);
         }
         match &file.state.bytes {
             Some(bytes) => {
                 if let Some(parent) = file.path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(&file.path, bytes)
+                // Removed first when it is a link: writing through it would change its target.
+                if std::fs::symlink_metadata(&file.path).is_ok_and(|meta| meta.is_symlink()) {
+                    remove()?;
+                }
+                write_whole(&file.path, bytes)?;
             }
-            None => Ok(()),
+            None => remove()?,
         }
+        Ok(backup)
     }
 }
 
-/// The stop checks of one turn: how often it was sent back, and whether one still fails.
-#[derive(Default)]
-pub(crate) struct StopGate {
-    attempts: u32,
-    unmet: Option<String>,
+/// Replace the file at `path` through a synced temporary file, so a crash or a full disk leaves
+/// the old or the new content and never a torn one.
+pub(crate) fn write_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    crate::native::fs_tools::write_atomic(path, contents)
 }
 
-impl StopGate {
-    /// Run the stop checks when the model wants to finish. `Ok(Some(text))` sends it back with
-    /// `text`; an error ends the turn because the retries are used up. What a check prints is
-    /// masked by `vault` before anything sees it.
-    pub(crate) fn check(
-        &mut self,
-        gates: &Gates,
-        request: &ChatRequest,
-        subagent: bool,
-        vault: &Vault,
-        emit: &mut dyn FnMut(ChatEvent),
-    ) -> Result<Option<String>, ProviderError> {
-        // Nothing can be fixed in Plan mode.
-        if request.mode == HarnessMode::Plan || request.side {
-            return Ok(None);
+/// The files a built-in call writes that its arguments do not name: those of a patch. Only looked
+/// up when gates screen calls.
+pub(crate) fn patched_files(gates: &Gates, root: &Path, name: &str, args: &Value) -> Vec<String> {
+    if !gates.screens_calls() || !matches!(name, "apply_patch" | "edit") {
+        return Vec::new();
+    }
+    crate::native::subagents::written_files(root, name, args)
+}
+
+/// The protected files as a pipeline [`Guard`]: a call that can change something is watched, and
+/// what it did to them without the user's say is taken back.
+struct FileGuard {
+    gates: Arc<Gates>,
+    hook: Option<ApprovalHook>,
+    vault: Vault,
+}
+
+impl Guard for FileGuard {
+    fn watch(&self, call: &ToolCall<'_>) -> Option<Box<dyn Watching>> {
+        // Only a call that can change something can touch the protected files.
+        if !requires_approval(call.name, call.args) {
+            return None;
         }
-        let agent = if crate::admin::is_agent_cli(&request.provider) {
-            request.provider.as_str()
-        } else {
-            BUILTIN_AGENT
-        };
-        let failure = gates
-            .gates
-            .iter()
-            .find_map(|(folder, gate)| gate.stop(agent, subagent, folder, &request.cancel));
-        if request.cancel.load(Ordering::SeqCst) {
-            return Err(ProviderError::Cancelled);
-        }
-        let Some(mut failure) = failure else {
-            self.unmet = None;
-            return Ok(None);
-        };
-        failure.message = vault.scrub(failure.message);
+        let watch = self.gates.watch();
+        // A file tool names its files; a command or a tool server can write anything.
+        let targets = (!crate::mcp::runs_on_mcp(call.name))
+            .then(|| file_tool_targets(call.root, call.name, call.args))
+            .flatten();
+        Some(Box::new(WatchedCall {
+            watch,
+            what: call.name.to_owned(),
+            root: call.root.to_path_buf(),
+            targets,
+            hook: self.hook.clone(),
+            vault: self.vault.clone(),
+        }))
+    }
+}
+
+struct WatchedCall {
+    watch: Watch,
+    what: String,
+    root: PathBuf,
+    targets: Option<Vec<String>>,
+    hook: Option<ApprovalHook>,
+    vault: Vault,
+}
+
+impl Watching for WatchedCall {
+    fn settle(self: Box<Self>, changed: &[String]) -> Option<Reverted> {
+        // A patch may move a file: what the call reports it changed counts too.
+        let written = self.targets.map(|mut files| {
+            files.extend(changed.iter().map(|path| identity(&self.root.join(path))));
+            files
+        });
+        self.watch.settle(
+            &self.what,
+            written.as_deref(),
+            self.hook.as_ref(),
+            &self.vault,
+        )
+    }
+}
+
+/// The tool pipeline of a turn of the built-in agent or of a direct model loop: the gate hooks,
+/// the protected files, and the secrets typed this turn masked in everything that leaves.
+pub(crate) fn builtin_pipeline(
+    gates: &Arc<Gates>,
+    request: &ChatRequest,
+    subagent: bool,
+    vault: &Vault,
+) -> Pipeline {
+    let masked = vault.clone();
+    gates
+        .pipeline(request, BUILTIN_AGENT)
+        .for_subagent(subagent)
+        .with_guard(Box::new(FileGuard {
+            gates: Arc::clone(gates),
+            hook: request.approval.clone(),
+            vault: vault.clone(),
+        }))
+        .with_scrub(Box::new(move |text| masked.scrub(text)))
+}
+
+/// Run the stop checks when a model of the built-in agent wants to finish. `Ok(Some(text))` sends
+/// it back with `text`; an error ends the turn because the retries are used up.
+pub(crate) fn finish_turn(
+    pipeline: &mut Pipeline,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<Option<String>, ProviderError> {
+    // Nothing can be fixed in Plan mode.
+    if request.mode == HarnessMode::Plan || request.side {
+        return Ok(None);
+    }
+    let feedback = pipeline.finish_turn();
+    if request.cancel.load(Ordering::SeqCst) {
+        return Err(ProviderError::Cancelled);
+    }
+    stop_prompt(feedback, emit)
+}
+
+/// The error of a turn that ran out of steps while a stop check still failed.
+pub(crate) fn unmet_stop(pipeline: &Pipeline) -> Option<ProviderError> {
+    pipeline.unmet().map(|check| unmet_error(&check))
+}
+
+/// What the pipeline says about a turn that wants to end: `Ok(Some(text))` sends the agent back
+/// with `text`, an error fails the turn. A failing stop check gets its row in the transcript.
+pub(crate) fn stop_prompt(
+    feedback: Option<Feedback>,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<Option<String>, ProviderError> {
+    let mut row = |check: &FailedCheck| {
         emit(ChatEvent::Tool(ToolActivity {
-            id: format!("stop-check-{}", self.attempts),
+            id: format!("stop-check-{}", check.attempts),
             parent: String::new(),
             name: "stop_check".to_owned(),
-            detail: failure
-                .message
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .to_owned(),
+            detail: check.message.lines().next().unwrap_or_default().to_owned(),
             status: ToolStatus::Error,
-            result: super::agent_loop::bounded_tool_result(&failure.message),
+            result: super::agent_loop::bounded_tool_result(&check.message),
         }));
-        self.unmet = Some(failure.message.clone());
-        if self.attempts >= failure.retries {
-            return Err(unmet_error(self.attempts, &failure.message));
+    };
+    match feedback {
+        None => Ok(None),
+        Some(Feedback::Retry { prompt, check }) => {
+            if let Some(check) = &check {
+                row(check);
+            }
+            Ok(Some(prompt))
         }
-        self.attempts += 1;
-        Ok(Some(format!(
-            "The stop check of this workspace does not pass yet (attempt {} of {}), so the task is \
-             not finished. Fix the problem, then finish.\n{}",
-            self.attempts, failure.retries, failure.message
-        )))
-    }
-
-    /// The error of a turn that ran out of steps while a check still failed.
-    pub(crate) fn unmet(&self) -> Option<ProviderError> {
-        self.unmet
-            .as_deref()
-            .map(|message| unmet_error(self.attempts, message))
+        Some(Feedback::Unmet(check)) => {
+            row(&check);
+            Err(unmet_error(&check))
+        }
     }
 }
 
-fn unmet_error(attempts: u32, message: &str) -> ProviderError {
+fn unmet_error(check: &FailedCheck) -> ProviderError {
     ProviderError::Api(format!(
-        "the stop check still fails after {attempts} retries, so the task is not finished: {message}"
+        "the stop check still fails after {} retries, so the task is not finished: {}",
+        check.attempts, check.message
     ))
+}
+
+thread_local! {
+    /// Set while a backend asks about a call the gates have already seen with its arguments.
+    static PRESCREENED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The approval hook for a call the backend put through its pipeline: [`screening`] does not ask
+/// the gates about it a second time.
+pub(crate) fn already_screened(hook: &ApprovalHook) -> ApprovalHook {
+    let hook = Arc::clone(hook);
+    Arc::new(move |asked| {
+        let before = PRESCREENED.replace(true);
+        let decision = hook(asked);
+        PRESCREENED.set(before);
+        decision
+    })
+}
+
+/// A tool call of an external agent with the argument object its hooks are given: `path`,
+/// `paths`, `command`, `raw` (what the agent sent) and `detail` (the line the user sees).
+#[derive(Debug)]
+pub(crate) struct ExternalCall {
+    name: String,
+    paths: Vec<String>,
+    arguments: Value,
+    subagent: bool,
+}
+
+impl ExternalCall {
+    /// `files` are the files the call writes, as the agent names them; `cwd` is the turn's
+    /// working directory.
+    pub(crate) fn new(
+        cwd: &Path,
+        name: &str,
+        files: &[String],
+        command: Option<&str>,
+        detail: &str,
+        raw: Value,
+    ) -> Self {
+        let mut paths: Vec<String> = Vec::new();
+        for path in files.iter().flat_map(|file| shown_paths(cwd, file)) {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        let mut arguments = Map::new();
+        if let Some(path) = paths.first() {
+            arguments.insert("path".to_owned(), Value::String(path.clone()));
+            arguments.insert("paths".to_owned(), serde_json::json!(paths));
+        }
+        if let Some(command) = command {
+            arguments.insert("command".to_owned(), Value::String(command.to_owned()));
+        }
+        arguments.insert("detail".to_owned(), Value::String(detail.to_owned()));
+        arguments.insert("raw".to_owned(), raw);
+        Self {
+            name: name.to_owned(),
+            paths,
+            arguments: Value::Object(arguments),
+            subagent: false,
+        }
+    }
+
+    pub(crate) fn subagent(mut self, subagent: bool) -> Self {
+        self.subagent = subagent;
+        self
+    }
+
+    /// Whether the files the call writes are told.
+    pub(crate) fn names_files(&self) -> bool {
+        !self.paths.is_empty()
+    }
+
+    pub(crate) fn call<'a>(&'a self, agent: &'a str, root: &'a Path) -> ToolCall<'a> {
+        ToolCall {
+            agent,
+            subagent: self.subagent,
+            name: &self.name,
+            args: &self.arguments,
+            paths: &self.paths,
+            root,
+        }
+    }
 }
 
 /// A copy of an agent CLI's request whose approval hook runs the pre-tool gates first: deny wins
 /// before anyone is asked, and "ask" takes the decision away from unattended modes. Only the
-/// calls such a CLI asks about are seen.
-pub(crate) fn screening(gates: std::sync::Arc<Gates>, request: &ChatRequest) -> ChatRequest {
+/// calls such a CLI asks about are seen. A backend that screens a call with its real arguments
+/// marks the request ([`already_screened`]); any other one is screened by what it says.
+pub(crate) fn screening(gates: Arc<Gates>, request: &ChatRequest) -> ChatRequest {
     let inner = request.approval.clone();
     let root = lumen_common::paths::canonicalize(&request.cwd).unwrap_or(request.cwd.clone());
     let agent = request.provider.clone();
-    let cancel = std::sync::Arc::clone(&request.cancel);
+    let cancel = Arc::clone(&request.cancel);
     // What the CLI does with a request when nobody is there to ask.
     let unasked = request.mode != HarnessMode::Plan;
-    let hook: ApprovalHook = std::sync::Arc::new(move |mut asked| {
+    let hook: ApprovalHook = Arc::new(move |mut asked| {
         let tool_call = matches!(asked.kind, ApprovalKind::Tool);
         // A question about a protected file already belongs to a person: no gate answers it.
-        if tool_call && !asked.context.explicit {
+        if tool_call && !asked.context.explicit && !PRESCREENED.get() {
             let arguments = if asked.tool == "run_command" {
                 serde_json::json!({"command": asked.detail})
             } else {
@@ -601,15 +723,5 @@ pub(crate) fn screened(verdict: Verdict) -> Result<Option<String>, String> {
         Verdict::Allow => Ok(None),
         Verdict::Ask(reason) => Ok(Some(reason)),
         Verdict::Deny(reason) => Err(reason),
-    }
-}
-
-/// The hook call for a built-in tool call.
-pub(crate) fn call<'a>(name: &'a str, args: &'a Value, subagent: bool) -> GateCall<'a> {
-    GateCall {
-        tool: name,
-        arguments: args,
-        agent: BUILTIN_AGENT,
-        subagent,
     }
 }

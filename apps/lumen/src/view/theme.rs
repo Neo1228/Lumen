@@ -235,7 +235,7 @@ pub(super) fn code_control() -> Color {
     if t().dark {
         Color::rgb(0xc5, 0x86, 0xc0)
     } else {
-        Color::rgb(0xaf, 0x00, 0xdb)
+        Color::rgb(0xa1, 0x00, 0xca)
     }
 }
 
@@ -253,7 +253,7 @@ pub(super) fn code_constant() -> Color {
     if t().dark {
         Color::rgb(0x4f, 0xc1, 0xff)
     } else {
-        Color::rgb(0x00, 0x70, 0xc1)
+        Color::rgb(0x00, 0x64, 0xad)
     }
 }
 
@@ -262,7 +262,7 @@ pub(super) fn code_type() -> Color {
     if t().dark {
         Color::rgb(0x4e, 0xc9, 0xb0)
     } else {
-        Color::rgb(0x26, 0x7f, 0x99)
+        Color::rgb(0x1d, 0x64, 0x7a)
     }
 }
 

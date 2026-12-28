@@ -758,7 +758,14 @@ const BASE_COMMANDS: &[Command] = &[
         path: &["approvals", "approve"],
         aliases: &[],
         positional: "<id>",
-        flags: &[JSON],
+        flags: &[
+            JSON,
+            switch(
+                "--without-viewing",
+                None,
+                "Also allow the files listed as not shown (binary or too large)",
+            ),
+        ],
         summary: "Approve one pending tool request",
     },
     Command {
@@ -864,6 +871,28 @@ const BASE_COMMANDS: &[Command] = &[
             "Capabilities to expose as tools (default: read)",
         )],
         summary: "Serve Lumen to other agents as an MCP server on stdio",
+    },
+    Command {
+        path: &["hook", "gate"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--agent",
+                None,
+                "ID",
+                "Agent CLI whose hook payload is on stdin",
+            ),
+            valued("--data-dir", None, "DIR", "Lumen data directory"),
+        ],
+        summary: "Apply the workspace's gate hooks to an agent CLI's tool call",
+    },
+    Command {
+        path: &["hook", "everywhere"],
+        aliases: &[],
+        positional: "<on|off>",
+        flags: &[valued("--data-dir", None, "DIR", "Lumen data directory")],
+        summary: "Apply the gate hooks to agent CLIs outside Lumen's terminals too",
     },
     Command {
         path: &["update", "check"],
@@ -1316,11 +1345,11 @@ fn category(top: &str) -> &'static str {
         }
         "ipc" | "mcp" | "telemetry" | "crash" | "diagnostics" | "terminal-daemon" | "serve"
         | "remote" | "companion" | "environment" | "host" | "vm" | "update" => "Diagnostics",
-        "ask" | "run" | "send" | "agent" | "session" | "orchestrate" | "orchestration" | "bot"
-        | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear" | "jira"
-        | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets" | "contacts"
-        | "repo" | "worktree" | "reference" | "webhooks" | "account" | "auth" | "pair"
-        | "profile" => "Agent Discovery",
+        "ask" | "run" | "send" | "agent" | "hook" | "session" | "orchestrate" | "orchestration"
+        | "bot" | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear"
+        | "jira" | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets"
+        | "contacts" | "repo" | "worktree" | "reference" | "webhooks" | "account" | "auth"
+        | "pair" | "profile" => "Agent Discovery",
         _ => "Common Commands",
     }
 }

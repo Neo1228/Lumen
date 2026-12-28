@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::watcher::{WatchEvent, WatchThread};
+use super::watcher::{HOT_BUDGET, WatchEvent, WatchKind, WatchThread};
 use super::*;
 use crate::State;
 use crate::status::StatusMessage;
@@ -186,6 +186,7 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
             if tx.send(result).is_err() {
                 break;
             }
+            lumen_core::jobs::notify_completion();
         }
     });
     request_tx
@@ -332,9 +333,16 @@ impl State {
         if self.headless {
             return false;
         }
-        let Some(watcher) = self.tree.watcher.as_ref() else {
+        let focused = self.window_focused();
+        let due = self.tree.watcher.as_ref().is_some_and(WatchThread::hot_due);
+        let shown = due.then(|| self.shown_paths());
+        let Some(watcher) = self.tree.watcher.as_mut() else {
             return false;
         };
+        watcher.set_focused(focused);
+        if let Some((dirs, files)) = shown {
+            watcher.set_hot(dirs, files);
+        }
         let events = watcher.poll();
         if events.is_empty() {
             return false;
@@ -349,13 +357,63 @@ impl State {
         self.apply_watch_events(&events)
     }
 
+    /// What to watch most closely, most urgent first: the open editor buffers, the tree rows on
+    /// screen, then the rows of the other expanded folders until the watcher's budget is full.
+    fn shown_paths(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let Some(root) = self.tree.watcher.as_ref().map(WatchThread::root) else {
+            return (Vec::new(), Vec::new());
+        };
+        let rows = self.file_rows();
+        let visible = rows.len().saturating_sub(self.max_files_scroll()).max(1);
+        let top = self.files_scroll.min(rows.len());
+        let mut dirs = vec![root.to_path_buf()];
+        let mut seen = HashSet::new();
+        let mut files = Vec::new();
+        for tab in self.editor_tabs() {
+            files.push(root.join(tab.path));
+        }
+        if let Some(viewer) = self.viewer.as_ref() {
+            files.push(root.join(&viewer.path));
+        }
+        seen.extend(files.iter().cloned());
+        let on_screen = rows.iter().skip(top).take(visible);
+        let off_screen = rows.iter().take(top).chain(rows.iter().skip(top + visible));
+        for row in on_screen.chain(off_screen) {
+            // The walk ends here, so its cost does not grow with the size of the tree.
+            if files.len() >= HOT_BUDGET || dirs.len() >= HOT_BUDGET {
+                break;
+            }
+            if row.more || row.retry {
+                continue;
+            }
+            if !row.is_dir {
+                let path = root.join(&row.path);
+                if seen.insert(path.clone()) {
+                    files.push(path);
+                }
+            } else if self.tree.expanded_dirs.contains(&row.path) {
+                dirs.push(root.join(&row.path));
+            }
+        }
+        (dirs, files)
+    }
+
     /// Apply events from the watcher directly (tests and a forced rescan).
     pub(crate) fn apply_watch_events(&mut self, events: &[WatchEvent]) -> bool {
         let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
             return false;
         };
+        // Anything observed may move the repository's status, shown folder or not.
+        if !events.is_empty() {
+            self.scm_mark_stale();
+        }
         let mut parents: HashSet<String> = HashSet::new();
+        let mut repo_moved = false;
         for event in events {
+            if event.kind == WatchKind::Repo {
+                repo_moved = true;
+                continue;
+            }
             let Ok(rel) = event.path.strip_prefix(&root) else {
                 continue;
             };
@@ -369,13 +427,18 @@ impl State {
             }
         }
         if parents.is_empty() {
-            return false;
+            // A commit or a checkout changes the marks without touching a listed file, and an
+            // edit inside a folder never listed changes that folder's mark.
+            if !events.is_empty() {
+                self.file_git_changed();
+            }
+            return repo_moved;
         }
         for parent in parents {
             self.tree.dir_more.remove(&parent);
             self.request_dir_scan(root.clone(), parent);
         }
-        self.start_file_git_job();
+        self.file_git_changed();
         true
     }
 

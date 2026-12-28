@@ -143,7 +143,7 @@ fn request_has_hidden(state: &State, id: u64, context: &ApprovalContext) -> bool
     };
     has_hidden(&item.tool)
         || has_hidden(&item.detail)
-        || item.preview.as_ref().is_some_and(|preview| {
+        || item.diff().is_some_and(|preview| {
             preview.files.iter().any(|file| {
                 has_hidden(&file.path)
                     || file.hunks.iter().any(|hunk| {
@@ -166,6 +166,16 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     };
     if let Some(risk) = state.approval_risk(id) {
         paragraphs.push(plain(tr(risk.message_key()), true));
+    }
+    // Said on the card, not only when Allow is pressed: it cannot be. A cut diff says it in
+    // its own rows.
+    if let Some(why) = state.approval_unshowable(id)
+        && state
+            .visible_approvals()
+            .iter()
+            .any(|item| item.id == id && item.preview.is_none())
+    {
+        paragraphs.push(plain(tr(why), true));
     }
     if request_has_hidden(state, id, &context) {
         paragraphs.push(plain(tr("chat.approval.hidden_characters"), true));
@@ -224,7 +234,8 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
             warn: false,
             lead: Some(lead),
             mono: true,
-            lines: clamp_lines(lines),
+            // What access is asked for is never cut.
+            lines,
         });
     }
     ContextBlock {

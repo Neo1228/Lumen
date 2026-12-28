@@ -18,6 +18,7 @@
 
 pub mod accessibility;
 mod app;
+mod context_key;
 mod error;
 mod headless;
 mod host;
@@ -29,6 +30,7 @@ mod window;
 mod tests;
 
 pub use app::{Announce, AppSpec, OpenRequest, SceneEntry, SceneList, run};
+pub use context_key::{deliver_queued_key, keyboard_context_menu};
 pub use error::{RunError, ScriptError, UsageError};
 pub use headless::render_scene;
 pub use host::{install_host_services, install_renderer_measure};
@@ -47,7 +49,7 @@ pub use lumen_ui::{
     FlashStop, SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH,
     SPINNER_PERIOD, SPINNER_STEPS, SWEEP_LAYERS, Shimmer, Transition, loop_phase, transitions,
 };
-pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
+pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES, wake};
 // `RoundedClip` appears in the public fields of the scene primitives.
 pub use input::{
     Chord, ChordKey, ChordMods, CursorKind, FocusRequest, HoldChord, ImeEvent, KeyInput,

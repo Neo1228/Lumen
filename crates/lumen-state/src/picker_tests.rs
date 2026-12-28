@@ -1,0 +1,27 @@
+//! The model picker by keyboard does what its buttons do.
+
+use lumen_core::testutil::TestDir;
+
+use crate::State;
+use crate::types::PickerKind;
+
+#[test]
+fn picker_enter_on_a_model_with_no_way_in_opens_its_setup() {
+    let dir = TestDir::with_prefix("lumen-picker", "no-way-in");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    assert!(state.add_unavailable_model("acp-local", "ghost"));
+    let before = (state.provider.clone(), state.model.clone());
+    state.set_picker(PickerKind::Models);
+    let index = state
+        .filtered_models()
+        .iter()
+        .position(|model| model.provider == "acp-local")
+        .expect("listed");
+    assert_eq!(state.provider_fix("acp-local"), None);
+
+    state.picker_pick(index);
+
+    assert_eq!((state.provider.clone(), state.model.clone()), before);
+    assert_eq!(state.picker, PickerKind::None);
+    assert!(state.page().is_some(), "AI Accounts is open");
+}

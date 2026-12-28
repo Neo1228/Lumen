@@ -128,7 +128,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(spacer())
         .child(info_row(
             &tr("about.platform"),
-            &format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH),
+            &platform_name(std::env::consts::OS, std::env::consts::ARCH),
             inner_w,
         ))
         .child(info_row(&tr("about.release_feed"), &channel, inner_w))
@@ -182,4 +182,45 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         scrim_el,
         panel.absolute(left, top),
     ))
+}
+
+/// The platform as its maker names it, not the Rust target triple's words.
+pub(in crate::view) fn platform_name(os: &str, arch: &str) -> String {
+    let system = os_name(os);
+    let chip = chip_name(os, arch);
+    format!("{system} · {chip}") // i18n-ignore
+}
+
+/// `macos` → `macOS`.
+pub(in crate::view) fn os_name(os: &str) -> &str {
+    match os {
+        "macos" => "macOS",     // i18n-ignore: product name
+        "windows" => "Windows", // i18n-ignore: product name
+        "linux" => "Linux",     // i18n-ignore: product name
+        other => other,
+    }
+}
+
+/// `aarch64` on a Mac is Apple silicon; elsewhere it is ARM64.
+pub(in crate::view) fn chip_name(os: &str, arch: &str) -> String {
+    match (os, arch) {
+        ("macos", "aarch64") => tr("ui_polish.chip_apple_silicon"),
+        ("macos", "x86_64") => "Intel".to_owned(), // i18n-ignore: product name
+        (_, "aarch64") => "ARM64".to_owned(),      // i18n-ignore: architecture name
+        (_, "x86_64") => "x64".to_owned(),         // i18n-ignore: architecture name
+        _ => arch.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod platform_name_tests {
+    #[test]
+    fn about_names_the_platform_in_words() {
+        assert_eq!(
+            super::platform_name("macos", "aarch64"),
+            "macOS · Apple silicon"
+        );
+        assert_eq!(super::platform_name("windows", "x86_64"), "Windows · x64");
+        assert_eq!(super::platform_name("linux", "aarch64"), "Linux · ARM64");
+    }
 }

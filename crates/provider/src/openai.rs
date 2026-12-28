@@ -2,10 +2,12 @@
 
 use std::io::BufReader;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
 use crate::http::{emit_response_headers, is_success, send_json, status_error};
+use crate::model_table::{ModelPricing, model_info};
+use crate::openai_compat::cost_with_cache_write;
 use crate::sse::{SseReader, parse_sse_payload};
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
 use crate::wire::messages_json;
@@ -17,6 +19,8 @@ pub(crate) const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) struct StreamState {
     pub(crate) text: String,
     pub(crate) done: bool,
+    /// The model's table price, for what the server does not price itself.
+    pub(crate) pricing: ModelPricing,
 }
 
 /// Handle one SSE payload. Returns `true` when the stream is finished (`[DONE]`).
@@ -50,11 +54,19 @@ pub(crate) fn process_sse_payload(
         emit(ChatEvent::Delta(delta));
     }
     if let Some(usage) = chunk.usage {
+        // Once per stream: read the one field the fast chunk parser does not keep.
+        let raw: Value = serde_json::from_str(payload).unwrap_or(Value::Null);
+        let written = raw["usage"]["prompt_tokens_details"]["cache_write_tokens"]
+            .as_u64()
+            .unwrap_or(0);
+        if written > 0 {
+            emit(ChatEvent::CacheWrite { tokens: written });
+        }
         emit(ChatEvent::Usage {
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             cached_input_tokens: usage.cached_input_tokens,
-            cost_usd: usage.cost_usd,
+            cost_usd: cost_with_cache_write(state.pricing, &usage, &raw["usage"]),
         });
     }
     state.done |= chunk.done;
@@ -105,7 +117,10 @@ fn stream_completion(
         return Err(status_error(&mut resp, status));
     }
 
-    let mut state = StreamState::default();
+    let mut state = StreamState {
+        pricing: model_info(&request.provider, &request.model).pricing,
+        ..StreamState::default()
+    };
     let mut events = SseReader::new(BufReader::new(resp.body_mut().as_reader()));
     while let Some(payload) = events.next_payload()? {
         if is_cancelled(request) {
@@ -123,4 +138,44 @@ fn stream_completion(
     }
     emit(ChatEvent::Done { text: state.text });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_response_that_wrote_the_cache_is_priced_with_the_write_rate() {
+        let payload = r#"{"choices":[],"usage":{"prompt_tokens":1000000,"completion_tokens":0,
+            "prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":1000000}}}"#
+            .replace('\n', "");
+        let priced = |model: &str, payload: &str| {
+            let mut state = StreamState {
+                pricing: model_info("opengateway", model).pricing,
+                ..StreamState::default()
+            };
+            let mut cost = None;
+            process_sse_payload(payload, &mut state, &mut |event| {
+                if let ChatEvent::Usage { cost_usd, .. } = event {
+                    cost = Some(cost_usd);
+                }
+            })
+            .map(|_| cost)
+        };
+        let written = priced("openai/gpt-5.6-terra", &payload).ok().flatten();
+        assert!(
+            written.is_some_and(|cost| (cost - 2.5).abs() < 1e-9),
+            "{written:?}"
+        );
+        // The server's own price wins, and a model without a price stays unpriced here.
+        let own = payload.replace(
+            "\"completion_tokens\":0",
+            "\"completion_tokens\":0,\"cost\":0.5",
+        );
+        assert_eq!(
+            priced("openai/gpt-5.6-terra", &own).ok().flatten(),
+            Some(0.5)
+        );
+        assert_eq!(priced("unknown/model", &payload).ok().flatten(), Some(0.0));
+    }
 }

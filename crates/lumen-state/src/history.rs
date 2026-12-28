@@ -347,6 +347,18 @@ impl State {
         self.pages.history.range = self.pages.history.range.next();
     }
 
+    pub(crate) fn history_set_workspace(&mut self, workspace: Option<String>) {
+        self.pages.history.workspace = workspace;
+    }
+
+    pub(crate) fn history_set_model(&mut self, model: Option<String>) {
+        self.pages.history.model = model;
+    }
+
+    pub(crate) fn history_set_range(&mut self, range: HistoryRange) {
+        self.pages.history.range = range;
+    }
+
     pub fn history_toggle_errors(&mut self) {
         self.pages.history.errors_only = !self.pages.history.errors_only;
     }
@@ -358,6 +370,30 @@ impl State {
         self.pages.history.model = None;
         self.pages.history.errors_only = false;
         self.pages.history.range = HistoryRange::Any;
+    }
+
+    /// Down and Up on the history page move keyboard focus through the rows, so Enter opens
+    /// one and Shift+F10 opens its menu. Down from the search field starts at the first row.
+    pub(crate) fn history_focus_step(&mut self, down: bool) {
+        let rows = self.history_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let current = self.keyboard_focused_key().and_then(|key| {
+            let id = ["history.open.", "history.more.", "history.select."]
+                .iter()
+                .find_map(|prefix| key.strip_prefix(prefix))?;
+            rows.iter().position(|row| row.session_id == id)
+        });
+        let next = match current {
+            None => 0,
+            Some(at) if down => (at + 1).min(rows.len() - 1),
+            Some(at) => at.saturating_sub(1),
+        };
+        if let Some(row) = rows.get(next) {
+            let key = format!("history.open.{}", row.session_id);
+            self.focus_page_row(&key);
+        }
     }
 
     /// Open session `session_id` in the chat tab and close the page.

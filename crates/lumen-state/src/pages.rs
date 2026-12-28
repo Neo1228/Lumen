@@ -3,7 +3,7 @@
 //! Settings, ...). A single `Option<PageKind>` holds it, so two destinations can never stack.
 //! Each page keeps its own scroll offset and UI state in the modules that own it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
@@ -142,7 +142,9 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 13],
+    scroll: [Cell<f32>; 13],
+    /// Element a keyboard move asked the page to scroll into view, until the view has.
+    reveal: RefCell<Option<String>>,
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -158,12 +160,13 @@ pub(crate) struct Pages {
 impl Pages {
     pub(crate) fn open(&mut self, kind: PageKind) {
         self.open = Some(kind);
-        self.scroll[kind.slot()] = 0.0;
+        self.scroll[kind.slot()].set(0.0);
+        self.reveal.borrow_mut().take();
         self.extent.set((0.0, 0.0));
     }
 
     fn scroll_offset(&self, kind: PageKind) -> f32 {
-        self.scroll[kind.slot()]
+        self.scroll[kind.slot()].get()
     }
 }
 
@@ -289,8 +292,28 @@ impl State {
             return;
         }
         let max = self.open_page_max_scroll();
-        let slot = &mut self.pages.scroll[kind.slot()];
-        *slot = (*slot - delta).clamp(0.0, max);
+        let slot = &self.pages.scroll[kind.slot()];
+        slot.set((slot.get() - delta).clamp(0.0, max));
+    }
+
+    /// Move keyboard focus to the element `key` of the open page and scroll it into view.
+    pub(crate) fn focus_page_row(&mut self, key: &str) {
+        self.request_focus_key(key);
+        *self.pages.reveal.borrow_mut() = Some(key.to_owned());
+    }
+
+    /// The element the view should scroll into view, once.
+    pub fn take_page_reveal(&self) -> Option<String> {
+        self.pages.reveal.borrow_mut().take()
+    }
+
+    /// The view scrolled the open page to `offset` to reveal a focused row.
+    pub fn report_page_scroll(&self, offset: f32) {
+        if let Some(kind) = self.pages.open
+            && offset.is_finite()
+        {
+            self.pages.scroll[kind.slot()].set(offset.max(0.0));
+        }
     }
 
     /// Open the app-level Mobile page.
@@ -426,6 +449,10 @@ impl State {
                 self.artifacts_select(current.saturating_sub(1));
                 true
             }
+            KeyInput::Down | KeyInput::Up if kind == PageKind::History => {
+                self.history_focus_step(matches!(key, KeyInput::Down));
+                true
+            }
             KeyInput::Down | KeyInput::Up if kind == PageKind::Skills => {
                 let count = self.skills_visible().len();
                 if count > 0 {
@@ -433,6 +460,8 @@ impl State {
                     let current = self.pages.skills.selected as isize + step;
                     let next = current.clamp(0, count as isize - 1) as usize;
                     self.pages.skills.selected = next;
+                    // Focus follows, so Enter opens the entry and Shift+F10 its menu.
+                    self.focus_page_row(&format!("skills.item.{next}"));
                 }
                 true
             }

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::approvals::ApprovalExtra;
+use crate::model::{Msg, RoleKind};
 use crate::status::StatusMessage;
 
 /// Providers that run the built-in agent loop, whose subagents can be stopped one at a time.
@@ -32,10 +33,16 @@ const MAX_ENTRIES: usize = 512;
 struct Stored {
     /// The agent's own session or thread id.
     id: String,
-    /// Length of the Lumen chat history right after the turn that produced `id`. A different
-    /// length at the next turn (rewind, retry, compaction, edit) means the agent's memory no
-    /// longer matches the transcript, so the next turn starts a fresh agent session.
+    /// Length of the Lumen chat history right after the turn that produced `id`. Without a
+    /// `history_fp` (a session bound to an imported transcript) the rows past it must all be
+    /// ones that are not replayed.
     history_len: usize,
+    /// Fingerprint of the rows a later turn replays ([`replayable_fingerprint`]) right after that
+    /// turn. A different one at the next turn (rewind, retry, compaction, edit) means the agent's
+    /// memory no longer matches the transcript, so the next turn starts a fresh agent session.
+    /// Notes Lumen adds for the user do not change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history_fp: Option<u64>,
     #[serde(default)]
     updated: u64,
     /// Cumulative cost (USD) the agent reported after the last turn (ACP agents count the
@@ -53,8 +60,34 @@ pub(crate) struct AgentSessions {
     live: HashMap<String, (Arc<AgentSession>, usize)>,
 }
 
+/// Whether `msg` is part of the conversation itself: a prompt, a reply or a compaction summary,
+/// not a note Lumen added for the user.
+fn is_replayable(msg: &Msg) -> bool {
+    match msg.role {
+        RoleKind::User => true,
+        RoleKind::Assistant => !msg.error,
+        // Not a placeholder: it comes and goes without changing the conversation.
+        RoleKind::System => crate::chat_context::is_live_summary(msg),
+    }
+}
+
+/// Fingerprint of the conversation rows of `messages`, by role and text.
+pub(crate) fn replayable_fingerprint(messages: &[Msg]) -> u64 {
+    lumen_core::session::rows_fingerprint(
+        messages
+            .iter()
+            .filter(|msg| is_replayable(msg))
+            .map(|msg| (msg.role, msg.text.as_str())),
+    )
+}
+
 fn key(session_id: &str, provider: &str) -> String {
     format!("{session_id}|{provider}")
+}
+
+/// The session of a [`key`].
+fn session_of(key: &str) -> &str {
+    key.rsplit_once('|').map_or(key, |(session, _)| session)
 }
 
 impl AgentSessions {
@@ -72,7 +105,8 @@ impl AgentSessions {
     }
 
     /// The slot for the next turn of `session_id` on `provider`. `history_before` is the chat
-    /// history length before the new prompt, `history_after` the length once the turn is done.
+    /// history length before the new prompt, `history_after` the length once the turn is done,
+    /// and `history` the rows before the prompt, when the chat is at hand.
     pub(crate) fn slot(
         &mut self,
         dir: &Path,
@@ -80,13 +114,20 @@ impl AgentSessions {
         provider: &str,
         history_before: usize,
         history_after: usize,
+        history: Option<&[Msg]>,
     ) -> Arc<AgentSession> {
         self.ensure_loaded(dir);
         let k = key(session_id, provider);
         let resume = self
             .entries
             .get(&k)
-            .filter(|stored| stored.history_len == history_before)
+            .filter(|stored| match (stored.history_fp, history) {
+                (Some(fingerprint), Some(rows)) => fingerprint == replayable_fingerprint(rows),
+                (None, Some(rows)) => rows
+                    .get(stored.history_len..)
+                    .is_some_and(|added| !added.iter().any(is_replayable)),
+                (_, None) => stored.history_len == history_before,
+            })
             .map(|stored| (stored.id.clone(), stored.cost));
         if resume.is_none() {
             self.entries.remove(&k);
@@ -138,6 +179,7 @@ impl AgentSessions {
             Stored {
                 id: id.to_owned(),
                 history_len,
+                history_fp: None,
                 updated: now,
                 cost: None,
             },
@@ -182,9 +224,19 @@ impl AgentSessions {
         true
     }
 
-    /// Persist the ids the finished turns reported. Returns true when the file changed.
-    pub(crate) fn flush(&mut self, now: u64) -> bool {
-        let live = std::mem::take(&mut self.live);
+    /// Persist the ids the finished turns reported. Returns true when the file changed. A turn of
+    /// a session `running` names keeps its slot: its reply is not written yet.
+    /// `fingerprint` reads the history of a session as it now is.
+    pub(crate) fn flush(
+        &mut self,
+        now: u64,
+        running: &dyn Fn(&str) -> bool,
+        fingerprint: &dyn Fn(&str) -> Option<u64>,
+    ) -> bool {
+        let (waiting, live): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut self.live)
+            .into_iter()
+            .partition(|(k, _)| running(session_of(k)));
+        self.live = waiting;
         let mut changed = false;
         for (k, (slot, history_len)) in live {
             match slot.id() {
@@ -192,11 +244,20 @@ impl AgentSessions {
                     let stored = Stored {
                         id,
                         history_len,
+                        history_fp: fingerprint(session_of(&k)),
                         updated: now,
                         cost: slot.cost(),
                     };
-                    if self.entries.get(&k).map(|s| (&s.id, s.history_len, s.cost))
-                        != Some((&stored.id, stored.history_len, stored.cost))
+                    if self
+                        .entries
+                        .get(&k)
+                        .map(|s| (&s.id, s.history_len, s.history_fp, s.cost))
+                        != Some((
+                            &stored.id,
+                            stored.history_len,
+                            stored.history_fp,
+                            stored.cost,
+                        ))
                     {
                         changed = true;
                     }
@@ -645,7 +706,21 @@ impl State {
     /// Persist external agent sessions after a turn.
     pub(crate) fn flush_agent_sessions(&mut self) {
         let now = lumen_core::timeutil::now_secs();
-        self.approval.agent_sessions.flush(now);
+        let (turn, sessions) = (&self.turn, &self.sessions);
+        self.approval.agent_sessions.flush(
+            now,
+            &|id| {
+                turn.chat(id).is_some_and(|machine| {
+                    machine.busy() && machine.kind() != crate::turn_machine::PhaseKind::Stopping
+                })
+            },
+            &|id| {
+                sessions
+                    .iter()
+                    .find(|session| session.id == id)
+                    .map(|session| replayable_fingerprint(&session.messages))
+            },
+        );
     }
 
     /// The agent slot for a turn: an external agent's resumable session, or the built-in agent's
@@ -661,12 +736,18 @@ impl State {
             return None;
         }
         let dir = self.data_dir.clone();
+        let history = self
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)
+            .and_then(|session| session.messages.get(..history_before));
         Some(self.approval.agent_sessions.slot(
             &dir,
             session_id,
             provider,
             history_before,
             history_after,
+            history,
         ))
     }
 }

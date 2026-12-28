@@ -786,7 +786,10 @@ fn picker_header_layout(
     let total = Arg::Usize(total_items);
     let verb_arg = Arg::Str(verb.as_str());
     let mut candidates: Vec<String> = Vec::new();
-    if total_items == 0 {
+    if state.picker().kind == PickerKind::Context {
+        // A read-only table: only closing it does anything.
+        candidates.push(tr("ui_polish.esc_close"));
+    } else if total_items == 0 {
         candidates.push(tr("picker.hint.no_matches_close"));
         candidates.push(tr("picker.hint.no_matches"));
     } else if show_position {

@@ -400,7 +400,18 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             .size(Size::Fixed(width), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
             .gap(4.0)
             .align(Align::Center)
-            .child(El::icon(icons::svg(glyph), icon, dim()))
+            // A chip that copies says so under the pointer: it is not a picker.
+            .child(El::icon(
+                icons::svg(
+                    if copy.as_ref().is_some_and(|(key, _)| is_hovered(state, key)) {
+                        AppIcon::Copy
+                    } else {
+                        glyph
+                    },
+                ),
+                icon,
+                dim(),
+            ))
             .child(text);
         if let Some((key, value)) = copy {
             let hovered = is_hovered(state, key);

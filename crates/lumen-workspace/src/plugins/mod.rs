@@ -6,7 +6,7 @@
 //!
 //! Concerns: `manifest` parsing and validation, `discover` directory scan,
 //! `trust` persisted trust/enable state, `resolve` aliases, hooks and MCP
-//! servers of active plugins, [`summary`] the `/plugin` text.
+//! servers of active plugins, [`summary()`] the `/plugin` text.
 
 pub(crate) mod discover;
 pub(crate) mod manifest;

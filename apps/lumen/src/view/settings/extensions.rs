@@ -157,50 +157,61 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         plugins.sort_by(|a, b| a.id.cmp(&b.id));
     }
     let total = plugins.len();
-    rows.push(crate::view::settings::rows::settings_select_row(
-        state,
-        cols,
-        &tr_args(
-            "settings.all_plugins_total",
-            &[("total", Arg::Usize(total))],
-        ),
-        "",
-        &[
-            (
-                "settings.most_installed",
-                "settings.plugins.sort.popular",
-                sort_index == 0,
-                0_u8,
+    // Nothing to sort until something is installed.
+    if total > 0 {
+        rows.push(crate::view::settings::rows::settings_select_row(
+            state,
+            cols,
+            &tr_args(
+                "settings.all_plugins_total",
+                &[("total", Arg::Usize(total))],
             ),
-            (
-                "newws.name",
-                "settings.plugins.sort.name",
-                sort_index == 1,
-                1_u8,
-            ),
-        ],
-        "plugins_sort",
-        kp,
-        State::set_plugin_sort,
-    ));
+            "",
+            &[
+                (
+                    "settings.most_installed",
+                    "settings.plugins.sort.popular",
+                    sort_index == 0,
+                    0_u8,
+                ),
+                (
+                    "newws.name",
+                    "settings.plugins.sort.name",
+                    sort_index == 1,
+                    1_u8,
+                ),
+            ],
+            "plugins_sort",
+            kp,
+            State::set_plugin_sort,
+        ));
+    }
     if plugins.is_empty() {
-        rows.push(settings_group_marker(""));
-        rows.push(settings_info_row(
-            if search.is_empty() {
-                "settings_a.plugins.empty_title"
-            } else {
-                "settings.no_plugins_found"
-            },
-            if search.is_empty() {
-                tr("settings_a.plugins.empty_desc")
-            } else {
-                tr("settings.plugins_no_match")
-            },
-        ));
-        // Nothing installed is when the gallery is wanted most.
-        rows.extend(crate::view::settings::plugin_detail::gallery_rows(
-            state, cols, kp, &search,
-        ));
+        let gallery = crate::view::settings::plugin_detail::gallery_rows(state, cols, kp, &search);
+        // One empty state: the plugins that ship with Lumen are the next step, so say "none
+        // installed" only when a search or filter hides everything or nothing is offered.
+        if !search.is_empty()
+            || filter == "installed"
+            || state.plugin_gallery(&search).rows.is_empty()
+        {
+            rows.push(settings_group_marker(""));
+            rows.push(settings_info_row(
+                if search.is_empty() {
+                    "settings_a.plugins.empty_title"
+                } else {
+                    "settings.no_plugins_found"
+                },
+                if search.is_empty() {
+                    tr("settings_a.plugins.empty_desc")
+                } else {
+                    tr("settings.plugins_no_match")
+                },
+            ));
+        } else {
+            // The gallery's heading has no card above it: keep it off the filter bar.
+            rows.push(row().size(Size::Grow(1.0), Size::Fixed(12.0)));
+        }
+        rows.extend(gallery);
         return rows;
     }
     // One width per button column, from the longest label either state shows.
@@ -425,58 +436,39 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         .child(more)
 }
 
-/// Automation rows.
+/// Automation rows: the sidebar button and one link to the Automations page, which holds the
+/// list, its actions and how automations work.
 pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let content_w = cols.content_w;
-    let mut rows = vec![settings_group_marker("shell.rail.automations")];
-    rows.push(crate::view::settings::rows::settings_switch_row(
-        state,
-        cols,
-        "settings.show_automations_button",
-        "settings_a.automations.show_button_desc",
-        state.pane_prefs().show_automations_button,
-        &format!("{kp}settings.automations.show_button"),
-        State::set_show_automations_button,
-    ));
-    rows.push(settings_group_marker_desc(
-        "settings.how_automations_work_2",
-        "settings.schedule_agent_runs_and_review_their_results_together",
-    ));
-    for (title, desc) in [
-        (
-            "settings_a.automations.step1",
-            "settings_a.automations.step1_desc",
+    let items = &state.extensions().automations.items;
+    let on = items.iter().filter(|item| item.enabled).count();
+    let summary = tr_args(
+        "settings.saved_saved_on_enabled",
+        &[("saved", Arg::Usize(items.len())), ("on", Arg::Usize(on))],
+    );
+    let rows = vec![
+        settings_group_marker("shell.rail.automations"),
+        settings_action_row(
+            cols,
+            "settings.automations",
+            &summary,
+            vec![action_button(
+                state,
+                kp,
+                "automations.open",
+                "settings_a.automations.open_row",
+                |s| s.open_automations_page(),
+            )],
         ),
-        (
-            "settings_a.automations.step2",
-            "settings_a.automations.step2_desc",
-        ),
-        (
-            "settings_a.automations.step3",
-            "settings_a.automations.step3_desc",
-        ),
-    ] {
-        rows.push(settings_info_row(title, tr(desc)));
-    }
-    rows.extend(automation_list_rows(state, content_w, kp));
-    let cols = SettingsCols {
-        small: false,
-        stacked: false,
-        content_w,
-        label_w: (content_w - 226.0).max(120.0),
-    };
-    rows.push(settings_action_row(
-        cols,
-        "settings_a.automations.open_row",
-        "settings_a.automations.open_row_desc",
-        vec![action_button(
+        crate::view::settings::rows::settings_switch_row(
             state,
-            kp,
-            "automations.open",
-            "settings_a.automations.open_row",
-            |s| s.open_automations_page(),
-        )],
-    ));
+            cols,
+            "settings.show_automations_button",
+            "settings_a.automations.show_button_desc",
+            state.pane_prefs().show_automations_button,
+            &format!("{kp}settings.automations.show_button"),
+            State::set_show_automations_button,
+        ),
+    ];
     anchor_first_row(state, kp, "automations", rows)
 }
 
@@ -534,103 +526,6 @@ fn extension_title(text: &str, budget: f32) -> El {
         fg_body(),
     )
     .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX))
-}
-
-/// The faint line shown when a list is empty.
-fn extension_empty(message: &str, _content_w: f32) -> El {
-    settings_info_row(message, String::new())
-}
-
-fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
-    let mut out = Vec::new();
-    out.push(settings_info_row("settings.automations", {
-        let saved = state.extensions().automations.items.len();
-        let on = state
-            .extensions()
-            .automations
-            .items
-            .iter()
-            .filter(|item| item.enabled)
-            .count();
-        tr_args(
-            "settings.saved_saved_on_enabled",
-            &[("saved", Arg::Usize(saved)), ("on", Arg::Usize(on))],
-        )
-    }));
-    for item in state.extensions().automations.items.iter() {
-        let id_toggle = item.id.clone();
-        let id_run = item.id.clone();
-        let id_remove = item.id.clone();
-        let toggle_label = if item.enabled {
-            "settings.disable"
-        } else {
-            "settings.enable"
-        };
-        let toggle_a11y = tr_args(
-            "settings.action_automation_name",
-            &[
-                ("action", Arg::Str(&tr(toggle_label))),
-                ("name", Arg::Str(&item.name)),
-            ],
-        );
-        let run_a11y = tr_args(
-            "settings.run_automation_name",
-            &[("name", Arg::Str(&item.name))],
-        );
-        let remove_a11y = tr_args(
-            "settings.remove_automation_name",
-            &[("name", Arg::Str(&item.name))],
-        );
-        out.push(
-            extension_row()
-                .child(extension_title(
-                    &format!("{} · {}", item.name, item.schedule),
-                    (content_w - 200.0).max(24.0),
-                ))
-                .child(
-                    small_button(
-                        state,
-                        &tr(toggle_label),
-                        &format!("{key_prefix}settings.auto.toggle.{id_toggle}"),
-                        58.0,
-                    )
-                    .label(toggle_a11y)
-                    .on_press(move |s: &mut State| s.toggle_automation_enabled(&id_toggle)),
-                )
-                .child(
-                    small_button(
-                        state,
-                        &tr("settings.run"),
-                        &format!("{key_prefix}settings.auto.run.{id_run}"),
-                        42.0,
-                    )
-                    .label(run_a11y)
-                    .on_press(move |s: &mut State| s.run_automation_now(&id_run)),
-                )
-                .child(
-                    small_button(
-                        state,
-                        &tr(
-                            if state.settings_ui().confirm_armed(
-                                &crate::state::Confirm::AutomationRemove(item.id.clone()),
-                            ) {
-                                "settings.confirm"
-                            } else {
-                                "settings.remove"
-                            },
-                        ),
-                        &format!("{key_prefix}settings.auto.remove.{id_remove}"),
-                        58.0,
-                    )
-                    .label(remove_a11y)
-                    .on_press(move |s: &mut State| s.settings_remove_automation(&id_remove)),
-                ),
-        );
-    }
-    if state.extensions().automations.items.is_empty() {
-        out.push(extension_empty("settings.no_automations_yet", content_w));
-    }
-    out
 }
 
 fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {

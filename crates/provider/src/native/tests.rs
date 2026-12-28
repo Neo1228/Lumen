@@ -259,6 +259,7 @@ mod send_native_loop {
                     } => format!("usage:{input_tokens}+{output_tokens}"),
                     ChatEvent::RoutedUsage { model, .. } => format!("routed:{model}"),
                     ChatEvent::Compacted { .. } => "compacted".to_string(),
+                    ChatEvent::CacheWrite { .. } => "cache-write".to_string(),
                     ChatEvent::FileChange(_) => "file_change".to_string(),
                     ChatEvent::ResponseHeaders(_) => "headers".to_string(),
                     ChatEvent::Done { text } => format!("done:{text}"),
@@ -569,5 +570,32 @@ mod send_native_loop {
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(done.as_deref(), Some("summary"));
         assert!(!root.join("made.txt").exists());
+    }
+}
+
+#[test]
+fn read_file_reads_a_shaken_text_back_and_nothing_else_by_that_name() {
+    let root = temp_root("shake-read");
+    // The store may sit under a folder that looks secret; its texts were already in the chat.
+    crate::spill::set_root(&root.join(".ssh/shake"));
+    let body = "one\ntwo\nthree\n";
+    let id = crate::spill::put(body).expect("stored");
+    let read = |args: serde_json::Value| execute_tool(&root, HarnessMode::Plan, "read_file", &args);
+    match read(json!({"path": format!("shake:{id}")})) {
+        ToolOutcome::Done(text) => assert_eq!(text, body),
+        _ => panic!("the stored text was not read"),
+    }
+    match read(json!({"path": format!("shake:{id}"), "offset": 2, "limit": 1})) {
+        ToolOutcome::Done(text) => assert!(text.contains("two") && !text.contains("three")),
+        _ => panic!("the stored text was not read"),
+    }
+    for bad in [
+        "shake:../../secret",
+        "shake:0123456789abcdef0123456789abcdef",
+    ] {
+        assert!(
+            matches!(read(json!({"path": bad})), ToolOutcome::Error(_)),
+            "{bad}"
+        );
     }
 }

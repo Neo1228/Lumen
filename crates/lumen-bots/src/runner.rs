@@ -1,10 +1,11 @@
 //! Running the agent for a bot: the runner trait, the provider-backed runner, the prompt a bot
 //! runs with and the folder it works in.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
+use lumen_provider::record::{self, Recording};
 use lumen_provider::{
     ApprovalHook, ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, McpServerConfig,
     ProviderRegistry, Role,
@@ -36,6 +37,49 @@ impl std::fmt::Debug for BotApproval {
     }
 }
 
+/// Adds what a chat in `cwd` sends (instructions files, skills) to `system`; `data_dir` holds
+/// what the user approved.
+pub type InstructionComposer = fn(data_dir: &Path, system: &str, cwd: &Path) -> String;
+
+static COMPOSER: OnceLock<InstructionComposer> = OnceLock::new();
+
+/// Install how bots with [`Bot::project_instructions`] compose their prompt. The first one
+/// installed stays.
+pub fn set_instruction_composer(composer: InstructionComposer) {
+    let _ = COMPOSER.set(composer);
+}
+
+/// The system prompt of `request`, with the project's instructions when the bot asks for them.
+fn composed_system(request: &RunRequest) -> String {
+    let in_project = !matches!(request.bot.scope, BotScope::Home);
+    match (COMPOSER.get(), &request.record.data_dir) {
+        (Some(compose), Some(data_dir)) if request.bot.project_instructions && in_project => {
+            compose(data_dir, &request.system, &request.cwd)
+        }
+        _ => request.system.clone(),
+    }
+}
+
+/// How a bot's turns are recorded: a ledger and restore points under the data folder that
+/// holds the bots folder.
+#[must_use]
+pub fn recording(store: &BotStore, bot: &Bot, conversation: &str) -> Recording {
+    Recording {
+        data_dir: store.root().parent().map(Path::to_path_buf),
+        session: format!("bot-{}-{conversation}", bot.folder),
+        restore_point: true,
+    }
+}
+
+/// A conversation that was forgotten takes the restore copies of its turns with it.
+pub(crate) fn forget_restore_points(store: &BotStore, bot: &Bot, conversation: &str) {
+    let recording = recording(store, bot, conversation);
+    if let Some(data_dir) = &recording.data_dir {
+        let session = record::restore_dir_name(&recording.session);
+        record::purge_restore_points(data_dir, |name| name == session);
+    }
+}
+
 /// Everything one agent run needs.
 #[derive(Clone, Debug)]
 pub struct RunRequest {
@@ -49,6 +93,8 @@ pub struct RunRequest {
     pub mcp_servers: Vec<McpServerConfig>,
     /// Routes tool approvals to the owner; `None` denies every tool that needs one.
     pub approval: Option<BotApproval>,
+    /// Where the turn's ledger records and restore point go.
+    pub record: Recording,
 }
 
 /// Runs one agent turn.
@@ -157,7 +203,7 @@ impl AgentRunner for ProviderRunner {
             cwd: request.cwd.clone(),
             // A bot works in the one folder it is bound to.
             extra_roots: Vec::new(),
-            system: request.system.clone(),
+            system: composed_system(request),
             messages,
             cancel: request.cancel.clone(),
             approval: Some(
@@ -174,15 +220,16 @@ impl AgentRunner for ProviderRunner {
         let mut streamed = String::new();
         let mut done: Option<String> = None;
         let mut failure: Option<String> = None;
-        let result = registry.send(&chat, &mut |event| match event {
-            ChatEvent::Delta(text) => {
-                on_text(&text);
-                streamed.push_str(&text);
-            }
-            ChatEvent::Done { text } => done = Some(text),
-            ChatEvent::Error(error) => failure = Some(error.message),
-            _ => {}
-        });
+        let (result, _) =
+            registry.send_recorded(&chat, &request.record, &mut |event| match event {
+                ChatEvent::Delta(text) => {
+                    on_text(&text);
+                    streamed.push_str(&text);
+                }
+                ChatEvent::Done { text } => done = Some(text),
+                ChatEvent::Error(error) => failure = Some(error.message),
+                _ => {}
+            });
         if request.cancel.load(Ordering::SeqCst) {
             return Err("cancelled".to_owned());
         }
@@ -276,6 +323,100 @@ pub fn resolve_cwd(store: &BotStore, bot: &Bot) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
     use lumen_core::testutil::TestDir;
+    use lumen_provider::ModelSpec;
+    use std::sync::Mutex;
+
+    /// A bot turn on a scripted model that edits one file, and the system prompt it was sent.
+    fn run_in(dir: &TestDir, scope: BotScope, project_instructions: bool) -> String {
+        set_instruction_composer(|_, system, cwd| {
+            format!("{system}\n<rules of {}>", cwd.display())
+        });
+        let seen = Arc::new(Mutex::new(String::new()));
+        let sent = Arc::clone(&seen);
+        let mut registry = ProviderRegistry::discover_in(&dir.join("providers"));
+        registry.add_fake_model(
+            ModelSpec {
+                provider: "fake".into(),
+                provider_label: "fake".into(),
+                id: "edits".into(),
+                label: "edits".into(),
+                efforts: Effort::ALL.to_vec(),
+                available: true,
+                note: String::new(),
+                agentic: true,
+            },
+            Arc::new(
+                move |request: &ChatRequest, emit: &mut dyn FnMut(ChatEvent)| {
+                    sent.lock().unwrap().clone_from(&request.system);
+                    std::fs::write(request.cwd.join("note.txt"), "new\n").unwrap();
+                    emit(ChatEvent::FileChange(lumen_provider::FileChange {
+                        path: "note.txt".into(),
+                        before: lumen_provider::FileContent::Absent,
+                        after: lumen_provider::FileContent::Bytes(b"new\n".to_vec()),
+                        added: 1,
+                        removed: 0,
+                        executable: false,
+                    }));
+                    emit(ChatEvent::Done { text: "ok".into() });
+                },
+            ),
+        );
+        let store = BotStore::new(dir.join("data").join("bots"));
+        let mut bot = Bot {
+            folder: "ada".into(),
+            scope,
+            project_instructions,
+            ..Bot::default()
+        };
+        bot.agent.provider = "fake".into();
+        bot.agent.model = "edits".into();
+        let cwd = dir.join("work");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let request = RunRequest {
+            record: recording(&store, &bot, "chat"),
+            bot,
+            system: "soul".into(),
+            history: Vec::new(),
+            prompt: "do it".into(),
+            cwd,
+            cancel: Arc::default(),
+            mcp_servers: Vec::new(),
+            approval: None,
+        };
+        ProviderRunner::new(Arc::new(registry), None)
+            .run(&request, &mut |_| {})
+            .unwrap();
+        seen.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_bot_turn_leaves_a_ledger_and_a_restore_point() {
+        let dir = TestDir::new("runner-record");
+        run_in(&dir, BotScope::Home, false);
+        let data = dir.join("data");
+        let ledger = std::fs::read_to_string(record::ledger_path(&data, "bot-ada-chat")).unwrap();
+        assert!(ledger.contains("\"kind\":\"file\""), "{ledger}");
+        assert!(ledger.contains("\"kind\":\"reply\""), "{ledger}");
+        let point = std::fs::read_dir(data.join("restore").join("bot-ada-chat"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        record::restore_turn(&point).unwrap();
+        assert!(!dir.join("work").join("note.txt").exists());
+    }
+
+    #[test]
+    fn project_instructions_are_sent_only_when_the_bot_asks_for_them() {
+        let dir = TestDir::new("runner-compose");
+        let project = || BotScope::Project {
+            path: dir.join("work").to_string_lossy().into_owned(),
+        };
+        assert_eq!(run_in(&dir, project(), false), "soul");
+        assert_eq!(run_in(&dir, BotScope::Home, true), "soul");
+        assert!(run_in(&dir, project(), true).starts_with("soul\n<rules of "));
+    }
 
     #[test]
     fn system_prompt_carries_soul_instructions_and_memory() {

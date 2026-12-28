@@ -59,40 +59,40 @@ fn format_usd(cost: f64) -> String {
     }
 }
 
-/// One routed-work setting: what is picked, a button taking the composer's model and, once set,
-/// one turning routing off.
+/// One routed-work setting as a select: off (the chat's model), the composer's model, or the
+/// model picked earlier when that differs.
 fn routing_row(state: &State, cols: SettingsCols, kp: &str, work: RoutedWork, title: &str) -> El {
-    let picked = state.routed_model(work);
-    let id = match work {
-        RoutedWork::Explore => "explore",
-        RoutedWork::Side => "side",
+    let picked = state.routed_model(work).to_owned();
+    let composer = state.selected_model().map(|model| model.id.clone());
+    let off = tr("chat_agents.routing.off");
+    let use_label = composer
+        .as_ref()
+        .map(|id| tr_args("chat_agents.routing.use", &[("model", Arg::Str(id))]));
+    let (id, set): (&'static str, fn(&mut State, u8)) = match work {
+        RoutedWork::Explore => ("route_explore", |s, choice| {
+            route(s, RoutedWork::Explore, choice);
+        }),
+        RoutedWork::Side => ("route_side", |s, choice| {
+            route(s, RoutedWork::Side, choice);
+        }),
     };
-    let description = if picked.is_empty() {
-        tr("chat_agents.routing.off")
-    } else {
-        picked.to_owned()
-    };
-    let mut buttons = Vec::new();
-    if let Some(model) = state.selected_model() {
-        let label = tr_args("chat_agents.routing.use", &[("model", Arg::Str(&model.id))]);
-        buttons.push(action_button(
-            state,
-            kp,
-            &format!("usage.route.{id}.use"),
-            &label,
-            move |s| s.set_routed_model(work, true),
-        ));
+    let mut options: Vec<(&str, &str, bool, u8)> =
+        vec![(off.as_str(), "off", picked.is_empty(), 0)];
+    let is_composer = composer.as_deref() == Some(picked.as_str());
+    if let Some(label) = use_label.as_deref() {
+        options.push((label, "composer", is_composer, 1));
     }
-    if !picked.is_empty() {
-        buttons.push(action_button(
-            state,
-            kp,
-            &format!("usage.route.{id}.off"),
-            "chat_agents.routing.turn_off",
-            move |s| s.set_routed_model(work, false),
-        ));
+    if !picked.is_empty() && !is_composer {
+        options.push((picked.as_str(), "picked", true, 2));
     }
-    settings_action_row(cols, title, &description, buttons)
+    settings_select_row(state, cols, title, "", &options, id, kp, set)
+}
+
+/// Apply a routing choice: 0 turns routing off, 1 takes the composer's model, 2 keeps it.
+fn route(state: &mut State, work: RoutedWork, choice: u8) {
+    if choice < 2 {
+        state.set_routed_model(work, choice == 1);
+    }
 }
 
 fn limit_row(limits: &ProviderLimits) -> El {
@@ -318,6 +318,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             )
         })
         .collect();
+    rows.push(settings_group_marker_desc("ui_polish.usage.spending", ""));
     rows.push(anchored(
         state,
         kp,
@@ -333,6 +334,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             State::set_session_spend_limit,
         ),
     ));
+    rows.push(settings_group_marker_desc("ui_polish.usage.records", ""));
     rows.push(anchored(
         state,
         kp,

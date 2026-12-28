@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use super::auth::PairFailures;
 use super::store::{ActionLog, Devices};
@@ -27,11 +27,15 @@ pub(crate) struct Inner {
     pub pairing_secret: String,
     /// When the pairing code was issued; it expires [`super::auth::pairing::PAIRING_TTL`] later.
     pub pairing_issued: Mutex<Instant>,
+    /// The same moment on the wall clock, which also counts the time the computer sleeps.
+    pub pairing_issued_wall: Mutex<SystemTime>,
     pub pair_failures: Mutex<PairFailures>,
     pub devices: Devices,
     /// Holds the "a server is running" marker of the data directory until `stop`.
     pub running: Mutex<Option<std::fs::File>>,
     pub actions: ActionLog,
+    /// Holds the certificate renewal thread; dropping the sender ends it.
+    pub renewal: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// Per-link request counters for unlisted shares `(/s/<id>/<token>)`.
     pub share_hits: Mutex<HashMap<String, (Instant, u32)>>,
     pub join: Mutex<Option<JoinHandle<()>>>,
@@ -52,10 +56,12 @@ impl Inner {
             pairing: Mutex::new(Some(pairing_code)),
             pairing_secret: super::auth::token::pairing_secret(),
             pairing_issued: Mutex::new(Instant::now()),
+            pairing_issued_wall: Mutex::new(SystemTime::now()),
             pair_failures: Mutex::new(PairFailures::new(Instant::now())),
             devices,
             running: Mutex::new(None),
             actions,
+            renewal: Mutex::new(None),
             share_hits: Mutex::new(HashMap::new()),
             join: Mutex::new(None),
         })

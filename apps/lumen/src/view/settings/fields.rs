@@ -277,6 +277,27 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
     Button::new(spec).build(state)
 }
 
+/// The committing button of a settings form: [`action_button`] filled with the primary colour.
+pub(in crate::view) fn primary_action_button(
+    state: &State,
+    key_prefix: &str,
+    id: &str,
+    label: &str,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+    let shown = tr(label);
+    let key = format!("{key_prefix}settings.{id}");
+    let spec = ButtonSpec::new(&key, &shown)
+        .variant(ButtonVariant::Primary)
+        .size(ButtonSize::Md32)
+        .height(BUTTON_H)
+        .width(action_button_width(label))
+        .font(14.0)
+        .radius(RADIUS_MD);
+    Button::new(spec).on_press(on_press).build(state)
+}
+
 /// A button in a settings row: `settings.<id>` under the pane's key prefix, width fitted to its
 /// translated label.
 /// Width [`action_button`] gives a translated label at the current pane width.
@@ -298,28 +319,6 @@ pub(in crate::view) fn action_button(
     // A pane narrower than the button caps it; `outline_button` ellipsizes the label to fit.
     let width = natural.min(page_content_w().max(56.0));
     outline_button(state, &shown, &format!("{key_prefix}settings.{id}"), width).on_press(on_press)
-}
-
-/// [`named_button`] as wide as the widest of `alternatives`, for a button whose label flips with
-/// the row's state: the columns beside it then line up across rows.
-pub(in crate::view) fn column_button(
-    state: &State,
-    key_prefix: &str,
-    id: &str,
-    label: &str,
-    alternatives: &[&str],
-    name: String,
-    on_press: impl Fn(&mut State) + 'static,
-) -> El {
-    let width = crate::view::widgets::column_width(alternatives, action_button_width);
-    outline_button(
-        state,
-        &tr(label),
-        &format!("{key_prefix}settings.{id}"),
-        width,
-    )
-    .on_press(on_press)
-    .label(name)
 }
 
 /// [`action_button`] with its own accessible name (several rows share one label, such as Remove).

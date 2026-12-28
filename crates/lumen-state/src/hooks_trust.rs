@@ -192,14 +192,45 @@ fn pending_note(pending: &lumen_common::trust::Pending) -> String {
             truncate_output(text.trim(), SHOWN_CHARS)
         ));
         // Listed apart from the file text, which may be cut off above it.
-        if let Some(opted_out) = unsandboxed_note(text) {
-            note.push_str(&format!("\n\n{opted_out}"));
+        if let Some(warnings) = review_note(text) {
+            note.push_str(&format!("\n\n{warnings}"));
         }
     }
     note.push_str(&crate::i18n::tr_source(
         "\n\nRun /hooks trust to allow them, or ignore this to keep them off.",
     ));
     note
+}
+
+/// Event names listed in one review, and the characters shown of each.
+const SHOWN_EVENTS: usize = 16;
+const SHOWN_EVENT_CHARS: usize = 80;
+
+/// What a trust review must say beside the text of hook file `text`: the gates that opt out of
+/// the sandbox, and the events nothing answers to (a misspelt gate never runs).
+pub(crate) fn review_note(text: &str) -> Option<String> {
+    let parts: Vec<String> = [unknown_events_note(text), unsandboxed_note(text)]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+fn unknown_events_note(text: &str) -> Option<String> {
+    let events = hooks::unknown_events(text);
+    (!events.is_empty()).then(|| {
+        let mut note = crate::i18n::tr("state_fix.hooks.unknown_events");
+        for event in events.iter().take(SHOWN_EVENTS) {
+            note.push_str("\n- ");
+            note.extend(
+                event
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(SHOWN_EVENT_CHARS),
+            );
+        }
+        note
+    })
 }
 
 /// The gate commands of hook file `text` that would run outside the command sandbox, named.
@@ -213,4 +244,16 @@ pub(crate) fn unsandboxed_note(text: &str) -> Option<String> {
         }
         note
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::review_note;
+
+    #[test]
+    fn hooks_trust_review_names_events_nothing_answers_to() {
+        let note = review_note(r#"{"on_pre_tooluse": [{"command": "exit 2"}]}"#).expect("note");
+        assert!(note.contains("on_pre_tooluse"), "{note}");
+        assert_eq!(review_note(r#"{"on_turn_complete": ["true"]}"#), None);
+    }
 }

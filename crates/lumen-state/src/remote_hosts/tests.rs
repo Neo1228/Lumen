@@ -54,6 +54,10 @@ for arg in "$@"; do
   esac
 done
 if [ "$has_stdio" = 1 ]; then
+  if [ -f "$dir/offline" ]; then
+    echo "ssh: connect to host build.internal port 2222: Network is unreachable" >&2
+    exit 255
+  fi
   while IFS= read -r line; do
     printf '%s\n' "$line" >> "$dir/ops.log"
     id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
@@ -114,6 +118,43 @@ if [ "$has_stdio" = 1 ]; then
         printf '{"id":%s,"ok":true,"repo":true,"branch":"main","files":[{"code":" M","path":"src/main.rs"}]}\n' "$id" ;;
       *'"op":"git_diff"'*)
         printf '{"id":%s,"ok":true,"diff":"+added line\\n","truncated":false}\n' "$id" ;;
+      *'"op":"restore"'*)
+        printf '%s\n' "$line" >> "$dir/ops.log"
+        printf '{"id":%s,"ok":true,"messages":[{"role":"system","text":"restored on the host"}]}\n' "$id" ;;
+      *'"op":"prompt"'*'card then drop'*)
+        printf '{"id":%s,"event":"started","turn":"d1","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"approval","approval":9,"tool":"run_command","detail":"make"}\n' "$id"
+        # The link dies with the answer in it.
+        IFS= read -r lost
+        exit 0 ;;
+      *'"op":"attach"'*'"turn":"d1"'*)
+        IFS= read -r answer
+        printf '%s\n' "$answer" >> "$dir/answers.log"
+        printf '{"id":%s,"event":"approval_closed","approval":9}\n' "$id"
+        printf '{"id":%s,"event":"delta","text":"Built."}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
+      *'"op":"prompt"'*'answered elsewhere'*)
+        printf '{"id":%s,"event":"started","turn":"c1","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"approval","approval":11,"tool":"run_command","detail":"make"}\n' "$id"
+        while [ ! -f "$dir/close" ]; do sleep 0.05; done
+        printf '{"id":%s,"event":"approval_closed","approval":11}\n' "$id"
+        while [ ! -f "$dir/finish" ]; do sleep 0.05; done
+        printf '{"id":%s,"event":"delta","text":"Moved on."}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
+      *'"op":"prompt"'*'lose the link'*)
+        printf '{"id":%s,"event":"started","turn":"d2","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"delta","text":"Partial"}\n' "$id"
+        : > "$dir/offline"
+        exit 0 ;;
+      *'"op":"attach"'*'"turn":"d2"'*)
+        printf '{"id":%s,"event":"delta","text":"Partial and the rest"}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
+      *'"op":"prompt"'*'edit files'*)
+        printf '{"id":%s,"event":"started","turn":"e1","session":"s1"}\n' "$id"
+        printf '{"id":%s,"event":"usage","model":"opus","purpose":"turn","input_tokens":100,"output_tokens":20,"cached_input_tokens":0,"cost_usd":1.5}\n' "$id"
+        printf '{"id":%s,"event":"file_change","path":"src/main.rs","added":3,"removed":1}\n' "$id"
+        printf '{"id":%s,"event":"delta","text":"Edited."}\n' "$id"
+        printf '{"id":%s,"ok":true,"messages":[],"busy":false,"status":"Ready"}\n' "$id" ;;
       *'"op":"prompt"'*)
         if [ -f "$dir/drop_once" ]; then
           rm -f "$dir/drop_once"
@@ -608,6 +649,92 @@ fn a_host_with_lumen_off_the_login_path_is_still_reached() {
     assert!(fake.calls().contains(".cargo/bin"), "{}", fake.calls());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_remote_turn_is_counted_and_recorded_here_and_restored_on_the_host() {
+    let fake = Fake::new("records");
+    let ws = fake.dir.join("local");
+    let data = fake.dir.join("data");
+    std::fs::create_dir_all(ws.join("src")).expect("workspace");
+    std::fs::write(ws.join("src/main.rs"), "local file\n").expect("local file");
+    let mut state = fake.state(&ws, &data);
+    state.settings_remote_connect(0);
+    settle(&mut state);
+    state.remote_new_chat(0);
+    let session = state.active_session_id();
+    assert!(state.send_prompt_text("edit files"));
+    finish_turn(&mut state);
+    lumen_core::testutil::wait_for("the worker to be let go", || {
+        state.tick();
+        state.settings_ui.remote.live.is_empty()
+    });
+
+    // Stats and the chat's spend pause see the host's turn.
+    let chat = state.active_session().expect("chat");
+    let cost: f64 = chat.messages.iter().map(|msg| msg.cost_usd).sum();
+    assert!((cost - 1.5).abs() < 1e-9, "{:?}", chat.messages);
+    let usage = state.stats_entries();
+    assert!(
+        usage
+            .iter()
+            .any(|entry| entry.model == "opus" && entry.input_tokens == 100),
+        "{usage:?}"
+    );
+    // The ledger has the spend and the changed file.
+    state.open_evidence_of(&session);
+    let records = state.evidence_records();
+    assert!(
+        records.iter().any(|record| matches!(
+            &record.item,
+            crate::evidence::EvidenceItem::File { path, added: 3, removed: 1, .. } if path == "Build box:src/main.rs"
+        )),
+        "{records:?}"
+    );
+    // No checkpoint of this computer's folder: the file is on the host.
+    assert!(state.checkpoint_turns().is_empty());
+    let offer = chat_texts(&state);
+    assert!(
+        offer.iter().any(|text| text.contains("/rewind files")),
+        "{offer:?}"
+    );
+
+    assert!(
+        state.remote_intercept_line("/rewind 2"),
+        "a local rewind stays refused in a remote chat"
+    );
+    state.draft = "/rewind files".to_owned();
+    state.submit();
+    finish_turn(&mut state);
+    let texts = chat_texts(&state);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("restored on the host")),
+        "{texts:?}"
+    );
+    let ops = std::fs::read_to_string(fake.dir.join("ops.log")).expect("ops");
+    assert!(ops.contains(r#""op":"restore""#), "{ops}");
+    assert!(ops.contains(r#""session":"s1""#), "{ops}");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/main.rs")).expect("local file"),
+        "local file\n"
+    );
+}
+
+#[cfg(unix)]
+fn chat_texts(state: &State) -> Vec<String> {
+    state
+        .active_session()
+        .map(|session| {
+            session
+                .messages
+                .iter()
+                .map(|msg| msg.text.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Tick until the running turn has ended.
 #[cfg(unix)]
 fn finish_turn(state: &mut State) {
@@ -855,6 +982,8 @@ fn a_dead_session_stops_reading_as_connected() {
     );
 }
 
+#[cfg(unix)]
+mod drops;
 #[cfg(unix)]
 mod flows;
 #[cfg(unix)]

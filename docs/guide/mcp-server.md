@@ -25,6 +25,17 @@
 
 Results come back as text plus `structuredContent`. Errors the app reports are tool results with `isError: true`.
 
+### Approving a request
+
+`lumen_approvals_list` returns each pending request with its words, its diff, a `seen` digest and `unseen`, the files whose content cannot be shown. `lumen_approval_resolve` takes `id`, `decision` and two optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `seen` | The digest the list returned for this request. A long request, or one with `unseen` files, is approved only with it. |
+| `without_viewing` | `true` approves although the `unseen` files cannot be shown. Set it only when the user accepted each of them by name. Needs `seen`. |
+
+A request marked `cut` cannot be shown in full and can only be denied.
+
 ## Security model
 
 1. **Default is read-only.** `--caps` defaults to `read`. A tool is listed and callable only when its capability is in `--caps` **and** the token behind the connection holds it. Granting `approve` lets the connected agent approve its own tool requests: only do it for an agent you trust with that.

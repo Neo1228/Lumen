@@ -38,6 +38,8 @@ pub enum SettingsPane {
     Sharing,
     Usage,
     Agent,
+    Voice,
+    Orchestration,
     Accounts,
     Bots,
     Projects,
@@ -91,7 +93,6 @@ impl SettingsGroup {
 /// Names of panes that merged into another: the pane that holds their settings now, and the row
 /// each one starts at there. Old deep links, commands and saved scripts keep working.
 pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
-    ("voice", "Voice", SettingsPane::Agent, "dictation-status"),
     (
         "tasks",
         "Task sources",
@@ -123,12 +124,6 @@ pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
         "automations",
     ),
     (
-        "orchestration",
-        "Orchestration",
-        SettingsPane::Agent,
-        "orchestration-depth",
-    ),
-    (
         "computer-use",
         "Computer Use",
         SettingsPane::Browser,
@@ -150,7 +145,7 @@ pub const SETTINGS_ALIASES: &[(&str, &str, SettingsPane, &str)] = &[
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::General,
         Self::Appearance,
         Self::Notifications,
@@ -159,6 +154,8 @@ impl SettingsPane {
         Self::Sharing,
         Self::Usage,
         Self::Agent,
+        Self::Voice,
+        Self::Orchestration,
         Self::Accounts,
         Self::Bots,
         Self::Projects,
@@ -186,6 +183,8 @@ impl SettingsPane {
             Self::Sharing => "Sharing",
             Self::Usage => "Usage & history",
             Self::Agent => "Agents",
+            Self::Voice => "Voice & dictation",
+            Self::Orchestration => "Orchestration",
             Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
             Self::Projects => "Workspaces",
@@ -214,7 +213,9 @@ impl SettingsPane {
             Self::Privacy => "Stored secrets, diagnostics and crash reports.",
             Self::Sharing => "Shared links, sharing targets, skills and artifacts.",
             Self::Usage => "Token usage, rate limits and session history from your coding agents.",
-            Self::Agent => "Default options, automations, orchestration and provider accounts.",
+            Self::Agent => "ui_polish.pane.agent_desc",
+            Self::Voice => "ui_polish.pane.voice_desc",
+            Self::Orchestration => "ui_polish.pane.orchestration_desc",
             Self::Accounts => "settings_a.accounts.pane_desc",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
             Self::Projects => "Workspaces cleanup, projects and input behavior.",
@@ -245,6 +246,8 @@ impl SettingsPane {
             Self::Sharing => "sharing",
             Self::Usage => "usage",
             Self::Agent => "agent",
+            Self::Voice => "voice",
+            Self::Orchestration => "orchestration",
             Self::Accounts => "accounts",
             Self::Bots => "bots",
             Self::Projects => "projects",
@@ -274,6 +277,8 @@ impl SettingsPane {
             Self::Sharing => "settings.pane.sharing",
             Self::Usage => "settings.pane.usage",
             Self::Agent => "settings.pane.agent",
+            Self::Voice => "settings.pane.voice",
+            Self::Orchestration => "settings.pane.orchestration",
             Self::Accounts => "settings.pane.accounts",
             Self::Bots => "settings.pane.bots",
             Self::Projects => "settings.pane.projects",
@@ -323,7 +328,9 @@ impl SettingsPane {
             | Self::Privacy
             | Self::Sharing
             | Self::Usage => SettingsGroup::App,
-            Self::Agent | Self::Accounts | Self::Bots => SettingsGroup::Agents,
+            Self::Agent | Self::Voice | Self::Orchestration | Self::Accounts | Self::Bots => {
+                SettingsGroup::Agents
+            }
             Self::Projects | Self::Repository | Self::Git => SettingsGroup::Workspace,
             Self::Editor | Self::Terminal => SettingsGroup::EditorTerminal,
             Self::Integrations
@@ -496,49 +503,49 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "tools ask auto deny permissions",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-status",
         "Dictation",
         "voice microphone speech record transcribe whisper",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-engine",
         "Dictation engine",
         "auto local whisper endpoint",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-language",
         "Dictation language",
         "spoken korean english japanese",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-silence",
         "Stop after silence",
         "vad voice activity auto stop pause quiet",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-endpoint",
         "Transcription endpoint",
         "openai audio transcriptions url server",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-model",
         "Transcription model",
         "whisper-1 gpt-transcribe audio",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-whisper-model",
         "Whisper model",
         "local ggml model path",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-privacy",
         "Dictation privacy",
         "audio upload local privacy microphone",
@@ -847,12 +854,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Mobile,
-        "pairing",
-        "Pairing code",
-        "pair code url connect scan qr phone camera",
-    ),
-    entry(
-        P::Mobile,
         "devices",
         "Paired devices",
         "revoke phone remove",
@@ -1123,7 +1124,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "page catalogue new create refresh",
     ),
     entry(
-        P::Agent,
+        P::Orchestration,
         "orchestration-parallel",
         "Parallel tasks",
         "concurrency workers agents limit",
@@ -1823,6 +1824,8 @@ pub struct SettingsUi {
     pub(crate) custom_draft: Option<String>,
     /// Appearance > Advanced disclosure expanded (view-only state).
     appearance_advanced: bool,
+    /// Expanded "show more" sections (how-to steps, add forms), by id.
+    disclosed: std::collections::BTreeSet<&'static str>,
 }
 
 impl SettingsUi {
@@ -1898,6 +1901,7 @@ impl SettingsUi {
             general_pages: super::general_pages::GeneralPagesRuntime::default(),
             custom_draft: None,
             appearance_advanced: true,
+            disclosed: std::collections::BTreeSet::new(),
         };
         ui.general_file
             .adopt_worktree_location(&mut ui.workflow, data_dir);
@@ -2158,6 +2162,24 @@ impl State {
         self.settings_ui.appearance_advanced = !self.settings_ui.appearance_advanced;
     }
 
+    /// Whether the collapsed section `id` of a settings pane is expanded.
+    #[must_use]
+    pub fn settings_disclosed(&self, id: &str) -> bool {
+        self.settings_ui.disclosed.contains(id)
+    }
+
+    /// Expand the settings section `id`.
+    pub fn settings_disclose(&mut self, id: &'static str) {
+        self.settings_ui.disclosed.insert(id);
+    }
+
+    /// Expand or collapse the settings section `id`.
+    pub fn settings_toggle_disclosure(&mut self, id: &'static str) {
+        if !self.settings_ui.disclosed.remove(id) {
+            self.settings_ui.disclosed.insert(id);
+        }
+    }
+
     pub fn settings_toggle_nav(&mut self) {
         self.settings_ui.nav_open = !self.settings_ui.nav_open;
     }
@@ -2201,6 +2223,9 @@ impl State {
         self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
         if anchor == "mcp-add" {
             self.mcp_form_open(None);
+        }
+        if anchor == "accounts-form" {
+            self.settings_disclose("account-form");
         }
     }
 
@@ -2950,10 +2975,14 @@ impl State {
                 self.settings_set_text(SettingsField::HttpProxyUrl, &url);
                 self.settings_set_text(SettingsField::HttpProxyBypass, &bypass);
             }
-            SettingsPane::Agent => {
+            SettingsPane::Voice => {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();
+            }
+            SettingsPane::Agent => {
                 self.accounts_reload();
+            }
+            SettingsPane::Orchestration => {
                 self.orchestration_refresh();
                 self.settings_set_text(SettingsField::OrchestrationPrompt, "");
                 self.orchestration_sync_depth_field();

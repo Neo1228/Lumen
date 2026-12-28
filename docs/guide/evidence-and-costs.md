@@ -10,12 +10,14 @@ Each record is one of:
 | --- | --- |
 | Prompt | The request, with the provider and model |
 | Tool call | The tool, the command line, the exit status, the test or build result and the end of the output |
-| File change | The path and the lines added and removed |
-| Approval | What you allowed or denied |
+| File change | The path and the lines added and removed. A file that changed during the turn without any tool reporting it says so: another program may have written it |
+| Approval | What was allowed or denied, and who answered: this computer, a paired phone, a conversation, a coordinator, or nobody in time |
 | Usage | Tokens and cost, by model and by what the request was for |
 | Turn end | What the reply claimed and whether the record backs it up |
 
-The ledger stays on your computer, in `evidence/` inside the data folder, readable only by you. Secrets and home folder paths are masked before anything is written. Masking is pattern based, so treat an export as sensitive before you share it. One chat keeps up to 8 MB (20,000 records) and all chats together up to 128 MB; the oldest records go first. Deleting a chat removes its ledger once the delete can no longer be undone. Turn recording off under Settings, Usage.
+The ledger stays on your computer, in `evidence/` inside the data folder, readable only by you. Secrets and home folder paths are masked before anything is written. Masking is pattern based, so treat an export as sensitive before you share it. One chat keeps up to 8 MB (20,000 records) and all chats together up to 128 MB; the oldest records go first. Deleting a chat removes its ledger once the delete can no longer be undone, in every open window and command. Turn recording off under Settings, Usage.
+
+Each turn on the Evidence page starts with its verdict: how many claims the record does not back up, or that it backs them all, and which criteria failed. The record of the turn follows.
 
 ### Claims that the record does not back up
 
@@ -80,7 +82,13 @@ A task file is a JSON list. Each task has an `id`, a `prompt`, the `files` of a 
 ]
 ```
 
+A task may add `followups`, a list of further prompts sent in the same chat after each reply; the checks read the last reply and every turn is paid for.
+
 The other checks are `file_lacks`, `reply_contains` and `command` (needs `--allow-commands`). The report is written to `.local/costbench/report.md` and `report.json`.
+
+## What the prompt cache costs
+
+A provider charges less for a prompt it has cached, and a change early in the history makes it read the rest again. [Trimming older context](agent-chat.md#trimming-older-context) weighs that before it changes anything. Direct Anthropic turns price cache writes at 1.25 times the input rate, as do direct OpenAI turns on models that bill them. List prices live in the model table with the date they were read; Haiku 5.5 is priced at its rate up to 100,000 input tokens.
 
 ## Related
 

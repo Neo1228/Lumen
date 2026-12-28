@@ -163,6 +163,23 @@ impl FakeLark {
         self.push_envelope(event_id, &event, 1);
     }
 
+    /// Queue a direct text message split into `pieces` frames, as the service splits large events.
+    pub fn push_text_in_pieces(
+        &self,
+        event_id: &str,
+        chat: &str,
+        user: &str,
+        text: &str,
+        pieces: usize,
+    ) {
+        let event = json!({
+            "sender": {"sender_id": {"open_id": user}, "sender_type": "user"},
+            "message": {"message_id": format!("om_{event_id}"), "chat_id": chat, "chat_type": "p2p",
+                "message_type": "text", "content": json!({"text": text}).to_string()}
+        });
+        self.push_envelope(event_id, &event, pieces);
+    }
+
     /// Queue a message whose body is only an image.
     pub fn push_image(&self, event_id: &str, chat: &str, user: &str) {
         let event = json!({

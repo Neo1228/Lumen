@@ -411,6 +411,20 @@ impl InputDecoder {
     }
 }
 
+/// Why a typed yes does not allow request `id`; `without_viewing` when it was `/approve unseen`.
+fn not_approved(state: &State, id: u64, without_viewing: bool) -> Option<String> {
+    if state.approval_cut_short(id) {
+        return Some("Not approved: it cannot be shown in full. Type /deny".to_owned());
+    }
+    let unseen = state.approval_unseen(id);
+    (!without_viewing && !unseen.is_empty()).then(|| {
+        format!(
+            "Not approved: {} cannot be shown. Type /approve unseen or /deny",
+            plain_line(&unseen.join(", "))
+        )
+    })
+}
+
 /// One SSH connection's REPL: its own `State` plus what it has already printed to the client.
 struct Repl {
     state: State,
@@ -422,7 +436,8 @@ struct Repl {
     /// Bytes of each message of the active session already sent to the client.
     printed_lens: Vec<usize>,
     was_busy: bool,
-    last_approvals: usize,
+    /// The request whose words were last printed in full: the only one `/approve` answers.
+    printed: Option<u64>,
     last_viewer: Option<(String, String, usize)>,
     last_agent_status: Vec<(u32, String)>,
     /// Exactly one prompt is shown per idle moment: raised by anything that ends a line or a turn and
@@ -463,7 +478,7 @@ impl Repl {
             session_id,
             printed_lens,
             was_busy,
-            last_approvals: 0,
+            printed: None,
             last_viewer: None,
             last_agent_status: Vec::new(),
             needs_prompt: true,
@@ -564,17 +579,35 @@ impl Repl {
 
     fn announce_approvals(&mut self) {
         let approvals = self.state.pending_approvals();
-        if approvals.len() == self.last_approvals {
+        let first = approvals.first().map(|item| item.id);
+        if first == self.printed {
             return;
         }
-        self.last_approvals = approvals.len();
-        if let Some(item) = approvals.first() {
-            self.send(&format!(
-                "\r\n\x1b[1;33m[approval] {} · {}\x1b[0m — type /approve or /deny\r\n",
-                plain_line(&item.tool),
-                plain(&item.detail).replace('\n', "\r\n")
+        self.printed = first;
+        let Some(item) = approvals.first() else {
+            return;
+        };
+        // Everything it would run or write, hidden characters shown: nothing is stripped that
+        // could be part of what gets approved.
+        let mut words = lumen_core::visible::reveal(&item.detail).into_owned();
+        if let Some(diff) = item.diff() {
+            words.push('\n');
+            words.push_str(&lumen_core::visible::reveal(
+                &lumen_state::approval_reading::approval_preview_text(diff),
             ));
         }
+        let answers = if self.state.approval_cut_short(item.id) {
+            "it cannot be shown in full: type /deny"
+        } else if !self.state.approval_unseen(item.id).is_empty() {
+            "some of it cannot be shown: type /approve unseen or /deny"
+        } else {
+            "type /approve or /deny"
+        };
+        self.send(&format!(
+            "\r\n\x1b[1;33m[approval] {}\x1b[0m\r\n{}\r\n\x1b[1;33m{answers}\x1b[0m\r\n",
+            plain_line(&item.tool),
+            words.replace('\r', "").replace('\n', "\r\n")
+        ));
     }
 
     /// Edit the line with `text`; `false` ends the session.
@@ -641,19 +674,34 @@ impl Repl {
             }
             if trimmed == "/stop" {
                 self.state.stop();
-                self.last_approvals = 0;
+                self.printed = None;
                 self.send("Stopped.\r\n");
                 return true;
             }
-            let decision = match trimmed.to_ascii_lowercase().as_str() {
-                "/approve" | "/approve y" | "y" | "yes" | "/y" => Some(ApprovalDecision::Approve),
+            let word = trimmed.to_ascii_lowercase();
+            let without_viewing = word == "/approve unseen";
+            let decision = match word.as_str() {
+                "/approve" | "/approve y" | "/approve unseen" | "y" | "yes" | "/y" => {
+                    Some(ApprovalDecision::Approve)
+                }
                 "/deny" | "/deny n" | "n" | "no" | "/n" => Some(ApprovalDecision::Deny),
                 _ => None,
             };
             if let Some(decision) = decision {
                 if let Some(item) = pending.first() {
-                    self.state.decide_approval(item.id, decision.clone());
-                    self.last_approvals = self.state.pending_approvals().len();
+                    // A yes answers only words that were printed here, all of them.
+                    if decision.is_approved() {
+                        if self.printed != Some(item.id) {
+                            self.announce_approvals();
+                            return true;
+                        }
+                        if let Some(why) = not_approved(&self.state, item.id, without_viewing) {
+                            self.send(&format!("{why}\r\n"));
+                            return true;
+                        }
+                    }
+                    self.state
+                        .decide_approval_from(item.id, decision.clone(), "remote");
                     self.send(&format!(
                         "[approval] {} #{}\r\n",
                         decision_word(&decision),
@@ -841,5 +889,21 @@ mod default_bind_tests {
         let bind = default_remote_bind();
         assert_eq!(bind, format!("{DEFAULT_REMOTE_HOST}:{DEFAULT_REMOTE_PORT}"));
         assert_eq!(port_from_bind(&bind), Some(DEFAULT_REMOTE_PORT));
+    }
+}
+
+#[cfg(test)]
+mod unseen_tests {
+    use super::*;
+
+    #[test]
+    fn a_yes_over_ssh_does_not_allow_what_cannot_be_shown_unless_it_says_so() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-remote-repl", "unseen");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(state.apply_scene("approval-binary"));
+        let id = state.pending_approvals()[0].id;
+        let why = not_approved(&state, id, false).expect("refused");
+        assert!(why.contains("lumen-mark.png"), "{why}");
+        assert_eq!(not_approved(&state, id, true), None);
     }
 }

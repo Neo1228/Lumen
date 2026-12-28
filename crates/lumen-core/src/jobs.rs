@@ -7,6 +7,7 @@
 //! into the closure (such as a language server child process) are dropped
 //! on the worker thread, so cancelling or quitting never waits for them.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::{self, JoinHandle};
@@ -21,6 +22,31 @@ static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
 pub fn set_worker_start_delay(delay: Duration) {
     let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
+}
+
+/// How the window host is woken when a worker has a result waiting.
+static COMPLETION_WAKER: OnceLock<fn()> = OnceLock::new();
+
+/// Set by the desktop app so a finished job wakes its event loop at once instead of waiting for
+/// the next idle poll. Only the first call counts.
+pub fn set_completion_waker(waker: fn()) {
+    let _ = COMPLETION_WAKER.set(waker);
+}
+
+/// Wake the host after handing a result to a channel it polls. Does nothing without a waker
+/// (tests and headless tools, which poll on their own).
+pub fn notify_completion() {
+    if let Some(waker) = COMPLETION_WAKER.get() {
+        waker();
+    }
+}
+
+/// Jobs started by this process.
+static STARTED: AtomicU64 = AtomicU64::new(0);
+
+/// How many jobs have started: a change means fresh work a polling host should look for soon.
+pub fn started_count() -> u64 {
+    STARTED.load(Ordering::Relaxed)
 }
 
 /// How often [`join_within`] checks whether the thread ended.
@@ -60,6 +86,7 @@ pub enum JobPoll<T> {
 impl<T: Send + 'static> Job<T> {
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
+        STARTED.fetch_add(1, Ordering::Relaxed);
         thread::spawn(move || {
             let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
             if delay > 0 {
@@ -67,6 +94,7 @@ impl<T: Send + 'static> Job<T> {
             }
             // A closed receiver means the job was cancelled; the value drops here.
             let _ = tx.send(work());
+            notify_completion();
         });
         Self { rx }
     }
@@ -94,6 +122,17 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn a_finished_job_wakes_the_host_after_its_result_is_readable() {
+        static WOKEN: AtomicU64 = AtomicU64::new(0);
+        set_completion_waker(|| {
+            WOKEN.fetch_add(1, Ordering::SeqCst);
+        });
+        let job = Job::spawn(|| 3);
+        crate::testutil::wait_for("the result", || matches!(job.poll(), JobPoll::Done(3)));
+        crate::testutil::wait_for("the waker to run", || WOKEN.load(Ordering::SeqCst) > 0);
     }
 
     #[test]

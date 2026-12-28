@@ -142,6 +142,9 @@ pub struct Runtime<S: 'static> {
     hovered: Option<String>,
     pointer: Option<(f32, f32)>,
     focus_key: Option<String>,
+    /// Layer and top edge of the focused element at the last rebuild that still had it: where
+    /// Tab resumes after a windowed list drops the row.
+    focus_at: Option<(u8, f32)>,
     focus_visible: bool,
     /// Application focus request waiting for its target: key, rebuilds left.
     pending_focus: Option<(String, u8)>,
@@ -254,6 +257,7 @@ impl<S: 'static> Runtime<S> {
             hovered: None,
             pointer: None,
             focus_key: None,
+            focus_at: None,
             focus_visible: false,
             pending_focus: None,
             pending_focus_id: None,

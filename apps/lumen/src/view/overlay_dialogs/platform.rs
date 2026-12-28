@@ -5,6 +5,7 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
+use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::wash;
 use crate::view::theme::{ICON_MD, RADIUS_SM};
 
@@ -335,6 +336,46 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
 
 /// The first-start crash dialog: what happened, the redacted report as it would be copied or
 /// sent, and the ways to deal with it.
+/// Where the record lives, with the way there beside it.
+fn data_folder_row(state: &State, width: f32) -> El {
+    let label = tr("crash.open_folder");
+    let button = dialog_button(
+        state,
+        "crash.open_folder",
+        &label,
+        ButtonTone::Outline,
+        false,
+        State::open_crash_folder,
+    );
+    let button_w = match button.style.width {
+        Size::Fixed(w) => w,
+        _ => 0.0,
+    };
+    let text_w = (width - button_w - 8.0).max(80.0);
+    let path = state.data_dir().display().to_string();
+    row()
+        .size(Size::Fixed(width), Size::Fixed(40.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            col()
+                .size(Size::Fixed(text_w), Size::Fixed(40.0))
+                .child(fixed_label_medium(
+                    &tr("ui_polish.data_folder"),
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                ))
+                .child(fixed_label(
+                    &crate::view::text::fit_mono_left(&path, FS_SMALL, text_w),
+                    FS_SMALL,
+                    fg_text(),
+                    20.0,
+                )),
+        )
+        .child(button)
+}
+
 pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let report = state.crash_report()?;
     let dialog = state.crash_dialog();
@@ -381,8 +422,8 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 20.0,
             ))
     };
-    let mut content = col()
-        .size(Size::Grow(1.0), Size::Grow(1.0))
+    let mut content = dialog_surface("crash.dialog")
+        .padding(Edges::all(PANEL_PAD))
         .gap(DIALOG_GAP)
         .child(title_line(&label, inner_w))
         .child(subtitle_el)
@@ -391,10 +432,8 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
             message.lines().next().unwrap_or(""),
         ))
         .child(info(&tr("crash.location"), &location))
-        .child(info(
-            &tr("crash.version"),
-            &format!("{version} · {}", state.data_dir().display()),
-        ));
+        .child(info(&tr("crash.version"), &version))
+        .child(data_folder_row(state, inner_w));
     let mut preview_h = 0.0;
     if let Some(dialog) = dialog {
         let text = dialog.text();
@@ -409,50 +448,36 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
             ))
             .child(block);
     }
-    content = content.child(spacer());
-    // Utilities sit above; the decision row below holds the one primary action.
-    let mut button_rows = 1.0;
+    // One row: the destructive action alone on the left, the answers on the right with the
+    // primary one last.
     let button = |key: &str, id: &str, tone, press: fn(&mut State)| {
         dialog_button(state, key, &tr(id), tone, false, press)
     };
-    let mut decide = vec![
-        spacer(),
-        button(
-            "crash.dismiss",
-            "crash.dismiss",
-            ButtonTone::Outline,
-            State::dismiss_crash_dialog,
-        ),
-    ];
-    let open_folder = |tone| {
-        button(
-            "crash.open_folder",
-            "crash.open_folder",
-            tone,
-            State::open_crash_folder,
-        )
-    };
+    let mut decide = Vec::new();
     if dialog.is_some() {
-        button_rows = 2.0;
-        content = content.child(footer_row(
-            inner_w,
-            vec![
-                button(
-                    "crash.delete",
-                    "platform.crash.delete",
-                    ButtonTone::DangerOutline,
-                    State::delete_crash_report,
-                ),
-                spacer(),
-                button(
-                    "crash.copy",
-                    "platform.crash.copy",
-                    ButtonTone::Outline,
-                    State::copy_crash_report,
-                ),
-                open_folder(ButtonTone::Outline),
-            ],
+        decide.push(button(
+            "crash.delete",
+            "platform.crash.delete",
+            ButtonTone::DangerOutline,
+            State::delete_crash_report,
         ));
+    }
+    decide.push(spacer());
+    if dialog.is_some() {
+        decide.push(button(
+            "crash.copy",
+            "platform.crash.copy",
+            ButtonTone::Outline,
+            State::copy_crash_report,
+        ));
+    }
+    decide.push(button(
+        "crash.dismiss",
+        "crash.dismiss",
+        ButtonTone::Outline,
+        State::dismiss_crash_dialog,
+    ));
+    if dialog.is_some() {
         let send = state.crash_endpoint_configured();
         decide.push(button(
             "crash.issue",
@@ -472,29 +497,24 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 State::send_crash_report,
             ));
         }
-    } else {
-        decide.push(open_folder(ButtonTone::Primary));
     }
     content = content.child(footer_row(inner_w, decide));
-    let panel_h = (2.0 * PANEL_PAD
+    let panel_h = 2.0 * PANEL_PAD
         + 2.0
         + 24.0
         + subtitle_h
-        + 3.0 * 40.0
+        + 4.0 * 40.0
         + preview_h
-        + button_rows * BUTTON_H
-        + (6.0 + button_rows) * DIALOG_GAP)
-        .min((height - 48.0).max(260.0));
-    let panel = dialog_surface("crash.dialog")
-        .padding(Edges::all(PANEL_PAD))
-        .gap(0.0)
-        .child(content);
+        + BUTTON_H
+        + 6.0 * DIALOG_GAP;
+    // A short window keeps the title and the buttons and scrolls the record between them.
+    let fitted = fit_panel(state, "crash", content, panel_w, panel_h, height, (1, 1));
     Some(modal_frame(
         "crash.scrim",
         &label,
-        panel,
+        fitted.panel,
         panel_w,
-        panel_h,
+        fitted.panel_h,
         width,
         height,
         |s: &mut State| s.dismiss_crash_dialog(),

@@ -9,7 +9,9 @@ use serde_json::Value;
 
 use crate::discovery::{Catalog, CliModel};
 use crate::http::{new_agent, read_body_text};
+use crate::model_table::ModelPricing;
 use crate::types::{ChatRequest, Effort, ModelSpec};
+use crate::wire::UsageNumbers;
 use lumen_common::secrets::Secret;
 
 pub(crate) const PROVIDER_ID: &str = "openai";
@@ -48,6 +50,33 @@ impl Endpoint {
 pub(crate) fn reasoning_effort(request: &ChatRequest) -> Option<&'static str> {
     (request.provider != PROVIDER_ID || request.effort != Effort::Medium)
         .then(|| request.effort.as_str())
+}
+
+/// The cost to report for one response: the server's own, else, when the response wrote the
+/// prompt cache, the table price with its write rate. Zero leaves the pricing to the registry,
+/// which knows no write rate.
+///
+/// The field is `usage.prompt_tokens_details.cache_write_tokens` of Chat Completions
+/// (<https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events>,
+/// read 2026-12-28).
+pub(crate) fn cost_with_cache_write(
+    pricing: ModelPricing,
+    numbers: &UsageNumbers,
+    usage: &Value,
+) -> f64 {
+    let written = usage
+        .pointer("/prompt_tokens_details/cache_write_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if numbers.cost_usd > 0.0 || written == 0 || !pricing.is_priced() {
+        return numbers.cost_usd;
+    }
+    pricing.cost_usd_with_cache_write(
+        numbers.input_tokens,
+        numbers.cached_input_tokens,
+        written,
+        numbers.output_tokens,
+    )
 }
 
 fn spec(id: &str, label: &str) -> ModelSpec {

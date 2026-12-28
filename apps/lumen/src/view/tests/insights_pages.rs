@@ -71,7 +71,8 @@ fn history_page_filters_selects_forks_and_opens_a_session() {
     assert!(runtime.state().history_errors_only());
     click(&mut runtime, "history.filter.errors");
     assert!(!runtime.state().history_errors_only());
-    click(&mut runtime, "history.fork.s1");
+    click(&mut runtime, "history.more.s1");
+    menu_click(&mut runtime, "Fork");
     assert_eq!(runtime.state().sessions().len(), 4);
     click(&mut runtime, "history.open.s2");
     assert_eq!(runtime.state().page(), None);
@@ -89,13 +90,13 @@ fn skills_page_lists_entries_toggles_and_creates_from_template() {
     let tree = runtime.tree_text().to_owned();
     assert!(tree.contains("key=page.surface.skills"), "{tree}");
     assert!(tree.contains("key=skills.item.0"));
-    assert!(tree.contains("key=skills.new.skill"));
-    assert!(tree.contains("key=skills.new.command"));
+    assert!(tree.contains("key=page.skills.new"));
     assert!(tree.contains("release-notes"));
     assert!(tree.contains("rust-review"));
     assert!(tree.contains("review"));
     let before = runtime.state().skills_visible().len();
-    click(&mut runtime, "skills.new.skill");
+    click(&mut runtime, "page.skills.new");
+    menu_click(&mut runtime, "New skill");
     let created = runtime
         .state()
         .skills_visible()
@@ -134,6 +135,7 @@ fn skills_page_lists_entries_toggles_and_creates_from_template() {
             .any(|entry| entry.name == "new-skill" && !entry.enabled)
     );
     click(&mut runtime, "skills.filter");
+    menu_click(&mut runtime, "Skills");
     assert_eq!(
         runtime.state().skills_filter(),
         crate::state::SkillFilter::Skills
@@ -151,14 +153,22 @@ fn settings_accounts_section_switches_profiles_and_edits_fields() {
         tree.contains("key=settings.account.use.fast-lane"),
         "{tree}"
     );
-    assert!(tree.contains("key=settings.field.account-name"));
-    assert!(tree.contains("key=settings.account.save"));
+    assert!(
+        !tree.contains("key=settings.field.account-name"),
+        "the form waits until it is needed"
+    );
     assert!(tree.contains("Work gateway"), "{tree}");
     assert!(tree.contains("Fast lane"));
     assert!(!tree.contains("sk-work-0001"), "keys are never shown");
     click(&mut runtime, "settings.account.use.fast-lane");
     assert_eq!(runtime.state().account_active_name(), "Fast lane");
-    click(&mut runtime, "settings.account.edit.work-gateway");
+    click(&mut runtime, "settings.account.more.work-gateway");
+    menu_click(&mut runtime, "Edit");
+    assert!(
+        runtime
+            .tree_text()
+            .contains("key=settings.field.account-name")
+    );
     assert_eq!(
         runtime
             .state()

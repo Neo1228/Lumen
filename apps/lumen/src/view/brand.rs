@@ -101,8 +101,11 @@ pub(in crate::view) const SEARCH_AMBER: Color = Color::rgb(0xf5, 0x9e, 0x0b);
 pub(in crate::view) const FIND_OUTLINE_FILL_DARK: Color = Color::rgb(0x3d, 0x33, 0x25);
 pub(in crate::view) const FIND_OUTLINE_BORDER_DARK: Color = Color::rgb(0x5a, 0x52, 0x46);
 pub(in crate::view) const FRONT_MATTER_FILL_LIGHT: Color = Color::rgb(0xf6, 0xf8, 0xfa);
-pub(in crate::view) const FIND_ACTIVE: Color = Color::rgba(0xfb, 0x92, 0x3c, 153);
-pub(in crate::view) const FIND_MATCH: Color = Color::rgba(0xfa, 0xcc, 0x15, 128);
+// The find highlighter paints over the glyphs, so its alpha stays at or under 0x40 (text keeps
+// 4.5:1) and the outline, not the fill, marks the match.
+pub(in crate::view) const FIND_ACTIVE: Color = Color::rgba(0xfb, 0x92, 0x3c, 0x40);
+pub(in crate::view) const FIND_MATCH: Color = Color::rgba(0xfa, 0xcc, 0x15, 0x33);
+pub(in crate::view) const FIND_OUTLINE: Color = Color::rgb(0xb4, 0x53, 0x09);
 pub(in crate::view) const TERMINAL_MATCH: Color = Color::rgba(0xe7, 0xc5, 0x47, 90);
 pub(in crate::view) const TERMINAL_MATCH_ACTIVE: Color = Color::rgba(0xf0, 0x8a, 0x24, 200);
 pub(in crate::view) const TERMINAL_MATCH_INK: Color = Color::rgb(0x10, 0x10, 0x10);

@@ -3,20 +3,142 @@
 //! or a host shutdown all deny the call.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalKind};
+use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalKind, record};
 
 /// How long a tool call waits for the owner before it is denied.
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const POLL: Duration = Duration::from_millis(250);
 
+/// A question a bot is waiting on, as the app's attention list shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenApproval {
+    /// Stable while the question is open; pass to [`answer_open_approval`].
+    pub id: u64,
+    /// The conversation that was asked, such as `telegram:42`.
+    pub who: String,
+    pub tool: String,
+    pub detail: String,
+    /// Unix seconds when an unanswered question is denied.
+    pub expires: u64,
+}
+
+/// Every question of this process that was asked and is still waited on.
+static OPEN: Mutex<Vec<(OpenApproval, Arc<Slot>)>> = Mutex::new(Vec::new());
+/// The most recent finished questions, so that a late or repeated answer is told what happened.
+static DONE: Mutex<VecDeque<(u64, Resolution)>> = Mutex::new(VecDeque::new());
+const DONE_KEPT: usize = 256;
+
+/// How a question ended: what was decided and by whom (`chat`, `app`, `phone`, `timeout`,
+/// `cancelled`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub allowed: bool,
+    pub by: &'static str,
+}
+
+/// What [`answer_open_approval`] did with an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answered {
+    /// It was the first one and decides the request.
+    Applied,
+    /// Too late or a repeat: the request was already decided this way.
+    AlreadyResolved(Resolution),
+    /// No such question.
+    Unknown,
+}
+
+fn open() -> std::sync::MutexGuard<'static, Vec<(OpenApproval, Arc<Slot>)>> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn done() -> std::sync::MutexGuard<'static, VecDeque<(u64, Resolution)>> {
+    DONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The questions bots are waiting on and nobody has answered, oldest first.
+#[must_use]
+pub fn open_approvals() -> Vec<OpenApproval> {
+    open()
+        .iter()
+        .filter(|(_, slot)| !slot.cancel.load(Ordering::SeqCst) && slot.resolution().is_none())
+        .map(|(asked, _)| asked.clone())
+        .collect()
+}
+
+/// Answer an open question from the app or a paired phone (`by`). Only the first answer
+/// counts, and none does once the run was stopped or the time ran out.
+pub fn answer_open_approval(id: u64, allow: bool, by: &'static str) -> Answered {
+    let slot = open()
+        .iter()
+        .find(|(asked, _)| asked.id == id)
+        .map(|(_, slot)| Arc::clone(slot));
+    match slot {
+        Some(slot) => slot.settle(Resolution { allowed: allow, by }),
+        None => done()
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map_or(Answered::Unknown, |(_, how)| {
+                Answered::AlreadyResolved(*how)
+            }),
+    }
+}
+
+/// How question `id` ended; `None` while it is open or for one this process does not know.
+#[must_use]
+pub fn resolution(id: u64) -> Option<Resolution> {
+    let open = open()
+        .iter()
+        .find(|(asked, _)| asked.id == id)
+        .map(|(_, slot)| Arc::clone(slot));
+    match open {
+        Some(slot) if slot.cancel.load(Ordering::SeqCst) => Some(CANCELLED),
+        Some(slot) => slot.resolution(),
+        None => done()
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map(|(_, how)| *how),
+    }
+}
+
+/// The answer of a stopped run.
+const CANCELLED: Resolution = Resolution {
+    allowed: false,
+    by: "cancelled",
+};
+
 struct Slot {
     user: String,
-    answer: Mutex<Option<bool>>,
+    answer: Mutex<Option<Resolution>>,
     wake: Condvar,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Slot {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Resolution>> {
+        self.answer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn resolution(&self) -> Option<Resolution> {
+        *self.lock()
+    }
+
+    /// Decide with `how` unless it is decided already or the run was stopped.
+    fn settle(&self, how: Resolution) -> Answered {
+        let mut answer = self.lock();
+        if self.cancel.load(Ordering::SeqCst) {
+            return Answered::AlreadyResolved(*answer.insert(CANCELLED));
+        }
+        if let Some(known) = *answer {
+            return Answered::AlreadyResolved(known);
+        }
+        *answer = Some(how);
+        self.wake.notify_all();
+        Answered::Applied
+    }
 }
 
 /// What a chat message meant for a conversation that may have a question open.
@@ -80,6 +202,7 @@ impl PendingApprovals {
                 user: user.clone(),
                 answer: Mutex::new(None),
                 wake: Condvar::new(),
+                cancel: Arc::clone(&cancel),
             });
             let Ok(mut slots) = pending.slots.lock() else {
                 return ApprovalDecision::Deny;
@@ -96,7 +219,31 @@ impl PendingApprovals {
                     request.tool,
                     request.detail,
                     timeout.as_secs().div_ceil(60)
-                )) && wait(&slot, &cancel, timeout)
+                )) && {
+                    static NEXT: AtomicU64 = AtomicU64::new(1);
+                    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                    let now = lumen_core::timeutil::now_secs();
+                    open().push((
+                        OpenApproval {
+                            id,
+                            who: key.clone(),
+                            tool: request.tool.clone(),
+                            detail: request.detail.clone(),
+                            expires: now.saturating_add(timeout.as_secs()),
+                        },
+                        Arc::clone(&slot),
+                    ));
+                    let how = wait(&slot, timeout);
+                    let mut finished = done();
+                    finished.push_back((id, how));
+                    if finished.len() > DONE_KEPT {
+                        finished.pop_front();
+                    }
+                    drop(finished);
+                    open().retain(|(asked, _)| asked.id != id);
+                    record::answered_by(how.by);
+                    how.allowed
+                }
             };
             pending.leave(&key, &slot);
             if allowed {
@@ -158,32 +305,41 @@ impl PendingApprovals {
         let Some(allowed) = verdict(text) else {
             return Reply::Reminder;
         };
-        if let Ok(mut answer) = slot.answer.lock() {
-            *answer = Some(allowed);
-        }
-        slot.wake.notify_all();
+        // A second answer, or one after /stop, changes nothing.
+        slot.settle(Resolution {
+            allowed,
+            by: "chat",
+        });
         Reply::Resolved
     }
 }
 
-fn wait(slot: &Slot, cancel: &AtomicBool, timeout: Duration) -> bool {
+/// Wait for the answer of `slot`. A stopped run and a passed time limit decide no, and are
+/// written into the slot so that a later answer is refused.
+fn wait(slot: &Slot, timeout: Duration) -> Resolution {
     let deadline = Instant::now() + timeout;
-    let Ok(mut answer) = slot.answer.lock() else {
-        return false;
-    };
+    let mut answer = slot.lock();
     loop {
-        if let Some(allowed) = *answer {
-            return allowed;
+        // Checked first: a yes that nothing has run on yet does not survive /stop.
+        if slot.cancel.load(Ordering::SeqCst) {
+            return *answer.insert(CANCELLED);
+        }
+        if let Some(how) = *answer {
+            return how;
         }
         let now = Instant::now();
-        if cancel.load(Ordering::SeqCst) || now >= deadline {
-            return false;
+        if now >= deadline {
+            return *answer.insert(Resolution {
+                allowed: false,
+                by: "timeout",
+            });
         }
         let step = (deadline - now).min(POLL);
-        match slot.wake.wait_timeout(answer, step) {
-            Ok((guard, _)) => answer = guard,
-            Err(_) => return false,
-        }
+        answer = slot
+            .wake
+            .wait_timeout(answer, step)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
     }
 }
 
@@ -294,5 +450,108 @@ mod tests {
             markdown: String::new(),
         };
         assert_eq!(hook(other), ApprovalDecision::Deny);
+    }
+
+    /// One asked question and the thread waiting for it.
+    fn asked(
+        conversation: &str,
+        cancel: Arc<AtomicBool>,
+        timeout: Duration,
+    ) -> (u64, std::thread::JoinHandle<ApprovalDecision>) {
+        let pending = Arc::new(PendingApprovals::default());
+        let hook = pending.hook(
+            conversation.into(),
+            "u".into(),
+            Box::new(|_| true),
+            cancel,
+            timeout,
+        );
+        let waiter = std::thread::spawn(move || hook(tool_request()));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(open) = open_approvals()
+                .into_iter()
+                .find(|open| open.who == conversation)
+            {
+                return (open.id, waiter);
+            }
+            assert!(Instant::now() < deadline, "the question was never listed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn of_two_racing_answers_exactly_one_decides() {
+        for round in 0..20 {
+            let (id, waiter) = asked(
+                &format!("race:{round}"),
+                Arc::new(AtomicBool::new(false)),
+                Duration::from_secs(20),
+            );
+            let gate = Arc::new(std::sync::Barrier::new(2));
+            let answers: Vec<_> = [(true, "app"), (false, "phone")]
+                .map(|(allow, by)| {
+                    let gate = Arc::clone(&gate);
+                    std::thread::spawn(move || {
+                        gate.wait();
+                        (allow, answer_open_approval(id, allow, by))
+                    })
+                })
+                .into_iter()
+                .map(|thread| thread.join().unwrap())
+                .collect();
+            let winners: Vec<bool> = answers
+                .iter()
+                .filter(|(_, answered)| *answered == Answered::Applied)
+                .map(|(allow, _)| *allow)
+                .collect();
+            assert_eq!(winners.len(), 1, "{answers:?}");
+            assert!(
+                answers.iter().any(|(_, answered)| matches!(
+                    answered,
+                    Answered::AlreadyResolved(how) if how.allowed == winners[0]
+                )),
+                "the other is told the outcome: {answers:?}"
+            );
+            let expected = if winners[0] {
+                ApprovalDecision::Approve
+            } else {
+                ApprovalDecision::Deny
+            };
+            assert_eq!(waiter.join().unwrap(), expected);
+            // Replayed after a reconnect: same outcome, nothing changes.
+            for _ in 0..2 {
+                assert!(matches!(
+                    answer_open_approval(id, !winners[0], "phone"),
+                    Answered::AlreadyResolved(how) if how.allowed == winners[0]
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_after_stop_or_timeout_is_refused() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (id, waiter) = asked("stopped:1", Arc::clone(&stop), Duration::from_secs(20));
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(
+            answer_open_approval(id, true, "phone"),
+            Answered::AlreadyResolved(CANCELLED)
+        );
+        assert_eq!(waiter.join().unwrap(), ApprovalDecision::Deny);
+
+        let (id, waiter) = asked(
+            "silent:1",
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(400),
+        );
+        assert_eq!(waiter.join().unwrap(), ApprovalDecision::Deny);
+        assert_eq!(
+            answer_open_approval(id, true, "app"),
+            Answered::AlreadyResolved(Resolution {
+                allowed: false,
+                by: "timeout"
+            })
+        );
     }
 }

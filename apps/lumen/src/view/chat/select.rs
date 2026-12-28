@@ -12,6 +12,7 @@
 //! so [`Aligner`] walks the plain text in step with the lines and maps each of their chars back.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use crate::state::SelectableLine;
 use crate::theme_tokens::mix;
@@ -96,19 +97,35 @@ pub(in crate::view) fn take_stash() -> Vec<LineMeta> {
 
 /// Walks a block's plain text line by line.
 pub(in crate::view) struct Aligner {
-    plain: Vec<char>,
+    plain: Rc<[char]>,
     cursor: usize,
     /// Code keeps its indentation: only line breaks are skipped between lines.
     keep_indent: bool,
 }
 
 impl Aligner {
+    #[cfg(test)]
     pub(in crate::view) fn new(plain: &str, keep_indent: bool) -> Self {
         Self {
             plain: plain.chars().collect(),
             cursor: 0,
             keep_indent,
         }
+    }
+
+    /// An aligner that carries on at `cursor` of `plain`, so one line of a block can be matched
+    /// without walking the lines before it.
+    pub(in crate::view) fn resume(plain: Rc<[char]>, keep_indent: bool, cursor: usize) -> Self {
+        Self {
+            plain,
+            cursor,
+            keep_indent,
+        }
+    }
+
+    /// Where the next line is looked for.
+    pub(in crate::view) fn cursor(&self) -> usize {
+        self.cursor
     }
 
     /// Match one drawn line. `xl` holds the x of each boundary of `line` (`chars + 1` values).
@@ -160,58 +177,21 @@ impl Aligner {
     }
 }
 
-/// Selection highlight colour: the link hue mixed into the chat
-/// canvas (30 % light / 40 % dark).
+/// Selection highlight colour: the link hue mixed into the chat canvas (17 % light, so that
+/// selected code keeps 4.5:1, / 40 % dark).
 pub(in crate::view) fn selection_fill() -> Color {
     mix(
         t().callout_note,
         t().chat_canvas,
-        if t().dark { 40.0 } else { 30.0 },
+        if t().dark { 40.0 } else { 17.0 },
     )
 }
 
-/// Boundaries of a plain text line drawn at one weight: `size`-px text starting at `left`.
-pub(in crate::view) fn text_boundaries(
-    line: &str,
-    left: f32,
-    width_of: impl Fn(&str) -> f32,
-) -> Vec<f32> {
-    let mut prefix = String::new();
-    let mut out = Vec::with_capacity(line.chars().count() + 1);
-    out.push(left);
-    for ch in line.chars() {
-        prefix.push(ch);
-        out.push(left + width_of(&prefix));
-    }
-    out
-}
-
-/// Record a single-style text line (`line` is exactly the drawn text).
-pub(in crate::view) fn record_text_line(
-    aligner: &mut Aligner,
-    item: usize,
-    dy: f32,
-    h: f32,
-    dx: f32,
-    line: &str,
-    width_of: impl Fn(&str) -> f32,
-) {
-    if !enabled() {
-        return;
-    }
-    let xl = text_boundaries(line, 0.0, width_of);
-    if let Some((start, edges)) = aligner.line(line, &xl) {
-        record(LineMeta {
-            item,
-            dy,
-            h,
-            dx,
-            msg: 0,
-            start,
-            len: edges.len() - 1,
-            edges,
-        });
-    }
+/// [`selection_fill`] as a wash, for painting over an item: on the canvas it composes to the same
+/// colour, and on a code block, a user bubble or an inline chip it still shows.
+pub(in crate::view) fn selection_wash() -> Color {
+    let alpha = if t().dark { 0x66 } else { 0x2b };
+    crate::view::theme::wash(t().callout_note, alpha)
 }
 
 /// A selected span inside an item: `(dy, h, x, w)`.
@@ -291,17 +271,15 @@ pub(in crate::view) fn find_fill(active: bool) -> Color {
     }
 }
 
-/// `element` with `highlights` painted beneath it: the rects are flow children (laid out and
-/// painted before the absolutely placed element).
-pub(in crate::view) fn with_highlights(
-    element: El,
-    chat_w: f32,
-    item_h: f32,
-    highlights: &[Highlight],
-) -> El {
-    let fill = selection_fill();
-    let colored: Vec<(Highlight, Color)> = highlights.iter().map(|&h| (h, fill)).collect();
-    with_colored_highlights(element, chat_w, item_h, &colored)
+/// Find marks carry an outline (thicker on the current match); selection fills do not.
+fn find_outline_width(fill: Color) -> Option<f32> {
+    if fill == crate::view::brand::FIND_ACTIVE {
+        Some(2.0)
+    } else if fill == crate::view::brand::FIND_MATCH {
+        Some(1.0)
+    } else {
+        None
+    }
 }
 
 fn highlight_layer(chat_w: f32, item_h: f32, highlights: &[(Highlight, Color)]) -> El {
@@ -315,36 +293,33 @@ fn highlight_layer(chat_w: f32, item_h: f32, highlights: &[(Highlight, Color)]) 
         if gap > 0.0 {
             layer = layer.child(row().size(Size::Fixed(chat_w), Size::Fixed(gap)));
         }
+        let mut mark = row().size(Size::Fixed(w), Size::Fixed(h)).fill(fill);
+        if let Some(width) = find_outline_width(fill) {
+            mark = mark.border(crate::view::brand::FIND_OUTLINE, width);
+        }
         layer = layer.child(
             row()
                 .size(Size::Fixed(chat_w), Size::Fixed(h))
                 .gap(0.0)
                 .align(Align::Start)
                 .child(row().size(Size::Fixed(x.max(0.0)), Size::Fixed(h)))
-                .child(row().size(Size::Fixed(w), Size::Fixed(h)).fill(fill)),
+                .child(mark),
         );
         y = dy.max(y) + h;
     }
     layer
 }
 
-/// Like [`with_highlights`] but each rect carries its own fill (selection and find layers).
-pub(in crate::view) fn with_colored_highlights(
+/// The selected spans painted over the item, so no background of its own hides them.
+pub(in crate::view) fn with_selection(
     element: El,
     chat_w: f32,
     item_h: f32,
-    highlights: &[(Highlight, Color)],
+    highlights: &[Highlight],
 ) -> El {
-    row()
-        .size(Size::Fixed(chat_w), Size::Fixed(item_h))
-        .align(Align::Start)
-        .child(highlight_layer(chat_w, item_h, highlights))
-        .child(
-            row()
-                .size(Size::Fixed(chat_w), Size::Fixed(item_h))
-                .absolute(0.0, 0.0)
-                .child(element),
-        )
+    let fill = selection_wash();
+    let colored: Vec<(Highlight, Color)> = highlights.iter().map(|&h| (h, fill)).collect();
+    with_highlights_above(element, chat_w, item_h, &colored)
 }
 
 /// Find matches painted as a highlighter over the item (so message and code-block backgrounds do

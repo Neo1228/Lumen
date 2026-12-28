@@ -2,8 +2,8 @@ use crate::window::events::Outcome;
 use crate::{AppSpec, CursorKind, KeyInput, RunError, WindowCommand};
 use lumen_render::Renderer;
 use lumen_ui::{Runtime, Scene};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use wgpu::{Instance, Surface, SurfaceConfiguration};
 use winit::application::ApplicationHandler;
@@ -36,6 +36,7 @@ mod menu_native;
 mod menu_native;
 mod os_open;
 mod pointer;
+pub(crate) use self::pointer::is_text_key;
 mod present;
 mod resize;
 mod schedule;
@@ -70,6 +71,24 @@ pub(crate) enum UserEvent {
         expect(dead_code, reason = "Apple events arrive only on macOS")
     )]
     SystemRequest,
+    /// A background worker has a result: tick now instead of at the next idle poll.
+    Wake,
+}
+
+/// The running window's event loop, for [`wake`].
+static WAKER: OnceLock<EventLoopProxy<UserEvent>> = OnceLock::new();
+/// A wake is on its way: further ones add nothing.
+static WOKEN: AtomicBool = AtomicBool::new(false);
+
+/// Wake the window's event loop from any thread so it ticks and redraws what changed. Cheap to
+/// call often (pending wakes merge) and does nothing without a window, as in headless runs.
+pub fn wake() {
+    if let Some(proxy) = WAKER.get()
+        && !WOKEN.swap(true, Ordering::AcqRel)
+        && proxy.send_event(UserEvent::Wake).is_err()
+    {
+        WOKEN.store(false, Ordering::Release);
+    }
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -98,6 +117,7 @@ pub(crate) fn run_window<S: 'static>(
     }
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
+    let _ = WAKER.set(proxy.clone());
     let system = os_open::SystemRequests::install(spec.on_open_request.is_some(), &proxy);
     let mut app = WindowApp {
         system,
@@ -187,6 +207,8 @@ struct WindowState<S: 'static> {
     on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
+    on_keyboard_context: Option<fn(&mut S, f32, f32, Option<String>, bool)>,
+    queued_key: Option<fn(&mut S) -> Option<KeyInput>>,
     on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
     on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
     on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
@@ -269,6 +291,12 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::SystemRequest => self.deliver_system_requests(event_loop),
+            UserEvent::Wake => {
+                WOKEN.store(false, Ordering::Release);
+                if let Some(state) = self.state.as_mut() {
+                    state.window.request_redraw();
+                }
+            }
             UserEvent::Accessibility(event) => {
                 if let Some(state) = self.state.as_mut() {
                     state.handle_accesskit_event(event);

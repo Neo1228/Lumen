@@ -3,6 +3,7 @@
 //! The engine and its JSONL store live in `lumen-orchestration`; this module reads the store into
 //! [`OrchestrationUi`] for the view and writes the settings edits back to `config.json`.
 
+use crate::approval_reading::permission_subject;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use lumen_orchestration::Continuation;
 use lumen_orchestration::model::{
-    AgentConfig, AgentRole, Decider, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
-    RunState, TaskState,
+    AgentConfig, AgentKind, AgentRole, Decider, OrchestrationConfig, PermissionRequest,
+    PermissionStatus, Run, RunState, TaskState,
 };
 use lumen_orchestration::store::{RunSummary, Store};
 use lumen_terminal::terminal::quote_path;
@@ -331,17 +332,59 @@ impl State {
         else {
             return;
         };
-        let result = lumen_orchestration::Orchestrator::open(self.data_dir()).decide_permission(
-            &run_id,
-            id,
-            allow,
-            Decider::User,
-            "",
-        );
-        if let Err(err) = result {
-            self.status = StatusMessage::error(err.to_string());
+        let unread = self.orchestration.run.as_ref().is_some_and(|run| {
+            run.permissions
+                .iter()
+                .any(|known| known.id == id && self.approval_text_unread(&known.action))
+        });
+        if allow && !self.approval_armed(permission_subject(&run_id, id)) {
+            self.ask_to_look_again();
+            return;
+        }
+        if allow && unread {
+            self.ask_to_read_first(None);
+            return;
+        }
+        // A request on the attention list is answered there, so this page, the chat and a
+        // paired phone decide it once between them.
+        self.sync_attention();
+        if let Some(listed) = self.attention_id_of_permission(&run_id, id) {
+            self.answer_attention(listed, allow);
+        } else {
+            let result = lumen_orchestration::Orchestrator::open(self.data_dir())
+                .decide_permission(&run_id, id, allow, Decider::User, "");
+            if let Err(err) = result {
+                self.status = StatusMessage::error(err.to_string());
+            }
         }
         self.orchestration_refresh();
+    }
+
+    /// Whether `role`'s agent runs as a provider turn, behind Lumen's checks, rather than as a
+    /// command of its own. The coordinator is always a command.
+    #[must_use]
+    pub fn orchestration_gated(&self, role: AgentRole) -> bool {
+        let config = self.orchestration_config();
+        match role {
+            AgentRole::Worker => config.worker_kind == AgentKind::Provider,
+            AgentRole::Reviewer => config.reviewer_kind == AgentKind::Provider,
+            AgentRole::Coordinator => false,
+        }
+    }
+
+    /// Run `role`'s agent through Lumen's checks (`gated`) or as a plain command. Runs started
+    /// afterwards use it.
+    pub fn orchestration_set_gated(&mut self, role: AgentRole, gated: bool) {
+        let kind = if gated {
+            AgentKind::Provider
+        } else {
+            AgentKind::Command
+        };
+        self.update_orchestration_config(|config| match role {
+            AgentRole::Worker => config.worker_kind = kind,
+            AgentRole::Reviewer => config.reviewer_kind = kind,
+            AgentRole::Coordinator => {}
+        });
     }
 
     /// Turn worktree auto-release on or off.

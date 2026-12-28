@@ -29,6 +29,8 @@ pub(super) enum Look {
     Ghost,
     /// Any other answer: a wash (quiet) or a bordered face (full).
     Plain,
+    /// An answer that cannot be given yet: faded, whatever it would look like.
+    Blocked,
 }
 
 /// Measurements of one footer variant.
@@ -83,6 +85,16 @@ impl Answer {
         self.el = self.el.on_press(handler);
         self
     }
+
+    /// [`Self::on_press`] while `enabled`; otherwise the button reads as disabled.
+    pub(super) fn press_if(
+        mut self,
+        enabled: bool,
+        handler: impl Fn(&mut State) + 'static,
+    ) -> Self {
+        self.el = crate::view::widgets::press::gate(self.el, enabled, handler);
+        self
+    }
 }
 
 fn label_size(quiet: bool) -> f32 {
@@ -115,6 +127,29 @@ pub(super) fn answer_keyed(
     state: &State,
     key: String,
     label: &str,
+    look: Look,
+    quiet: bool,
+    hint: bool,
+    chord: &str,
+) -> Answer {
+    answer_drawn(state, key, (label, label), look, quiet, hint, chord)
+}
+
+/// An answer that says `name` to assistive technology and draws the shorter `shown`.
+pub(super) fn answer_shortened(
+    state: &State,
+    key: String,
+    (name, shown): (&str, &str),
+    look: Look,
+    quiet: bool,
+) -> Answer {
+    answer_drawn(state, key, (name, shown), look, quiet, false, "")
+}
+
+fn answer_drawn(
+    state: &State,
+    key: String,
+    (name, label): (&str, &str),
     look: Look,
     quiet: bool,
     hint: bool,
@@ -163,6 +198,7 @@ pub(super) fn answer_keyed(
                 t().background
             }
         }
+        Look::Blocked => wash(base, 13),
     };
     let ink = match look {
         Look::Primary => accent_ink(),
@@ -171,8 +207,9 @@ pub(super) fn answer_keyed(
         Look::Plain if quiet => fg_body(),
         Look::Plain if hovered => t().accent_foreground,
         Look::Plain => fg_text(),
+        Look::Blocked => wash(base, 110),
     };
-    let mut button = crate::view::widgets::press::Pressable::new(key, label)
+    let mut button = crate::view::widgets::press::Pressable::new(key, name)
         .frame(row())
         .size(Size::Fixed(w), Size::Fixed(m.button_h))
         .fill(fill)
@@ -191,8 +228,14 @@ pub(super) fn answer_keyed(
         button = button.child(enter_keycap(ink));
     }
     if !chord.is_empty() {
+        // The faint ink of the quiet answers has no room to be faded further.
+        let chord_ink = if look == Look::Primary {
+            wash(ink, 178)
+        } else {
+            ink
+        };
         button = button.child(
-            El::text(chord, FS_3XS, wash(ink, 178))
+            El::text(chord, FS_3XS, chord_ink)
                 .weight(FontWeight::Medium)
                 .size(Size::Fixed(chord_w), Size::Fixed(16.0)),
         );
@@ -257,7 +300,7 @@ pub(super) fn cancel_note(
                         ),
                 )
                 .child(
-                    El::text(esc, FS_3XS, wash(ink, 178))
+                    El::text(esc, FS_3XS, ink)
                         .medium()
                         .size(Size::Fixed(esc_w), Size::Fixed(14.0)),
                 ),

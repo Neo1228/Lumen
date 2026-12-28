@@ -63,6 +63,7 @@ mod lsp_features;
 mod mcp_trust;
 mod menu_keys;
 mod misc_state;
+mod modal_input_menu;
 mod motion_parts;
 mod orchestration;
 mod persist_golden;

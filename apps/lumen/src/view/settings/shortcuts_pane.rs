@@ -878,9 +878,13 @@ fn list_column(
         .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
         let mut card_h = 2.0;
         for (index, shortcut) in rows.iter().enumerate() {
+            // Ruled like the rows of every other settings card: a tall row otherwise floats.
             if index > 0 {
-                card = card.child(blank(4.0));
-                card_h += 4.0;
+                card = card.child(crate::view::widgets::hairline(
+                    crate::view::theme::divider(),
+                    1.0,
+                ));
+                card_h += 1.0;
             }
             let el = shortcut_row(state, shortcut, inner_w, kp);
             card_h += fixed_h(&el);

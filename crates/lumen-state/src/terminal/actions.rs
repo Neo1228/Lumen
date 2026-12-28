@@ -72,6 +72,7 @@ fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -
         separator_before,
         destructive: false,
         enabled,
+        checked: false,
         submenu: Vec::new(),
     }
 }

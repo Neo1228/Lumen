@@ -37,6 +37,7 @@ mod agent_surface;
 mod agents;
 mod app_menu;
 mod app_menu_native;
+pub mod approval_reading;
 mod approval_reply;
 pub mod approval_risk;
 mod approval_rules;
@@ -45,9 +46,11 @@ mod artifacts;
 mod attach_picker;
 mod attachments;
 mod attention;
+pub mod attention_list;
 mod authorship;
 mod automation;
 mod automations_ui;
+mod bots_host;
 mod bots_ui;
 mod browser;
 mod chat;
@@ -57,7 +60,9 @@ mod chat_context;
 mod chat_extras;
 mod chat_mention;
 mod chat_options;
+mod chat_purge;
 mod chat_queue;
+mod chat_shake;
 mod checkpoints;
 mod cli_accounts;
 mod clipboard;
@@ -132,6 +137,8 @@ mod panes;
 mod perf_notices;
 mod persist;
 mod pet;
+#[cfg(test)]
+mod picker_tests;
 pub mod pixel_parts;
 pub mod platform_cli_parts;
 mod plugin_actions;
@@ -186,6 +193,8 @@ mod tick;
 mod todos;
 mod turn_machine;
 mod turn_state;
+#[cfg(test)]
+mod two_windows;
 mod types;
 mod updates;
 mod util;
@@ -354,7 +363,9 @@ pub use self::keymap::{
     Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
 };
 pub use self::menu_nav::MenuCursor;
-pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmCommitOp, ScmRowOp};
+pub use self::menus::{
+    EditorMenuAction, MenuAction, MenuEntry, Pick, RowOp, RowTarget, ScmCommitOp, ScmRowOp,
+};
 pub use self::model::Msg;
 pub use self::model::RoleKind;
 pub use self::model::Session;
@@ -979,11 +990,18 @@ impl State {
         state
     }
 
+    /// Whether this process is the one that runs the data directory's background services.
+    pub(crate) fn runs_background_services(&self) -> bool {
+        self.bots.runs_services()
+    }
+
     /// Enable or disable external queues (CLI queue, companion approvals, and
     /// scheduled automations) while ticking this state. Headless one-shot CLI
     /// runs disable it so they never consume desktop work.
     pub fn set_external_polling(&mut self, enabled: bool) {
         self.external.enabled = enabled;
+        // The daemon asks for this and may run connectors; a one-shot command gives it up.
+        self.bots.set_background(enabled);
     }
 
     /// Mark this state as a headless writer that only persists sessions. Its saves merge
@@ -1031,6 +1049,8 @@ impl State {
         lumen_platform::logging::startup_mark("state_finished");
         state.sync_agent_tools();
         if !headless {
+            // Snapshot and script runs of the app are tools: they start no connectors.
+            state.bots.set_background(!platform::launched_headless());
             state.apply_window_startup_requests();
             let cwd = state.cwd.clone();
             state.windows.register(&cwd);

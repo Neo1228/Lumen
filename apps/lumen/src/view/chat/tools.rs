@@ -28,11 +28,46 @@ pub(in crate::view) fn tool_phase(status: &str) -> ToolPhase {
     }
 }
 
+/// Width a live summary gives the current call's target before it is cut.
+const LIVE_TARGET_PX: f32 = 260.0;
+
+/// A live run of several calls: what is happening now, and how many steps it has taken
+/// ("Reading layout.rs · 5 steps"). A list of every kind of call reads as one long sentence that
+/// never says which one is running.
+fn live_summary(tools: &[crate::state::ToolNote]) -> String {
+    let Some(current) = tools
+        .iter()
+        .rev()
+        .find(|tool| tool_phase(&tool.status) == ToolPhase::Running)
+        .or_else(|| tools.last())
+    else {
+        return String::new();
+    };
+    let category = icons::tool_category(&current.name);
+    let verb = tool_row_verb(category, ToolPhase::Running)
+        .unwrap_or_else(|| lumen_core::visible::reveal(&humanize_tool(&current.name)).into_owned());
+    let target = tool_row_target(category, &current.name, &current.detail);
+    let action = if target.is_empty() {
+        verb
+    } else {
+        let target = fit_text(&target, FS_BODY, LIVE_TARGET_PX, false);
+        [verb, target].join(" ")
+    };
+    let steps = tr_args(
+        "ui_polish.tool.step_count",
+        &[("n", Arg::Usize(tools.len()))],
+    );
+    [action, steps].join(" · ")
+}
+
 /// One-line run header: categories counted in
-/// first-use order ("Read 2 files, ran 1 command, and edited 1 file"), present tense while the
-/// run is live, and a lone settled shell call shown as its own command.
+/// first-use order ("Read 2 files, ran 1 command, and edited 1 file"), a lone settled shell call
+/// shown as its own command, and [`live_summary`] while a run of several calls is live.
 pub(in crate::view) fn tool_run_sentence(tools: &[crate::state::ToolNote], live: bool) -> String {
     use icons::ToolCategory as C;
+    if live && tools.len() > 1 {
+        return live_summary(tools);
+    }
     if tools.len() == 1 && !live {
         let category = icons::tool_category(&tools[0].name);
         if category == C::Command {

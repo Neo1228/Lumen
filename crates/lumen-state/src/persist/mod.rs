@@ -7,10 +7,16 @@
 //! - this file: `State`'s load/save/sync behaviour.
 
 pub(crate) mod cold;
+mod companion;
+#[cfg(test)]
+mod companion_tests;
+#[cfg(test)]
+mod edge_tests;
 mod journal;
 mod log;
 mod read;
 mod save;
+mod scrub;
 mod store;
 mod stream;
 mod writer;
@@ -20,6 +26,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -50,6 +57,13 @@ pub(crate) use self::store::{
 pub use self::writer::SaveStatus;
 pub(crate) use self::ws_state::WorkspaceSession;
 pub(crate) use self::ws_state::key as ws_key;
+
+/// Most encoded transcript text kept after a snapshot is written; the rest is encoded again at
+/// the next one. Histories below this are never encoded twice.
+pub(super) const KEEP_BLOB_BYTES: usize = 32 * 1024 * 1024;
+
+/// Age past which a temporary file of the store is a killed save's.
+const STALE_TEMP: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Sidecar holding the unsent composer draft (see `State::save_draft`).
 pub(super) const DRAFT_FILE: &str = "draft.json";
@@ -176,7 +190,43 @@ fn plain_keys<V>(saved: HashMap<String, V>) -> HashMap<String, V> {
 }
 
 impl State {
+    /// Remove the temporary files a killed save left beside the store: each is a full copy.
+    /// Only day-old ones, so a write in flight is never touched.
+    fn sweep_stale_temps(&self) {
+        let names = [
+            self.store.path.file_name(),
+            self.store.log_path.file_name(),
+            Some(lumen_core::paths::COMPANION_STATE_FILE.as_ref()),
+            Some(DRAFT_FILE.as_ref()),
+        ];
+        let Some(entries) = self
+            .store
+            .path
+            .parent()
+            .and_then(|parent| fs::read_dir(parent).ok())
+        else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let file = entry.file_name();
+            let Some((target, _)) = file.to_str().and_then(|file| file.split_once(".tmp-")) else {
+                continue;
+            };
+            let stale = names.iter().flatten().any(|name| *name == target)
+                && entry
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|written| written.elapsed().ok())
+                    .is_some_and(|age| age >= STALE_TEMP);
+            if stale {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
     pub(super) fn load(&mut self) -> bool {
+        self.sweep_stale_temps();
         let persisted = match parse_persisted(&self.store.path) {
             Ok(persisted) => persisted,
             Err(LoadFailure::Unreadable) => return self.load_log_fallback(false),
@@ -885,6 +935,8 @@ pub(crate) struct PersistState {
     pub(crate) log_path: PathBuf,
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
+    /// This window's share of the phone snapshot.
+    companion: Arc<companion::CompanionShare>,
     /// Size of the last snapshot (`sessions.json`) and delta bytes appended since it.
     pub(crate) snapshot_bytes: Cell<u64>,
     pub(crate) journal_delta_bytes: Cell<u64>,
@@ -898,6 +950,10 @@ pub(crate) struct PersistState {
     pub(crate) clock: crate::clock::Clock,
     pub(crate) save_requested: Option<Instant>,
     pub(crate) log_checkpoint_due: Cell<bool>,
+    /// Purged sessions whose text may still be in the journals or a copy of the store.
+    purge_requested: Vec<String>,
+    /// Those the write in flight takes out.
+    purge_in_flight: Vec<String>,
     pub(crate) session_sync: SessionSync,
     pub(crate) session_only_writer: bool,
     pub(crate) last_log_append: Cell<Option<Instant>>,
@@ -928,7 +984,9 @@ static SPILL_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
+        let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
+            companion: Arc::new(companion::CompanionShare::new(data_dir)),
             path,
             log_path,
             saved_digest: Cell::new(0),
@@ -944,6 +1002,8 @@ impl PersistState {
             clock: Default::default(),
             save_requested: None,
             log_checkpoint_due: Cell::new(true),
+            purge_requested: Vec::new(),
+            purge_in_flight: Vec::new(),
             session_sync: SessionSync::default(),
             session_only_writer: false,
             last_log_append: Cell::new(None),

@@ -204,14 +204,92 @@ impl State {
         if agent.is_empty() { "claude" } else { agent }
     }
 
-    /// Step the preset to the next installed agent; its model and mode start over.
-    pub fn quick_editor_next_agent(&mut self) {
-        let choices: Vec<String> = self
-            .agent_clis()
+    /// Agents a preset can start: the installed, enabled CLIs (`claude` always), as
+    /// `(id, name)`.
+    #[must_use]
+    pub fn quick_agent_options(&self) -> Vec<(String, String)> {
+        self.agent_clis()
             .iter()
             .filter(|row| row.status.path().is_some() || row.id == "claude")
             .filter(|row| self.pane_prefs().agent_enabled(row.id))
-            .map(|row| row.id.to_owned())
+            .map(|row| (row.id.to_owned(), row.name.to_owned()))
+            .collect()
+    }
+
+    /// `(agent, model, permission)` of the open preset editor.
+    #[must_use]
+    pub fn quick_editor_preset(&self) -> Option<(String, String, Option<AgentPermission>)> {
+        self.parts
+            .terminal_browser
+            .quick
+            .editor
+            .as_ref()
+            .map(|editor| {
+                (
+                    editor.agent.clone(),
+                    editor.model.clone(),
+                    editor.permission,
+                )
+            })
+    }
+
+    /// Choose the preset's agent; its model and mode start over.
+    pub fn quick_editor_set_agent(&mut self, agent: &str) {
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.agent = agent.to_owned();
+            editor.model.clear();
+            editor.permission = None;
+        }
+    }
+
+    /// The preset agent's saved model (empty) and its suggested ones.
+    #[must_use]
+    pub fn quick_editor_model_options(&self) -> Vec<String> {
+        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+            return Vec::new();
+        };
+        let mut choices = vec![String::new()];
+        if let Some(row) = self.agent_cli(self.quick_preset_agent(&editor.agent)) {
+            choices.extend(row.models.iter().map(|model| (*model).to_owned()));
+        }
+        choices
+    }
+
+    pub fn quick_editor_set_model(&mut self, model: &str) {
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.model = model.to_owned();
+        }
+    }
+
+    /// The saved mode (`None`) and the permission modes the preset's agent has a flag for.
+    #[must_use]
+    pub fn quick_editor_permission_options(&self) -> Vec<Option<AgentPermission>> {
+        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+            return Vec::new();
+        };
+        let agent = self.quick_preset_agent(&editor.agent);
+        std::iter::once(None)
+            .chain(
+                AgentPermission::ALL
+                    .into_iter()
+                    .filter(|mode| supports_permission(agent, *mode))
+                    .map(Some),
+            )
+            .collect()
+    }
+
+    pub fn quick_editor_set_permission(&mut self, mode: Option<AgentPermission>) {
+        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+            editor.permission = mode;
+        }
+    }
+
+    /// Step the preset to the next installed agent; its model and mode start over.
+    pub fn quick_editor_next_agent(&mut self) {
+        let choices: Vec<String> = self
+            .quick_agent_options()
+            .into_iter()
+            .map(|(id, _)| id)
             .collect();
         let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() else {
             return;
@@ -237,12 +315,8 @@ impl State {
         let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
             return;
         };
-        let agent = self.quick_preset_agent(&editor.agent).to_owned();
         let current = editor.model.clone();
-        let mut choices = vec![String::new()];
-        if let Some(row) = self.agent_cli(&agent) {
-            choices.extend(row.models.iter().map(|model| (*model).to_owned()));
-        }
+        let choices = self.quick_editor_model_options();
         let next = choices
             .iter()
             .position(|model| *model == current)
@@ -257,15 +331,8 @@ impl State {
         let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
             return;
         };
-        let agent = self.quick_preset_agent(&editor.agent).to_owned();
         let current = editor.permission;
-        let mut choices = vec![None];
-        choices.extend(
-            AgentPermission::ALL
-                .into_iter()
-                .filter(|mode| supports_permission(&agent, *mode))
-                .map(Some),
-        );
+        let choices = self.quick_editor_permission_options();
         let next = choices
             .iter()
             .position(|mode| *mode == current)

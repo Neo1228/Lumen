@@ -1,13 +1,15 @@
 //! Keyboard input routing: `handle_key` hands each key to the first layer that owns it.
 //!
-//! Order (the key-routing table in `tests/key_routing.rs` pins it):
-//! 1. open context menu (`menus/session.rs`)
-//! 2. focused resize seam (arrows resize it)
-//! 3. picker (`key_picker.rs`: palette, quick open, jump, models, modes, efforts)
-//! 4. file editor (`editor/keys.rs`)
-//! 5. terminal passthrough (`key_terminal.rs`)
-//! 6. read-only split session (editing keys refused)
-//! 7. workspace keys: composer, tabs, scrolling, Escape chain (`key_chat.rs`)
+//! Order (the key-routing table in `tests/key_routing.rs` pins it). What is drawn on top comes
+//! first:
+//! 1. open application menu, then open context menu (`menus/session.rs`)
+//! 2. open dialog or confirmation (`layers.rs`, `onboarding.rs`)
+//! 3. focused resize seam (arrows resize it)
+//! 4. picker (`key_picker.rs`: palette, quick open, jump, models, modes, efforts)
+//! 5. file editor (`editor/keys.rs`)
+//! 6. terminal passthrough (`key_terminal.rs`)
+//! 7. read-only split session (editing keys refused)
+//! 8. workspace keys: composer, tabs, scrolling, Escape chain (`key_chat.rs`)
 
 use lumen_input::{Chord, ChordKey, KeyInput};
 
@@ -31,6 +33,13 @@ impl State {
         if self.recording_key(&key) {
             return;
         }
+        // Menus are drawn over dialogs, so an open one takes the key first.
+        if self.app_menu_open().is_some() && !self.about_dialog_open() && self.app_menu_key(&key) {
+            return;
+        }
+        if self.context_menu.is_some() && self.context_menu_key(&key) {
+            return;
+        }
         if self.modal_key(&key) {
             return;
         }
@@ -38,9 +47,6 @@ impl State {
             return;
         }
         if self.app_menu_key(&key) {
-            return;
-        }
-        if self.context_menu.is_some() && self.context_menu_key(&key) {
             return;
         }
         if self.nav_overlay_open() && self.nav_key(&key) {

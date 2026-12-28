@@ -13,6 +13,7 @@ use crate::config::{self, truncate_chars};
 use crate::direct::{LoopEnd, LoopUsage, ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
 use crate::http::{emit_response_headers, is_success, read_body_text, status_error};
+use crate::model_table::{ClaudeThinking, claude_model, model_error};
 use crate::sse::SseReader;
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
@@ -29,7 +30,7 @@ const MAX_TOOL_CALLS: usize = 64;
 const MAX_TOOL_INPUT_BYTES: usize = 1024 * 1024;
 /// Largest text/thought accumulated in one turn.
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
-/// Base output budget when extended thinking is off.
+/// Base output budget of a request without thinking.
 const DEFAULT_MAX_TOKENS: u32 = 8192;
 /// Output tokens left for the answer after the thinking budget.
 const ANSWER_TOKENS: u32 = 4096;
@@ -68,6 +69,54 @@ pub(crate) fn thinking_budget(effort: Effort) -> u32 {
     }
 }
 
+/// The `output_config.effort` value of `effort` for a model that takes one.
+fn api_effort(thinking: ClaudeThinking, effort: Effort) -> &'static str {
+    match effort {
+        Effort::Minimal | Effort::Low => "low",
+        Effort::Medium => "medium",
+        Effort::High => "high",
+        _ => match (thinking, effort) {
+            (ClaudeThinking::Adaptive, Effort::Max) => "max",
+            (ClaudeThinking::Adaptive, _) => "xhigh",
+            (ClaudeThinking::AdaptiveNoXhigh, Effort::Max) => "max",
+            _ => "high",
+        },
+    }
+}
+
+/// Set `thinking`, `output_config` and `max_tokens` in the shape `request.model` accepts. A model
+/// the table does not know gets neither thinking nor effort: every model takes that.
+fn set_thinking(body: &mut Value, request: &ChatRequest) {
+    let mut max_tokens = DEFAULT_MAX_TOKENS;
+    if let Some(model) = claude_model(&request.model) {
+        let budget = thinking_budget(request.effort);
+        match model.thinking {
+            ClaudeThinking::Adaptive | ClaudeThinking::AdaptiveNoXhigh => {
+                // Current models think without being asked, so leave the answer room.
+                max_tokens = match request.effort {
+                    Effort::Minimal | Effort::Low | Effort::Medium => 16_000,
+                    Effort::High => 32_000,
+                    _ => 64_000,
+                };
+                if budget > 0 {
+                    // Newer models omit the thought text unless it is asked for.
+                    body["thinking"] = json!({"type": "adaptive", "display": "summarized"});
+                }
+            }
+            ClaudeThinking::BudgetAndEffort | ClaudeThinking::Budget => {
+                if budget > 0 {
+                    max_tokens = budget + ANSWER_TOKENS;
+                    body["thinking"] = json!({"type": "enabled", "budget_tokens": budget});
+                }
+            }
+        }
+        if model.thinking != ClaudeThinking::Budget {
+            body["output_config"] = json!({"effort": api_effort(model.thinking, request.effort)});
+        }
+    }
+    body["max_tokens"] = json!(max_tokens);
+}
+
 /// Body of one Messages request. `messages` already carries the wire history/tool turns.
 pub(crate) fn request_body(request: &ChatRequest, messages: &[Value], tools: &[Value]) -> Value {
     let mut body = json!({
@@ -75,16 +124,7 @@ pub(crate) fn request_body(request: &ChatRequest, messages: &[Value], tools: &[V
         "messages": messages,
         "stream": true,
     });
-    let budget = thinking_budget(request.effort);
-    let max_tokens = if budget > 0 {
-        budget + ANSWER_TOKENS
-    } else {
-        DEFAULT_MAX_TOKENS
-    };
-    body["max_tokens"] = json!(max_tokens);
-    if budget > 0 {
-        body["thinking"] = json!({"type": "enabled", "budget_tokens": budget});
-    }
+    set_thinking(&mut body, request);
     let system_text = normalize_system(&request.system, &request.messages);
     if !system_text.is_empty() {
         body["system"] = json!([{
@@ -270,7 +310,10 @@ fn run_loop(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    let mut used = LoopUsage::default();
+    let mut used = LoopUsage {
+        pricing: Some(crate::model_table::model_info(PROVIDER_ID, &request.model).pricing),
+        ..LoopUsage::default()
+    };
     let ended = run_turns(agent, base, key, request, &mut used, emit);
     // Every exit reports what was billed, and before the event that ends the turn.
     used.emit(emit);
@@ -295,6 +338,15 @@ fn run_turns(
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
         }
+        if used.over_budget(request, emit) {
+            return runtime.unmet_stop().map_or(
+                Ok(LoopEnd {
+                    status: None,
+                    text: last_text,
+                }),
+                Err,
+            );
+        }
         let tools = if request.side {
             Vec::new()
         } else {
@@ -302,6 +354,7 @@ fn run_turns(
         };
         let fixed = tools.iter().map(chars).sum::<usize>() + request.system.len();
         if runtime.trim(&mut messages, fixed, limits)? > 0 {
+            forget_stale_thinking(&mut messages, &request.model);
             mark_cache(&mut messages);
         }
         let body = request_body(request, &messages, &tools);
@@ -314,6 +367,7 @@ fn run_turns(
                         && trim_after_overflow(&mut messages) =>
                 {
                     overflowed = true;
+                    forget_stale_thinking(&mut messages, &request.model);
                     mark_cache(&mut messages);
                     continue;
                 }
@@ -326,9 +380,11 @@ fn run_turns(
             input_tokens,
             output_tokens,
             cached_tokens,
+            cache_write_tokens,
             assistant_content,
         } = turn_result;
         used.add(input_tokens, output_tokens, cached_tokens);
+        used.cache_write = used.cache_write.saturating_add(cache_write_tokens);
         if !text.is_empty() {
             last_text = text;
         }
@@ -357,7 +413,9 @@ fn run_turns(
             }));
         }
         messages.push(json!({"role": "user", "content": results}));
-        prune_tool_images(&mut messages);
+        if prune_tool_images(&mut messages) {
+            forget_stale_thinking(&mut messages, &request.model);
+        }
         mark_cache(&mut messages);
         if runtime.stuck {
             return Err(ProviderError::Api(
@@ -398,6 +456,7 @@ struct TurnResult {
     input_tokens: u64,
     output_tokens: u64,
     cached_tokens: u64,
+    cache_write_tokens: u64,
     assistant_content: Vec<Value>,
 }
 
@@ -407,6 +466,8 @@ struct Block {
     text: String,
     thinking: String,
     signature: String,
+    /// The opaque payload of a `redacted_thinking` block.
+    data: String,
     id: String,
     name: String,
     input_json: String,
@@ -434,7 +495,9 @@ fn stream_turn(
     emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
-        return Err(status_error(&mut resp, status));
+        let model = body["model"].as_str().unwrap_or_default();
+        let error = status_error(&mut resp, status);
+        return Err(model_error(error, PROVIDER_ID, model));
     }
     let is_stream = resp
         .headers()
@@ -458,6 +521,7 @@ fn stream_turn(
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
     let mut cached_tokens = 0u64;
+    let mut cache_write_tokens = 0u64;
     let mut stop_reason: Option<String> = None;
     let mut saw_message_stop = false;
     while let Some(payload) = events.next_payload()? {
@@ -472,16 +536,11 @@ fn stream_turn(
         match value.get("type").and_then(Value::as_str).unwrap_or("") {
             "message_start" => {
                 if let Some(usage) = value.pointer("/message/usage") {
-                    let (input, cached, output) = anthropic_usage(usage);
+                    let (input, cached, output, written) = anthropic_usage(usage);
                     input_tokens = input_tokens.saturating_add(input);
                     cached_tokens = cached_tokens.saturating_add(cached);
                     output_tokens = output_tokens.saturating_add(output);
-                    output_tokens = output_tokens.saturating_add(
-                        usage
-                            .get("output_tokens")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0),
-                    );
+                    cache_write_tokens = cache_write_tokens.saturating_add(written);
                 }
             }
             "content_block_start" => {
@@ -518,6 +577,13 @@ fn stream_turn(
                             slot.thinking.push_str(initial);
                             emit(ChatEvent::Thought(initial.to_string()));
                         }
+                    }
+                    "redacted_thinking" => {
+                        slot.data = block
+                            .get("data")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                     }
                     "tool_use" => {
                         slot.id = block
@@ -651,6 +717,10 @@ fn stream_turn(
                 }
                 assistant_content.push(entry);
             }
+            // The API requires it back, unchanged, in a turn that goes on.
+            "redacted_thinking" => {
+                assistant_content.push(json!({"type": "redacted_thinking", "data": block.data}));
+            }
             "tool_use" => {
                 let input = if block.input_json.trim().is_empty() {
                     block.input_start.unwrap_or_else(|| json!({}))
@@ -685,6 +755,7 @@ fn stream_turn(
         input_tokens,
         output_tokens,
         cached_tokens,
+        cache_write_tokens,
         assistant_content,
     })
 }
@@ -726,6 +797,7 @@ fn turn_from_message(
                 }
                 assistant_content.push(block.clone());
             }
+            "redacted_thinking" => assistant_content.push(block.clone()),
             "tool_use" => {
                 let id = block
                     .get("id")
@@ -745,7 +817,7 @@ fn turn_from_message(
         }
     }
     let usage = value.get("usage").cloned().unwrap_or(Value::Null);
-    let (input_tokens, cached_tokens, output_tokens) = anthropic_usage(&usage);
+    let (input_tokens, cached_tokens, output_tokens, cache_write_tokens) = anthropic_usage(&usage);
     Ok(TurnResult {
         text,
         tool_calls,
@@ -756,12 +828,14 @@ fn turn_from_message(
         input_tokens,
         output_tokens,
         cached_tokens,
+        cache_write_tokens,
         assistant_content,
     })
 }
 
-/// `(input_tokens including cache traffic, cache_read tokens, output_tokens)`.
-fn anthropic_usage(usage: &Value) -> (u64, u64, u64) {
+/// `(input_tokens including cache traffic, cache_read tokens, output_tokens, cache_write
+/// tokens)`.
+fn anthropic_usage(usage: &Value) -> (u64, u64, u64, u64) {
     let direct = usage
         .get("input_tokens")
         .and_then(Value::as_u64)
@@ -782,6 +856,7 @@ fn anthropic_usage(usage: &Value) -> (u64, u64, u64) {
         direct.saturating_add(created).saturating_add(read),
         read,
         output,
+        created,
     )
 }
 
@@ -814,8 +889,26 @@ fn tool_result_content(result: &str) -> Value {
     }
 }
 
-/// Drop old tool screenshots in batches, so the cached request prefix stays stable.
-fn prune_tool_images(messages: &mut [Value]) {
+/// After earlier content was rewritten: drop the signed reasoning of the turn. Models with
+/// preserved thinking bind each thinking block to everything before it and refuse a request where
+/// that changed; leaving all of the blocks out is accepted. The other models have no such check
+/// and keep their reasoning. A model the table does not know is taken to check.
+fn forget_stale_thinking(messages: &mut [Value], model: &str) {
+    if claude_model(model).is_some_and(|model| !model.preserved_thinking) {
+        return;
+    }
+    for blocks in messages
+        .iter_mut()
+        .filter(|message| message["role"] == "assistant")
+        .filter_map(|message| message["content"].as_array_mut())
+    {
+        blocks.retain(|block| block["type"] != "thinking" && block["type"] != "redacted_thinking");
+    }
+}
+
+/// Drop old tool screenshots in batches, so the cached request prefix stays stable. True when
+/// any went.
+fn prune_tool_images(messages: &mut [Value]) -> bool {
     let mut images: Vec<&mut Value> = messages
         .iter_mut()
         .filter_map(|message| message["content"].as_array_mut())
@@ -829,6 +922,7 @@ fn prune_tool_images(messages: &mut [Value]) {
     for part in images.iter_mut().take(drop) {
         **part = json!({"type": "text", "text": "[older screenshot removed]"});
     }
+    drop > 0
 }
 
 #[cfg(test)]
@@ -852,5 +946,329 @@ mod cache_mark_tests {
             .filter_map(|message| message["content"][0]["text"].as_str())
             .collect();
         assert_eq!(marked, ["3", "4"]);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap is a failed test")]
+mod reply_tests {
+    use super::*;
+
+    fn redacted() -> Value {
+        json!({"type": "redacted_thinking", "data": "opaque=="})
+    }
+
+    fn call() -> Value {
+        json!({"type": "tool_use", "id": "t1", "name": "list_dir", "input": {}})
+    }
+
+    #[test]
+    fn redacted_thinking_goes_back_verbatim_and_cache_writes_are_counted() {
+        let reply = json!({
+            "content": [redacted(), call()],
+            "usage": {"input_tokens": 10, "cache_creation_input_tokens": 200,
+                "cache_read_input_tokens": 30, "output_tokens": 4},
+        });
+        let turn = turn_from_message(&reply, &mut |_| {}, &mut true).unwrap();
+        assert_eq!(turn.assistant_content, [redacted(), call()]);
+        assert_eq!(
+            (
+                turn.input_tokens,
+                turn.cached_tokens,
+                turn.cache_write_tokens
+            ),
+            (240, 30, 200)
+        );
+    }
+
+    #[test]
+    fn the_direct_loop_works_in_extra_roots_keeps_call_ids_and_stops_at_its_budget() {
+        let dir =
+            lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "roots").canonical();
+        let (primary, other) = (dir.join("primary"), dir.join("other"));
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let long = format!(
+            "first line\n{}last line\n",
+            "a middle line of the log, long enough\n".repeat(200)
+        );
+        std::fs::write(other.join("long.log"), &long).unwrap();
+        let tool = |index: u64, id: &str, name: &str, input: Value| {
+            json!({"type": "content_block_start", "index": index, "content_block":
+                {"type": "tool_use", "id": id, "name": name, "input": input}})
+        };
+        let events = [
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 500, "output_tokens": 1}}}),
+            tool(
+                0,
+                "w1",
+                "write_file",
+                json!({"path": other.join("made.txt"), "content": "x"}),
+            ),
+            tool(
+                1,
+                "r1",
+                "read_file",
+                json!({"path": other.join("long.log")}),
+            ),
+            json!({"type": "message_stop"}),
+        ];
+        let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+        let reply =
+            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
+        let base = lumen_core::testutil::http::serve_replies(vec![reply], |_| {});
+        let mut request = ChatRequest {
+            provider: PROVIDER_ID.into(),
+            model: "claude-sonnet-4-5".into(),
+            mode: crate::HarnessMode::Full,
+            cwd: primary,
+            extra_roots: vec![other.clone()],
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "go".into(),
+                images: Vec::new(),
+            }],
+            ..ChatRequest::for_test()
+        };
+        request.budget.own = 100;
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(10)))
+        });
+        let mut seen = Vec::new();
+        send_anthropic_at(&agent, &base, "sk-test", &request, &mut |e| seen.push(e)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(other.join("made.txt")).unwrap(),
+            "x"
+        );
+        let rows: Vec<&crate::ToolActivity> = seen
+            .iter()
+            .filter_map(|event| match event {
+                ChatEvent::Tool(tool) => Some(tool),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            seen.iter()
+                .any(|event| matches!(event, ChatEvent::FileChange(change)
+                if std::path::Path::new(&change.path) == other.join("made.txt"))),
+            "{seen:?}"
+        );
+        let read = rows
+            .iter()
+            .find(|row| row.id == "r1" && !row.result.is_empty())
+            .unwrap();
+        assert!(read.result.starts_with("first line"), "{}", read.result);
+        assert!(
+            read.result.trim_end().ends_with("last line"),
+            "{}",
+            read.result
+        );
+        assert!(rows.iter().any(|row| row.id == "w1"));
+        assert!(rows.iter().any(|row| row.name == crate::SUBAGENT_BUDGET));
+    }
+
+    /// The body one request puts on the wire, and its request head.
+    fn recorded(model: &str, effort: Effort) -> (String, Value) {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "shape");
+        let body = format!("data: {}\n\n", json!({"type": "message_stop"}));
+        let reply =
+            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let base = lumen_core::testutil::http::serve_replies(vec![reply], move |request| {
+            let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+            let _ = tx.send((head, serde_json::from_slice(body).unwrap_or(Value::Null)));
+        });
+        // A side request offers no tools, so the body holds only what the model decides.
+        let request = ChatRequest {
+            provider: PROVIDER_ID.into(),
+            model: model.into(),
+            effort,
+            cwd: dir.to_path_buf(),
+            side: true,
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "hi".into(),
+                images: Vec::new(),
+            }],
+            ..ChatRequest::for_test()
+        };
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(10)))
+        });
+        send_anthropic_at(&agent, &base, "sk-test", &request, &mut |_| {}).unwrap();
+        rx.recv().unwrap()
+    }
+
+    /// One recorded body per model family, against what that family's documentation accepts.
+    #[test]
+    fn each_model_family_is_sent_the_request_shape_it_accepts() {
+        let messages = json!([{"role": "user", "content":
+            [{"type": "text", "text": "hi", "cache_control": {"type": "ephemeral"}}]}]);
+        let adaptive = json!({"type": "adaptive", "display": "summarized"});
+        let budget = |tokens: u32| json!({"type": "enabled", "budget_tokens": tokens});
+        // (model, effort, max_tokens, thinking, effort sent); `null` is a field left out.
+        let families = [
+            // Always adaptive: 5.x.
+            (
+                "claude-sonnet-5-6",
+                Effort::Medium,
+                16_000,
+                adaptive.clone(),
+                json!("medium"),
+            ),
+            (
+                "claude-fable-5-2",
+                Effort::Low,
+                16_000,
+                Value::Null,
+                json!("low"),
+            ),
+            (
+                "claude-haiku-5-5",
+                Effort::Max,
+                64_000,
+                adaptive.clone(),
+                json!("max"),
+            ),
+            // Adaptive on request, budget refused: 4.7 and 4.8.
+            (
+                "claude-opus-4-8",
+                Effort::XHigh,
+                64_000,
+                adaptive.clone(),
+                json!("xhigh"),
+            ),
+            // 4.6: adaptive, no `xhigh`.
+            (
+                "claude-opus-4-6",
+                Effort::XHigh,
+                64_000,
+                adaptive.clone(),
+                json!("high"),
+            ),
+            (
+                "claude-sonnet-4-6",
+                Effort::Max,
+                64_000,
+                adaptive.clone(),
+                json!("max"),
+            ),
+            // Budget only, with effort up to `high`: Opus 4.5.
+            (
+                "claude-opus-4-5-20251101",
+                Effort::Max,
+                12_288,
+                budget(8192),
+                json!("high"),
+            ),
+            // Budget only, no effort: Haiku 4.5.
+            (
+                "claude-haiku-4-5",
+                Effort::Medium,
+                6144,
+                budget(2048),
+                Value::Null,
+            ),
+            (
+                "claude-haiku-4-5",
+                Effort::Low,
+                8192,
+                Value::Null,
+                Value::Null,
+            ),
+            // Unknown: neither, which every model accepts.
+            (
+                "claude-next-9",
+                Effort::High,
+                8192,
+                Value::Null,
+                Value::Null,
+            ),
+        ];
+        for (model, effort, max_tokens, thinking, level) in families {
+            let mut expected = json!({
+                "model": model,
+                "messages": messages,
+                "stream": true,
+                "max_tokens": max_tokens,
+            });
+            if !thinking.is_null() {
+                expected["thinking"] = thinking;
+            }
+            if !level.is_null() {
+                expected["output_config"] = json!({"effort": level});
+            }
+            let (head, body) = recorded(model, effort);
+            assert_eq!(body, expected, "{model} at {}", effort.as_str());
+            // None of these fields is behind a beta header.
+            assert!(
+                !head.to_ascii_lowercase().contains("anthropic-beta"),
+                "{head}"
+            );
+        }
+    }
+
+    #[test]
+    fn rewritten_history_drops_signed_reasoning_where_the_model_checks_it() {
+        let turn = json!({"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "", "signature": "s"}, redacted(), call()]});
+        let mut messages = vec![turn.clone()];
+        forget_stale_thinking(&mut messages, "claude-sonnet-4-6");
+        assert_eq!(messages, std::slice::from_ref(&turn));
+        forget_stale_thinking(&mut messages, "claude-sonnet-5-6");
+        assert_eq!(messages[0]["content"], json!([call()]));
+    }
+
+    #[test]
+    fn a_streamed_redacted_block_is_replayed_and_the_write_premium_priced() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "redacted");
+        let sse = |events: &[Value]| {
+            let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body)
+        };
+        let first = sse(&[
+            json!({"type": "message_start", "message": {"usage":
+                {"input_tokens": 0, "cache_creation_input_tokens": 1_000_000, "output_tokens": 1}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": redacted()}),
+            json!({"type": "content_block_start", "index": 1, "content_block": call()}),
+            json!({"type": "message_stop"}),
+        ]);
+        let second = sse(&[
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": "ok"}}),
+            json!({"type": "message_stop"}),
+        ]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let base = lumen_core::testutil::http::serve_replies(vec![first, second], move |request| {
+            let (_, body) = lumen_core::testutil::http::split_http_request(&request);
+            let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or(Value::Null));
+        });
+        let request = ChatRequest {
+            provider: PROVIDER_ID.into(),
+            model: "claude-sonnet-4-5".into(),
+            cwd: dir.to_path_buf(),
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "list".into(),
+                images: Vec::new(),
+            }],
+            ..ChatRequest::for_test()
+        };
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(10)))
+        });
+        let mut events = Vec::new();
+        send_anthropic_at(&agent, &base, "sk-test", &request, &mut |e| events.push(e)).unwrap();
+        let _ = rx.recv().unwrap();
+        let second = rx.recv().unwrap();
+        assert_eq!(second["messages"][1]["content"][0], redacted());
+        let cost = events
+            .iter()
+            .find_map(|event| match event {
+                ChatEvent::Usage { cost_usd, .. } => Some(*cost_usd),
+                _ => None,
+            })
+            .unwrap();
+        // 1M written at 3.75 and one output token.
+        assert!((cost - 3.75).abs() < 1e-3, "{cost}");
     }
 }

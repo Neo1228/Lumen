@@ -133,7 +133,8 @@ fn a_dashboard_card_has_one_press_target_per_destination() {
     assert!(
         keys(&runtime, "dashboard.agent.open.").len() <= keys(&runtime, "dashboard.agent.").len()
     );
-    let button = first_key(&runtime, "dashboard.move.").expect("Move to button");
+    // Open and every lane move sit in the card's ⋯ menu.
+    let button = first_key(&runtime, "dashboard.more.").expect("card menu button");
     click(&mut runtime, &button);
     assert!(runtime.state().input().context_menu.is_some());
     let tree = runtime.tree_text();

@@ -289,7 +289,11 @@ fn run_target_select(state: &State) -> El {
         |s: &mut State| s.new_workspace_open_targets(),
     )
     .hover_wash(state)
-    .child(spacer())
+    .child(El::icon(
+        icons::svg(AppIcon::SquareTerminal),
+        ICON_MD,
+        muted(),
+    ))
     .child(fixed_label(
         &tr("newws.run_local"),
         FS_BODY + 1.0,

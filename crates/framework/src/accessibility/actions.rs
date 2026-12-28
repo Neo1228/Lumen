@@ -70,6 +70,17 @@ pub(crate) fn text_keys<S: 'static>(
     request: &ActionRequest,
 ) -> Option<Vec<lumen_input::KeyInput>> {
     use lumen_input::KeyInput;
+    // A page of a list the app scrolls itself: the same key a sighted keyboard user presses.
+    let page = match request.action {
+        Action::ScrollUp => Some(KeyInput::PageUp),
+        Action::ScrollDown => Some(KeyInput::PageDown),
+        _ => None,
+    };
+    if let Some(page) = page {
+        let known =
+            request.target_tree == TreeId::ROOT && tree.key_of(request.target_node).is_some();
+        return known.then(|| vec![page]);
+    }
     let Some(ActionData::Value(value)) = &request.data else {
         return None;
     };

@@ -121,6 +121,28 @@ fn workspaces_and_approvals_talk_to_the_running_app() {
 }
 
 #[test]
+fn a_yes_for_words_never_printed_prints_them_and_approves_nothing() {
+    let app = App::start();
+    assert!(app.run(&["approvals", "approve", "7"]).is_err());
+    assert_eq!(app.methods(), ["approvals.list"], "nothing was resolved");
+    assert_eq!(
+        app.run(&["approvals", "approve", "7"]).expect("read now"),
+        0
+    );
+    assert_eq!(app.methods(), ["approvals.list", "approvals.resolve"]);
+}
+
+#[test]
+fn approving_unviewed_content_is_said_to_the_app() {
+    let app = App::start();
+    assert_eq!(app.run(&["approvals"]).expect("list"), 0);
+    let approve = ["approvals", "approve", "7", "--without-viewing"];
+    assert_eq!(app.run(&approve).expect("approve"), 0);
+    let sent = app.seen.lock().expect("calls").last().cloned();
+    assert_eq!(sent.expect("resolve").1["without_viewing"], json!(true));
+}
+
+#[test]
 fn session_send_and_open_prefer_the_endpoint_and_skip_the_queue() {
     let app = App::start();
     assert_eq!(

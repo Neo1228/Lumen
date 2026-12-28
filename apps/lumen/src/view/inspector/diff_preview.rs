@@ -33,7 +33,7 @@ fn removed_color() -> Color {
     git_color(ScmKind::Deleted)
 }
 
-fn tint(kind: ChangeKindLine) -> (Color, Color) {
+pub(in crate::view) fn tint(kind: ChangeKindLine) -> (Color, Color) {
     let pct = if t().dark { 26.0 } else { 30.0 };
     match kind {
         ChangeKindLine::Added => (
@@ -73,7 +73,19 @@ fn number_cell(n: Option<u32>, digits: usize, bg: Color, width: f32) -> El {
         .padding(edges(0.0, 0.0, 4.0, 0.0))
         .justify(Justify::End)
         .align(Align::Center)
-        .child(El::mono(shown, FS_MICRO, dim()).size(Size::Auto, Size::Fixed(LINE_H_MICRO)))
+        .child(
+            El::mono(shown, FS_MICRO, number_ink(bg)).size(Size::Auto, Size::Fixed(LINE_H_MICRO)),
+        )
+}
+
+/// Line numbers are faint on the plain surface; on a tinted gutter only the code ink reaches
+/// 4.5:1.
+pub(in crate::view) fn number_ink(gutter: Color) -> Color {
+    if gutter.a == 0 {
+        dim()
+    } else {
+        t().chat_code_foreground
+    }
 }
 
 fn clip_line(text: &str, budget: f32, char_w: f32) -> String {

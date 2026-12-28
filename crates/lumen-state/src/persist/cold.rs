@@ -27,7 +27,6 @@ use lumen_core::textutil::fnv1a64;
 use lumen_core::timeutil::now_secs;
 
 use super::store::{JsonText, Spill};
-use super::stream::Blob;
 use super::{Persisted, read_persisted};
 use crate::State;
 use crate::status::StatusMessage;
@@ -393,11 +392,12 @@ impl State {
     fn spill_plan(&self, index: usize) -> Option<SpillPlan> {
         let session = self.sessions.get(index)?;
         let fingerprint = session_fingerprint(session);
-        let (cached, blob) = self.store.sessions_cache.borrow().blob(&session.id)?;
-        let Blob::Resident(raw) = blob else {
-            return None;
-        };
-        (cached == fingerprint).then(|| SpillPlan {
+        let raw = self
+            .store
+            .sessions_cache
+            .borrow_mut()
+            .current_json(session, fingerprint)?;
+        Some(SpillPlan {
             id: session.id.clone(),
             fingerprint,
             path: self.spill_path(&session.id, fingerprint),

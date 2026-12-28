@@ -37,6 +37,7 @@ fn row(label: &str, action: BrowserMenuAction, enabled: bool, separator: bool) -
         separator_before: separator,
         destructive: false,
         enabled,
+        checked: false,
         submenu: Vec::new(),
     }
 }
@@ -44,6 +45,10 @@ fn row(label: &str, action: BrowserMenuAction, enabled: bool, separator: bool) -
 impl State {
     /// Show the page menu at window point `(x, y)` for what the page reported there.
     pub(crate) fn browser_open_page_menu(&mut self, x: f32, y: f32, probe: PageProbe) {
+        // The page answers late: a dialog may cover it by now.
+        if self.dialog_open() {
+            return;
+        }
         self.browser_ui.page_menu = Some(probe);
         self.open_context_menu_at(x, y, PAGE_MENU_KEY);
     }

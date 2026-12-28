@@ -6,7 +6,7 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_BODY, FS_TINY, PICKER_ROW_H, fg_text, muted, yellow};
-use crate::view::widgets::{fixed_label, spacer};
+use crate::view::widgets::fixed_label;
 
 pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let rows = state.context_panel_rows();
@@ -39,8 +39,12 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                 .padding(Edges::xy(10.0, 4.0))
                 .gap(8.0)
                 .align(Align::Center)
-                .child(fixed_label(&label, FS_TINY, muted(), 16.0))
-                .child(spacer())
+                // Two columns: values start on one edge beside their labels.
+                .child(
+                    row()
+                        .size(Size::Fixed(label_budget), Size::Fixed(16.0))
+                        .child(fixed_label(&label, FS_TINY, muted(), 16.0)),
+                )
                 .child(fixed_label(
                     &value,
                     FS_BODY,

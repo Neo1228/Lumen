@@ -1,6 +1,7 @@
 //! Policy the windowing host asks of `State` between frames.
 
-use std::time::Duration;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use crate::State;
 use crate::persist::{EXTERNAL_SESSION_POLL, SaveStatus};
@@ -15,6 +16,21 @@ const TERMINAL_BURST: Duration = Duration::from_millis(500);
 /// Idle poll period while something can hand the UI a result without a timer announcing it
 /// (a live terminal, language server, debug adapter, background read or write).
 const IDLE_POLL: Duration = Duration::from_millis(180);
+
+/// First look for the result of a background read that just started.
+const READ_POLL_MIN: Duration = Duration::from_millis(4);
+
+thread_local! {
+    /// When the reads in flight on this (UI) thread's state began, keyed by the job count then.
+    static READS_SINCE: Cell<Option<(u64, Instant)>> = const { Cell::new(None) };
+}
+
+/// The wait before looking again for a read that has run for `age`: a fraction of that age, so
+/// a quick read lands at once and a slow one is not polled at frame rate. The host is also woken
+/// when a job finishes where the app wired `jobs::set_completion_waker`.
+fn read_poll(age: Duration) -> Duration {
+    (age / 4).clamp(READ_POLL_MIN, IDLE_POLL)
+}
 
 /// Longest sleep when nothing is in flight: every remaining poller works on a period of at
 /// least this long (the external session/queue poll is the fastest), so waking sooner only
@@ -32,7 +48,9 @@ const QUIET_POLL_UNFOCUSED: Duration = Duration::from_secs(2);
 const MIN_WAKE: Duration = Duration::from_millis(10);
 
 impl State {
-    /// True while the host must keep ticking and redrawing even without input.
+    /// True while the host must keep ticking and redrawing even without input. A background read
+    /// is not such a reason: it is awaited by [`Self::idle_poll_interval`], without frames.
+    /// A snapshot run is the exception: its host pumps ticks only while this holds.
     pub fn wants_frames(&self) -> bool {
         if self.waiting_on_approval_only() {
             return self.tooltip_pending()
@@ -40,11 +58,11 @@ impl State {
                 || self.image_animation_playing();
         }
         self.is_active()
-            || self.has_pending_io()
             || self.tooltip_pending()
             || self.image_animation_playing()
             || self.settings_glide.is_some()
             || self.viewer_glide.is_some()
+            || (self.scene_snap_scrolls && self.has_pending_io())
     }
 
     /// How long the host may sleep before the next idle tick.
@@ -54,7 +72,8 @@ impl State {
     /// and timers. With no open source the sleep runs to the next timer (`QUIET_POLL`, instead of a
     /// fixed 180 ms); the caret blink is the runtime's own timer, not the state's.
     pub fn idle_poll_interval(&self) -> Option<Duration> {
-        Some(if self.terminal_visible_live() {
+        let read = self.background_read_wait();
+        let wait = if self.terminal_visible_live() {
             if self
                 .term
                 .session
@@ -69,7 +88,30 @@ impl State {
             IDLE_POLL
         } else {
             self.quiet_poll_interval()
-        })
+        };
+        let wait = read.map_or(wait, |read| read.min(wait));
+        // A read resting after the last one has a time of its own.
+        Some(self.tree.explorer.git_due.map_or(wait, |due| {
+            due.saturating_duration_since(Instant::now())
+                .max(MIN_WAKE)
+                .min(wait)
+        }))
+    }
+
+    /// The poll a read in flight asks for, or `None` without one.
+    fn background_read_wait(&self) -> Option<Duration> {
+        if !self.has_pending_io() {
+            READS_SINCE.set(None);
+            return None;
+        }
+        let started = lumen_core::jobs::started_count();
+        let now = Instant::now();
+        let since = match READS_SINCE.get() {
+            Some((count, since)) if count == started => since,
+            _ => now,
+        };
+        READS_SINCE.set(Some((started, since)));
+        Some(read_poll(now.saturating_duration_since(since)))
     }
 
     /// Next due timer while no source is open.
@@ -107,5 +149,46 @@ impl State {
             || self.tooltip_pending()
             || self.store.spill_job.is_some()
             || crate::view_jobs::pending()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_read_poll_backs_off_with_the_age_of_the_read() {
+        assert_eq!(read_poll(Duration::ZERO), READ_POLL_MIN);
+        assert_eq!(
+            read_poll(Duration::from_millis(100)),
+            Duration::from_millis(25)
+        );
+        assert_eq!(read_poll(Duration::from_secs(5)), IDLE_POLL);
+    }
+
+    #[test]
+    fn a_background_read_asks_for_no_frames_and_is_polled() {
+        let dir = lumen_core::testutil::TestDir::new("host-read");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        lumen_core::testutil::wait_for("the startup reads", || {
+            state.tick();
+            !state.has_pending_io()
+        });
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        state.tree.explorer.git_job = Some((
+            state.cwd.clone(),
+            lumen_core::jobs::Job::spawn(move || {
+                let _ = hold.recv();
+                Default::default()
+            }),
+        ));
+        assert!(state.has_pending_io());
+        assert!(!state.wants_frames(), "a read draws nothing");
+        let wait = state.idle_poll_interval().expect("an interval");
+        assert!(wait <= Duration::from_millis(10), "{wait:?}");
+        // A snapshot still waits for it.
+        state.scene_snap_scrolls = true;
+        assert!(state.wants_frames());
+        let _ = release.send(());
     }
 }

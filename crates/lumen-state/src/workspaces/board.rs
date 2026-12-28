@@ -212,7 +212,7 @@ impl State {
         self.nav.board.rows_focus = rows;
     }
 
-    fn board_path_at(&self, index: usize) -> Option<String> {
+    pub(crate) fn board_path_at(&self, index: usize) -> Option<String> {
         self.board_rows().into_iter().nth(index).map(|row| row.path)
     }
 

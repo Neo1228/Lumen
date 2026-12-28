@@ -120,9 +120,9 @@ pub(crate) fn family_for<'a>(fonts: &FontSystem, mono: bool, name: Option<&'a st
     }
 }
 
-/// The UI language's CJK fallback locale: Japanese Han glyph variants, Traditional Chinese for
-/// `zh-Hant`/`zh-TW`/`zh-HK`/`zh-MO`, Simplified Chinese for `zh` and Korean for `ko`. Every
-/// other language keeps the system locale that was captured by the font scan.
+/// The CJK fallback locale of a language tag, spelled as cosmic-text matches it: Japanese Han
+/// glyph variants, Hong Kong forms for `-HK`, Traditional Chinese for `zh-Hant`/`zh-TW`/
+/// `zh-MO`, Simplified Chinese for `zh` and Korean for `ko`. `None` for every other language.
 fn ui_fallback_locale(tag: &str) -> Option<String> {
     let lower = tag.trim().to_ascii_lowercase();
     if lower.starts_with("ja") {
@@ -132,18 +132,21 @@ fn ui_fallback_locale(tag: &str) -> Option<String> {
         return Some("ko".to_owned());
     }
     if lower.starts_with("zh") {
-        let traditional = lower.contains("hant")
-            || lower.contains("-tw")
-            || lower.contains("-hk")
-            || lower.contains("-mo");
+        if lower.contains("-hk") {
+            return Some("zh-HK".to_owned());
+        }
+        let traditional = lower.contains("hant") || lower.contains("-tw") || lower.contains("-mo");
         return Some(if traditional { "zh-TW" } else { "zh-CN" }.to_owned());
     }
     None
 }
 
-/// The fallback locale cosmic-text uses for Han unification and script fallback lists.
+/// The fallback locale cosmic-text uses for Han unification and script fallback lists: the
+/// interface language's, else the system's in the same spelling (`ko-KR` is `ko`).
 pub(crate) fn effective_locale(system: &str, ui: Option<&str>) -> String {
-    ui.unwrap_or(system).to_owned()
+    ui.map(str::to_owned)
+        .or_else(|| ui_fallback_locale(system))
+        .unwrap_or_else(|| system.to_owned())
 }
 
 static BASE_LOCALE: OnceLock<String> = OnceLock::new();
@@ -339,7 +342,13 @@ fn has_system_han(db: &Database) -> bool {
     })
 }
 
+/// Font systems built by this process.
+#[cfg(test)]
+static BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn build(target: Option<&str>) -> FontSystem {
+    #[cfg(test)]
+    BUILDS.fetch_add(1, Ordering::Relaxed);
     let mut fonts = system_fonts(target);
     let db = fonts.db_mut();
     for data in [
@@ -361,9 +370,14 @@ fn build(target: Option<&str>) -> FontSystem {
     fonts
 }
 
+/// The fallback locale the interface language asks for, if it differs from the system's.
+fn ui_locale() -> Option<String> {
+    UI_LOCALE.lock().ok().and_then(|guard| guard.clone())
+}
+
 fn shared() -> &'static Mutex<FontSystem> {
     static FONTS: OnceLock<Mutex<FontSystem>> = OnceLock::new();
-    FONTS.get_or_init(|| Mutex::new(build(None)))
+    FONTS.get_or_init(|| Mutex::new(build(ui_locale().as_deref())))
 }
 
 /// Lock the shared font system. Never hold the guard across a call that may
@@ -373,10 +387,11 @@ fn shared() -> &'static Mutex<FontSystem> {
 /// When the interface language changed the CJK fallback locale, the font system is rebuilt
 /// once from the cached scan so Han glyph variants follow the interface language.
 pub(crate) fn font_system() -> MutexGuard<'static, FontSystem> {
-    let ui = UI_LOCALE.lock().ok().and_then(|guard| guard.clone());
-    let base = BASE_LOCALE.get().map_or("en-US", String::as_str);
-    let desired = effective_locale(base, ui.as_deref());
+    // The first build is what learns the system locale: compare only after it, or a system
+    // that is not `en-US` builds the whole font system three times at start-up.
     let mut guard = shared().lock().unwrap_or_else(PoisonError::into_inner);
+    let base = BASE_LOCALE.get().map_or("en-US", String::as_str);
+    let desired = effective_locale(base, ui_locale().as_deref());
     if guard.locale() != desired {
         *guard = build(Some(&desired));
     }

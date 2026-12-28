@@ -1002,12 +1002,21 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
     } else {
         Vec::new()
     };
+    // Keys that look like events and never run, such as a misspelt gate.
+    let unknown = if hooks && trusted {
+        std::fs::read_to_string(&file)
+            .map(|text| lumen_workspace::hooks::unknown_events(&text))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let payload = json!({
         "repo": repo_canon.to_string_lossy(),
         "kind": if hooks { "hooks" } else { "repo" },
         "file": file.to_string_lossy(),
         "trusted": trusted,
         "unsandboxed": unsandboxed,
+        "unknownEvents": unknown,
     });
     if parsed.has("--json") {
         println!("{}", super::json_result(&payload)?);
@@ -1019,6 +1028,9 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
         );
         for command in &unsandboxed {
             println!("runs outside the command sandbox: {command}");
+        }
+        for event in &unknown {
+            println!("unknown event, never runs: {event}");
         }
     }
     Ok(0)

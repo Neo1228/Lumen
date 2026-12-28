@@ -101,14 +101,7 @@ impl<S: 'static> Runtime<S> {
     /// layer. Focus cycles and activation are isolated to it, and focus from
     /// lower layers is suspended while an overlay is open.
     fn sync_input_layer(&mut self) {
-        let next_layer = self
-            .scene
-            .hits
-            .iter()
-            .filter(|hit| hit.press || hit.focusable)
-            .map(|hit| hit.layer)
-            .max()
-            .unwrap_or(0);
+        let next_layer = self.scene.input_layer();
         if next_layer > self.active_layer {
             let saved_key = self.focus_key.take();
             let saved_visible = self.focus_visible;
@@ -142,12 +135,14 @@ impl<S: 'static> Runtime<S> {
     /// active layer.
     fn drop_stale_focus(&mut self) {
         if let Some(focused) = self.focus_key.as_deref() {
-            let valid = self.scene.hits.iter().any(|hit| {
-                hit.layer == self.active_layer
+            let found = self.scene.hits.iter().find(|hit| {
+                hit.takes_input(self.active_layer)
                     && hit.focusable
                     && hit.key.as_deref() == Some(focused)
             });
-            if !valid {
+            if let Some(hit) = found {
+                self.focus_at = Some((self.active_layer, hit.rect.y));
+            } else {
                 self.focus_key = None;
                 self.focus_visible = false;
             }
@@ -216,7 +211,7 @@ impl<S: 'static> Runtime<S> {
             .iter()
             .rev()
             .find(|hit| {
-                hit.key.as_deref() == Some(key) && hit.press && hit.layer == self.active_layer
+                hit.key.as_deref() == Some(key) && hit.press && hit.takes_input(self.active_layer)
             })
             .map(|hit| (outline_of(hit), hit.clip, hit.clip_round, hit.layer));
         let Some(((rect, radii), clip, clip_round, layer)) = target else {
@@ -281,7 +276,7 @@ impl<S: 'static> Runtime<S> {
             .hits
             .iter()
             .rev()
-            .find(|hit| hit.key.as_deref() == Some(key) && hit.layer == self.active_layer)
+            .find(|hit| hit.key.as_deref() == Some(key) && hit.takes_input(self.active_layer))
             .map(|hit| {
                 (
                     outline_of(hit),

@@ -10,6 +10,9 @@ const MAX_COUNT: usize = 1 << 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct LocalType {
     pub(super) offset: i32,
+    /// Daylight saving time (`tm_isdst`).
+    #[cfg(any(windows, test))]
+    pub(super) daylight: bool,
 }
 
 #[derive(Debug)]
@@ -116,6 +119,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, String> {
         .iter()
         .map(|raw| LocalType {
             offset: i32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]),
+            #[cfg(any(windows, test))]
+            daylight: raw[4] != 0,
         })
         .collect();
     if kinds.iter().any(|kind| usize::from(*kind) >= types.len()) {

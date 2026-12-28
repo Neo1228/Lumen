@@ -48,8 +48,9 @@ pub(crate) struct UsageLimitNotice {
     raw: String,
     /// Send "continue" when the limit lifts.
     auto_continue: bool,
-    /// Minutes east of UTC when the notice was raised (the clock the label reads in).
-    offset_minutes: i32,
+    /// Minutes east of UTC the local clock shows at `back_at`, which daylight saving can set
+    /// apart from today's offset.
+    reset_offset_minutes: i32,
     /// Day number (local) the notice was raised on; a later reset names its date.
     noted_day: i64,
     dismissed: bool,
@@ -118,8 +119,9 @@ impl UsageLimitNotice {
         kind: UsageLimitKind,
         headers: Option<(&lumen_provider::ResponseHeaders, u64)>,
         now: u64,
-        offset_minutes: i32,
+        offset_at: impl Fn(i64) -> i32,
     ) -> Self {
+        let offset_of = |unix: u64| offset_at(i64::try_from(unix).unwrap_or(i64::MAX));
         let mut back_at = None;
         let mut used = None;
         if let Some((headers, received)) = headers
@@ -139,8 +141,8 @@ impl UsageLimitNotice {
             used_percent: used,
             raw: raw.to_owned(),
             auto_continue: false,
-            offset_minutes,
-            noted_day: local_day(now, offset_minutes),
+            reset_offset_minutes: offset_of(back_at.unwrap_or(now)),
+            noted_day: local_day(now, offset_of(now)),
             dismissed: false,
             menu_open: false,
             model: None,
@@ -164,7 +166,7 @@ impl UsageLimitNotice {
             used_percent,
             raw: raw.to_owned(),
             auto_continue: false,
-            offset_minutes: 0,
+            reset_offset_minutes: 0,
             noted_day: local_day(back_at, 0),
             dismissed: false,
             menu_open: false,
@@ -184,8 +186,8 @@ impl UsageLimitNotice {
         let phase = self.phase(now);
         let status = match (phase, self.back_at) {
             (UsageLimitPhase::Waiting, Some(at)) => {
-                let clock = clock_label(language, at, self.offset_minutes);
-                if local_day(at, self.offset_minutes) == self.noted_day {
+                let clock = clock_label(language, at, self.reset_offset_minutes);
+                if local_day(at, self.reset_offset_minutes) == self.noted_day {
                     i18n::text_args(
                         language,
                         "chat.usage_limit.back_at",
@@ -194,7 +196,7 @@ impl UsageLimitNotice {
                 } else {
                     let date = i18n::format_date(
                         language,
-                        at as i64 + i64::from(self.offset_minutes) * 60,
+                        at as i64 + i64::from(self.reset_offset_minutes) * 60,
                     );
                     i18n::text_args(
                         language,
@@ -236,7 +238,7 @@ impl State {
                 .as_ref()
                 .map(|(headers, received)| (headers, *received)),
             now,
-            crate::notify::local_utc_offset_minutes(),
+            crate::notify::local_utc_offset_minutes_at,
         );
         notice.auto_continue = self.pane_prefs().continue_after_limit;
         notice.model = self
@@ -451,7 +453,7 @@ mod tests {
             UsageLimitKind::Rate,
             headers,
             now,
-            offset,
+            move |_| offset,
         )
     }
 
@@ -506,5 +508,51 @@ mod tests {
         );
         assert_eq!(notice.phase(999), UsageLimitPhase::Waiting);
         assert_eq!(notice.phase(1_000), UsageLimitPhase::Ready);
+    }
+
+    /// US Pacific around its 2026 changes: PDT from 8 March 10:00 to 1 November 09:00 UTC.
+    fn pacific(unix: i64) -> i32 {
+        if (1_772_964_000..1_793_523_600).contains(&unix) {
+            -420
+        } else {
+            -480
+        }
+    }
+
+    fn label(now: u64, reset: u64) -> String {
+        let headers = ResponseHeaders {
+            rate_limit_reset: Some(reset),
+            ..ResponseHeaders::default()
+        };
+        UsageLimitNotice::new(
+            "s1".into(),
+            "Codex".into(),
+            "HTTP 429",
+            UsageLimitKind::Rate,
+            Some((&headers, now)),
+            now,
+            pacific,
+        )
+        .view(Language::En, now)
+        .status
+    }
+
+    #[test]
+    fn the_reset_reads_in_the_offset_of_the_reset_instant() {
+        // Raised 31 October 17:00 PDT; 1 November 18:00 UTC is 10:00 PST, not 11:00.
+        assert_eq!(
+            label(1_793_491_200, 1_793_556_000),
+            "Back on Nov 1, 2026 at 10:00 AM"
+        );
+        // Raised 7 March 16:00 PST; 8 March 18:00 UTC is 11:00 PDT, not 10:00.
+        assert_eq!(
+            label(1_772_928_000, 1_772_992_800),
+            "Back on Mar 8, 2026 at 11:00 AM"
+        );
+        // 2 November 07:30 UTC is still 1 November in PST: the date changes with the offset.
+        assert_eq!(
+            label(1_793_502_000, 1_793_604_600),
+            "Back on Nov 1, 2026 at 11:30 PM"
+        );
     }
 }

@@ -212,12 +212,7 @@ pub(in crate::view) fn chat_on_screen(state: &State) -> bool {
 /// chat pane `pane_w` x `pane_h`.
 pub(in crate::view) fn chat_bottom_reserve(state: &State, pane_w: f32, pane_h: f32) -> f32 {
     let lane_w = chat_lane_width(pane_w);
-    let approval_h = if state.pending_approvals().is_empty() {
-        0.0
-    } else {
-        approval_card_height(state, lane_w)
-    };
-    approval_h
+    approval_card_height(state, lane_w, pane_h)
         + composer_row_height(state, lane_w, pane_h)
         + todo_panel_height(state)
         + queue_panel_height(state)
@@ -232,8 +227,8 @@ pub(in crate::view) fn primary_pane_body(
 ) -> El {
     let chat = state.panels().center_tab == CenterTab::Chat;
     let lane_w = chat_lane_width(pane_w);
-    let approval_h = if chat && !state.pending_approvals().is_empty() {
-        approval_card_height(state, lane_w)
+    let approval_h = if chat {
+        approval_card_height(state, lane_w, pane_h)
     } else {
         0.0
     };
@@ -248,7 +243,10 @@ pub(in crate::view) fn primary_pane_body(
         } else {
             0.0
         };
-    let max_picker_h = (pane_h - approval_h - composer_h - 160.0).max(0.0);
+    // The picker floats over the transcript. A tall pane keeps 160px of it in view; a short one
+    // gives the picker what it has above the composer, so the panel never covers the composer.
+    let above_composer = (pane_h - approval_h - composer_h).max(0.0);
+    let max_picker_h = (above_composer - 160.0).max(above_composer.min(300.0));
     let picker_h = raw_picker_h.min(max_picker_h);
     match state.panels().center_tab {
         CenterTab::Chat => chat_flow(
@@ -471,12 +469,14 @@ pub(in crate::view) fn chat_flow(
     let working_h = turn_line_height(state);
     // A card waiting for an answer may take the transcript's room: the composer and its footer
     // must stay inside a short window.
-    let transcript_min = if approval_h > 0.0 { 24.0 } else { 120.0 };
+    let transcript_min = if approval_h > 0.0 { 0.0 } else { 120.0 };
     let transcript_h = (body_h - approval_h - composer_h - todo_h - working_h).max(transcript_min);
     let mut flow = col()
         .key("chat.flow")
         .role("group")
         .label(tr("shell.panes.chat"))
+        // Screen readers page the transcript: rows outside the window are not built.
+        .access(lumen_framework::AccessInfo::default().with_paged_scroll())
         .size(Size::Fixed(pane_w), Size::Fixed(body_h))
         .fill(chat_canvas())
         .on_press(|s: &mut State| s.focus_composer());
@@ -488,7 +488,7 @@ pub(in crate::view) fn chat_flow(
         pane_pos,
     ));
     if approval_h > 0.0 {
-        flow = flow.child(approval_row(state, chat_w, approval_h));
+        flow = flow.child(approval_row(state, chat_w, approval_h, body_h));
     }
     if todo_h > queue_h {
         flow = flow.child(todo_panel(state, chat_w));
@@ -529,7 +529,9 @@ pub(in crate::view) fn chat_flow(
         flow = flow.child(popover);
     }
     if state.picker().kind != PickerKind::None && picker_h > 0.0 {
-        let picker_y = (body_h - composer_h - approval_h - todo_h - picker_h).max(0.0);
+        let above = (body_h - composer_h - approval_h - todo_h).max(0.0);
+        let picker_h = picker_h.min(above);
+        let picker_y = above - picker_h;
         flow = flow.child(
             picker_row(state, chat_w, pane_w, picker_h)
                 .absolute(0.0, picker_y)

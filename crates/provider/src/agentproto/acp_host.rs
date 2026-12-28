@@ -132,7 +132,9 @@ pub(crate) fn write_text(full: &Path, content: &str) -> Result<(), String> {
     if std::fs::symlink_metadata(full).is_ok_and(|meta| meta.is_symlink()) {
         return Err("cannot write through a link".to_string());
     }
-    std::fs::write(full, content).map_err(|err| format!("cannot write file: {err}"))
+    // Temp file, fsync and rename: a full disk or a crash leaves the old file whole.
+    crate::native::gate::write_whole(full, content.as_bytes())
+        .map_err(|err| format!("cannot write file: {err}"))
 }
 
 /// Exit state of a terminal command.
@@ -383,6 +385,22 @@ impl Drop for Terminals {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn an_acp_write_replaces_the_file_atomically() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-acp", "write");
+        let file = dir.join("a.sh");
+        std::fs::write(&file, "old").expect("write");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let before = std::fs::metadata(&file).expect("meta").ino();
+        write_text(&file, "new").expect("write");
+        let after = std::fs::metadata(&file).expect("meta");
+        assert_ne!(after.ino(), before);
+        assert_eq!(after.permissions().mode() & 0o777, 0o755);
+        assert_eq!(std::fs::read_dir(&*dir).expect("list").count(), 1);
+    }
+
     use super::*;
 
     fn temp_root(name: &str) -> lumen_core::testutil::TestDir {

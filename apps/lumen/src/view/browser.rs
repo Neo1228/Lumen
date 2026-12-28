@@ -1816,11 +1816,19 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(canvas())
         .clip();
+    // One status line at the foot. While a page loads, "Loading <address>" only repeats the
+    // address bar, the progress line and the centred percentage.
+    let note = ui
+        .notice
+        .as_deref()
+        .filter(|note| !note.trim().is_empty())
+        .filter(|note| {
+            !(ui.page.loading && !ui.address.is_empty() && note.contains(ui.address.as_str()))
+        });
     // The download banner floats over the bottom edge: page text must end above it, since
     // text of one layer paints over every fill of that layer.
     view = if ui.download_notice().is_some() {
-        let notice = ui.notice.as_deref().is_some_and(|n| !n.trim().is_empty());
-        let reserve = if notice { 64.0 } else { 36.0 };
+        let reserve = if note.is_some() { 64.0 } else { 36.0 };
         view.child(
             col()
                 .size(
@@ -1865,13 +1873,8 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .absolute(
                     10.0,
                     (height
-                        - if ui.download_notice().is_some()
-                            || ui
-                                .notice
-                                .as_deref()
-                                .is_some_and(|notice| !notice.trim().is_empty())
-                        {
-                            88.0
+                        - if ui.download_notice().is_some() || note.is_some() {
+                            60.0
                         } else {
                             32.0
                         })
@@ -1885,10 +1888,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .child(El::text(shown, FS_CAPTION, fg_body())),
         );
     }
-    let notice_present = ui
-        .notice
-        .as_deref()
-        .is_some_and(|notice| !notice.trim().is_empty());
+    let notice_present = note.is_some();
     if let Some(download) = ui.download_notice() {
         let label = crate::state::browser_download_text(download);
         let shown = fit_text(&label, FS_TINY, (banner_w - 72.0).max(80.0), false);
@@ -1916,11 +1916,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 ),
         );
     }
-    if let Some(notice) = ui
-        .notice
-        .as_deref()
-        .filter(|notice| !notice.trim().is_empty())
-    {
+    if let Some(notice) = note {
         let shown = fit_text(notice, FS_TINY, (width - 30.0).max(80.0), false);
         view = view.child(
             row()

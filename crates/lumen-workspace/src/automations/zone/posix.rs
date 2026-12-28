@@ -59,6 +59,23 @@ impl PosixZone {
         })
     }
 
+    /// The same zone with standard time all year. Standard time is the smaller offset, also
+    /// where the database calls the winter side of a rule daylight time.
+    #[cfg(any(windows, test))]
+    pub(super) fn without_daylight(self) -> Self {
+        Self {
+            std_offset: self
+                .dst
+                .map_or(self.std_offset, |(offset, ..)| offset.min(self.std_offset)),
+            dst: None,
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn has_daylight(&self) -> bool {
+        self.dst.is_some()
+    }
+
     /// Offset in force at `unix`.
     pub(super) fn offset_at(&self, unix: i64) -> i32 {
         if self.dst.is_none() {

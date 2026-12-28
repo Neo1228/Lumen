@@ -5,6 +5,7 @@ use lumen_input::KeyInput;
 use lumen_ui::{Color, Cx, El, Env, Runtime, Size, col, row};
 
 use super::id_by_key;
+use crate::accessibility::actions::text_keys;
 use crate::accessibility::{AccessTree, TreeInput, apply_action};
 
 #[derive(Default)]
@@ -97,6 +98,16 @@ fn click_focus_and_blur_drive_the_runtime() {
         &request(&update, "volume", Action::Blur, None)
     ));
     assert_eq!(rt.focused_key(), None);
+}
+
+#[test]
+fn a_list_the_app_scrolls_pages_with_the_keys_it_already_takes() {
+    let (mut rt, tree, update) = setup();
+    let page = request(&update, "go", Action::ScrollUp, None);
+    assert_eq!(
+        text_keys(&mut rt, &tree, &page),
+        Some(vec![KeyInput::PageUp])
+    );
 }
 
 #[test]

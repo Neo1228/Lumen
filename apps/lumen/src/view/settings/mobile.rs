@@ -8,7 +8,9 @@ use crate::state::i18n::Arg;
 use crate::state::{SettingsField, TailnetDiagnosis, tailnet_diagnosis_text};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, action_button_width, named_button, text_field};
+use crate::view::settings::fields::{
+    action_button, action_button_width, named_button, primary_action_button, text_field,
+};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
@@ -237,73 +239,63 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         ),
     ];
     rows.push(settings_group_marker(""));
-    rows.extend([
-        anchored(
-            state,
-            kp,
-            "mobile-machine-name",
-            settings_action_row(
-                cols,
-                "settings.machine_name",
-                "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
-                vec![
-                    text_field(
-                        state,
-                        kp,
-                        SettingsField::MobileMachineName,
-                        crate::state::machine_name_hint_id(crate::state::DesktopOs::current()),
-                        name_w,
-                    ),
-                    action_button(state, kp, "mobile.machine.apply", "git.stash.apply", |s| {
-                        let name = s
-                            .settings_ui()
-                            .text(SettingsField::MobileMachineName)
-                            .trim()
-                            .to_owned();
-                        s.mobile_rename_machine(name);
-                    }),
-                ],
-            ),
+    rows.extend([anchored(
+        state,
+        kp,
+        "mobile-machine-name",
+        settings_action_row(
+            cols,
+            "settings.machine_name",
+            "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
+            vec![
+                text_field(
+                    state,
+                    kp,
+                    SettingsField::MobileMachineName,
+                    crate::state::machine_name_hint_id(crate::state::DesktopOs::current()),
+                    name_w,
+                ),
+                action_button(state, kp, "mobile.machine.apply", "git.stash.apply", |s| {
+                    let name = s
+                        .settings_ui()
+                        .text(SettingsField::MobileMachineName)
+                        .trim()
+                        .to_owned();
+                    s.mobile_rename_machine(name);
+                }),
+            ],
         ),
-        anchored(
-            state,
-            kp,
-            "mobile-pair",
-            settings_action_row(
-                cols,
-                "settings.pair_a_phone",
-                "phone.pair_desc",
-                vec![if state.companion_locked() {
-                    // Managed off: the button says so instead of refusing on press.
-                    let label = tr("settings.generate_qr_code");
-                    crate::view::widgets::controls::footer_button(
-                        state,
-                        &format!("{kp}settings.mobile.generate_qr"),
-                        &label,
-                        crate::view::widgets::controls::ButtonVariant::Outline,
-                        false,
-                        |_| {},
-                    )
-                } else {
-                    action_button(
-                        state,
-                        kp,
-                        "mobile.generate_qr",
-                        if state
-                            .settings_ui()
-                            .confirm_armed(&crate::state::Confirm::MobileNetwork)
-                        {
-                            "phone.allow_network"
-                        } else {
-                            "settings.generate_qr_code"
-                        },
-                        State::mobile_pair_phone,
-                    )
-                }],
-            ),
-        ),
-    ]);
+    )]);
     rows
+}
+
+/// The primary step of pairing; managed off, the button says so instead of refusing on press.
+fn generate_qr_button(state: &State, kp: &str) -> El {
+    if state.companion_locked() {
+        let label = tr("settings.generate_qr_code");
+        return crate::view::widgets::controls::footer_button(
+            state,
+            &format!("{kp}settings.mobile.generate_qr"),
+            &label,
+            crate::view::widgets::controls::ButtonVariant::Outline,
+            false,
+            |_| {},
+        );
+    }
+    let armed = state
+        .settings_ui()
+        .confirm_armed(&crate::state::Confirm::MobileNetwork);
+    primary_action_button(
+        state,
+        kp,
+        "mobile.generate_qr",
+        if armed {
+            "phone.allow_network"
+        } else {
+            "settings.generate_qr_code"
+        },
+        State::mobile_pair_phone,
+    )
 }
 
 fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -459,6 +451,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         small: true,
         ..cols
     };
+    // One row starts pairing and says where the companion stands.
     let status = if running {
         match mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             Some(url) => tr_args("settings.listening_url", &[("url", Arg::Str(url.as_str()))]),
@@ -467,47 +460,47 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     } else if let Some(error) = mobile.error() {
         error.to_owned()
     } else {
-        tr("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave").to_string()
+        tr("phone.pair_desc").to_string()
     };
+    let mut pair_controls = Vec::new();
+    if running {
+        pair_controls.push(action_button(
+            state,
+            kp,
+            "mobile.stop",
+            "settings.stop",
+            State::mobile_stop,
+        ));
+    }
+    pair_controls.push(generate_qr_button(state, kp));
     let network = mobile.network();
     let mut rows = vec![
         anchored(
             state,
             kp,
             "companion",
-            settings_action_row(
-                cols,
-                "settings.mobile_companion",
-                &status,
-                // Starting is "Pair a phone" above; here the running server can be stopped.
-                if running {
-                    vec![action_button(
-                        state,
-                        kp,
-                        "mobile.stop",
-                        "settings.stop",
-                        State::mobile_stop,
-                    )]
-                } else {
-                    Vec::new()
-                },
+            settings_toggle_row_locked(
+                state,
+                small,
+                "settings.network_access",
+                "phone.network_desc",
+                &choice_options(
+                    network,
+                    &[
+                        ("settings.this_machine_only", "settings.mobile.local", false),
+                        ("settings.local_network", "settings.mobile.lan", true),
+                    ],
+                ),
+                kp,
+                State::mobile_set_network,
+                &[state.companion_locked(); 2],
             ),
         ),
-        settings_toggle_row_locked(
+        anchored(
             state,
-            small,
-            "settings.network_access",
-            "phone.network_desc",
-            &choice_options(
-                network,
-                &[
-                    ("settings.this_machine_only", "settings.mobile.local", false),
-                    ("settings.local_network", "settings.mobile.lan", true),
-                ],
-            ),
             kp,
-            State::mobile_set_network,
-            &[state.companion_locked(); 2],
+            "mobile-pair",
+            settings_action_row(cols, "settings.pair_a_phone", &status, pair_controls),
         ),
     ];
     if running {
@@ -635,14 +628,6 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 settings_info_row("settings.certificate_authority", ca_url.clone()),
             ));
         }
-    }
-    if !running {
-        rows.push(anchored(
-            state,
-            kp,
-            "pairing",
-            settings_info_row("settings.pairing_code", tr("phone.pair_first").to_string()),
-        ));
     }
     rows.extend(tailscale_rows(state, cols, kp));
     rows.extend(discovery_rows(state, kp));
@@ -797,7 +782,12 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         state,
         kp,
         "tailscale",
-        settings_action_row(cols, "settings.tailscale", &description, check_controls),
+        settings_action_row(
+            cols,
+            "ui_polish.tailscale_status",
+            &description,
+            check_controls,
+        ),
     ));
     if ready {
         let mut flow_controls = Vec::new();

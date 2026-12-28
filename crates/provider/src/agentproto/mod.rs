@@ -31,6 +31,8 @@ mod codex_tests;
 pub(crate) mod hosted;
 pub(crate) mod lumen_mcp;
 mod pinned;
+#[cfg(test)]
+mod pipeline_tests;
 mod rpc;
 #[cfg(test)]
 mod spawn_tests;

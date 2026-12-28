@@ -9,7 +9,7 @@ use crate::view::dialog_scroll::scroll_body;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{ALPHA_HOVER, FS_XL, ICON_SM};
 use crate::view::theme::{ALPHA_HOVER_STRONG, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
@@ -17,6 +17,10 @@ use crate::view::theme::{
     red, yellow,
 };
 use crate::view::widgets::ElExt as _;
+use crate::view::widgets::controls::{
+    ButtonVariant, DIALOG_GAP, DIALOG_PAD, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, OVERFLOW_W,
+    footer_button, row_overflow,
+};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
     is_hovered, modal_overlay, scrim, spacer,
@@ -28,6 +32,10 @@ const GROUP_H: f32 = 32.0;
 const RUN_ROW_H: f32 = 54.0;
 const EMPTY_H: f32 = 176.0;
 const GAP: f32 = 12.0;
+/// Line height of the delete confirmation's wrapped sentence.
+const DETAIL_LINE_H: f32 = 18.0;
+/// Height of a dialog's footer buttons.
+const FOOTER_H: f32 = 32.0;
 
 fn tab_label(tab: AutomationTab) -> String {
     match tab {
@@ -140,7 +148,7 @@ fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) 
 
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.
 fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
-    let lines = crate::view::text::wrap_to_width(text, size, width, false);
+    let lines = wrap_to_width(text, size, width, false);
     let height = lines.len().max(1) as f32 * line_h;
     let mut column = col().size(Size::Fixed(width), Size::Fixed(height)).gap(0.0);
     for line in lines {
@@ -442,9 +450,8 @@ fn empty_automations(state: &State, width: f32) -> El {
     ];
     // Each card says what its automation does, on as many lines as the language needs.
     let text_w = card_w - 24.0;
-    let described = |title: &str| {
-        crate::view::text::wrap_to_width(&tr(&format!("{title}_desc")), FS_TINY, text_w, false)
-    };
+    let described =
+        |title: &str| wrap_to_width(&tr(&format!("{title}_desc")), FS_TINY, text_w, false);
     let lines = templates
         .iter()
         .map(|(_, title)| described(title).len())
@@ -613,8 +620,6 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
     let id = item.id.clone();
     let id_toggle = id.clone();
     let id_run = id.clone();
-    let id_edit = id.clone();
-    let id_delete = id.clone();
     let selected = state.automation_selected() == Some(item.id.as_str());
     let row_key = format!("automation.row.{}", item.id);
     let hovered = is_hovered(state, &row_key);
@@ -623,14 +628,11 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
     let ws_w = if wide { 150.0 } else { 0.0 };
     // Divided by `fit_text`'s margin so a long translation is not cut.
     let chip_w = |label: &str| (text_width_px(label, FS_SMALL, true) / 0.97).ceil() + 14.0;
-    let toggle_w = crate::view::widgets::column_width(
-        &[&tr("automations.state.on"), &tr("automations.state.off")],
-        chip_w,
-    )
-    .max(42.0);
+    // A switch, not an "On"/"Off" button: its position shows the state, a press changes it.
+    let toggle_w = 40.0;
     let run_w = chip_w(&tr("automations.run_now")).max(64.0);
-    // Two chips, two 24px icon buttons, three gaps and the 10px that sets them off.
-    let actions_w = toggle_w + run_w + 2.0 * 24.0 + 3.0 * 4.0 + 10.0;
+    // Switch, Run now and ⋯ with their gaps.
+    let actions_w = toggle_w + run_w + OVERFLOW_W + 2.0 * 4.0;
     let name_w = (width - 28.0 - 16.0 - actions_w - last_w - ws_w - 8.0 * 5.0).max(90.0);
     let name = fit_text(&item.name, FS_BODY, name_w, true);
     let schedule = fit_text(&schedule_summary(&item.schedule), FS_SMALL, name_w, false);
@@ -751,19 +753,16 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                 .align(Align::Center)
                 .justify(Justify::End)
                 .child(
-                    chip_button(
-                        state,
-                        &if item.enabled {
-                            tr("automations.state.on")
-                        } else {
-                            tr("automations.state.off")
-                        },
-                        &format!("automations.toggle.{}", item.id),
-                        item.enabled,
-                        toggle_w,
-                    )
-                    .label(enable_a11y)
-                    .on_press(move |s: &mut State| s.toggle_automation_enabled(&id_toggle)),
+                    row()
+                        .size(Size::Fixed(toggle_w), Size::Fixed(28.0))
+                        .center()
+                        .child(crate::view::widgets::switch_control_with(
+                            state,
+                            &format!("automations.toggle.{}", item.id),
+                            &enable_a11y,
+                            item.enabled,
+                            move |s: &mut State, _| s.toggle_automation_enabled(&id_toggle),
+                        )),
                 )
                 .child(
                     chip_button(
@@ -775,34 +774,11 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                     )
                     .on_press(move |s: &mut State| s.run_automation_now(&id_run)),
                 )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::Pencil,
-                        &format!("automations.edit.{}", item.id),
-                        &tr_args(
-                            "automations.row.edit_aria",
-                            &[("name", Arg::Str(&item.name))],
-                        ),
-                        13.0,
-                        muted(),
-                    )
-                    .on_press(move |s: &mut State| s.automation_editor_open_edit(&id_edit)),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::Close,
-                        &format!("automations.delete.{}", item.id),
-                        &tr_args(
-                            "automations.row.delete_aria",
-                            &[("name", Arg::Str(&item.name))],
-                        ),
-                        13.0,
-                        muted(),
-                    )
-                    .on_press(move |s: &mut State| s.automation_request_delete(&id_delete)),
-                ),
+                .child(row_overflow(
+                    state,
+                    &format!("automations.more.{}", item.id),
+                    &item.name,
+                )),
         )
 }
 
@@ -1364,10 +1340,14 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     )
 }
 
-/// Agent picker: previous / value / next over Lumen chat and the installed agent CLIs.
+/// Agent picker: a list of Lumen chat and the installed agent CLIs.
 fn agent_block(state: &State, width: f32) -> El {
     let label = state.automation_editor_agent_label();
     let title = tr("chat_agents.automations.agent");
+    let aria = tr_args(
+        "chat_agents.automations.agent_aria",
+        &[("agent", Arg::Str(&label))],
+    );
     col()
         .size(Size::Fixed(width), Size::Fixed(51.0))
         .gap(4.0)
@@ -1376,55 +1356,14 @@ fn agent_block(state: &State, width: f32) -> El {
             row()
                 .key("automations.editor.agent")
                 .size(Size::Fixed(width), Size::Fixed(30.0))
-                .gap(4.0)
                 .align(Align::Center)
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ChevronLeft,
-                        "automations.editor.agent.prev",
-                        &tr("chat_agents.automations.agent_prev"),
-                        12.0,
-                        muted(),
-                    )
-                    .on_press(|s: &mut State| s.automation_editor_cycle_agent(-1)),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "automations.editor.agent.value",
-                        tr_args(
-                            "chat_agents.automations.agent_aria",
-                            &[("agent", Arg::Str(&label))],
-                        ),
-                    )
-                    .rest(t().background)
-                    .build(
-                        row()
-                            .size(Size::Fixed(width - 56.0), Size::Fixed(28.0))
-                            .border(t().input, 1.0)
-                            .radius(RADIUS_MD)
-                            .center()
-                            .child(fixed_label(
-                                &fit_text(&label, FS_SMALL, width - 68.0, false),
-                                FS_SMALL,
-                                fg_text(),
-                                17.0,
-                            )),
-                        |s: &mut State| s.automation_editor_cycle_agent(1),
-                    )
-                    .hover_wash(state),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ChevronRight,
-                        "automations.editor.agent.next",
-                        &tr("chat_agents.automations.agent_next"),
-                        12.0,
-                        muted(),
-                    )
-                    .on_press(|s: &mut State| s.automation_editor_cycle_agent(1)),
-                ),
+                .child(crate::view::settings::select::menu_button(
+                    state,
+                    "automations.editor.agent.value",
+                    &aria,
+                    &label,
+                    width,
+                )),
         )
 }
 
@@ -1550,7 +1489,7 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             ),
     );
     let option_w = inner - 24.0;
-    let option_lines = crate::view::text::wrap_to_width(
+    let option_lines = wrap_to_width(
         &tr("automations.editor.fresh_worktree_option"),
         FS_SMALL,
         option_w,
@@ -1814,55 +1753,17 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         row()
             .key("automations.editor.timezone")
             .size(Size::Fixed(inner), Size::Fixed(30.0))
-            .gap(4.0)
             .align(Align::Center)
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ChevronLeft,
-                    "automations.editor.timezone.prev",
-                    &tr("automations.editor.timezone.prev"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.automation_editor_cycle_timezone(-1)),
-            )
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    "automations.editor.timezone.value",
-                    tr_args(
-                        "automations.editor.timezone_aria",
-                        &[("zone", Arg::Str(&zone))],
-                    ),
-                )
-                .rest(t().background)
-                .build(
-                    row()
-                        .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
-                        .border(t().input, 1.0)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .child(fixed_label(
-                            &fit_text(&zone, FS_SMALL, inner - 68.0, false),
-                            FS_SMALL,
-                            fg_text(),
-                            17.0,
-                        )),
-                    |s: &mut State| s.automation_editor_cycle_timezone(1),
-                )
-                .hover_wash(state),
-            )
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ChevronRight,
-                    "automations.editor.timezone.next",
-                    &tr("automations.editor.timezone.next"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.automation_editor_cycle_timezone(1)),
-            ),
+            .child(crate::view::settings::select::menu_button(
+                state,
+                "automations.editor.timezone.value",
+                &tr_args(
+                    "automations.editor.timezone_aria",
+                    &[("zone", Arg::Str(&zone))],
+                ),
+                &zone,
+                inner,
+            )),
     );
     // Catch-up policy.
     rows.push(fixed_label_semibold(
@@ -1985,70 +1886,64 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
     let target = state.automation_delete_target().unwrap_or_default();
     let name = state.automation_name(target);
     let dialog_w = 420.0_f32.min(width - 48.0);
-    let dialog_h = 190.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    // The sentence says what is lost, so it wraps instead of ending in an ellipsis.
+    let detail = wrap_to_width(
+        &tr_args("automations.delete.detail", &[("name", Arg::Str(&name))]),
+        FS_SMALL,
+        inner,
+        false,
+    );
+    let detail_h = DETAIL_LINE_H * detail.len() as f32;
+    let dialog_h =
+        2.0 + 2.0 * DIALOG_PAD + DIALOG_TITLE_LINE + detail_h + FOOTER_H + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 40.0;
     let panel = dialog_surface("automation.delete.dialog")
         .role("dialog")
         .label(tr("automations.delete.title"))
         .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
         .absolute(left, top)
-        .padding(edges(20.0, 18.0, 20.0, 16.0))
-        .gap(8.0)
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(DIALOG_GAP)
         .child(fixed_label_semibold(
             &tr("automations.delete.title"),
-            FS_XL,
+            DIALOG_TITLE_PX,
             fg_text(),
-            24.0,
+            DIALOG_TITLE_LINE,
         ))
-        .child(fixed_label(
-            &fit_text(
-                &tr_args("automations.delete.detail", &[("name", Arg::Str(&name))]),
-                FS_SMALL,
-                inner,
-                false,
-            ),
-            FS_SMALL,
-            muted(),
-            18.0,
-        ))
-        .child(spacer())
+        .child(
+            col()
+                .size(Size::Fixed(inner), Size::Fixed(detail_h))
+                .children(
+                    detail
+                        .iter()
+                        .map(|line| fixed_label(line, FS_SMALL, muted(), DETAIL_LINE_H))
+                        .collect::<Vec<_>>(),
+                ),
+        )
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(FOOTER_H))
                 .gap(8.0)
                 .justify(Justify::End)
                 .align(Align::Center)
-                .child(
-                    outline_button(
-                        state,
-                        &tr("automations.delete.cancel"),
-                        "automation.delete.cancel",
-                        76.0,
-                    )
-                    .on_press(|s: &mut State| s.automation_cancel_delete()),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "automation.delete.confirm",
-                        tr("automations.delete.confirm"),
-                    )
-                    .rest(t().destructive)
-                    .build(
-                        row()
-                            .size(Size::Fixed(84.0), Size::Fixed(30.0))
-                            .radius(RADIUS_MD)
-                            .center()
-                            .child(fixed_label_medium(
-                                &tr("automations.delete.confirm"),
-                                FS_SMALL,
-                                t().destructive_foreground,
-                                17.0,
-                            )),
-                        |s: &mut State| s.automation_confirm_delete(),
-                    ),
-                ),
+                .child(footer_button(
+                    state,
+                    "automation.delete.cancel",
+                    &tr("automations.delete.cancel"),
+                    ButtonVariant::Outline,
+                    true,
+                    |s: &mut State| s.automation_cancel_delete(),
+                ))
+                .child(footer_button(
+                    state,
+                    "automation.delete.confirm",
+                    &tr("automations.delete.confirm"),
+                    ButtonVariant::Danger,
+                    true,
+                    |s: &mut State| s.automation_confirm_delete(),
+                )),
         );
     modal_overlay(
         width,

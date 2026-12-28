@@ -77,12 +77,13 @@ const PAIR_ERRORS = {
   'invalid pairing code': 'pair.bad_code',
   'pairing code already used': 'pair.bad_code',
   'too many pairing attempts': 'pair.too_many',
-  'too many paired devices': 'pair.full',
 };
 const form = document.getElementById('pair');
 const status = document.getElementById('status');
 const tlsBox = document.getElementById('tls');
 const submit = document.getElementById('submit');
+// The app sends a phone here when the computer no longer accepts its sign-in.
+if (/[?&]ended=1/.test(location.search)) status.textContent = _t('pair.ended');
 const match = /[?&]fp=([0-9a-fA-F]+)/.exec(location.search);
 const pinned = match ? match[1].toLowerCase() : '';
 let tlsOk = true;
@@ -135,9 +136,17 @@ const checked = (async () => {
 
 // iOS Safari (not yet the Home Screen app): adding it now copies this sign-in into the app
 // (iOS 17.2 and later), so pair first and install second.
-function paired() {
+function paired(removed) {
+  // Signing another device out is said before anything else happens.
+  if (removed.length) {
+    status.textContent = _t('pair.evicted', { names: removed.join(', ') });
+    document.getElementById('continue').hidden = false;
+    submit.hidden = true;
+    if (navigator.standalone !== false) return;
+  }
   if (navigator.standalone !== false) { location.replace('/'); return; }
   for (const el of form.querySelectorAll('h1, input, label, [data-i18n="pair.intro"], #submit, #tls, #status')) el.hidden = true;
+  status.hidden = !removed.length;
   // iOS's Share sheet covers the lower part of the page: keep the steps at the top.
   form.classList.add('installing');
   document.title = 'Lumen'; // the Share sheet cuts long titles
@@ -165,7 +174,7 @@ async function pair(proof, failed) {
       return;
     }
     status.textContent = _t('pair.done');
-    paired();
+    paired(Array.isArray(data.removed) ? data.removed : []);
   } catch (_) {
     status.className = 'error';
     status.textContent = _t('error.unreachable');

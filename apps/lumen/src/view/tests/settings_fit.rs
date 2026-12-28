@@ -29,6 +29,8 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::General => Some("settings"),
             SettingsPane::Appearance => Some("settings-appearance"),
             SettingsPane::Agent => Some("settings-agent"),
+            SettingsPane::Voice => Some("settings-dictation"),
+            SettingsPane::Orchestration => Some("settings-orchestration"),
             SettingsPane::Bots => Some("settings-bots"),
             SettingsPane::Mcp => Some("settings-mcp"),
             SettingsPane::Plugins => Some("settings-plugins"),

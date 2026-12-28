@@ -27,10 +27,25 @@ fn write_hook(state: &State, event: &str) {
     fs::create_dir_all(state.cwd.join(".lumen")).expect("hooks dir");
     fs::write(
         state.cwd.join(".lumen/hooks.json"),
-        format!(r#"{{"{event}":["{PARKED_HOOK}"]}}"#),
+        serde_json::json!({ event: [{
+            "command": PARKED_HOOK,
+            // The default 3 s limit would kill the parked hook on a loaded machine, while the
+            // test still waits for the other jobs before it releases it.
+            "timeoutSeconds": CEILING.as_secs(),
+        }] })
+        .to_string(),
     )
     .expect("write hooks.json");
     trust_workspace_hooks(state, &state.cwd);
+}
+
+/// `has_pending_io` alone is also true for a save or a git job, so ask about the hook itself.
+fn hook_running(state: &State) -> bool {
+    state
+        .approval
+        .hooks_running
+        .load(std::sync::atomic::Ordering::SeqCst)
+        > 0
 }
 
 #[test]
@@ -39,7 +54,7 @@ fn worktree_checkpoint_hook_runs_off_the_ui_thread() {
     write_hook(&state, "on_worktree_checkpoint");
     state.handle_command("/worktree set --comment parked");
     assert!(
-        state.has_pending_io(),
+        state.has_pending_io() && hook_running(&state),
         "the hook must still be running when the command returns"
     );
     assert!(!state.status.starts_with("Hook failed"), "hook ran inline");
@@ -58,7 +73,7 @@ fn failed_push_hook_runs_off_the_ui_thread() {
     state.handle_command("/git push");
     settle(&mut state);
     assert!(
-        state.has_pending_io(),
+        state.has_pending_io() && hook_running(&state),
         "the hook must still be running after the push result was applied"
     );
     release(&state.cwd.clone());

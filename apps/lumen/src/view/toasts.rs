@@ -171,6 +171,8 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
         .size(Size::Fixed(w), Size::Fixed(stack_h))
         .absolute(x, y)
         .layer(1)
+        // A notification never takes the keyboard from the page under it.
+        .modeless()
         .gap(0.0);
     // Cards behind the front card are whole cards of its height, narrower and a step higher, so
     // the front card covers all but a rounded top edge. The oldest cards stay in the tree
@@ -328,9 +330,13 @@ fn toast_card(
             },
         ));
     }
+    // Once a frame for the front card, approval or not: a card that just took another's place
+    // does not take the click aimed at it.
+    let answerable =
+        !shell && state.place_front_toast(toast_id, toast.approval_id.filter(|_| approve_pending));
     if toast.kind == ToastKind::Approval && toast.approval_id.is_some() && approve_pending {
         let approve_label = tr("toast.approve");
-        actions = actions.child(action_button(
+        let approve = action_button(
             state,
             &approve_key,
             &approve_label,
@@ -338,7 +344,12 @@ fn toast_card(
             move |s: &mut State| {
                 s.approve_toast(toast_id);
             },
-        ));
+        );
+        actions = actions.child(if answerable || shell {
+            approve
+        } else {
+            disabled_button(&approve_key, &approve_label)
+        });
     }
 
     let live = match toast.kind {
@@ -453,5 +464,24 @@ fn action_button(
                         .size(Size::Fixed(label_w), Size::Fixed(20.0)),
                 ),
             press,
+        )
+}
+
+/// The look and name of a button that cannot be pressed yet.
+fn disabled_button(key: &str, label: &str) -> El {
+    let label_w = text_width_px_weight(label, ACTION_FONT, FontWeight::Medium).ceil();
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .access(AccessInfo::default().with_disabled(true))
+        .size(Size::Fixed(label_w + 24.0), Size::Fixed(ACTION_H))
+        .radius(ACTION_RADIUS)
+        .border(notice_border(), 1.0)
+        .center()
+        .child(
+            El::text(label.to_owned(), ACTION_FONT, muted())
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         )
 }

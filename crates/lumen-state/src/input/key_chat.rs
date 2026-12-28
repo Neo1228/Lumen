@@ -94,8 +94,16 @@ impl State {
                     self.scroll_active(if key == KeyInput::Up { 70.0 } else { -70.0 });
                 }
             }
-            KeyInput::PageUp => self.scroll_active(320.0),
-            KeyInput::PageDown => self.scroll_active(-320.0),
+            KeyInput::PageUp => {
+                if !self.page_approval_card(false) {
+                    self.scroll_active(320.0);
+                }
+            }
+            KeyInput::PageDown => {
+                if !self.page_approval_card(true) {
+                    self.scroll_active(-320.0);
+                }
+            }
             KeyInput::Copy => self.copy_key(),
             KeyInput::Left | KeyInput::Right | KeyInput::Home | KeyInput::End => {
                 if !self.searching {

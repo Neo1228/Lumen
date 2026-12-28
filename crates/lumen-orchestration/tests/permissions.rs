@@ -112,3 +112,88 @@ fn unknown_task_and_empty_action_are_rejected() {
     assert!(orch.request_permission(&run, "t1", "   ", "").is_err());
     assert!(orch.permission(&run, "p9").is_err());
 }
+
+/// The decider as the Lumen before time-outs reads it: any other word fails the record.
+#[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum EarlierDecider {
+    User,
+    Coordinator,
+}
+
+#[test]
+fn a_timed_out_request_is_readable_by_an_earlier_lumen() {
+    let dir = TestDir::new("perm-compat");
+    let (mut orch, run) = open_run(&dir, false);
+    let request = orch
+        .request_permission(&run, "t1", "rm -rf build", "clean")
+        .expect("request");
+    let denied = orch
+        .decide_permission(
+            &run,
+            &request.id,
+            false,
+            Decider::Timeout,
+            "no answer in time",
+        )
+        .expect("time-out");
+    assert_eq!(denied.decided_by, Some(Decider::Timeout));
+    let store = Store::new(&dir);
+    let path = store.events_path(&run).expect("log path");
+    let log = std::fs::read_to_string(&path).expect("log");
+    let line = log
+        .lines()
+        .find(|line| line.contains("permission_decided"))
+        .expect("decision record");
+    let mut record: serde_json::Value = serde_json::from_str(line).expect("json");
+    assert_eq!(
+        serde_json::from_value::<EarlierDecider>(record["by"].take()).expect("known word"),
+        EarlierDecider::Coordinator
+    );
+    assert_eq!(record["allowed"], false);
+    // A compacted log carries the request inside the snapshot of the whole run.
+    let snapshot = serde_json::to_value(store.load_run(&run).expect("run")).expect("encode");
+    assert_eq!(
+        serde_json::from_value::<Option<EarlierDecider>>(
+            snapshot["permissions"][0]["decided_by"].clone()
+        )
+        .expect("known word"),
+        Some(EarlierDecider::Coordinator)
+    );
+    let back: lumen_orchestration::model::Run = serde_json::from_value(snapshot).expect("decode");
+    assert_eq!(back.permissions[0].decided_by, Some(Decider::Timeout));
+}
+
+#[test]
+fn words_and_fields_of_a_newer_lumen_do_not_drop_the_log() {
+    let dir = TestDir::new("perm-newer");
+    let (mut orch, run) = open_run(&dir, false);
+    let ids: Vec<String> = ["one", "two"]
+        .iter()
+        .map(|action| {
+            orch.request_permission(&run, "t1", action, "why")
+                .expect("request")
+                .id
+        })
+        .collect();
+    let path = Store::new(&dir).events_path(&run).expect("log path");
+    let mut log = std::fs::read_to_string(&path).expect("log");
+    for (id, by) in ids.iter().zip(["timeout", "robot"]) {
+        log.push_str(&format!(
+            "{{\"event\":\"permission_decided\",\"id\":\"{id}\",\"allowed\":false,\
+             \"by\":\"{by}\",\"at\":1,\"surface\":\"watch\"}}\n"
+        ));
+    }
+    log.push_str("{\"event\":\"a_newer_event\",\"x\":1}\n");
+    let log = log.replace("\"worker_kind\":\"command\"", "\"worker_kind\":\"cloud\"");
+    std::fs::write(&path, log).expect("write");
+    let loaded = Store::new(&dir).load_run(&run).expect("still loads");
+    assert_eq!(loaded.tasks.len(), 1);
+    let deciders: Vec<_> = loaded.permissions.iter().map(|p| p.decided_by).collect();
+    assert_eq!(deciders, [Some(Decider::Timeout), Some(Decider::Other)]);
+    // A kind of agent this Lumen does not know runs gated, never as a bare command.
+    assert_eq!(
+        loaded.meta.config.worker_kind,
+        lumen_orchestration::model::AgentKind::Provider
+    );
+}

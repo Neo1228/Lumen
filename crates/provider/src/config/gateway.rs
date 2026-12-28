@@ -376,26 +376,36 @@ pub(crate) fn direct_api_models(provider: &str) -> Vec<(String, String)> {
         "gemini" => provider_config().gemini.models,
         _ => None,
     };
-    if let Some(models) = configured {
-        return models;
-    }
+    configured.unwrap_or_else(|| default_direct_models(provider))
+}
+
+/// The models offered for a direct provider nobody configured: the first is the first-run pick.
+pub(crate) fn default_direct_models(provider: &str) -> Vec<(String, String)> {
     match provider {
         "anthropic" => vec![
+            // Current ids, read 2026-12-28 from
+            // <https://platform.claude.com/docs/en/models/overview>. Sonnet 4.5 and Opus 4.1 are
+            // retired on Anthropic's own API.
             (
-                "claude-sonnet-4-5".to_string(),
-                "Claude Sonnet 4.5".to_string(),
+                "claude-sonnet-5-6".to_string(),
+                "Claude Sonnet 5.6".to_string(),
             ),
+            ("claude-opus-5-6".to_string(), "Claude Opus 5.6".to_string()),
             (
-                "claude-haiku-4-5".to_string(),
-                "Claude Haiku 4.5".to_string(),
+                "claude-haiku-5-5".to_string(),
+                "Claude Haiku 5.5".to_string(),
             ),
-            ("claude-opus-4-1".to_string(), "Claude Opus 4.1".to_string()),
         ],
+        // The documented replacements of the 2.5 names, which the API has routed to them since
+        // 2026-12-01 (<https://ai.google.dev/gemini-api/docs/deprecations>).
         "gemini" => vec![
-            ("gemini-2.5-pro".to_string(), "Gemini 2.5 Pro".to_string()),
             (
-                "gemini-2.5-flash".to_string(),
-                "Gemini 2.5 Flash".to_string(),
+                "gemini-3.8-flash".to_string(),
+                "Gemini 3.8 Flash".to_string(),
+            ),
+            (
+                "gemini-3.5-flash-lite".to_string(),
+                "Gemini 3.5 Flash-Lite".to_string(),
             ),
         ],
         _ => Vec::new(),

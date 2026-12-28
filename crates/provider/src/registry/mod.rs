@@ -1,6 +1,9 @@
 //! Provider registry: model discovery, dispatch, retry, key rotation and fallback.
 
 mod breaker;
+mod recorder;
+#[cfg(test)]
+mod recorder_tests;
 mod retry;
 #[cfg(test)]
 mod tests;

@@ -404,8 +404,8 @@ fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
 const ROTATE_CCW: &str = include_str!("../../../../../assets/icons/rotate-ccw.svg");
 
 /// An outline button holding a 12px icon (and optionally a label), 32px tall. Disabled, it is a
-/// plain dimmed box: no press, no hover.
-fn zoom_button(
+/// plain dimmed box: no press, no hover. The one stepper button of the settings pages.
+pub(super) fn zoom_button(
     state: &State,
     key: &str,
     name: String,
@@ -549,7 +549,8 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             "theme",
             settings_toggle_row(
                 state,
-                cols,
+                // The segmented size of every other setting on this page.
+                small,
                 "settings.theme",
                 "settings.dark_or_light_workspace_palette",
                 &choice_options(
@@ -919,7 +920,7 @@ fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
         .build(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
-                .padding(Edges::xy(20.0, 0.0))
+                .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
                 .gap(8.0)
                 .then_if(hovered, |el| {
@@ -1000,43 +1001,46 @@ fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> E
     .medium()
     .size(Size::Fixed(48.0), Size::Fixed(18.0))
     .center();
+    let step = |id: &str, name: &str, icon: AppIcon, press: fn(&mut State)| {
+        zoom_button(
+            state,
+            &format!("{kp}settings.{id}"),
+            tr(name).to_string(),
+            icons::svg(icon),
+            None,
+            true,
+            press,
+        )
+    };
     let controls = if start {
         vec![
-            named_button(
-                state,
-                kp,
+            step(
                 "quiet-start.earlier",
-                "−",
-                tr("settings.quiet_hours_start_30_minutes_earlier"),
+                "settings.quiet_hours_start_30_minutes_earlier",
+                AppIcon::Minus,
                 |s| s.adjust_quiet_start(-30),
             ),
             value,
-            named_button(
-                state,
-                kp,
+            step(
                 "quiet-start.later",
-                "+",
-                tr("settings.quiet_hours_start_30_minutes_later"),
+                "settings.quiet_hours_start_30_minutes_later",
+                AppIcon::Plus,
                 |s| s.adjust_quiet_start(30),
             ),
         ]
     } else {
         vec![
-            named_button(
-                state,
-                kp,
+            step(
                 "quiet-end.earlier",
-                "−",
-                tr("settings.quiet_hours_end_30_minutes_earlier"),
+                "settings.quiet_hours_end_30_minutes_earlier",
+                AppIcon::Minus,
                 |s| s.adjust_quiet_end(-30),
             ),
             value,
-            named_button(
-                state,
-                kp,
+            step(
                 "quiet-end.later",
-                "+",
-                tr("settings.quiet_hours_end_30_minutes_later"),
+                "settings.quiet_hours_end_30_minutes_later",
+                AppIcon::Plus,
                 |s| s.adjust_quiet_end(30),
             ),
         ]
@@ -1122,6 +1126,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 State::set_notifications,
             ),
         ),
+        settings_group_marker("ui_polish.notify.group_events"),
         event_row(
             Some(AppIcon::CircleCheck),
             "settings.turn_complete",
@@ -1170,8 +1175,60 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-bell",
             State::set_notify_terminal_bell,
         ),
+    ];
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-disk",
+        settings_switch_row_ex(
+            state,
+            cols,
+            Some(AppIcon::Folder),
+            "settings_a.notify.perf_disk",
+            "settings_a.notify.perf_disk_desc",
+            prefs.perf_disk_notice,
+            &format!("{kp}settings.notify.perf_disk"),
+            false,
+            State::set_perf_disk_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-tabs",
+        settings_switch_row_ex(
+            state,
+            cols,
+            Some(AppIcon::Globe),
+            "settings_a.notify.perf_tabs",
+            "settings_a.notify.perf_tabs_desc",
+            prefs.perf_tabs_notice,
+            &format!("{kp}settings.notify.perf_tabs"),
+            false,
+            State::set_perf_tabs_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-history",
+        settings_switch_row_ex(
+            state,
+            cols,
+            Some(AppIcon::History),
+            "settings_a.notify.perf_history",
+            "settings_a.notify.perf_history_desc",
+            prefs.perf_history_notice,
+            &format!("{kp}settings.notify.perf_history"),
+            false,
+            State::set_perf_history_notice,
+        ),
+    ));
+    rows.push(settings_group_marker("ui_polish.notify.group_where"));
+    rows.extend([
+        // Text only: the other rows of this group have no glyph that fits.
         event_row(
-            Some(AppIcon::EyeOff),
+            None,
             "settings_a.notify.hidden_workspaces",
             "settings_a.notify.hidden_workspaces_desc",
             prefs.notify_hidden_workspaces,
@@ -1181,14 +1238,65 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         // Windows has no badge this app can set.
         #[cfg(not(windows))]
         event_row(
-            Some(AppIcon::CircleDot),
+            None,
             crate::state::unread_badge_id(crate::state::DesktopOs::current()),
             "settings_a.notify.dock_unread_desc",
             prefs.dock_unread,
             "notify-dock-unread",
             State::set_dock_unread,
         ),
-    ];
+    ]);
+    rows.push(event_row(
+        None,
+        "settings.mute_while_focused",
+        "settings_a.notify.focused_desc",
+        prefs.suppress_when_focused,
+        "notify-focused",
+        State::set_suppress_when_focused,
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-dnd",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.do_not_disturb",
+            "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
+            prefs.dnd,
+            &format!("{kp}settings.notify.dnd"),
+            State::set_dnd,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-quiet",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.quiet_hours",
+            "settings.scheduled_hours_that_silence_banners_and_sound",
+            prefs.quiet_hours,
+            &format!("{kp}settings.notify.quiet"),
+            State::set_quiet_hours,
+        ),
+    ));
+    if prefs.quiet_hours {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-start",
+            quiet_time_row(state, cols, kp, true),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-end",
+            quiet_time_row(state, cols, kp, false),
+        ));
+    }
+    rows.push(settings_group_marker("ui_polish.notify.group_sound"));
     // Rows that would do nothing without a sound player are left out.
     let sound_ok = state.notification_status().sound_supported;
     if sound_ok {
@@ -1309,56 +1417,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
         ));
     }
-    rows.push(event_row(
-        None,
-        "settings.mute_while_focused",
-        "settings_a.notify.focused_desc",
-        prefs.suppress_when_focused,
-        "notify-focused",
-        State::set_suppress_when_focused,
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-perf-disk",
-        settings_switch_row(
-            state,
-            cols,
-            "settings_a.notify.perf_disk",
-            "settings_a.notify.perf_disk_desc",
-            prefs.perf_disk_notice,
-            &format!("{kp}settings.notify.perf_disk"),
-            State::set_perf_disk_notice,
-        ),
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-perf-tabs",
-        settings_switch_row(
-            state,
-            cols,
-            "settings_a.notify.perf_tabs",
-            "settings_a.notify.perf_tabs_desc",
-            prefs.perf_tabs_notice,
-            &format!("{kp}settings.notify.perf_tabs"),
-            State::set_perf_tabs_notice,
-        ),
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-perf-history",
-        settings_switch_row(
-            state,
-            cols,
-            "settings_a.notify.perf_history",
-            "settings_a.notify.perf_history_desc",
-            prefs.perf_history_notice,
-            &format!("{kp}settings.notify.perf_history"),
-            State::set_perf_history_notice,
-        ),
-    ));
+    rows.push(settings_group_marker("ui_polish.notify.group_system"));
     rows.push(anchored(
         state,
         kp,
@@ -1408,48 +1467,6 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                     State::open_notification_settings,
                 )],
             ),
-        ));
-    }
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-dnd",
-        settings_switch_row(
-            state,
-            cols,
-            "settings.do_not_disturb",
-            "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
-            prefs.dnd,
-            &format!("{kp}settings.notify.dnd"),
-            State::set_dnd,
-        ),
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-quiet",
-        settings_switch_row(
-            state,
-            cols,
-            "settings.quiet_hours",
-            "settings.scheduled_hours_that_silence_banners_and_sound",
-            prefs.quiet_hours,
-            &format!("{kp}settings.notify.quiet"),
-            State::set_quiet_hours,
-        ),
-    ));
-    if prefs.quiet_hours {
-        rows.push(anchored(
-            state,
-            kp,
-            "notify-quiet-start",
-            quiet_time_row(state, cols, kp, true),
-        ));
-        rows.push(anchored(
-            state,
-            kp,
-            "notify-quiet-end",
-            quiet_time_row(state, cols, kp, false),
         ));
     }
     rows.extend([

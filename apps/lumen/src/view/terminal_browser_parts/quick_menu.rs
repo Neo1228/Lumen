@@ -475,8 +475,12 @@ fn preset_summary(state: &State, command: &QuickCommand) -> String {
     [parts.join(" · "), first.to_owned()].join(" — ")
 }
 
-/// Agent, model and permission mode of a preset; each button steps to the next choice.
+/// Agent, model and permission mode of a preset, each picked from its list.
 fn preset_choices(state: &State, editor: &QuickEditor, inner: f32) -> (El, f32) {
+    let half = ((inner - 8.0) / 2.0).floor();
+    let pick = |key: &str, label: String, width: f32| {
+        crate::view::settings::select::menu_button(state, key, &label, &label, width)
+    };
     let agent = state.quick_preset_agent(&editor.agent).to_owned();
     let model = if editor.model.is_empty() {
         tr("chat_agents.ux.preset.permission_saved")
@@ -495,39 +499,30 @@ fn preset_choices(state: &State, editor: &QuickEditor, inner: f32) -> (El, f32) 
         .size(Size::Fixed(inner), Size::Fixed(2.0 * BUTTON_H + 8.0))
         .gap(8.0)
         .child(line(vec![
-            button(
-                state,
+            pick(
                 "quick.edit.agent_id",
-                &tr_args(
+                tr_args(
                     "chat_agents.ux.preset.agent",
                     &[("agent", Arg::Str(&agent))],
                 ),
-                false,
-                true,
-                |s: &mut State| s.quick_editor_next_agent(),
+                half,
             ),
-            button(
-                state,
+            pick(
                 "quick.edit.model",
-                &tr_args(
+                tr_args(
                     "chat_agents.ux.preset.model",
                     &[("model", Arg::Str(&model))],
                 ),
-                false,
-                true,
-                |s: &mut State| s.quick_editor_next_model(),
+                half,
             ),
         ]))
-        .child(line(vec![button(
-            state,
+        .child(line(vec![pick(
             "quick.edit.permission",
-            &tr_args(
+            tr_args(
                 "chat_agents.ux.preset.permission",
                 &[("mode", Arg::Str(&permission))],
             ),
-            false,
-            true,
-            |s: &mut State| s.quick_editor_next_permission(),
+            inner,
         )]));
     (block, 2.0 * BUTTON_H + 8.0)
 }

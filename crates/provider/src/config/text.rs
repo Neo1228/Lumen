@@ -4,8 +4,6 @@ use crate::types::{ChatMessage, Role};
 pub(crate) const ERROR_TEXT_CHARS: usize = 512;
 /// Longest tool activity detail shown in the transcript, in characters.
 pub(crate) const DETAIL_TEXT_CHARS: usize = 300;
-/// Longest command shown (and risk-checked) on an approval card, in characters.
-pub(crate) const APPROVAL_TEXT_CHARS: usize = 4_000;
 /// Longest trailing child-process stderr kept for an exit failure, in bytes.
 pub(crate) const STDERR_TEXT_BYTES: usize = 1024;
 
@@ -35,6 +33,22 @@ pub(crate) fn slash_command(messages: &[ChatMessage]) -> Option<&str> {
         .then_some(text)
 }
 
+/// How a compaction summary starts (`lumen_core::session::COMPACT_MARKER`, and the marker of
+/// earlier builds).
+const SUMMARY_MARKERS: [&str; 2] = [
+    "[Compacted earlier session context]",
+    "[Compacted earlier conversation]",
+];
+
+fn is_summary(msg: &ChatMessage) -> bool {
+    msg.role == Role::System
+        && SUMMARY_MARKERS
+            .iter()
+            .any(|marker| msg.content.starts_with(marker))
+}
+
+/// The prompt of a fresh agent session: instructions, every compaction summary, and the newest
+/// `max_history` other messages.
 pub(crate) fn build_prompt(system: &str, messages: &[ChatMessage], max_history: usize) -> String {
     let mut out = String::new();
     if !system.trim().is_empty() {
@@ -42,11 +56,21 @@ pub(crate) fn build_prompt(system: &str, messages: &[ChatMessage], max_history: 
         out.push_str(system.trim());
         out.push_str("\n\n");
     }
-    let start = messages.len().saturating_sub(max_history);
-    if start > 0 {
-        out.push_str("(Earlier conversation omitted.)\n\n");
-    }
-    for msg in &messages[start..] {
+    let others = messages.iter().filter(|msg| !is_summary(msg)).count();
+    let mut skip = others.saturating_sub(max_history);
+    let omitted = skip > 0;
+    let mut noted = false;
+    for msg in messages {
+        if !is_summary(msg) {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            if omitted && !noted {
+                out.push_str("(Earlier conversation omitted.)\n\n");
+                noted = true;
+            }
+        }
         let role = match msg.role {
             Role::User => "User",
             Role::Assistant => "Assistant",
@@ -69,4 +93,34 @@ pub(crate) fn truncate_bytes(s: &str, max_bytes: usize) -> String {
         end -= 1;
     }
     format!("{}…[truncated]", &s[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(role: Role, content: String) -> ChatMessage {
+        ChatMessage {
+            role,
+            content,
+            images: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_fresh_prompt_keeps_the_compaction_summary_past_the_history_window() {
+        let marker = lumen_core::session::COMPACT_MARKER;
+        assert!(SUMMARY_MARKERS.contains(&marker));
+        let mut messages = vec![message(Role::System, format!("{marker}\nwe chose sqlite"))];
+        for n in 0..30 {
+            messages.push(message(Role::User, format!("question {n}")));
+        }
+        let prompt = build_prompt("be brief", &messages, 12);
+        assert!(prompt.contains("we chose sqlite"), "{prompt}");
+        assert!(prompt.contains("(Earlier conversation omitted.)"));
+        assert!(prompt.contains("question 29") && prompt.contains("question 18"));
+        assert!(!prompt.contains("question 17\n"), "{prompt}");
+        let summary = prompt.find("we chose sqlite").unwrap_or(usize::MAX);
+        assert!(summary < prompt.find("(Earlier").unwrap_or(0));
+    }
 }

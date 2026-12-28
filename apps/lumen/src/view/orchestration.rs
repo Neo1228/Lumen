@@ -5,22 +5,33 @@
 //! review/passed/failed/cancelled; the summary row gives run totals and active dispatches.
 
 use crate::icons::AppIcon;
+use crate::state::approval_reading::permission_subject;
+use crate::state::attention_list::BY_PHONE;
 use crate::state::i18n::Arg;
 use crate::state::i18n::{current, format_datetime};
 use crate::state::{
     OrchestrationDecider as Decider, OrchestrationPermission as Permission,
-    OrchestrationPermissionStatus as PermissionStatus, OrchestrationRunState as RunState,
-    OrchestrationTask as Task, OrchestrationTaskState as TaskState, localized_error,
+    OrchestrationPermissionStatus as PermissionStatus, OrchestrationRole, OrchestrationRun as Run,
+    OrchestrationRunState as RunState, OrchestrationTask as Task,
+    OrchestrationTaskState as TaskState, localized_error,
 };
+use crate::view::approval::{Excerpt, excerpt};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, edges, fg_text, green, muted, over, red,
     wash, yellow,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, icon_button, spacer};
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use crate::view::widgets::{
+    fixed_label, fixed_label_semibold, icon_button, segment_group, segment_group_height, spacer,
+};
+use lumen_framework::{AccessInfo, FontWeight, Live};
+
+/// Height of a task waiting for a review, with its two answers.
+const REVIEW_H: f32 = 40.0;
 
 fn state_color(state: TaskState) -> Color {
     match state {
@@ -380,93 +391,159 @@ fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
         });
         let button_w = button_width(&label, 96.0, width / 2.0);
         controls = controls.child(spacer()).child(
-            crate::view::widgets::small_button(state, &label, "orchestration.cancel", button_w)
-                .on_press(|s: &mut State| s.orchestration_cancel_run()),
+            Button::new(
+                ButtonSpec::new("orchestration.cancel", &label)
+                    .variant(ButtonVariant::DangerOutline)
+                    .size(ButtonSize::Sm24)
+                    .width(button_w),
+            )
+            .on_press(|s: &mut State| s.orchestration_cancel_run())
+            .build(state),
         );
     }
     controls
 }
 
-/// One task waiting on a gate; a review gate carries Approve and Reject.
-fn gate_row(state: &State, task: &str, line: &str, review: bool, width: f32) -> El {
+/// A decision button: `primary` for the answer that unblocks the run.
+fn decision_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    primary: bool,
+    width: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    Button::new(
+        ButtonSpec::new(key, label)
+            .variant(if primary {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Outline
+            })
+            .size(ButtonSize::Sm24)
+            .width(width),
+    )
+    .on_press(press)
+    .build(state)
+}
+
+/// One task whose tests are running: nothing for a person to answer.
+fn gate_row(line: &str, width: f32) -> El {
+    row()
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(line, FS_SMALL, width - 8.0, false),
+            FS_SMALL,
+            cyan(),
+            18.0,
+        ))
+}
+
+/// One task that waits for a review, with Approve and Reject.
+fn review_card(state: &State, task: &str, line: &str, width: f32) -> El {
     let approve = tr("fixup.orchestration.approve");
     let reject = tr("fixup.orchestration.reject");
     let approve_w = button_width(&approve, 72.0, width / 3.0);
     let reject_w = button_width(&reject, 72.0, width / 3.0);
-    let text_w = if review {
-        width - approve_w - reject_w - 24.0
-    } else {
-        width - 8.0
-    };
-    let mut out = row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+    let text_w = (width - approve_w - reject_w - 24.0 - 24.0).max(60.0);
+    let (yes, no) = (task.to_owned(), task.to_owned());
+    row()
+        .size(Size::Fixed(width), Size::Fixed(REVIEW_H))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .padding(edges(12.0, 8.0, 12.0, 8.0))
         .gap(8.0)
         .align(Align::Center)
         .child(fixed_label(
             &fit_text(line, FS_SMALL, text_w, false),
             FS_SMALL,
-            cyan(),
+            fg_text(),
             18.0,
-        ));
-    if review {
-        let (yes, no) = (task.to_owned(), task.to_owned());
-        out = out
-            .child(spacer())
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &approve,
-                    &format!("orchestration.gate.{task}.approve"),
-                    approve_w,
-                )
-                .on_press(move |s: &mut State| s.orchestration_decide_gate(&yes, true)),
-            )
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &reject,
-                    &format!("orchestration.gate.{task}.reject"),
-                    reject_w,
-                )
-                .on_press(move |s: &mut State| s.orchestration_decide_gate(&no, false)),
-            );
+        ))
+        .child(spacer())
+        .child(decision_button(
+            state,
+            &format!("orchestration.gate.{task}.approve"),
+            &approve,
+            true,
+            approve_w,
+            move |s: &mut State| s.orchestration_decide_gate(&yes, true),
+        ))
+        .child(decision_button(
+            state,
+            &format!("orchestration.gate.{task}.reject"),
+            &reject,
+            false,
+            reject_w,
+            move |s: &mut State| s.orchestration_decide_gate(&no, false),
+        ))
+}
+
+/// How an answered request reads: who answered it, or that nobody did in time.
+fn decided_line(request: &Permission) -> String {
+    let allowed = request.status == PermissionStatus::Allowed;
+    let phone = request.decision_reason == BY_PHONE;
+    let id = match request.decided_by {
+        Some(Decider::Timeout) => return tr("surfaces.orchestration.timed_out"),
+        Some(Decider::Coordinator) if allowed => "orchestration.allowed_by_coordinator",
+        Some(Decider::Coordinator) => "orchestration.denied_by_coordinator",
+        Some(Decider::User) if phone && allowed => "surfaces.orchestration.allowed_phone",
+        Some(Decider::User) if phone => "surfaces.orchestration.denied_phone",
+        Some(Decider::User) if allowed => "orchestration.allowed_by_user",
+        Some(Decider::User) => "orchestration.denied_by_user",
+        Some(Decider::Other) | None if allowed => "surfaces.orchestration.allowed",
+        Some(Decider::Other) | None => "surfaces.orchestration.denied",
+    };
+    if phone || request.decision_reason.is_empty() {
+        tr(id)
+    } else {
+        format!("{}: {}", tr(id), request.decision_reason)
     }
-    out
 }
 
 /// One permission request: what the worker asked and why, then Allow / Deny while it waits or
 /// who answered it. Returns the card and its height.
-fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32) {
+fn permission_card(state: &State, request: &Permission, place: usize, width: f32) -> (El, f32) {
     let pending = request.status == PermissionStatus::Pending;
-    let button_w = 72.0;
+    let (allow, deny) = (tr("orchestration.allow"), tr("orchestration.deny"));
+    let allow_w = button_width(&allow, 72.0, width / 3.0);
+    let deny_w = button_width(&deny, 72.0, width / 3.0);
     let text_w = if pending {
-        width - 2.0 * button_w - 24.0 - 16.0
+        // The card's padding and its three gaps, so the buttons stay inside it.
+        width - allow_w - deny_w - 24.0 - 24.0
     } else {
         width - 24.0
     }
     .max(120.0);
     let title = format!("{} · {}: {}", request.id, request.task_id, request.action);
+    // The action is what Allow runs: when its one line cannot hold it, it gets rows of its own.
+    let elided = pending
+        && (request.action.contains('\n')
+            || text_width_px_weight(&title, FS_BODY, FontWeight::SemiBold) > text_w
+            || lumen_core::visible::reveal(&request.action) != request.action.as_str());
+    let action = elided.then(|| excerpt(state, &request.action, FS_SMALL, text_w));
+    // A card that moves up takes the last one's Allow: it stays off for a moment.
+    let armed = !pending
+        || state.place_answers(
+            &format!("orchestration.{place}"),
+            permission_subject(&request.run_id, &request.id),
+        );
+    let unread = pending && state.approval_text_unread(&request.action);
+    let title = if elided {
+        format!("{} · {}", request.id, request.task_id)
+    } else {
+        title
+    };
+    let height = 56.0 + action.as_ref().map_or(0.0, Excerpt::height);
     let detail = if pending {
         request.reason.clone()
     } else {
-        let who = match request.decided_by {
-            Some(Decider::Coordinator) => "coordinator",
-            _ => "user",
-        };
-        let status = match (request.status, who) {
-            (PermissionStatus::Allowed, "coordinator") => "orchestration.allowed_by_coordinator",
-            (PermissionStatus::Allowed, _) => "orchestration.allowed_by_user",
-            (_, "coordinator") => "orchestration.denied_by_coordinator",
-            _ => "orchestration.denied_by_user",
-        };
-        if request.decision_reason.is_empty() {
-            tr(status)
-        } else {
-            format!("{}: {}", tr(status), request.decision_reason)
-        }
+        decided_line(request)
     };
     let mut text = col()
-        .size(Size::Fixed(text_w), Size::Fixed(40.0))
+        .size(Size::Fixed(text_w), Size::Fixed(height - 16.0))
         .gap(2.0)
         .child(fixed_label_semibold(
             &fit_text(&title, FS_BODY, text_w, true),
@@ -474,6 +551,13 @@ fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32)
             fg_text(),
             20.0,
         ));
+    if let Some(action) = &action {
+        let rows = col()
+            .size(Size::Fixed(text_w), Size::Fixed(action.height()))
+            .gap(0.0)
+            .children(action.elements(state, FS_SMALL, fg_text(), 0.0));
+        text = text.child(rows);
+    }
     text = text.child(fixed_label(
         &fit_text(&detail, FS_SMALL, text_w, false),
         FS_SMALL,
@@ -482,7 +566,7 @@ fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32)
     ));
     let mut card = row()
         .key(format!("orchestration.permission.{}", request.id))
-        .size(Size::Fixed(width), Size::Fixed(56.0))
+        .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_LG)
@@ -495,26 +579,162 @@ fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32)
         let deny_id = request.id.clone();
         card = card
             .child(spacer())
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &tr("orchestration.allow"),
-                    &format!("orchestration.permission.{}.allow", request.id),
-                    button_w,
-                )
-                .on_press(move |s: &mut State| s.orchestration_answer_permission(&id, true)),
-            )
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &tr("orchestration.deny"),
-                    &format!("orchestration.permission.{}.deny", request.id),
-                    button_w,
-                )
-                .on_press(move |s: &mut State| s.orchestration_answer_permission(&deny_id, false)),
-            );
+            .child(allow_button(
+                state,
+                &format!("orchestration.permission.{}.allow", request.id),
+                &allow,
+                allow_w,
+                !unread && armed,
+                move |s: &mut State| s.orchestration_answer_permission(&id, true),
+            ))
+            .child(decision_button(
+                state,
+                &format!("orchestration.permission.{}.deny", request.id),
+                &deny,
+                false,
+                deny_w,
+                move |s: &mut State| s.orchestration_answer_permission(&deny_id, false),
+            ));
     }
-    (card, 56.0)
+    (card, height)
+}
+
+/// Allow of a permission request: off while part of the action has not been on screen.
+fn allow_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    width: f32,
+    enabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    Button::new(
+        ButtonSpec::new(key, label)
+            .variant(ButtonVariant::Primary)
+            .size(ButtonSize::Sm24)
+            .width(width)
+            .enabled(enabled),
+    )
+    .on_press(press)
+    .build(state)
+}
+
+/// Most answered permission requests the page keeps in view.
+const ANSWERS_SHOWN: usize = 8;
+
+/// The newest answers, a time-out among them; the run lists requests in the order asked.
+fn newest_answers(permissions: &[Permission]) -> Vec<&Permission> {
+    let mut answered: Vec<&Permission> = permissions
+        .iter()
+        .filter(|request| request.status != PermissionStatus::Pending)
+        .collect();
+    answered.sort_by_key(|request| std::cmp::Reverse(request.decided_at));
+    answered.truncate(ANSWERS_SHOWN);
+    answered
+}
+
+/// What waits for a person in `run`, above everything else: permission requests first, then the
+/// tasks to review. `None` when nothing does.
+fn needs_you(state: &State, run: &Run, width: f32) -> Option<(El, f32)> {
+    let requests: Vec<&Permission> = run
+        .permissions
+        .iter()
+        .filter(|request| request.status == PermissionStatus::Pending)
+        .collect();
+    let reviews: Vec<&Task> = run
+        .tasks
+        .iter()
+        .filter(|task| task.state == TaskState::Review)
+        .collect();
+    let count = requests.len() + reviews.len();
+    if count == 0 {
+        return None;
+    }
+    let title = tr_args("surfaces.attention.needs_you", &[("n", Arg::Usize(count))]);
+    let mut blocks = vec![section_title(&title, width)];
+    let mut height = 26.0;
+    for (place, request) in requests.into_iter().enumerate() {
+        let (card, h) = permission_card(state, request, place, width);
+        blocks.push(card);
+        height += h + 8.0;
+    }
+    for task in reviews {
+        blocks.push(review_card(state, &task.id, &gate_line(task), width));
+        height += REVIEW_H + 8.0;
+    }
+    let block = col()
+        .key("orchestration.needs_you")
+        .role("group")
+        .label(title)
+        .access(AccessInfo::default().with_live(Live::Polite))
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(8.0)
+        .children(blocks);
+    Some((block, height))
+}
+
+/// The worker's and the reviewer's kind: a command of their own, which nothing screens, or a
+/// provider turn behind Lumen's checks.
+fn agent_kinds(state: &State, width: f32) -> (El, f32) {
+    let command = tr("surfaces.kind.command");
+    let provider = tr("surfaces.kind.provider");
+    let mut blocks = vec![section_title(&tr("surfaces.kind.title"), width)];
+    let mut height = 26.0;
+    for (role, key, name) in [
+        (
+            OrchestrationRole::Worker,
+            "orchestration.kind.worker.",
+            tr("settings.orchestration_role_worker"),
+        ),
+        (
+            OrchestrationRole::Reviewer,
+            "orchestration.kind.reviewer.",
+            tr("settings.orchestration_role_reviewer"),
+        ),
+    ] {
+        let gated = state.orchestration_gated(role);
+        let options = [
+            (command.as_str(), "command", !gated, (role, false)),
+            (provider.as_str(), "provider", gated, (role, true)),
+        ];
+        let label_w = 96.0_f32.min(width * 0.3);
+        let group_w = (width - label_w - 8.0).max(60.0);
+        let row_h = segment_group_height(&options, group_w, true).max(24.0);
+        blocks.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(row_h))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(
+                    El::text(
+                        fit_text(&name, FS_SMALL, label_w, false).to_owned(),
+                        FS_SMALL,
+                        fg_text(),
+                    )
+                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                )
+                .child(segment_group(
+                    state,
+                    &name,
+                    &options,
+                    group_w,
+                    key,
+                    true,
+                    |s: &mut State, (role, gated)| s.orchestration_set_gated(role, gated),
+                )),
+        );
+        height += row_h + 8.0;
+    }
+    for line in wrap_to_width(&tr("surfaces.kind.note"), FS_SMALL, width - 8.0, false) {
+        blocks.push(fixed_label(&line, FS_SMALL, muted(), 18.0));
+        height += 18.0 + 8.0;
+    }
+    let block = col()
+        .key("orchestration.kinds")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(8.0)
+        .children(blocks);
+    (block, height)
 }
 
 pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
@@ -557,7 +777,13 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
             ))
             .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()))
             .child(actions);
-        return (body, 200.0);
+        let (kinds, kinds_h) = agent_kinds(state, width);
+        let height = 200.0 + kinds_h;
+        let body = col()
+            .size(Size::Fixed(width), Size::Fixed(height))
+            .child(body)
+            .child(kinds);
+        return (body, height);
     };
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
@@ -632,6 +858,11 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     }
     total += 6.0;
 
+    if let Some((block, h)) = needs_you(state, run, width) {
+        blocks.push(block);
+        total += h + 8.0;
+    }
+
     let judged = run.tasks.iter().any(|task| !task.criteria.is_empty());
     if judged {
         let label = tr("chat_agents.spec.ledger");
@@ -686,32 +917,30 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         }
     }
 
-    // Gate queue: tasks waiting on review or verification.
+    // Gates still running their checks; the ones to review are at the top.
     let gates: Vec<&Task> = run
         .tasks
         .iter()
-        .filter(|task| matches!(task.state, TaskState::Review | TaskState::Verifying))
+        .filter(|task| task.state == TaskState::Verifying)
         .collect();
     if !gates.is_empty() {
         total += 12.0;
         blocks.push(section_title(&tr("orchestration.gates_waiting"), width));
         total += 26.0;
         for task in gates {
-            let review = task.state == TaskState::Review;
-            blocks.push(gate_row(state, &task.id, &gate_line(task), review, width));
+            blocks.push(gate_row(&gate_line(task), width));
             total += 28.0 + 4.0;
         }
     }
 
-    // Worker permission requests: pending ones first, answered ones as history.
-    if !run.permissions.is_empty() {
+    // Answered worker permission requests, as history; waiting ones are at the top.
+    let answered = newest_answers(&run.permissions);
+    if !answered.is_empty() {
         total += 12.0;
         blocks.push(section_title(&tr("orchestration.permissions"), width));
         total += 26.0;
-        let mut requests: Vec<&Permission> = run.permissions.iter().collect();
-        requests.sort_by_key(|request| request.status != PermissionStatus::Pending);
-        for request in requests.into_iter().take(8) {
-            let (card, h) = permission_card(state, request, width);
+        for request in answered {
+            let (card, h) = permission_card(state, request, 0, width);
             blocks.push(card);
             total += h + 8.0;
         }
@@ -746,10 +975,104 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         }
     }
 
+    total += 12.0;
+    let (kinds, kinds_h) = agent_kinds(state, width);
+    blocks.push(kinds);
+    total += kinds_h + 8.0;
+
     let body = col()
         .key("orchestration.body")
         .size(Size::Fixed(width), Size::Fixed(total))
         .gap(8.0)
         .children(blocks);
     (body, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use lumen_core::testutil::TestDir;
+    use lumen_framework::{Env, Runtime};
+
+    use super::*;
+    use crate::view::view;
+
+    fn answered(by: Option<Decider>, status: PermissionStatus, reason: &str) -> Permission {
+        Permission {
+            id: "p1".into(),
+            run_id: "r".into(),
+            task_id: "t".into(),
+            action: "ls".into(),
+            reason: String::new(),
+            status,
+            decided_by: by,
+            decision_reason: reason.into(),
+            created_at: 0,
+            decided_at: Some(1),
+        }
+    }
+
+    #[test]
+    fn an_answer_nobody_gave_is_not_put_down_to_the_user() {
+        let denied = PermissionStatus::Denied;
+        let timed_out = decided_line(&answered(Some(Decider::Timeout), denied, "no answer"));
+        assert_eq!(timed_out, tr("surfaces.orchestration.timed_out"));
+        for by in [Some(Decider::Other), None] {
+            let line = decided_line(&answered(by, denied, ""));
+            assert_eq!(line, tr("surfaces.orchestration.denied"), "{by:?}");
+        }
+        let phone = decided_line(&answered(
+            Some(Decider::User),
+            PermissionStatus::Allowed,
+            BY_PHONE,
+        ));
+        assert_eq!(phone, tr("surfaces.orchestration.allowed_phone"));
+    }
+
+    #[test]
+    fn the_history_shows_the_newest_answers_not_the_first_eight() {
+        let permissions: Vec<Permission> = (1..=10)
+            .map(|n| {
+                let mut request = answered(Some(Decider::User), PermissionStatus::Allowed, "");
+                request.id = format!("p{n}");
+                request.decided_at = Some(n);
+                request
+            })
+            .collect();
+        let shown: Vec<&str> = newest_answers(&permissions)
+            .iter()
+            .map(|request| request.id.as_str())
+            .collect();
+        assert_eq!(shown, ["p10", "p9", "p8", "p7", "p6", "p5", "p4", "p3"]);
+    }
+
+    #[test]
+    fn what_waits_for_a_person_comes_before_the_task_graph() {
+        let dir = TestDir::with_prefix("lumen-view-orchestration", "needs-you");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(state.apply_scene("orchestration"));
+        lumen_framework::install_renderer_measure();
+        let mut runtime = Runtime::new(state, view, (1568.0, 1005.0), Env::default());
+        runtime.frame(0.0);
+        let drawn = runtime.tree_text();
+        let at = |needle: &str| {
+            drawn
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}: {drawn}"))
+        };
+        let needs = at("key=orchestration.needs_you ");
+        assert!(needs < at("key=orchestration.permission.p1.allow "));
+        assert!(at("key=orchestration.permission.p1.allow ") < at(&tr("orchestration.task_graph")));
+    }
+
+    #[test]
+    fn the_agent_kind_control_turns_checks_on_and_off() {
+        let dir = TestDir::with_prefix("lumen-view-orchestration", "kind");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(!state.orchestration_gated(OrchestrationRole::Worker));
+        state.orchestration_set_gated(OrchestrationRole::Worker, true);
+        assert!(state.orchestration_gated(OrchestrationRole::Worker));
+        assert!(!state.orchestration_gated(OrchestrationRole::Reviewer));
+        state.orchestration_set_gated(OrchestrationRole::Worker, false);
+        assert!(!state.orchestration_gated(OrchestrationRole::Worker));
+    }
 }

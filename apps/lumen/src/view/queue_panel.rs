@@ -59,9 +59,15 @@ pub(in crate::view) fn queue_panel_height(state: &State) -> f32 {
 /// Height of the running-turn line.
 const TURN_LINE_H: f32 = 24.0;
 
+/// Below this window height a waiting card takes the running-turn line's room: the turn is
+/// waiting for the answer anyway.
+pub(in crate::view) const SHORT_WINDOW_H: f32 = 440.0;
+
 /// Height the running-turn line takes above the composer (0 while no turn runs).
 pub(in crate::view) fn turn_line_height(state: &State) -> f32 {
-    if state.turn_activity().is_some() {
+    let card_needs_it =
+        state.panels().viewport.1 < SHORT_WINDOW_H && !state.visible_approvals().is_empty();
+    if state.turn_activity().is_some() && !card_needs_it {
         TURN_LINE_H
     } else {
         0.0

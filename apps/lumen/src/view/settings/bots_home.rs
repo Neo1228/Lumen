@@ -8,10 +8,11 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::gated_button;
 use crate::view::settings::bots_items::status_label;
-use crate::view::settings::fields::action_button;
+use crate::view::settings::fields::{action_button, primary_action_button};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
+    SettingsCols, controls_width, settings_action_row, settings_control_row,
+    settings_group_marker_desc, settings_info_row,
 };
 
 pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -19,11 +20,12 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
         "settings_a.bots_ui.overview_title",
         "settings_a.bots_ui.overview_desc",
     )];
-    // Navigation, not a setting: a plain button row above the facts about this bot.
+    // Navigation, not a setting: a plain button row above the facts about this bot. It sits
+    // outside the cards, so it spans their outer width and Share ends on their right edge.
     rows.insert(
         0,
         row()
-            .size(Size::Fixed(cols.content_w), Size::Fixed(52.0))
+            .size(Size::Grow(1.0), Size::Fixed(52.0))
             .align(Align::Start)
             .child(action_button(state, kp, "bots.back", "Back to bots", |s| {
                 s.bots_open(None)
@@ -33,10 +35,7 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
                 s.bots_open_share();
             })),
     );
-    rows.push(settings_info_row(
-        "Status",
-        super::bots::list_detail(state, bot),
-    ));
+    rows.push(main_actions(state, bot, cols, kp));
     // Connectors: how many are up, and the first one that is not.
     let connected = bot
         .connectors
@@ -126,51 +125,63 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
             event.text,
         ));
     }
-    // Quick actions.
+    rows
+}
+
+/// The bot's name and state with what an owner does most: chat first, then pause and who may ask.
+fn main_actions(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> El {
     let first: Option<ConnectorKind> = bot.connectors.first().map(|config| config.kind);
     let chat_id = bot.id.clone();
     let paused = bot.paused;
-    rows.push(settings_action_row(
+    let controls = vec![
+        primary_action_button(
+            state,
+            kp,
+            "bots.overview.chat",
+            if bot.home_session.is_empty() {
+                "Open chat"
+            } else {
+                "Continue chat"
+            },
+            move |s| s.bots_open_home_chat(&chat_id),
+        ),
+        action_button(
+            state,
+            kp,
+            "bots.overview.pause",
+            if paused {
+                "settings_a.bots_ui.resume"
+            } else {
+                "settings_a.bots_ui.pause"
+            },
+            move |s| s.bots_set_paused(!paused),
+        ),
+        gated_button(
+            state,
+            kp,
+            "bots.overview.who",
+            "settings_a.bots_ui.who_button",
+            None,
+            first.is_some(),
+            move |s| {
+                if let Some(kind) = first {
+                    s.bots_go(BotPage::WhoCanAsk(kind));
+                }
+            },
+        ),
+    ];
+    let width = controls_width(&controls);
+    let group = row()
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .children(controls);
+    settings_control_row(
         cols,
-        "settings_a.bots_ui.quick_title",
-        "settings_a.bots_ui.quick_desc",
-        vec![
-            action_button(
-                state,
-                kp,
-                "bots.overview.chat",
-                if bot.home_session.is_empty() {
-                    "Open chat"
-                } else {
-                    "Continue chat"
-                },
-                move |s| s.bots_open_home_chat(&chat_id),
-            ),
-            gated_button(
-                state,
-                kp,
-                "bots.overview.who",
-                "settings_a.bots_ui.who_button",
-                None,
-                first.is_some(),
-                move |s| {
-                    if let Some(kind) = first {
-                        s.bots_go(BotPage::WhoCanAsk(kind));
-                    }
-                },
-            ),
-            action_button(
-                state,
-                kp,
-                "bots.overview.pause",
-                if paused {
-                    "settings_a.bots_ui.resume"
-                } else {
-                    "settings_a.bots_ui.pause"
-                },
-                move |s| s.bots_set_paused(!paused),
-            ),
-        ],
-    ));
-    rows
+        &bot.name,
+        &super::bots::list_detail(state, bot),
+        group,
+        width,
+        32.0,
+    )
 }

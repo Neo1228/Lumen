@@ -155,6 +155,10 @@ pre{margin:0;padding:10px 12px;background:var(--code);border-radius:10px;overflo
 .composer{position:sticky;bottom:0;margin:auto -16px -24px;background:var(--bg);padding:6px 16px calc(env(safe-area-inset-bottom) + 8px);display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
 .composer #approvals{max-height:calc(100dvh - 250px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;border-radius:24px}
 .composer .detail{max-height:14dvh}
+.detail[data-whole],.composer .detail[data-whole]{max-height:none}
+/* What is approved is never boxed or scrolled sideways: Approve comes after all of it. */
+#approvals .diff{max-height:none;white-space:pre-wrap;overflow:visible}
+#approvals .diff span{min-width:0}#approvals .diff b{overflow-wrap:anywhere}
 .composer .ask-card{padding:8px}
 .composer .ask-title>span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .composer .ask-rows button{min-height:44px}
@@ -255,6 +259,7 @@ summary .main{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellip
 </header>
 <nav class="tabs" id="tabs" hidden></nav>
 
+<p class="muted" id="cert-warning" role="status" hidden></p>
 <section id="approvals-card" hidden>
 <h2 id="approvals-title" class="section ask"></h2>
 <div id="approvals"></div>
@@ -335,6 +340,7 @@ const SERVER_ERRORS = {
   'session not found': 'session.gone',
   'a secret can only be sent over HTTPS or from this computer': 'secret.need_https',
   'enter this secret on the computer': 'secret.on_computer',
+  'this request is no longer waiting on the computer': 'approvals.gone',
 };
 async function api(path, opts) {
   const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
@@ -347,12 +353,13 @@ async function api(path, opts) {
   if (tag) opts.seen.tag = tag;
   if (res.status === 401) {
     // A revoked or expired device: leave at once, do not keep polling.
-    location.replace('/pair');
+    location.replace('/pair?ended=1');
     throw new Error('HTTP 401');
   }
   if (!res.ok) {
     const error = new Error(SERVER_ERRORS[data.error] ? _t(SERVER_ERRORS[data.error]) : _t('error.http', { status: res.status }));
     error.status = res.status;
+    error.resolved = data.resolved;
     throw error;
   }
   return data;
@@ -539,11 +546,57 @@ function renderStatus() {
   $('status-dot').className = 'dot ' + (online ? 'ok' : 'bad');
   $('reconnect').hidden = online;
 }
+// Requests this page has shown, and how the answered ones ended: an answer given elsewhere
+// replaces the buttons with the outcome instead of making the card vanish or look sent.
+const shownAsks = new Map();
+const answeredAsks = new Map();
+const ANSWER_SHOWN_MS = 30000;
+const ANSWERED_BY = new Set(['local', 'phone', 'remote', 'chat', 'app', 'timeout', 'cancelled']);
+function noteAnswer(how) {
+  if (!how || answeredAsks.has(how.id) || !shownAsks.has(how.id)) return;
+  answeredAsks.set(how.id, { allowed: how.allowed === true, by: ANSWERED_BY.has(how.by) ? how.by : 'other', at: Date.now() });
+}
+function answeredHtml(id, how) {
+  const who = _t('approvals.who_' + how.by);
+  const said = _t(how.allowed ? 'approvals.answered_allowed' : 'approvals.answered_denied', { who });
+  return '<div class="ask-card" role="status"><div class="ask-title"><i class="dot' + (how.allowed ? ' ok' : ' bad') + '"></i><span>' + esc(shownAsks.get(id)) + '</span></div><div class="muted">' + esc(said) + '</div></div>';
+}
+// Nothing is approved unseen: Approve stays off until the end of a request has been on screen.
+// A diff too large for the state is fetched in parts; the last one carries the proof (`seen`)
+// that the computer asks for with the approval.
+const wholeAsks = new Map();
+const readAsks = new Set();
+const endSeen = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) readAsks.add(Number(entry.target.dataset.end));
+  }
+  syncApprove();
+});
+function syncApprove() {
+  for (const button of $('approvals').querySelectorAll('[data-gated]')) {
+    button.disabled = !readAsks.has(Number(button.dataset.approve)) || button.dataset.busy === '1';
+    const hint = button.closest('.ask-card').querySelector('[data-hint]');
+    if (hint) hint.hidden = !button.disabled;
+  }
+}
+async function loadMore(button) {
+  const id = Number(button.dataset.more);
+  const loaded = wholeAsks.get(id) || { diff: '', next: 0, seen: null };
+  if (loaded.next === null) return;
+  button.disabled = true;
+  try {
+    const part = await api('/api/approval/content?id=' + id + '&from=' + loaded.next);
+    wholeAsks.set(id, { diff: loaded.diff + part.diff, next: part.next, seen: part.seen });
+    renderApprovals();
+  } catch (err) { button.disabled = false; alert(err.message); }
+}
 function renderApprovals() {
-  const all = Array.isArray(latest.approvals) ? latest.approvals : [];
+  (Array.isArray(latest.resolved) ? latest.resolved : []).forEach(noteAnswer);
+  const all = (Array.isArray(latest.approvals) ? latest.approvals : []).filter((a) => !answeredAsks.has(a.id));
   // In a session, only what that session asks (and what belongs to none).
   const approvals = route.view === 'session' ? all.filter((a) => !a.session || a.session === route.session) : all;
-  $('approvals-card').hidden = !approvals.length;
+  const closed = Array.from(answeredAsks).filter(([, how]) => Date.now() - how.at < ANSWER_SHOWN_MS);
+  $('approvals-card').hidden = !approvals.length && !closed.length;
   $('approvals-title').textContent = _t('approvals.title') + (approvals.length > 1 ? ' · ' + approvals.length : '');
   $('approvals-title').classList.toggle('single', approvals.length < 2);
   // What is half typed into a secret field survives a repaint.
@@ -556,16 +609,24 @@ function renderApprovals() {
     const tool = String(item.tool || '');
     const verb = TOOL_VERBS.has(tool) ? _t('tool.' + tool) : tool;
     const title = item.title || (tool ? _t('approvals.allow_tool', { tool: verb }) : _t('approvals.unnamed', { id: item.id }));
+    shownAsks.set(item.id, title);
     // What the tool will do, in full: approving by tool name alone would be approving blind. The
     // title already names the tool, and a file edit shows as its diff.
     let said = String(item.detail || '');
     if (tool && said.startsWith(tool)) said = said.slice(tool.length).replace(/^[:\s]+/, '');
-    const diff = item.diff || item.blocked;
+    // A large diff is read from the parts fetched so far; until then from its start.
+    const loaded = item.content ? wholeAsks.get(item.id) : null;
+    const diff = (loaded ? loaded.diff : item.diff) || item.blocked;
     if (diff) said = said.split('\n')[0];
     item = { ...item, detail: said };
-    const detail = (item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '') +
-      (diff ? diffHtml({ diff: item.diff, truncated: item.diff_truncated, blocked: item.blocked }) : '') ||
+    // A request is not boxed: Approve comes after all of it, not beside the first lines.
+    // A diff with no hunk is only the notes of files that cannot be shown, listed below.
+    const drawn = diff && (!item.unseen || item.blocked || String(diff).includes('@@ '));
+    const detail = (item.detail ? '<pre class="detail" data-whole>' + esc(item.detail) + '</pre>' : '') +
+      (drawn ? diffHtml({ diff: loaded ? loaded.diff : item.diff, truncated: item.diff_truncated && !item.content && !item.hidden, blocked: item.blocked }) : '') ||
       '<div class="muted">' + esc(_t('approvals.no_detail')) + '</div>';
+    const more = item.content && (!loaded || loaded.next !== null)
+      ? '<button class="link" data-more="' + esc(item.id) + '">' + esc(_t(loaded ? 'approvals.load_more' : 'approvals.load_whole')) + '</button>' : '';
     const asker = item.subagent ? '<div class="muted">' + esc(_t('approvals.from_subagent', { name: item.subagent })) + '</div>' : '';
     const card = (heading, body, buttons) => '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(heading) + '</span></div>' + asker + body +
       '<div class="ask-rows">' + buttons + '</div>' +
@@ -584,8 +645,24 @@ function renderApprovals() {
     }
     const secrets = Array.isArray(item.gets_secrets) ? '<div class="muted">' + esc(_t('approvals.gets_secrets', { names: item.gets_secrets.join(', ') })) + '</div>' : '';
     const network = item.needs_network ? '<div class="muted">' + esc(_t('approvals.needs_network')) + '</div>' : '';
-    return card(title, network + secrets + detail, button('approve', _t('approvals.approve')) + button('deny', _t('approvals.deny'), true));
-  }).join(''));
+    // What this phone cannot be shown whole is approved on the computer.
+    if (item.hidden) {
+      return card(title, network + secrets + detail + '<div class="muted">' + esc(_t('approvals.on_computer')) + '</div>', button('deny', _t('approvals.deny'), true));
+    }
+    const end = more ? '' : '<div data-end="' + esc(item.id) + '" aria-hidden="true" style="height:1px"></div>';
+    const hint = '<div class="muted" data-hint role="note">' + esc(_t('approvals.read_first')) + '</div>';
+    // Files no screen can draw are named with what is known of them, and allowing them is its
+    // own answer.
+    const unseen = Array.isArray(item.unseen) ? item.unseen : [];
+    const unviewed = unseen.map((file) => '<div class="muted"><b>' + esc(file.path) + '</b>' +
+      (file.rows || []).map((line) => '<div style="overflow-wrap:anywhere">' + esc(line) + '</div>').join('') + '</div>').join('');
+    const label = !unseen.length ? _t('approvals.approve')
+      : _t('approvals.approve_unseen', { name: unseen.map((file) => file.path).join(', ') });
+    const approve = '<button data-gated data-approve="' + esc(item.id) + '"' + (unseen.length ? ' data-unseen="1"' : '') + ' disabled>' + esc(label) + '</button>';
+    return card(title, network + secrets + detail + unviewed + more + end + hint, approve + button('deny', _t('approvals.deny'), true));
+  }).join('') + closed.map(([id, how]) => answeredHtml(id, how)).join(''));
+  for (const end of $('approvals').querySelectorAll('[data-end]')) endSeen.observe(end);
+  syncApprove();
   if (!repainted) return;
   for (const field of fields()) {
     field.value = typed.get(field.dataset.secretInput) || '';
@@ -620,11 +697,14 @@ function renderSessions() {
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(s);
   }
-  paint($('sessions'), sessions.length ? Array.from(groups, ([name, rows]) => {
+  // A state too large for a phone leaves the oldest chats out; say how many.
+  const left = Number(latest.trimmed && latest.trimmed.sessions) || 0;
+  const older = left ? '<p class="empty">' + esc(_t('home.older_on_computer', { n: left })) + '</p>' : '';
+  paint($('sessions'), (sessions.length ? Array.from(groups, ([name, rows]) => {
     const open = !closedGroups.has(name) || Boolean(query);
     return '<button class="group-head" aria-expanded="' + open + '" data-group="' + esc(name) + '">' + CHEVRON + name.replace(/[&<>]/g, (c) => esc(c)) + ' <span>' + rows.length + '</span></button>' +
       (open ? '<div class="rows">' + rows.map(row).join('') + '</div>' : '');
-  }).join('') : '<p class="empty">' + esc(_t(all.length ? 'home.no_match' : 'home.no_sessions')) + '</p>');
+  }).join('') : '<p class="empty">' + esc(_t(all.length ? 'home.no_match' : 'home.no_sessions')) + '</p>') + older);
   $('filter').classList.toggle('on', filterBy !== 'all');
 }
 function renderFilterMenu() {
@@ -654,6 +734,9 @@ function renderPickers() {
 }
 function renderState() {
   renderStatus();
+  const cert = latest.cert_warning;
+  $('cert-warning').hidden = !cert;
+  if (cert) $('cert-warning').textContent = _t('cert.warning', { date: new Date(cert.expires * 1000).toLocaleDateString() });
   renderApprovals();
   // Only the view on screen is built; the others are built when shown.
   if (route.view === 'home') { renderSessions(); $('title').textContent = 'Lumen'; }
@@ -930,11 +1013,25 @@ document.addEventListener('click', async (event) => {
       await post('/api/approval', { id: Number(el.dataset.sendSecret), secret });
       field.value = '';
       refresh();
-    } catch (err) { el.disabled = false; alert(err.message); }
+    } catch (err) {
+      if (showAnswer(err)) { field.value = ''; return; }
+      el.disabled = false; alert(err.message);
+    }
+  } else if (el.dataset.more) {
+    await loadMore(el);
   } else if (el.dataset.approve || el.dataset.deny) {
     el.disabled = true;
-    try { await post('/api/approval', { id: Number(el.dataset.approve || el.dataset.deny), decision: el.dataset.approve ? 'approve' : 'deny' }); refresh(); }
-    catch (err) { alert(err.message); }
+    el.dataset.busy = '1';
+    const id = Number(el.dataset.approve || el.dataset.deny);
+    const loaded = el.dataset.approve ? wholeAsks.get(id) : null;
+    const body = { id, decision: el.dataset.approve ? 'approve' : 'deny' };
+    if (loaded && loaded.seen) body.seen = loaded.seen;
+    if (el.dataset.approve && el.dataset.unseen) body.without_viewing = true;
+    try { await post('/api/approval', body); refresh(); }
+    catch (err) {
+      // 410: the card is old. Say so, then drop it with a fresh state.
+      if (!showAnswer(err)) { delete el.dataset.busy; el.disabled = false; alert(err.message); if (err.status === 410) refresh(); }
+    }
   } else if (el.hasAttribute('data-copy')) {
     try { await navigator.clipboard.writeText(el.nextElementSibling.textContent); el.textContent = _t('session.copied'); }
     catch (_) {}
@@ -948,6 +1045,14 @@ document.addEventListener('click', async (event) => {
 });
 
 // ---- Refreshing ----
+/** A 409 says the request was answered already: show how, and ask for the new state. */
+function showAnswer(err) {
+  if (err.status !== 409 || !err.resolved) return false;
+  noteAnswer(err.resolved);
+  renderApprovals();
+  refresh();
+  return true;
+}
 async function refresh() {
   try { latest = await api('/api/state'); online = true; renderState(); }
   catch (_) { online = false; renderStatus(); }
@@ -1092,6 +1197,29 @@ $('push-on').addEventListener('click', async () => {
     $('push-meta').textContent = _t('notify.enabled');
   } catch (err) { $('push-meta').textContent = err.message; }
 });
+// A computer that had to make a new push key, or lost its subscriptions, gets them back the
+// next time the page opens.
+async function syncPush() {
+  if (!canPush || Notification.permission !== 'granted') return;
+  let dropped = false;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) return;
+    const { key } = await api('/api/push/key');
+    const wanted = keyBytes(key);
+    const used = subscription.options && subscription.options.applicationServerKey;
+    if (used && String(new Uint8Array(used)) !== String(wanted)) {
+      await subscription.unsubscribe();
+      dropped = true;
+      subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted });
+    }
+    await post('/api/push/subscribe', subscription);
+  } catch (_) {
+    // Safari subscribes only from a tap.
+    if (dropped) $('push-meta').textContent = _t('notify.renew');
+  }
+}
 $('push-off').addEventListener('click', async () => {
   try {
     const registration = await navigator.serviceWorker.ready;
@@ -1111,6 +1239,7 @@ show(parseRoute(location.search));
 refresh();
 refreshDevices();
 connectEvents();
+syncPush();
 setInterval(() => { if (!document.hidden && Date.now() - streamAlive > 10000) refresh(); }, 15000);
 setInterval(() => { if (!document.hidden) refreshTerminal(); }, 1500);
 // A running reply grows without the session list changing: reload the followed transcript.

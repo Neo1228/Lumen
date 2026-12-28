@@ -27,7 +27,7 @@ pub struct AgentOutput {
 }
 
 /// How often a running agent asks whether its task was cancelled.
-const STOP_POLL: Duration = Duration::from_millis(300);
+pub(crate) const STOP_POLL: Duration = Duration::from_millis(300);
 
 impl AgentOutput {
     pub fn ok(&self) -> bool {

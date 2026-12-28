@@ -102,6 +102,7 @@ impl State {
                 workspace: "/srv/storefront".to_owned(),
                 remote_session: None,
                 turn: None,
+                recorded: 0,
             },
         );
         self.settings_ui.remote.store = OnceCell::from(store);

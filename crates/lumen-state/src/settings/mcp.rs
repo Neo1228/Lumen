@@ -987,6 +987,11 @@ impl State {
         if !self.settings_confirm(Confirm::McpRemove(name.to_owned())) {
             return;
         }
+        self.mcp_remove_confirmed(name);
+    }
+
+    /// Remove `name` after the user confirmed it.
+    pub(crate) fn mcp_remove_confirmed(&mut self, name: &str) {
         // The server's token leaves with it.
         self.mcp_sign_out(name);
         let result = (|| -> Result<(), String> {

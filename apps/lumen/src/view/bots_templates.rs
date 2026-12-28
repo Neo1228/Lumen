@@ -5,6 +5,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::bots::{Category, Template};
 use crate::state::{SettingsField, TemplatesUi};
 use crate::view::bot_avatar::avatar;
+use crate::view::dialog_scroll::{Fitted, content_height, fit_panel};
 use crate::view::prelude::*;
 use crate::view::settings::fields::text_field;
 use crate::view::settings::i18n::{lang, tr};
@@ -16,6 +17,7 @@ use crate::view::theme::{
 use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
 use crate::view::widgets::ElExt as _;
+use crate::view::widgets::controls::{ButtonVariant, footer_button};
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
@@ -166,9 +168,6 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         return None;
     }
     let panel_w = 480.0_f32.min((width - 48.0).max(340.0));
-    let panel_h = 560.0_f32.min((height - 48.0).max(360.0));
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(12.0);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let typed_name = state
@@ -237,8 +236,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
             .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
     };
     let body = col()
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
-        .padding(edges(16.0, pad, 12.0, pad))
+        .padding(edges(16.0, pad, 0.0, pad))
         .gap(12.0)
         .child(
             El::text(tr("settings_a.bot_new.draft_note"), FS_LABEL, muted())
@@ -268,57 +266,40 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
             &tr("settings_a.bot_new.project"),
             &tr("settings_a.bot_new.no_project"),
         ))
-        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
         .child(if typed_name.is_empty() {
             El::text(tr("settings_a.bot_new.create_hint"), FS_SMALL, muted())
                 .size(Size::Fixed(content_w), Size::Fixed(18.0))
         } else {
             row().size(Size::Fixed(content_w), Size::Fixed(18.0))
-        })
-        .child(
-            row()
-                .size(Size::Fixed(content_w), Size::Fixed(36.0))
-                .align(Align::Center)
-                .justify(Justify::End)
-                .gap(8.0)
-                .child(
-                    crate::view::widgets::press::Pressable::new("bots.new.cancel", tr("Cancel"))
-                        .build(
-                            row()
-                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                                .radius(RADIUS_MD)
-                                .border(control_border(), 1.0)
-                                .center()
-                                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
-                            |s: &mut State| s.bots_close_new(),
-                        ),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new("bots.new.create", tr("Create"))
-                        .rest(t().primary)
-                        .build(
-                            row()
-                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                                .radius(RADIUS_MD)
-                                .center()
-                                .child(
-                                    El::text(tr("Create"), FS_BODY, t().primary_foreground)
-                                        .medium(),
-                                ),
-                            |s: &mut State| {
-                                s.bots_create_draft();
-                            },
-                        ),
-                ),
-        );
-    let panel = dialog_surface("bots.new.dialog")
-        .role("dialog")
-        .label(title)
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top)
-        .child(header)
-        .child(hairline(divider(), 1.0))
-        .child(body);
+        });
+    let footer = vec![
+        footer_button(
+            state,
+            "bots.new.cancel",
+            &tr("Cancel"),
+            ButtonVariant::Outline,
+            true,
+            |s: &mut State| s.bots_close_new(),
+        ),
+        footer_button(
+            state,
+            "bots.new.create",
+            &tr("Create"),
+            ButtonVariant::Primary,
+            true,
+            |s: &mut State| {
+                s.bots_create_draft();
+            },
+        ),
+    ];
+    let panel = bot_dialog(
+        state,
+        ("bots.new", title),
+        header,
+        body,
+        footer,
+        (panel_w, width, height),
+    );
     let scrim_el = scrim(
         "bots.new.scrim",
         &tr("Close"),
@@ -337,9 +318,6 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         return None;
     }
     let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
-    let panel_h = 520.0_f32.min((height - 48.0).max(360.0));
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(12.0);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_import.title");
@@ -430,8 +408,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 ),
         );
     let body = col()
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
-        .padding(edges(16.0, pad, 12.0, pad))
+        .padding(edges(16.0, pad, 0.0, pad))
         .gap(10.0)
         .child(source_btn)
         .child(mascot)
@@ -461,54 +438,35 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                     "settings_a.bot_import.export_placeholder",
                     content_w - 2.0,
                 )),
-        )
-        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
-        .child(
-            row()
-                .size(Size::Fixed(content_w), Size::Fixed(36.0))
-                .align(Align::Center)
-                .justify(Justify::End)
-                .gap(8.0)
-                .child(
-                    crate::view::widgets::press::Pressable::new("bots.import.cancel", tr("Cancel"))
-                        .build(
-                            row()
-                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                                .radius(RADIUS_MD)
-                                .border(control_border(), 1.0)
-                                .center()
-                                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
-                            |s: &mut State| s.bots_close_import(),
-                        ),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "bots.import.confirm",
-                        tr("Import"),
-                    )
-                    .rest(t().primary)
-                    .build(
-                        row()
-                            .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                            .radius(RADIUS_MD)
-                            .center()
-                            .child(
-                                El::text(tr("Import"), FS_BODY, t().primary_foreground).medium(),
-                            ),
-                        |s: &mut State| {
-                            s.bots_import_draft();
-                        },
-                    ),
-                ),
         );
-    let panel = dialog_surface("bots.import.dialog")
-        .role("dialog")
-        .label(title)
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top)
-        .child(header)
-        .child(hairline(divider(), 1.0))
-        .child(body);
+    let footer = vec![
+        footer_button(
+            state,
+            "bots.import.cancel",
+            &tr("Cancel"),
+            ButtonVariant::Outline,
+            true,
+            |s: &mut State| s.bots_close_import(),
+        ),
+        footer_button(
+            state,
+            "bots.import.confirm",
+            &tr("Import"),
+            ButtonVariant::Primary,
+            true,
+            |s: &mut State| {
+                s.bots_import_draft();
+            },
+        ),
+    ];
+    let panel = bot_dialog(
+        state,
+        ("bots.import", title),
+        header,
+        body,
+        footer,
+        (panel_w, width, height),
+    );
     let scrim_el = scrim(
         "bots.import.scrim",
         &tr("Close"),
@@ -527,9 +485,6 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         return None;
     }
     let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
-    let panel_h = 620.0_f32.min((height - 48.0).max(360.0));
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(12.0);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_share.title");
@@ -589,8 +544,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     let copied = state.bots_share_copied();
     let link = state.bots_share_link();
     let mut body = col()
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
-        .padding(edges(16.0, pad, 12.0, pad))
+        .padding(edges(16.0, pad, 0.0, pad))
         .gap(10.0)
         .child(
             El::text(tr("settings_a.bot_share.subtitle"), FS_LABEL, muted())
@@ -643,106 +597,59 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                             fg_text(),
                         )),
                 )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "bots.share.copy",
-                        tr("settings_a.bot_share.copy_link"),
-                    )
-                    .build(
-                        row()
-                            .size(Size::Fixed(92.0), Size::Fixed(32.0))
-                            .radius(RADIUS_MD)
-                            .border(control_border(), 1.0)
-                            .center()
-                            .child(El::text(
-                                tr(if copied {
-                                    "settings_a.bot_share.copied"
-                                } else {
-                                    "settings_a.bot_share.copy_link"
-                                }),
-                                FS_LABEL,
-                                fg_text(),
-                            )),
-                        |s: &mut State| s.bots_copy_share_link(),
-                    ),
-                ),
+                .child(footer_button(
+                    state,
+                    "bots.share.copy",
+                    &tr(if copied {
+                        "settings_a.bot_share.copied"
+                    } else {
+                        "settings_a.bot_share.copy_link"
+                    }),
+                    ButtonVariant::Outline,
+                    true,
+                    |s: &mut State| s.bots_copy_share_link(),
+                )),
         );
     }
-    body = body
-        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
-        .child(
-            El::text(tr("settings_a.bot_share.install_note"), FS_SMALL, muted())
-                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
-        );
-    let mut footer = row()
-        .size(Size::Fixed(content_w), Size::Fixed(36.0))
-        .align(Align::Center)
-        .justify(Justify::End)
-        .gap(8.0)
-        .child(
-            crate::view::widgets::press::Pressable::new("bots.share.cancel", tr("Cancel")).build(
-                row()
-                    .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                    .radius(RADIUS_MD)
-                    .border(control_border(), 1.0)
-                    .center()
-                    .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
-                |s: &mut State| s.bots_close_share(),
-            ),
-        );
-    if active {
-        footer = footer.child(
-            crate::view::widgets::press::Pressable::new(
-                "bots.share.stop",
-                tr("settings_a.bot_share.stop"),
-            )
-            .build(
-                row()
-                    .size(Size::Fixed(118.0), Size::Fixed(32.0))
-                    .radius(RADIUS_MD)
-                    .border(control_border(), 1.0)
-                    .center()
-                    .child(El::text(
-                        tr("settings_a.bot_share.stop"),
-                        FS_BODY,
-                        fg_text(),
-                    )),
-                |s: &mut State| s.bots_stop_share(),
-            ),
-        );
+    body = body.child(
+        El::text(tr("settings_a.bot_share.install_note"), FS_SMALL, muted())
+            .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+    );
+    let cancel = footer_button(
+        state,
+        "bots.share.cancel",
+        &tr("Cancel"),
+        ButtonVariant::Outline,
+        true,
+        |s: &mut State| s.bots_close_share(),
+    );
+    let confirm = if active {
+        footer_button(
+            state,
+            "bots.share.stop",
+            &tr("settings_a.bot_share.stop"),
+            ButtonVariant::Outline,
+            true,
+            |s: &mut State| s.bots_stop_share(),
+        )
     } else {
-        footer = footer.child(
-            crate::view::widgets::press::Pressable::new(
-                "bots.share.confirm",
-                tr("settings_a.bot_share.share"),
-            )
-            .rest(t().primary)
-            .build(
-                row()
-                    .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                    .radius(RADIUS_MD)
-                    .center()
-                    .child(
-                        El::text(
-                            tr("settings_a.bot_share.share"),
-                            FS_BODY,
-                            t().primary_foreground,
-                        )
-                        .medium(),
-                    ),
-                |s: &mut State| s.bots_share_now(),
-            ),
-        );
-    }
-    body = body.child(footer);
-    let panel = dialog_surface("bots.share.dialog")
-        .role("dialog")
-        .label(title)
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top)
-        .child(header)
-        .child(hairline(divider(), 1.0))
-        .child(body);
+        footer_button(
+            state,
+            "bots.share.confirm",
+            &tr("settings_a.bot_share.share"),
+            ButtonVariant::Primary,
+            true,
+            |s: &mut State| s.bots_share_now(),
+        )
+    };
+    let panel = bot_dialog(
+        state,
+        ("bots.share", title),
+        header,
+        body,
+        vec![cancel, confirm],
+        (panel_w, width, height),
+    );
     let scrim_el = scrim(
         "bots.share.scrim",
         &tr("Close"),
@@ -752,6 +659,46 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         |s: &mut State| s.bots_close_share(),
     );
     Some(modal_overlay(width, height, scrim_el, panel))
+}
+
+/// Height of the footer bar of the bot dialogs.
+const FOOTER_BAR_H: f32 = 64.0;
+
+/// A bot dialog: `header` over a rule, the `body` blocks and the footer buttons, centred. A
+/// window too short for it scrolls the body, so the buttons always stay on screen.
+fn bot_dialog(
+    state: &State,
+    (name, title): (&str, String),
+    header: El,
+    body: El,
+    footer: Vec<El>,
+    (panel_w, width, height): (f32, f32, f32),
+) -> El {
+    let body_h = content_height(&body);
+    let body = body.size(Size::Fixed(panel_w), Size::Fixed(body_h));
+    let footer = row()
+        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(FOOTER_BAR_H))
+        .padding(Edges::xy(20.0, 0.0))
+        .align(Align::Center)
+        .justify(Justify::End)
+        .gap(8.0)
+        .children(footer);
+    let panel_h = 2.0 + 56.0 + 1.0 + body_h + FOOTER_BAR_H;
+    let panel = dialog_surface(format!("{name}.dialog"))
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body)
+        .child(footer);
+    let Fitted { panel, panel_h, .. } =
+        fit_panel(state, name, panel, panel_w, panel_h, height, (2, 1));
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(12.0);
+    panel
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top)
 }
 
 fn header(state: &State, panel_w: f32) -> El {

@@ -109,16 +109,25 @@ pub(in crate::view) fn stable_key_of<'a>(
     lang: &str,
     seq: usize,
 ) -> String {
-    let mut hash: u64 = 1469598103934665603;
-    let bytes = sources
-        .into_iter()
-        .flat_map(str::bytes)
-        .chain(lang.bytes())
-        .chain(seq.to_le_bytes());
-    for byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(1099511628211);
-    }
+    let hash = sources.into_iter().fold(STABLE_KEY_SEED, |hash, source| {
+        stable_key_feed(hash, source.bytes())
+    });
+    stable_key_from(prefix, hash, lang, seq)
+}
+
+/// Where [`stable_key`] starts, and the pieces it is made of: the state after the source can be
+/// kept and fed only what a streaming source gained.
+pub(in crate::view) const STABLE_KEY_SEED: u64 = 1469598103934665603;
+
+pub(in crate::view) fn stable_key_feed(hash: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(hash, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(1099511628211)
+    })
+}
+
+/// [`stable_key`] of a source whose bytes are already in `hash`.
+pub(in crate::view) fn stable_key_from(prefix: &str, hash: u64, lang: &str, seq: usize) -> String {
+    let hash = stable_key_feed(hash, lang.bytes().chain(seq.to_le_bytes()));
     format!("{prefix}.{hash:x}")
 }
 
@@ -177,6 +186,33 @@ pub(in crate::view) fn code_line_width(line: &str, lang: &str, size: f32) -> f32
         .filter(|(text, _)| !text.is_empty())
         .map(|(text, _)| (mono_width(text, size) + 0.35).max(1.0))
         .sum()
+}
+
+/// X of every char boundary of `line` as `code_line_el_sized` draws it: each segment starts
+/// where the ones before it end, their slack included, so a selection covers its own chars.
+pub(in crate::view) fn code_line_boundaries(line: &str, lang: &str, size: f32) -> Vec<f32> {
+    let cell = mono_width("0", size);
+    let mut out = vec![0.0];
+    let mut left = 0.0;
+    for (text, _) in highlight_code_line(&lumen_core::visible::reveal(line), lang) {
+        if text.is_empty() {
+            continue;
+        }
+        let ascii = text.is_ascii();
+        let mut end = 0;
+        for ch in text.chars() {
+            end += ch.len_utf8();
+            out.push(
+                left + if ascii {
+                    cell * end as f32
+                } else {
+                    mono_width(&text[..end], size)
+                },
+            );
+        }
+        left += (mono_width(&text, size) + 0.35).max(1.0);
+    }
+    out
 }
 
 /// Normalize a fence tag or file extension to the language name the highlighter knows.

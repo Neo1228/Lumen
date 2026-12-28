@@ -12,7 +12,7 @@ use crate::host::{BotHost, HostDeps};
 use crate::hub::{EventKind, Hub};
 use crate::memory::MemoryFiles;
 use crate::model::{Bot, ConnectorKind};
-use crate::runner::{RunRequest, load_system, resolve_cwd};
+use crate::runner::{RunRequest, load_system, recording, resolve_cwd};
 
 /// Conversation name schedule results are logged under.
 pub const HOME_CHAT: &str = "home";
@@ -212,7 +212,7 @@ impl BotManager {
     /// Run a proactive look-around now: the answer is saved as a report file in the bot's home
     /// (`reports/`), logged in the home chat and announced.
     pub fn run_look_around(&self, bot: &Bot, label: &str, prompt: &str, now: u64) {
-        self.run_scan(bot, "look_around", label, prompt, now, true);
+        self.run_scan(bot, "look_around", label, prompt, now, true, None);
     }
 
     /// Run one pull-request poll for `bot` and report the changes; returns true when `seen` or
@@ -272,23 +272,20 @@ impl BotManager {
         });
     }
 
-    /// Run `bot` because an accepted webhook arrived.
-    pub fn run_webhook(&self, bot: &Bot, event: &crate::webhooks::WebhookEvent) {
-        let key = format!(
-            "wh-{}-{}",
-            event.hook_id,
-            if event.delivery.is_empty() {
-                event.at.to_string()
-            } else {
-                event.delivery.clone()
-            }
-        );
-        let prompt = crate::webhooks::prompt(bot, event);
-        self.run_now(
+    /// Run `bot` because an accepted webhook arrived. The claim is finished when the run ends,
+    /// so an event whose run a stop or crash cut short comes back.
+    pub fn run_webhook(&self, bot: &Bot, claim: crate::webhooks::Claim) {
+        let key = format!("wh-{}-{}", claim.event.hook_id, claim.key());
+        let prompt = crate::webhooks::prompt(bot, &claim.event);
+        let label = format!("{} {}", claim.event.provider.title(), claim.event.event);
+        self.run_scan(
             bot,
             &key,
-            &format!("{} {}", event.provider.title(), event.event),
+            &label,
             &prompt,
+            lumen_core::timeutil::now_secs(),
+            false,
+            Some(claim),
         );
     }
 
@@ -323,10 +320,21 @@ impl BotManager {
             prompt,
             lumen_core::timeutil::now_secs(),
             false,
+            None,
         );
     }
 
-    fn run_scan(&self, bot: &Bot, key: &str, label: &str, prompt: &str, now: u64, report: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn run_scan(
+        &self,
+        bot: &Bot,
+        key: &str,
+        label: &str,
+        prompt: &str,
+        now: u64,
+        report: bool,
+        claim: Option<crate::webhooks::Claim>,
+    ) {
         let slot = format!("{}:{key}", bot.id);
         let fresh = self
             .running_schedules
@@ -374,6 +382,9 @@ impl BotManager {
                 }
                 Err(problem) => hub.note(&bot.id, EventKind::Error, format!("{label}: {problem}")),
             }
+            if let Some(claim) = claim {
+                claim.finish();
+            }
             if let Ok(mut set) = running.lock() {
                 set.remove(&slot);
             }
@@ -399,6 +410,7 @@ fn tidy_memory(deps: &HostDeps, bot: &Bot, now: u64) -> Result<usize, String> {
         mcp_servers: Vec::new(),
         // Nobody is in a chat to answer: tool calls that need approval are denied.
         approval: None,
+        record: recording(&deps.store, bot, "memory"),
     };
     let reply = deps.runner.run(&request, &mut |_| {})?;
     let facts = crate::memory::parse_tidy_reply(&reply);
@@ -449,6 +461,7 @@ fn scheduled(
         mcp_servers: crate::mcp::servers_for(&deps.store, bot, &cwd),
         // Nobody is waiting on a scheduled run, so tool calls that need approval are denied.
         approval: None,
+        record: recording(&deps.store, bot, HOME_CHAT),
     };
     let text = deps.runner.run(&request, &mut |_| {})?;
     let mut saved = None;

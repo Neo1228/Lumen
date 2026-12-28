@@ -793,6 +793,12 @@ impl State {
         {
             return;
         }
+        self.accounts_remove_confirmed(id);
+    }
+
+    /// Remove profile `id` after the user confirmed it.
+    pub(crate) fn accounts_remove_confirmed(&mut self, id: &str) {
+        self.accounts_ensure_loaded();
         let provider = self
             .pages
             .accounts

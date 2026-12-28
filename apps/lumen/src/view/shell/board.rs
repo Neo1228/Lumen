@@ -14,9 +14,9 @@ use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
     fg_body, fg_text, green, muted, over, red, yellow,
 };
+use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
-    small_button,
 };
 
 const BOARD_W: f32 = 920.0;
@@ -26,13 +26,9 @@ const BOARD_ROW_H: f32 = 46.0;
 const BOARD_TITLE_H: f32 = 48.0;
 const BOARD_PROMPT_H: f32 = 36.0;
 const BOARD_ERROR_H: f32 = 24.0;
-const ACTION_OPEN_W: f32 = 52.0;
-const ACTION_PROMPT_W: f32 = 60.0;
-const ACTION_SLEEP_W: f32 = 58.0;
 const COL_AGENT_W: f32 = 104.0;
 const COL_PR_W: f32 = 110.0;
 const COL_ACTIVITY_W: f32 = 74.0;
-const PROMPT_LABEL_W: f32 = 64.0;
 
 /// The tone of the forge's own check summary, so the colour does not depend on the translation.
 fn checks_color(tone: Option<&str>) -> Color {
@@ -47,7 +43,7 @@ fn checks_color(tone: Option<&str>) -> Color {
 fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El {
     let row_key = format!("board.row.{index}");
     let hovered = is_hovered(state, &row_key);
-    let actions_w = ACTION_OPEN_W + ACTION_PROMPT_W + ACTION_SLEEP_W + 8.0;
+    let actions_w = OVERFLOW_W + 4.0;
     let compact = inner < 640.0;
     // A narrow board keeps the pull request and CI; the agent state joins the second line.
     let extra_cols_w = if compact {
@@ -131,43 +127,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
             15.0,
         ));
     }
-    let path = card.path.clone();
-    let path2 = card.path.clone();
-    let path3 = card.path.clone();
-    let close_path = card.path.clone();
-    let (sleep_label, sleep_key) = if card.archived {
-        (tr("board.restore"), format!("board.restore.{index}"))
-    } else if card.sleeping {
-        (tr("board.wake"), format!("board.wake.{index}"))
-    } else {
-        (tr("board.sleep"), format!("board.sleep.{index}"))
-    };
-    let open = small_button(
-        state,
-        &tr("board.open"),
-        &format!("board.open.{index}"),
-        ACTION_OPEN_W,
-    )
-    .on_press(move |s: &mut State| {
-        s.board_select_path(&path);
-        s.board_open_path(&path);
-    });
-    let prompt = small_button(
-        state,
-        &tr("board.prompt"),
-        &format!("board.prompt.{index}"),
-        ACTION_PROMPT_W,
-    )
-    .on_press(move |s: &mut State| {
-        s.board_select_path(&path2);
-        s.board_run_prompt_path(&path2);
-    });
-    let sleep = small_button(state, &sleep_label, &sleep_key, ACTION_SLEEP_W).on_press(
-        move |s: &mut State| {
-            s.board_select_path(&path3);
-            s.board_sleep_path(&path3);
-        },
-    );
+    let open_path = card.path.clone();
     let mut pr_col = col()
         .size(Size::Fixed(COL_PR_W), Size::Fixed(32.0))
         .gap(0.0);
@@ -208,6 +168,13 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
             16.0,
         ));
     }
+    let sleep_state = if card.archived {
+        tr("board.archived")
+    } else if card.sleeping {
+        tr("board.sleeping")
+    } else {
+        String::new()
+    };
     let list_label = format!(
         "{}, {}, {}, {}, {}, {}, {}, {}",
         card.name,
@@ -216,7 +183,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         card.repo,
         card.agent_state,
         card.activity_label,
-        sleep_label,
+        sleep_state,
         card.path
     );
     row()
@@ -232,56 +199,56 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         })
         .align(Align::Center)
         .child(
-            crate::view::widgets::press::Pressable::new(row_key, list_label)
-                .focusable(false)
-                .build(
-                    row()
-                        .role("listitem")
-                        .checked(card.active)
-                        .size(Size::Grow(1.0), Size::Grow(1.0))
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(8.0)
-                        .align(Align::Center)
-                        .child(
-                            col()
-                                .size(Size::Fixed(name_w), Size::Fixed(32.0))
-                                .gap(1.0)
-                                .child(title)
-                                .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
-                        )
-                        .then_if(!compact, |el| el.child(agent_col))
-                        .child(pr_col)
-                        .then_if(!compact, |el| {
-                            el.child(
-                                row()
-                                    .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
-                                    .align(Align::Center)
-                                    .child(fixed_label(
-                                        &fit_text(
-                                            &card.activity_label,
-                                            FS_CAPTION,
-                                            COL_ACTIVITY_W,
-                                            false,
-                                        ),
-                                        FS_CAPTION,
-                                        muted(),
-                                        16.0,
-                                    )),
-                            )
-                        })
-                        .child(
+            crate::view::widgets::press::Pressable::new(row_key, list_label).build(
+                row()
+                    .role("listitem")
+                    .checked(card.active)
+                    .size(Size::Grow(1.0), Size::Grow(1.0))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(
+                        col()
+                            .size(Size::Fixed(name_w), Size::Fixed(32.0))
+                            .gap(1.0)
+                            .child(title)
+                            .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
+                    )
+                    .then_if(!compact, |el| el.child(agent_col))
+                    .child(pr_col)
+                    .then_if(!compact, |el| {
+                        el.child(
                             row()
-                                .size(Size::Fixed(actions_w), Size::Fixed(32.0))
-                                .gap(4.0)
+                                .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
                                 .align(Align::Center)
-                                .child(open)
-                                .child(prompt)
-                                .child(sleep),
-                        ),
-                    move |s: &mut State| {
-                        s.board_select_path(&close_path);
-                    },
-                ),
+                                .child(fixed_label(
+                                    &fit_text(
+                                        &card.activity_label,
+                                        FS_CAPTION,
+                                        COL_ACTIVITY_W,
+                                        false,
+                                    ),
+                                    FS_CAPTION,
+                                    muted(),
+                                    16.0,
+                                )),
+                        )
+                    }),
+                move |s: &mut State| {
+                    s.board_select_path(&open_path);
+                    s.board_open_path(&open_path);
+                },
+            ),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(actions_w), Size::Fixed(32.0))
+                .align(Align::Center)
+                .child(row_overflow(
+                    state,
+                    &format!("board.more.{index}"),
+                    &card.name,
+                )),
         )
 }
 
@@ -361,11 +328,35 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     }
     let prompt_compact = inner < 640.0;
     let prompt_h = if prompt_compact { 80.0 } else { BOARD_PROMPT_H };
+    // The label names the workspace the prompt goes to: the row the cursor is on.
+    let target = view
+        .cursor
+        .checked_sub(view.offset)
+        .and_then(|at| view.rows.get(at))
+        .map(|row| {
+            tr_args(
+                "ui_polish.board.prompt_target",
+                &[("name", Arg::Str(&row.name))],
+            )
+        })
+        .unwrap_or_else(|| tr("board.prompt"));
+    let label_w = (text_width_px(&target, FS_SMALL, true) + 4.0)
+        .ceil()
+        .min((inner * 0.45).floor());
+    let target = fit_text(&target, FS_SMALL, label_w, true);
+    // Buttons take their label's width: longer languages must not be cut.
+    let button_w = |label: &str, least: f32| {
+        (text_width_px(label, FS_SMALL, true) + 24.0)
+            .ceil()
+            .max(least)
+    };
+    let run_w = button_w(&tr("board.run_prompt"), 88.0);
+    let close_w = button_w(&tr("board.close"), 56.0);
     // label + field + run + close buttons and their three 8px gaps must fit `inner`.
     let field_w = if prompt_compact {
-        (inner - PROMPT_LABEL_W - 8.0 - 22.0).max(120.0)
+        (inner - label_w - 8.0 - 22.0).max(120.0)
     } else {
-        (inner - PROMPT_LABEL_W - 88.0 - 56.0 - 8.0 * 3.0 - 22.0).max(120.0)
+        (inner - label_w - run_w - close_w - 8.0 * 3.0 - 22.0).max(120.0)
     };
     let prompt_focus = !view.rows_focus;
     let field = state.field_by_key("board.prompt");
@@ -390,14 +381,9 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         },
     );
     let prompt_label = row()
-        .size(Size::Fixed(PROMPT_LABEL_W), Size::Fixed(16.0))
+        .size(Size::Fixed(label_w), Size::Fixed(16.0))
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &tr("board.prompt"),
-            FS_SMALL,
-            fg_body(),
-            16.0,
-        ));
+        .child(fixed_label_semibold(&target, FS_SMALL, fg_body(), 16.0));
     let prompt_field =
         crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
             .rest(t().background)
@@ -418,6 +404,24 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .child(body),
                 |s: &mut State| s.board_focus_rows(false),
             );
+    let has_prompt = !(view.prompt.before.trim().is_empty() && view.prompt.after.trim().is_empty());
+    let run_button = Button::new(
+        ButtonSpec::new("board.run", &tr("board.run_prompt"))
+            .variant(ButtonVariant::Primary)
+            .width(run_w)
+            .font(FS_SMALL)
+            .enabled(has_prompt),
+    )
+    .on_press(|s: &mut State| s.board_run_selected_prompt())
+    .build(state);
+    let close_button = Button::new(
+        ButtonSpec::new("board.close", &tr("board.close"))
+            .variant(ButtonVariant::Outline)
+            .width(close_w)
+            .font(FS_SMALL),
+    )
+    .on_press(|s: &mut State| s.close_nav_overlay())
+    .build(state);
     let prompt_row = if prompt_compact {
         col()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
@@ -436,14 +440,8 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .gap(8.0)
                     .align(Align::Center)
                     .justify(Justify::End)
-                    .child(
-                        small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
-                            .on_press(|s: &mut State| s.board_run_selected_prompt()),
-                    )
-                    .child(
-                        small_button(state, &tr("board.close"), "board.close", 56.0)
-                            .on_press(|s: &mut State| s.close_nav_overlay()),
-                    ),
+                    .child(run_button)
+                    .child(close_button),
             )
     } else {
         row()
@@ -452,14 +450,8 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             .align(Align::Center)
             .child(prompt_label)
             .child(prompt_field)
-            .child(
-                small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
-                    .on_press(|s: &mut State| s.board_run_selected_prompt()),
-            )
-            .child(
-                small_button(state, &tr("board.close"), "board.close", 56.0)
-                    .on_press(|s: &mut State| s.close_nav_overlay()),
-            )
+            .child(run_button)
+            .child(close_button)
     };
     push(&mut blocks, &mut heights, prompt_row, prompt_h);
     let panel = dialog_surface("board.panel")
@@ -480,7 +472,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     state.report_field_box(
         "board.prompt",
         FieldBox {
-            x: left + BOARD_PAD + 1.0 + PROMPT_LABEL_W + 8.0 + 1.0 + 10.0,
+            x: left + BOARD_PAD + 1.0 + label_w + 8.0 + 1.0 + 10.0,
             y: prompt_y
                 + if prompt_compact {
                     (32.0 - 18.0) / 2.0

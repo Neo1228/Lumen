@@ -13,7 +13,7 @@ use lumen_provider::{
     ChatEvent, ChatMessage, ChatRequest, HarnessMode, ProviderRegistry, Role, input_budget,
 };
 
-use crate::chat_context::tool_activity_block;
+use crate::chat_context::{replay_content, replayed_images, tool_activity_block};
 use crate::model::{Msg, RoleKind, is_compact_summary};
 use crate::util::shorten;
 
@@ -38,10 +38,10 @@ pub(crate) struct CompactionPlan {
     pub(crate) old: Vec<Msg>,
 }
 
-/// Messages that can be summarized: not an error row, not the rolling context marker, and with
-/// something to say (text or tool activity).
+/// Messages that can be summarized: not an error row, not the rolling context marker or a
+/// placeholder, and with something to say (text or tool activity).
 fn summarizable(msg: &Msg) -> bool {
-    if msg.error {
+    if msg.error || is_pending_summary(msg) {
         return false;
     }
     if crate::chat_context::is_context_marker(msg) {
@@ -50,13 +50,11 @@ fn summarizable(msg: &Msg) -> bool {
     !msg.text.trim().is_empty() || !msg.tools.is_empty()
 }
 
-/// Estimated token cost of one message as replayed (tool activity included).
-fn message_tokens(msg: &Msg, estimate: &dyn Fn(&str) -> usize) -> usize {
-    let mut text = msg.text.clone();
-    if !msg.tools.is_empty() {
-        text.push_str(&tool_activity_block(&msg.tools));
-    }
-    estimate(&text)
+/// Estimated token cost of one message as replayed (tool activity and images included), cut by
+/// its shake mark when `shake` is set.
+fn message_tokens(msg: &Msg, estimate: &dyn Fn(&str) -> usize, shake: bool) -> usize {
+    estimate(&replay_content(msg, shake))
+        .saturating_add(replayed_images(msg, shake).saturating_mul(1_024))
 }
 
 /// Plan a manual `/compact`: keep the newest four messages (aligned to a user turn when
@@ -88,10 +86,21 @@ pub(crate) fn manual_plan(messages: &[Msg]) -> Option<CompactionPlan> {
 /// Plan an automatic compaction when the replayable conversation exceeds `budget_tokens`.
 /// Keeps the newest turns up to [`AUTO_KEEP_NUM`]/[`AUTO_KEEP_DEN`] of the budget and summarizes
 /// everything older. `None` when the conversation already fits or there is nothing to remove.
+#[cfg(test)]
 pub(crate) fn auto_plan(
     messages: &[Msg],
     budget_tokens: usize,
     estimate: &dyn Fn(&str) -> usize,
+) -> Option<CompactionPlan> {
+    auto_plan_for(messages, budget_tokens, estimate, true)
+}
+
+/// [`auto_plan`] for a provider that ignores shake marks when `shake` is false.
+pub(crate) fn auto_plan_for(
+    messages: &[Msg],
+    budget_tokens: usize,
+    estimate: &dyn Fn(&str) -> usize,
+    shake: bool,
 ) -> Option<CompactionPlan> {
     let start = crate::chat_context::live_start(messages);
     if messages.len() - start <= 2 || budget_tokens == 0 {
@@ -99,7 +108,7 @@ pub(crate) fn auto_plan(
     }
     let total: usize = messages[start..]
         .iter()
-        .map(|msg| message_tokens(msg, estimate))
+        .map(|msg| message_tokens(msg, estimate, shake))
         .sum();
     if total <= budget_tokens {
         return None;
@@ -117,7 +126,7 @@ pub(crate) fn auto_plan(
     for &index in &candidates {
         let tail: usize = messages[index..]
             .iter()
-            .map(|msg| message_tokens(msg, estimate))
+            .map(|msg| message_tokens(msg, estimate, shake))
             .sum();
         if tail <= keep_budget {
             chosen = Some(index);
@@ -164,7 +173,8 @@ pub(crate) fn summary_transcript(old: &[Msg], provider: &str, model: &str) -> St
         } else {
             tool_activity_block(&msg.tools)
         };
-        let text = msg.text.trim();
+        // What was sent, `@file` contents included: that is what the summary replaces.
+        let text = msg.attached.as_deref().unwrap_or(&msg.text).trim();
         if text.is_empty() && tool_block.is_empty() {
             continue;
         }
@@ -295,7 +305,44 @@ pub(crate) fn summarize_routed(
     providers: &ProviderRegistry,
     request: &ChatRequest,
     side_model: Option<&str>,
+    emit: Option<&mut dyn FnMut(ChatEvent)>,
+) -> Result<SummaryOutcome, String> {
+    summarize_spending(providers, request, side_model, emit, &mut Vec::new())
+}
+
+/// [`summarize_routed`] that also returns what was billed, which a failed, empty or cancelled
+/// summary still owes.
+pub(crate) fn summarize_billed(
+    providers: &ProviderRegistry,
+    request: &ChatRequest,
+    side_model: Option<&str>,
+) -> (Result<SummaryOutcome, String>, SummaryOutcome) {
+    let mut spend = Vec::new();
+    let result = summarize_spending(providers, request, side_model, None, &mut spend);
+    (result, billed(&spend))
+}
+
+/// The usage of every attempt in `spend`, without a text.
+fn billed(spend: &[ModelSpend]) -> SummaryOutcome {
+    let mut total = SummaryOutcome::default();
+    for used in spend {
+        total.input_tokens = total.input_tokens.saturating_add(used.input_tokens);
+        total.output_tokens = total.output_tokens.saturating_add(used.output_tokens);
+        total.cached_input_tokens = total
+            .cached_input_tokens
+            .saturating_add(used.cached_input_tokens);
+        total.cost_usd += used.cost_usd;
+    }
+    total.spend = spend.to_vec();
+    total
+}
+
+fn summarize_spending(
+    providers: &ProviderRegistry,
+    request: &ChatRequest,
+    side_model: Option<&str>,
     mut emit: Option<&mut dyn FnMut(ChatEvent)>,
+    spend: &mut Vec<ModelSpend>,
 ) -> Result<SummaryOutcome, String> {
     let cheap = side_model.filter(|model| {
         *model != request.model
@@ -304,19 +351,18 @@ pub(crate) fn summarize_routed(
                 .is_some_and(|spec| spec.available)
     });
     let Some(cheap) = cheap else {
-        return attempt(providers, request, false, emit, &mut Vec::new());
+        return attempt(providers, request, false, emit, spend);
     };
     let mut routed = request.clone();
-    routed.model = cheap.to_owned();
-    let mut spend = Vec::new();
+    cheap.clone_into(&mut routed.model);
     let forward = emit
         .as_mut()
         .map(|emit| &mut **emit as &mut dyn FnMut(ChatEvent));
-    let first = attempt(providers, &routed, true, forward, &mut spend);
+    let first = attempt(providers, &routed, true, forward, spend);
     if first.is_ok() || request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
         return first;
     }
-    attempt(providers, request, false, emit, &mut spend)
+    attempt(providers, request, false, emit, spend)
 }
 
 /// Call the request's model for a summary. Usage events are forwarded through `emit` when given,
@@ -397,15 +443,12 @@ fn attempt(
     if used.input_tokens > 0 || used.output_tokens > 0 || used.cost_usd > 0.0 {
         spend.push(used);
     }
-    for used in spend.iter() {
-        outcome.input_tokens = outcome.input_tokens.saturating_add(used.input_tokens);
-        outcome.output_tokens = outcome.output_tokens.saturating_add(used.output_tokens);
-        outcome.cached_input_tokens = outcome
-            .cached_input_tokens
-            .saturating_add(used.cached_input_tokens);
-        outcome.cost_usd += used.cost_usd;
-    }
-    outcome.spend.clone_from(spend);
+    let total = billed(spend);
+    outcome.input_tokens = total.input_tokens;
+    outcome.output_tokens = total.output_tokens;
+    outcome.cached_input_tokens = total.cached_input_tokens;
+    outcome.cost_usd = total.cost_usd;
+    outcome.spend = total.spend;
     if request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("cancelled".to_string());
     }
@@ -475,11 +518,36 @@ pub(crate) fn pending_summary(removed: usize) -> String {
     format!("{COMPACT_MARKER}\nCompacting {removed} earlier {noun}…")
 }
 
-/// True when a transcript message is the pending compaction placeholder.
+/// True when a transcript message is the pending compaction placeholder: exactly what
+/// [`pending_summary`] writes. A finished summary may well say "Compacting" itself.
 pub(crate) fn is_pending_summary(msg: &Msg) -> bool {
     msg.role == RoleKind::System
         && is_compact_summary(&msg.text)
-        && msg.text.contains("Compacting ")
+        && msg
+            .text
+            .split_once('\n')
+            .and_then(|(_, body)| body.strip_prefix("Compacting "))
+            .is_some_and(|rest| {
+                let after = rest.trim_start_matches(|ch: char| ch.is_ascii_digit());
+                after.len() < rest.len()
+                    && matches!(after, " earlier message…" | " earlier messages…")
+            })
+}
+
+/// The placeholder a result belongs to: the newest one.
+pub(crate) fn pending_at(messages: &[Msg]) -> Option<usize> {
+    messages.iter().rposition(is_pending_summary)
+}
+
+/// Turn every placeholder that no compaction will fill into a note. The row stays where it is,
+/// since a running turn and the checkpoints are keyed by message index. True when any was one.
+pub(crate) fn retire_pending(messages: &mut [Msg]) -> bool {
+    let mut any = false;
+    for msg in messages.iter_mut().filter(|msg| is_pending_summary(msg)) {
+        msg.text = crate::i18n::tr("shake.compaction_unfinished");
+        any = true;
+    }
+    any
 }
 
 #[cfg(test)]
@@ -526,6 +594,22 @@ mod tests {
             "tail starts at a turn"
         );
         assert!(!plan.old.is_empty());
+    }
+
+    #[test]
+    fn images_count_toward_the_budget_that_starts_a_compaction() {
+        let mut messages = convo(&[40; 12]);
+        for msg in messages.iter_mut().step_by(2) {
+            msg.images = vec![crate::model::MsgImage {
+                name: "shot.png".into(),
+                media_type: "image/png".into(),
+                sha256: "a".repeat(64),
+                bytes: 1,
+            }];
+        }
+        let estimate = |text: &str| text.len().div_ceil(4);
+        // The text alone fits many times over; the six images do not.
+        assert!(auto_plan(&messages, 3_000, &estimate).is_some());
     }
 
     #[test]

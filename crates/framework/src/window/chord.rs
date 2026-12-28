@@ -287,6 +287,26 @@ impl<S: 'static> super::WindowState<S> {
         handled
     }
 
+    /// Menu key / Shift+F10: the context menu of the focused element. True when opened.
+    pub(super) fn dispatch_context_key(&mut self, logical: &Key, repeat: bool) -> bool {
+        if repeat || !crate::context_key::is_context_menu_key(logical, self.modifiers) {
+            return false;
+        }
+        let callbacks = crate::context_key::ContextKey {
+            on_context: self.on_context,
+            on_keyboard_context: self.on_keyboard_context,
+            on_key: self.on_key,
+            caret: self.ime_cursor_area,
+        };
+        let handled = crate::context_key::open(&mut self.runtime, &callbacks);
+        if handled {
+            self.sync_focus_callback();
+            self.window.request_redraw();
+            self.apply_window_commands();
+        }
+        handled
+    }
+
     /// Offer a key press to the focused text input, then `on_chord`. True when handled.
     pub(super) fn dispatch_chord(
         &mut self,

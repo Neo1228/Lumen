@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lumen_core::dock::SplitDock;
 use lumen_core::session::{
@@ -243,6 +244,9 @@ enum Body {
     /// The session text is newer than the last snapshot; the journal carries a patch or a
     /// full blob for it, and a compaction encodes it again.
     Dirty,
+    /// Written whole by a snapshot and then let go to save memory (see
+    /// [`SessionsCache::release`]); encoded again when something needs it.
+    Released,
 }
 
 struct CachedSession {
@@ -282,6 +286,76 @@ fn encode_session(session: &Session) -> Option<JsonText> {
 
 /// Bytes a message adds to its JSON besides its text (keys, the role, flags and the tool list).
 const ENCODED_MESSAGE_OVERHEAD: usize = 160;
+
+/// Transcript text above which fingerprinting and encoding use more than the calling thread.
+const PARALLEL_BYTES: usize = 2 * 1024 * 1024;
+/// Most threads one save uses.
+const PARALLEL_THREADS: usize = 8;
+
+/// Roughly the text one pass over `session` reads.
+fn text_bytes(session: &Session) -> usize {
+    session
+        .messages
+        .iter()
+        .map(|msg| {
+            msg.text.len()
+                + msg.thought.len()
+                + msg
+                    .tools
+                    .iter()
+                    .map(|tool| tool.detail.len() + tool.result.len())
+                    .sum::<usize>()
+        })
+        .sum()
+}
+
+/// `work` on every session, in order. Large histories are shared between scoped threads that
+/// borrow the sessions, so the calling thread is held for a fraction of one pass.
+pub(super) fn per_session<T: Send>(
+    sessions: &[&Session],
+    work: impl Fn(&Session) -> T + Sync,
+) -> Vec<T> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(PARALLEL_THREADS)
+        .min(sessions.len());
+    let bytes: usize = sessions.iter().map(|session| text_bytes(session)).sum();
+    if threads < 2 || bytes < PARALLEL_BYTES {
+        return sessions.iter().map(|session| work(session)).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let share = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(session) = sessions.get(at) else {
+                return done;
+            };
+            done.push((at, work(session)));
+        }
+    };
+    let mut done = std::thread::scope(|scope| {
+        let workers: Vec<_> = (1..threads)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("session-pass".to_owned())
+                    .spawn_scoped(scope, share)
+                    .ok()
+            })
+            .collect();
+        // The calling thread takes a share too, and all of it when no thread could start.
+        let mut done = share();
+        for worker in workers {
+            match worker.join() {
+                Ok(part) => done.extend(part),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        done
+    });
+    done.sort_unstable_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, value)| value).collect()
+}
 
 /// True when the spill file is there and has the length it was written with.
 fn spill_is_whole(spill: &Spill) -> bool {
@@ -328,31 +402,32 @@ impl SessionsCache {
     /// session is encoded whole. Returns `None` when a session could not be encoded or a
     /// spilled one could not be read back.
     pub(super) fn refresh(&mut self, sessions: &[Session]) -> Option<Refresh> {
-        let mut fingerprints = Vec::with_capacity(sessions.len());
-        let mut message_hashes: Vec<Option<Vec<u64>>> = Vec::with_capacity(sessions.len());
-        for session in sessions {
-            let spilled = match self.entries.get(&session.id) {
+        let mut fingerprints = vec![0; sessions.len()];
+        let mut message_hashes: Vec<Option<Vec<u64>>> = vec![None; sessions.len()];
+        let mut resident = Vec::with_capacity(sessions.len());
+        for (at, session) in sessions.iter().enumerate() {
+            match self.entries.get(&session.id) {
                 Some(CachedSession {
                     fingerprint,
                     body: Body::Spilled(spill),
                     ..
                 }) => {
                     if session_fingerprint(session) == spill.stub {
-                        Some(*fingerprint)
+                        fingerprints[at] = *fingerprint;
                     } else {
                         return None;
                     }
                 }
-                _ => None,
-            };
-            if let Some(fingerprint) = spilled {
-                fingerprints.push(fingerprint);
-                message_hashes.push(None);
-            } else {
-                let (fingerprint, hashes) = session_fingerprint_with_messages(session);
-                fingerprints.push(fingerprint);
-                message_hashes.push(Some(hashes));
+                _ => resident.push((at, session)),
             }
+        }
+        let borrowed: Vec<&Session> = resident.iter().map(|(_, session)| *session).collect();
+        for ((at, _), (fingerprint, hashes)) in resident
+            .iter()
+            .zip(per_session(&borrowed, session_fingerprint_with_messages))
+        {
+            fingerprints[*at] = fingerprint;
+            message_hashes[*at] = Some(hashes);
         }
         let list = combine_fingerprints(&fingerprints);
         let mut changed = Vec::new();
@@ -427,8 +502,11 @@ impl SessionsCache {
     pub(super) fn seed(&mut self, sessions: &[Session]) {
         self.entries.clear();
         let mut fingerprints = Vec::with_capacity(sessions.len());
-        for session in sessions {
-            let (fingerprint, message_hashes) = session_fingerprint_with_messages(session);
+        let borrowed: Vec<&Session> = sessions.iter().collect();
+        for (session, (fingerprint, message_hashes)) in sessions
+            .iter()
+            .zip(per_session(&borrowed, session_fingerprint_with_messages))
+        {
             fingerprints.push(fingerprint);
             self.entries.insert(
                 session.id.clone(),
@@ -453,16 +531,21 @@ impl SessionsCache {
     /// cannot be encoded or a spill file is gone or has the wrong length. Returns how many
     /// sessions were encoded for this call.
     pub(super) fn blobs(&mut self, sessions: &[Session]) -> Option<(Vec<Blob>, u64)> {
-        let mut encoded = 0;
+        let mut dirty = Vec::new();
         for session in sessions {
-            let cached = self.entries.get(&session.id)?;
-            if matches!(cached.body, Body::Dirty) {
-                let raw = encode_session(session)?;
-                encoded += 1;
-                if let Some(cached) = self.entries.get_mut(&session.id) {
-                    cached.body = Body::Resident(Arc::new(raw));
-                    cached.patch = None;
-                }
+            if matches!(
+                self.entries.get(&session.id)?.body,
+                Body::Dirty | Body::Released
+            ) {
+                dirty.push(session);
+            }
+        }
+        let mut encoded = 0;
+        for (session, raw) in dirty.iter().zip(per_session(&dirty, encode_session)) {
+            encoded += 1;
+            if let Some(cached) = self.entries.get_mut(&session.id) {
+                cached.body = Body::Resident(Arc::new(raw?));
+                cached.patch = None;
             }
         }
         let blobs = sessions
@@ -481,9 +564,61 @@ impl SessionsCache {
                 path: spill.path.clone(),
                 len: spill.len,
             },
-            Body::Spilled(_) | Body::Dirty => return None,
+            Body::Spilled(_) | Body::Dirty | Body::Released => return None,
         };
         Some((cached.fingerprint, blob))
+    }
+
+    /// Hold at most `keep` bytes of encoded transcripts, the smallest first. The text is
+    /// already in memory as sessions; a large history is not kept there a second time.
+    pub(super) fn release(&mut self, keep: usize) {
+        let mut resident: Vec<(usize, &mut CachedSession)> = self
+            .entries
+            .values_mut()
+            .filter_map(|cached| match &cached.body {
+                Body::Resident(raw) => Some((raw.byte_len(), cached)),
+                _ => None,
+            })
+            .collect();
+        resident.sort_by_key(|(bytes, _)| *bytes);
+        let mut held = 0_usize;
+        for (bytes, cached) in resident {
+            held = held.saturating_add(bytes);
+            if held > keep {
+                cached.body = Body::Released;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn resident_bytes(&self) -> usize {
+        self.entries
+            .values()
+            .map(|cached| match &cached.body {
+                Body::Resident(raw) => raw.byte_len(),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// The JSON of `session` when the cache holds it as it is now (`fingerprint`), encoding one
+    /// that was released.
+    pub(super) fn current_json(
+        &mut self,
+        session: &Session,
+        fingerprint: u64,
+    ) -> Option<Arc<JsonText>> {
+        let cached = self.entries.get_mut(&session.id)?;
+        if cached.fingerprint != fingerprint {
+            return None;
+        }
+        if matches!(cached.body, Body::Released) {
+            cached.body = Body::Resident(Arc::new(encode_session(session)?));
+        }
+        match &cached.body {
+            Body::Resident(raw) => Some(Arc::clone(raw)),
+            _ => None,
+        }
     }
 
     /// One resident session's cached JSON and the fingerprint it was encoded at.
@@ -523,7 +658,7 @@ impl SessionsCache {
     pub(crate) fn spill_of(&self, id: &str) -> Option<&Spill> {
         match &self.entries.get(id)?.body {
             Body::Spilled(spill) => Some(spill),
-            Body::Resident(_) | Body::Dirty => None,
+            Body::Resident(_) | Body::Dirty | Body::Released => None,
         }
     }
 
@@ -558,8 +693,11 @@ impl SessionsCache {
     }
 
     /// Drop every entry after a failed write so the next save starts from the store on disk.
+    /// The record of a cold transcript stays: without it the next save would take the emptied
+    /// session for the whole one and write it over the transcript.
     pub(super) fn clear(&mut self) {
-        self.entries.clear();
+        self.entries
+            .retain(|_, cached| matches!(cached.body, Body::Spilled(_)));
         self.list_fingerprint = None;
     }
 }

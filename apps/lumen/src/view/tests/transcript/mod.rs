@@ -186,16 +186,14 @@ fn layout_memo_counts_hits_and_misses_per_invalidation_rule() {
 
     // Code wrap: message 3 (assistant, index odd) holds one fenced block.
     let before = cache_stats();
-    let Some((lang, source)) = crate::markdown::parse_blocks(&state.sessions()[0].messages[3].text)
-        .into_iter()
-        .find_map(|block| match block {
-            Block::Code { lang, source } => Some((lang, source)),
-            _ => None,
-        })
-    else {
-        panic!("message 3 has a fenced block");
-    };
-    state.toggle_code_wrap(&stable_key("code.wrap", &source, &lang, 0));
+    assert!(
+        crate::markdown::parse_blocks(&state.sessions()[0].messages[3].text)
+            .iter()
+            .any(|block| matches!(block, Block::Code { .. })),
+        "message 3 has a fenced block"
+    );
+    let session = crate::view::chat::window::hash_str(0, &state.sessions()[0].id);
+    state.toggle_code_wrap(&crate::view::chat::code_block::wrap_key(session, 3, 0));
     measure(&state, CHAT_W);
     assert_eq!(
         delta(before),
