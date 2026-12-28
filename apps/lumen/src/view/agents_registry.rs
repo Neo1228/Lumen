@@ -6,7 +6,7 @@ use crate::state::{RegistryRow, RegistryStatus};
 use crate::view::agents_catalog::primary_button;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, fit_text_owned, text_width_px};
+use crate::view::text::{fit_text, fit_text_owned, mono_width, text_width_px};
 use crate::view::theme::{
     FS_LABEL, FS_MD, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, divider, edges, fg_body, fg_text,
     muted, yellow,
@@ -71,12 +71,36 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         state
             .agent_registry_rows()
             .iter()
-            .map(|entry| (registry_row(state, entry, content_w), ROW_H)),
+            .map(|entry| registry_row(state, entry, content_w)),
     );
     blocks
 }
 
-fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> El {
+/// `command` cut into monospace lines no wider than `width`. All of it stays on screen: the
+/// person approves exactly this.
+fn command_lines(command: &str, width: f32) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in command.split_inclusive(' ') {
+        let mut fits = lines.last().is_some_and(|line| {
+            line.is_empty() || mono_width(&format!("{line}{}", word.trim_end()), FS_TINY) <= width
+        });
+        for ch in word.chars() {
+            if let Some(line) = lines.last_mut() {
+                fits = fits && mono_width(&format!("{line}{ch}"), FS_TINY) <= width;
+            }
+            if !fits {
+                lines.push(String::new());
+                fits = true;
+            }
+            if let Some(line) = lines.last_mut() {
+                line.push(ch);
+            }
+        }
+    }
+    lines
+}
+
+fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32) {
     let text_w = (content_w - BUTTON_W - 36.0).max(80.0);
     let meta = tr_args(
         "agents.registry.license",
@@ -104,24 +128,29 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> El {
         RegistryStatus::Unsupported => tr("agents.registry.unsupported"),
         RegistryStatus::Blocked(why) => why.clone(),
     };
-    let last = match &entry.status {
-        RegistryStatus::Available | RegistryStatus::Added | RegistryStatus::Update => El::mono(
-            fit_text_owned(last, FS_TINY, text_w, false),
-            FS_TINY,
-            fg_body(),
-        )
-        .size(Size::Fixed(text_w), Size::Fixed(15.0)),
-        _ => line(&last, FS_TINY, yellow(), text_w, 15.0),
+    let (last, extra) = match &entry.status {
+        RegistryStatus::Available | RegistryStatus::Added | RegistryStatus::Update => {
+            let lines = command_lines(&last, text_w);
+            let extra = 15.0 * lines.len().saturating_sub(1) as f32;
+            let mut block = col().size(Size::Fixed(text_w), Size::Fixed(15.0 + extra));
+            for text in lines {
+                block = block.child(
+                    El::mono(text, FS_TINY, fg_body()).size(Size::Fixed(text_w), Size::Fixed(15.0)),
+                );
+            }
+            (block, extra)
+        }
+        _ => (line(&last, FS_TINY, yellow(), text_w, 15.0), 0.0),
     };
     let mut out = row()
         .key(format!("agents.registry.row.{}", entry.id))
-        .size(Size::Fixed(content_w), Size::Fixed(ROW_H))
+        .size(Size::Fixed(content_w), Size::Fixed(ROW_H + extra))
         .padding(edges(10.0, 6.0, 8.0, 6.0))
         .gap(10.0)
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(54.0))
+                .size(Size::Fixed(text_w), Size::Fixed(54.0 + extra))
                 .gap(3.0)
                 .child(
                     row()
@@ -178,7 +207,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> El {
         ),
         _ => out,
     };
-    out
+    (out, ROW_H + extra)
 }
 
 /// The dialog over a launch that waits for a changed executable to be allowed.

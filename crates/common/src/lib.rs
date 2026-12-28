@@ -20,6 +20,7 @@ pub mod fslock;
 pub mod guarded;
 pub mod hash;
 pub mod host;
+pub mod mcp_server;
 pub mod net_proxy;
 pub mod paths;
 pub mod proc;

@@ -271,14 +271,20 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
     let (mut cmd, tmpdir) = if level == Level::Off {
         (lumen_common::proc::script_command("-c", command), None)
     } else {
-        let mut shared = vec![scratch_home(), saved_dir()];
-        shared.extend(exposed.folder());
-        for dir in &shared[..2] {
+        let shared = [scratch_home(), saved_dir()];
+        for dir in &shared {
             let _ = fs::create_dir_all(dir);
         }
         let script = [OsString::from("-c"), OsString::from(command)];
-        let confined =
-            command_sandbox::confined(root, "/bin/sh".as_ref(), &script, level, network, &shared);
+        let confined = command_sandbox::confined(
+            root,
+            "/bin/sh".as_ref(),
+            &script,
+            level,
+            network,
+            &shared,
+            exposed.folder().as_deref(),
+        );
         match confined {
             Ok((cmd, tmpdir)) => (cmd, Some(tmpdir)),
             Err(err) => return ToolOutcome::Error(err),
@@ -535,6 +541,18 @@ mod end_tests {
             .spawn()
             .expect("spawn");
         let reader = PipeReader::start(child.stdout.take().expect("stdout"), 100, None);
+        // A loaded machine may start the shell later than `finish` waits for a closing pipe.
+        let started = Instant::now();
+        while !reader
+            .sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .text()
+            .contains("early")
+        {
+            assert!(started.elapsed() < Duration::from_secs(60), "no output");
+            thread::sleep(WAIT_POLL);
+        }
         let text = reader.finish();
         let _ = child.kill();
         let _ = child.wait();

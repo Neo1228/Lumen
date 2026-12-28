@@ -60,6 +60,27 @@ fn verdicts(state: &State, reply: &str) -> Vec<Verdict> {
 }
 
 #[test]
+fn what_a_credential_file_held_is_not_recorded() {
+    let (mut state, _dir) = scripted(
+        "evidence-credentials",
+        vec![vec![
+            command("cat .env", ToolStatus::Running, ""),
+            command(
+                "cat .env",
+                ToolStatus::Done,
+                "exit code: 0\nDB_PASSWORD=hunter2marker",
+            ),
+            says("Read it."),
+        ]],
+    );
+    turn(&mut state, "what is configured?");
+    let ledger = fs::read_to_string(ledger_path(&state.data_dir, &state.active_session_id()))
+        .expect("ledger");
+    assert!(ledger.contains("cat .env"), "{ledger}");
+    assert!(!ledger.contains("hunter2marker"), "{ledger}");
+}
+
+#[test]
 fn replies_are_judged_against_what_their_chat_really_ran() {
     let edit = ChatEvent::FileChange(FileChange {
         path: "src/lib.rs".into(),

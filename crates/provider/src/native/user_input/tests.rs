@@ -273,6 +273,46 @@ fn a_secret_file_is_private_and_gone_after_the_command() {
     assert!(!std::path::Path::new(path).exists(), "{path}");
 }
 
+/// With the sandbox on, the command reads its own secret file and no other one.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_confined_command_reads_its_own_secret_file_and_no_other() {
+    use lumen_common::sandbox::{Level, Support, scoped_level, support};
+    if matches!(support(), Support::Unavailable(_)) {
+        assert_ne!(std::env::consts::OS, "macos", "macOS must enforce");
+        return;
+    }
+    // A file another command of this process holds at the same time.
+    let other = secret_root().join("other-command");
+    std::fs::create_dir_all(&other).expect("folder");
+    std::fs::write(other.join("key"), "OTHERSECRET").expect("write");
+    let _level = scoped_level(Level::Workspace);
+    let script = format!(
+        "cat \"$KEY\"; echo; cat '{}' 2>/dev/null || echo refused",
+        other.join("key").display()
+    );
+    let turn = run_turn(
+        "secret-file-confined",
+        HarnessMode::Build,
+        vec![
+            call(
+                "c1",
+                "request_secret",
+                json!({"name": "KEY", "reason": "signing key", "as_file": true}),
+            ),
+            call("c2", "run_command", json!({"command": script})),
+            answer("done"),
+        ],
+        Some(typing),
+    );
+    let _ = std::fs::remove_dir_all(&other);
+    let output = &turn.tool_results()[1];
+    assert!(output.contains("[redacted secret]"), "readable: {output}");
+    assert!(output.contains("refused"), "{output}");
+    assert!(!output.contains("OTHERSECRET"), "{output}");
+    assert!(!output.contains(CANARY), "{output}");
+}
+
 #[test]
 fn runs_without_a_person_fail_with_a_message() {
     let auto: Reply = |request| auto_approve_hook()(request.clone());

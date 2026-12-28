@@ -14,14 +14,10 @@ use crate::decompose::parse_plan;
 use crate::model::{MessageKind, OrchestrationConfig, TaskSpec};
 use crate::runtime::Orchestrator;
 use crate::store::Store;
+use lumen_common::mcp_server;
 
 /// Protocol revision answered when the client does not propose a supported one.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
-
-/// The stateless revision, chosen by a client with `_meta` on every request.
-const MODERN_VERSION: &str = "2026-07-28";
-/// How long a client may keep the tool list: it only changes with the program.
-const TOOLS_TTL_MS: u64 = 60 * 60 * 1000;
 
 /// Tool catalogue: name, description, JSON input schema.
 #[allow(
@@ -248,17 +244,18 @@ fn handle_message(
     // Notifications (initialized, cancelled) have no id and take no reply.
     let id = request.get("id").cloned()?;
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
-    if let Some(meta) = request.pointer("/params/_meta").filter(|meta| {
-        meta.get("io.modelcontextprotocol/protocolVersion")
-            .is_some()
-    }) {
-        return Some(handle_modern(
-            orchestrator,
-            data_dir,
-            &id,
-            method,
-            meta,
+    if mcp_server::is_modern(request) {
+        return Some(mcp_server::answer(
             request,
+            "lumen-orchestration",
+            env!("CARGO_PKG_VERSION"),
+            &["2025-06-18", "2025-03-26", "2024-11-05"],
+            json!({"tools": {}}),
+            |method, _| match method {
+                "tools/list" => Some(Ok(json!({"tools": tool_definitions()}))),
+                "tools/call" => Some(call_result(orchestrator, data_dir, request)),
+                _ => None,
+            },
         ));
     }
     let result: Result<Value, (i64, String)> = match method {
@@ -304,62 +301,6 @@ fn call_result(
     call_tool(orchestrator, data_dir, name, &args)
         .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
         .map_err(|err| (-32602, err))
-}
-
-/// One request of a 2026-07-28 client. Nothing is remembered between requests.
-fn handle_modern(
-    orchestrator: &mut Orchestrator,
-    data_dir: &Path,
-    id: &Value,
-    method: &str,
-    meta: &Value,
-    request: &Value,
-) -> Value {
-    let supported = [MODERN_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
-    let asked = meta
-        .get("io.modelcontextprotocol/protocolVersion")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let error = |code: i64, message: &str, data: Value| json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message, "data": data}});
-    if asked != MODERN_VERSION {
-        return error(
-            -32022,
-            "Unsupported protocol version",
-            json!({"supported": supported, "requested": asked}),
-        );
-    }
-    if !meta
-        .get("io.modelcontextprotocol/clientCapabilities")
-        .is_some_and(Value::is_object)
-    {
-        return error(-32602, "missing client capabilities", Value::Null);
-    }
-    let result = match method {
-        "server/discover" => Ok(json!({
-            "supportedVersions": supported,
-            "capabilities": {"tools": {}},
-            "ttlMs": TOOLS_TTL_MS,
-            "cacheScope": "private",
-        })),
-        "tools/list" => Ok(json!({
-            "tools": tool_definitions(),
-            "ttlMs": TOOLS_TTL_MS,
-            "cacheScope": "private",
-        })),
-        "tools/call" => call_result(orchestrator, data_dir, request),
-        other => Err((-32601, format!("method not found: {other}"))),
-    };
-    match result {
-        Ok(mut result) => {
-            result["resultType"] = json!("complete");
-            result["_meta"] = json!({"io.modelcontextprotocol/serverInfo": {
-                "name": "lumen-orchestration",
-                "version": env!("CARGO_PKG_VERSION"),
-            }});
-            json!({"jsonrpc": "2.0", "id": id, "result": result})
-        }
-        Err((code, message)) => error(code, &message, Value::Null),
-    }
 }
 
 #[allow(

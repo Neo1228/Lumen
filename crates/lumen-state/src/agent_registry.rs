@@ -177,21 +177,11 @@ impl State {
             .collect();
     }
 
-    /// Scene seed: the catalog with a registry list, without reading the network.
-    pub(crate) fn scene_agent_registry(&mut self) {
-        const DOCUMENT: &str = r#"{"version":"1.0.0","agents":[
-            {"id":"packaged","name":"Packaged agent","version":"1.4.0","license":"Apache-2.0",
-             "description":"Runs through Node.js at a fixed version",
-             "distribution":{"npx":{"package":"@tools/packaged-agent@1.4.0","args":["--acp"]}}},
-            {"id":"python","name":"Python agent","version":"0.3.1","license":"MIT",
-             "description":"Runs through uv","distribution":{"uvx":{"package":"python-agent==0.3.1"}}},
-            {"id":"native","name":"Native agent","version":"2.0.0","license":"proprietary",
-             "description":"Ships as a program to install first","website":"https://agents.invalid/native",
-             "distribution":{"binary":{"darwin-aarch64":{"cmd":"./native-agent"},
-             "linux-x86_64":{"cmd":"./native-agent"},"windows-x86_64":{"cmd":"native-agent.exe"}}}}
-        ]}"#;
+    /// Scene seed: the catalog with the registry list in `document`, without reading the network.
+    /// Only the installed agent keeps a row, so the picture is about the registry section.
+    pub(crate) fn scene_agent_registry(&mut self, document: &str) {
         let find = |name: &str| (name == "npx").then(|| PathBuf::from("npx"));
-        let found = registry::parse(DOCUMENT).map(|entries| {
+        let found = registry::parse(document).map(|entries| {
             entries
                 .into_iter()
                 .map(|entry| {
@@ -201,6 +191,7 @@ impl State {
                 .collect()
         });
         self.seed_agent_cli("claude", "2.1.0");
+        self.keep_installed_agent_clis();
         self.agent_launch.catalog_open = true;
         self.agent_launch.registry.found = Some(found);
         self.rebuild_registry_rows();
