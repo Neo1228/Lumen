@@ -183,12 +183,21 @@ mod enforced {
         let beside = fx.root.join("beside.txt");
         let (ok, text) = run(&policy, "echo ok > inside.txt && echo t > \"$TMPDIR/t\"");
         assert!(ok, "{text}");
+        // Linux gives the command its own /tmp, so a write beside the workspace can succeed
+        // there without ever reaching this file.
+        let private_tmp = cfg!(target_os = "linux");
         let (ok, text) = run(&policy, &format!("echo x > '{}'", beside.display()));
-        assert!(!ok, "{text}");
+        assert!(private_tmp || !ok, "{text}");
         assert!(!beside.exists());
         let (ok, text) = run(&policy, "ln -s ../beside.txt out && echo x > out");
-        assert!(!ok, "{text}");
+        assert!(private_tmp || !ok, "{text}");
         assert!(!beside.exists());
+        // A world-writable folder outside both is closed on every system.
+        let outside = PathBuf::from(format!("/var/tmp/lumen-outside-{}", std::process::id()));
+        let (ok, text) = run(&policy, &format!("echo x > '{}'", outside.display()));
+        let reached = outside.exists();
+        let _ = std::fs::remove_file(&outside);
+        assert!(!ok && !reached, "{text}");
     }
 
     #[test]
@@ -299,6 +308,15 @@ mod enforced {
             let (ok, text) = run(&policy, script);
             assert!(!ok, "{script}: {text}");
         }
+        // A repository without a hooks folder must not gain one the command can fill.
+        std::fs::remove_dir_all(fx.workspace.join(".git/hooks")).expect("remove hooks");
+        let policy = fx.policy(false);
+        let (ok, text) = run(
+            &policy,
+            "mkdir -p .git/hooks && echo x > .git/hooks/pre-commit",
+        );
+        assert!(!ok, "{text}");
+        assert!(!fx.workspace.join(".git/hooks/pre-commit").exists());
     }
 
     #[cfg(target_os = "macos")]

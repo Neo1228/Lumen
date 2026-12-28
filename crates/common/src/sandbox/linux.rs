@@ -111,7 +111,11 @@ pub fn bwrap_args(policy: &Policy, is_dir: impl Fn(&Path) -> bool) -> Vec<OsStri
     }
     for dir in &policy.git_dirs {
         if is_dir(dir) {
-            for name in ["config", "config.worktree", "hooks"] {
+            // A mount point cannot be renamed: otherwise the command could move the whole
+            // folder away and write a new one with its own hooks.
+            add("--bind", &[dir, dir]);
+            // `modules` holds the submodules' own configuration and hooks, at any depth.
+            for name in ["config", "config.worktree", "hooks", "modules"] {
                 let kept = dir.join(name);
                 add("--ro-bind-try", &[&kept, &kept]);
             }
