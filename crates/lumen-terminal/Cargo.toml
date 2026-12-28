@@ -25,3 +25,9 @@ alacritty_terminal.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+tokio.workspace = true
+
+# Named pipes of the terminal daemon.
+[target.'cfg(windows)'.dependencies]
+rand.workspace = true
+tokio.workspace = true

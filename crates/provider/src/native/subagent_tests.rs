@@ -24,6 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub(super) struct Seen {
     /// The first user message: `go` for the parent, the task prompt for a subagent.
     pub(super) task: String,
+    /// The model the request asked for.
+    pub(super) model: String,
     /// The tool results so far, oldest first.
     pub(super) results: Vec<String>,
     /// The newest user message.
@@ -92,6 +94,7 @@ pub(super) fn serve(model: impl Fn(&Seen) -> Answer + Send + Sync + 'static) -> 
                 let messages = body["messages"].as_array().cloned().unwrap_or_default();
                 let text = |message: &Value| message["content"].as_str().unwrap_or("").to_owned();
                 let seen = Seen {
+                    model: body["model"].as_str().unwrap_or_default().to_owned(),
                     task: messages
                         .iter()
                         .find(|message| message["role"] == "user")
@@ -146,6 +149,8 @@ impl Meet {
 pub(super) struct Run {
     rows: Vec<ToolActivity>,
     usage: (u64, u64),
+    /// Models named by routed usage.
+    routed: Vec<String>,
     changed: Vec<String>,
     pub(super) done: String,
 }
@@ -207,6 +212,7 @@ pub(super) fn run(
             seen.usage.0 += input_tokens;
             seen.usage.1 += output_tokens;
         }
+        ChatEvent::RoutedUsage { model, .. } => seen.routed.push(model),
         ChatEvent::FileChange(change) => seen.changed.push(change.path),
         ChatEvent::Done { text } => seen.done = text,
         _ => {}
@@ -534,4 +540,62 @@ fn subagents_keep_the_parents_permission_mode() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(seen.done.matches("not permitted in Plan mode").count(), 2);
     assert!(!root.join("no.txt").exists());
+}
+
+/// The parent delegates one task to `role`; every subagent answers as `child` says for its model.
+/// Returns what the turn reported and the models the subagents asked, in order.
+fn routed_run(
+    role: &'static str,
+    child: impl Fn(&str) -> Answer + Send + Sync + 'static,
+) -> (Run, Vec<String>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&asked);
+    let base = serve(move |seen| {
+        delegate(seen, &[(role, "look around")]).unwrap_or_else(|| {
+            sink.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(seen.model.clone());
+            child(&seen.model)
+        })
+    });
+    let root = workspace("routed");
+    let request = request(&root, HarnessMode::Plan);
+    let routing = crate::Routing {
+        explore_model: "cheap".into(),
+        ..Default::default()
+    };
+    let (seen, result) = crate::routing::scope(routing, || run(&base, &request, |_| {}));
+    result.expect("turn");
+    let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    (seen, asked)
+}
+
+#[test]
+fn a_scout_runs_on_the_cheaper_model_and_its_usage_is_named() {
+    let (seen, asked) = routed_run("scout", |model| Answer::Say(format!("report from {model}")));
+    assert_eq!(asked, ["cheap"]);
+    assert_eq!(seen.routed, ["cheap"]);
+    assert_eq!(seen.done, "report from cheap");
+}
+
+#[test]
+fn a_failed_cheap_scout_is_redone_once_on_the_turns_model() {
+    let (seen, asked) = routed_run("scout", |model| match model {
+        "cheap" => Answer::Status(400, "no such model"),
+        model => Answer::Say(format!("report from {model}")),
+    });
+    assert_eq!(asked, ["cheap", "m"]);
+    assert!(
+        seen.done.contains("cheap could not finish this"),
+        "{}",
+        seen.done
+    );
+    assert!(seen.done.ends_with("report from m"), "{}", seen.done);
+}
+
+#[test]
+fn a_reviewer_stays_on_the_turns_model() {
+    let (seen, asked) = routed_run("reviewer", |model| Answer::Say(model.to_owned()));
+    assert_eq!(asked, ["m"]);
+    assert!(seen.routed.is_empty());
 }

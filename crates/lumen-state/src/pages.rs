@@ -35,10 +35,12 @@ pub enum PageKind {
     Inbox,
     Tasks,
     Settings,
+    /// What the chat on screen ran, changed and spent.
+    Evidence,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Stats,
         Self::History,
         Self::Artifacts,
@@ -47,6 +49,7 @@ impl PageKind {
         Self::Dashboard,
         Self::Orchestration,
         Self::Mobile,
+        Self::Evidence,
         Self::Inbox,
         Self::Tasks,
         Self::Settings,
@@ -66,6 +69,7 @@ impl PageKind {
             Self::Inbox => "Inbox",
             Self::Tasks => "Tasks",
             Self::Settings => "Settings",
+            Self::Evidence => "Evidence",
         }
     }
 
@@ -85,6 +89,9 @@ impl PageKind {
             Self::Inbox => "Turns, approvals and jobs that finished while you were elsewhere",
             Self::Tasks => "Issues and pull requests from your task sources",
             Self::Settings => "Preferences for Lumen",
+            Self::Evidence => {
+                "What each turn ran, changed and spent, next to what the reply claimed"
+            }
         }
     }
 
@@ -102,6 +109,7 @@ impl PageKind {
             Self::Inbox => "inbox",
             Self::Tasks => "tasks",
             Self::Settings => "settings",
+            Self::Evidence => "evidence",
         }
     }
 
@@ -125,6 +133,7 @@ impl PageKind {
             Self::Inbox => 9,
             Self::Tasks => 10,
             Self::Settings => 11,
+            Self::Evidence => 12,
         }
     }
 }
@@ -133,7 +142,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 12],
+    scroll: [f32; 13],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -303,6 +312,7 @@ impl State {
             PageKind::Inbox => self.open_inbox(),
             PageKind::Tasks => self.open_tasks(),
             PageKind::Settings => self.show_settings(),
+            PageKind::Evidence => self.open_evidence_page(),
             // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
             PageKind::Plugin => {
                 if self.plugin_surface_view().is_some() {

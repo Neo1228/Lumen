@@ -5,7 +5,7 @@
 //! emulator and forwards the same bytes to the tap inside that lock too, so a client sees the
 //! replay first and every later byte exactly once.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::sync::mpsc::Sender;
 
 use alacritty_terminal::grid::Dimensions;
@@ -15,7 +15,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
 use super::emulator::Emulator;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use super::{TerminalSession, lock};
 
 /// Base ANSI slot (`0..=7`) of a named colour, dim variants included.
@@ -202,7 +202,7 @@ pub(super) fn replay_bytes(emu: &Emulator) -> Vec<u8> {
     out
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl TerminalSession {
     /// Start forwarding every byte the program prints to `tap` and return the replay of the
     /// screen as it is at that instant. Replaces an earlier tap.

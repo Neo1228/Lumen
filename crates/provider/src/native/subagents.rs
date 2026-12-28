@@ -298,6 +298,9 @@ struct Job {
     role: &'static str,
     label: String,
     request: ChatRequest,
+    /// The turn's own model, set when the subagent starts on a cheaper one: it redoes the task
+    /// once if the cheaper model fails.
+    escalate_to: Option<String>,
 }
 
 /// Turn the arguments of a `task` call into the subagent's own request. The subagent keeps the
@@ -327,6 +330,13 @@ fn prepare(args: &Value, parent: &ChatRequest, root: &Path, number: usize) -> Re
         own: parent.budget.subagent,
         ..Default::default()
     };
+    // Exploration only reads, so a failed cheap attempt leaves nothing behind to undo.
+    let mut escalate_to = None;
+    let cheap = super::routing::current().explore_model;
+    if role == "scout" && !cheap.is_empty() && cheap != parent.model {
+        request.model = cheap;
+        escalate_to = Some(parent.model.clone());
+    }
     request.system = if parent.system.trim().is_empty() {
         format!("{role_prompt} Working directory: {}", root.display())
     } else {
@@ -342,6 +352,7 @@ fn prepare(args: &Value, parent: &ChatRequest, root: &Path, number: usize) -> Re
         role,
         label: format!("#{number} {role}: {}", truncate_chars(&line, LABEL_CHARS)),
         request,
+        escalate_to,
     })
 }
 
@@ -465,7 +476,7 @@ impl Running {
                 emit(ChatEvent::Tool(tool));
             }
             event @ (ChatEvent::FileChange(_) | ChatEvent::ResponseHeaders(_)) => emit(event),
-            event @ ChatEvent::Usage { .. } => {
+            event @ (ChatEvent::Usage { .. } | ChatEvent::RoutedUsage { .. }) => {
                 self.add_usage(&event);
                 emit(event);
                 emit(ChatEvent::Tool(self.usage_row(ToolStatus::Running)));
@@ -476,24 +487,44 @@ impl Running {
     }
 
     fn add_usage(&mut self, event: &ChatEvent) {
-        if let ChatEvent::Usage {
-            input_tokens,
-            output_tokens,
-            cached_input_tokens,
-            cost_usd,
-        } = *event
-        {
-            self.spent.input = self.spent.input.saturating_add(input_tokens);
-            self.spent.output = self.spent.output.saturating_add(output_tokens);
-            let (provider, model) = &self.priced_as;
-            self.spent.cost += if cost_usd > 0.0 {
-                cost_usd
-            } else {
-                crate::model_table::model_info(provider, model)
-                    .pricing
-                    .cost_usd(input_tokens, cached_input_tokens, output_tokens)
-            };
-        }
+        let (model, input_tokens, output_tokens, cached_input_tokens, cost_usd) = match event {
+            ChatEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+            } => (
+                &self.priced_as.1,
+                *input_tokens,
+                *output_tokens,
+                *cached_input_tokens,
+                *cost_usd,
+            ),
+            ChatEvent::RoutedUsage {
+                model,
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+                ..
+            } => (
+                model,
+                *input_tokens,
+                *output_tokens,
+                *cached_input_tokens,
+                *cost_usd,
+            ),
+            _ => return,
+        };
+        self.spent.cost += if cost_usd > 0.0 {
+            cost_usd
+        } else {
+            crate::model_table::model_info(&self.priced_as.0, model)
+                .pricing
+                .cost_usd(input_tokens, cached_input_tokens, output_tokens)
+        };
+        self.spent.input = self.spent.input.saturating_add(input_tokens);
+        self.spent.output = self.spent.output.saturating_add(output_tokens);
     }
 }
 
@@ -520,10 +551,53 @@ impl Drop for Finish {
     }
 }
 
-/// Run one subagent to its report.
+/// Run one subagent to its report, on the turn's model again when a cheaper one failed.
+fn run_escalating(
+    transport: &Transport,
+    mut request: ChatRequest,
+    escalate_to: Option<String>,
+    sibling: &Sibling,
+    gates: &Arc<Gates>,
+    reports: &Sender<Report>,
+) -> Result<String, String> {
+    let routed = escalate_to.is_some();
+    let mut spent = 0;
+    let first = run_child(
+        transport, &request, routed, &mut spent, sibling, gates, reports,
+    );
+    let (Some(main), Err(failure)) = (escalate_to, &first) else {
+        return first;
+    };
+    // A stop is the user's decision, not a failure of the model.
+    if sibling.stopped() {
+        return first;
+    }
+    // The second attempt gets what is left of the subagent's token budget, never a fresh one.
+    if request.budget.own > 0 {
+        request.budget.own = request.budget.own.saturating_sub(spent);
+        if request.budget.own == 0 {
+            return first;
+        }
+    }
+    let note = format!(
+        "[{} could not finish this ({}); {main} redid it]",
+        request.model,
+        truncate_chars(failure, 200)
+    );
+    request.model = main;
+    run_child(
+        transport, &request, false, &mut spent, sibling, gates, reports,
+    )
+    .map(|report| format!("{note}\n{report}"))
+}
+
+/// One attempt of a subagent. `spent` collects its input plus output tokens; `routed` marks a
+/// model other than the turn's, so its usage is reported under its own name.
 fn run_child(
     transport: &Transport,
     request: &ChatRequest,
+    routed: bool,
+    spent: &mut u64,
     sibling: &Sibling,
     gates: &Arc<Gates>,
     reports: &Sender<Report>,
@@ -541,6 +615,32 @@ fn run_child(
             ChatEvent::Done { text: done } => text = done,
             ChatEvent::Error(message) => {
                 error.get_or_insert(message);
+            }
+            ChatEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+            } => {
+                *spent = spent.saturating_add(input_tokens.saturating_add(output_tokens));
+                let event = if routed {
+                    ChatEvent::RoutedUsage {
+                        model: request.model.clone(),
+                        purpose: crate::Purpose::Explore,
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        cost_usd,
+                    }
+                } else {
+                    ChatEvent::Usage {
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        cost_usd,
+                    }
+                };
+                let _ = reports.send(Report::Event(index, event));
             }
             event => {
                 capped |=
@@ -629,7 +729,12 @@ impl Batch<'_> {
                 Some(Some(child)) => child.forward(event, emit),
                 // A stopped subagent's last change and spend still count.
                 _ => {
-                    if matches!(event, ChatEvent::FileChange(_) | ChatEvent::Usage { .. }) {
+                    if matches!(
+                        event,
+                        ChatEvent::FileChange(_)
+                            | ChatEvent::Usage { .. }
+                            | ChatEvent::RoutedUsage { .. }
+                    ) {
                         emit(event);
                     }
                 }
@@ -783,6 +888,7 @@ fn start(
             cancel: Arc::clone(&cancel),
             turn_cancel: Arc::clone(&batch.request.cancel),
         });
+        let escalate_to = job.escalate_to;
         let mut request = job.request;
         request.cancel = cancel;
         request.approval = request.approval.take().map(|hook| {
@@ -805,7 +911,14 @@ fn start(
                         reports: reports.clone(),
                         sent: false,
                     };
-                    finish.send(run_child(&transport, &request, &sibling, &gates, &reports));
+                    finish.send(run_escalating(
+                        &transport,
+                        request,
+                        escalate_to,
+                        &sibling,
+                        &gates,
+                        &reports,
+                    ));
                 }),
             ))
             .map(|_| ())

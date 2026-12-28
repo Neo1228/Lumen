@@ -15,6 +15,7 @@ use crate::mcp::jsonrpc::{
     unbatch,
 };
 use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
+use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
 use crate::mcp::redact::redact;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -30,6 +31,8 @@ use std::time::{Duration, Instant};
 /// `npx`-style servers may download on first start: the handshake gets room.
 pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a stdio server may stay silent to `server/discover` before it is taken for a legacy one.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a waiting request looks for Stop.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
@@ -181,7 +184,11 @@ pub(super) struct McpClient {
     /// Values to hide from every message built from this server's output.
     secrets: Vec<String>,
     command: String,
-    /// Protocol revision the server picked in `initialize`.
+    /// How long the last lists of a modern server stay fresh.
+    tools_fresh: Freshness,
+    resources_fresh: Freshness,
+    prompts_fresh: Freshness,
+    /// Protocol revision the server picked.
     pub(super) protocol_version: String,
     /// The server declared the `tools` capability.
     pub(super) offers_tools: bool,
@@ -283,7 +290,87 @@ impl McpClient {
             tools_dirty: false,
             resources_dirty: false,
             prompts_dirty: false,
+            tools_fresh: Freshness::default(),
+            resources_fresh: Freshness::default(),
+            prompts_fresh: Freshness::default(),
         })
+    }
+
+    /// Find out which protocol the server speaks: `server/discover` first, the `initialize`
+    /// handshake when it is not understood.
+    pub(super) fn negotiate(&mut self) -> Result<(), McpError> {
+        let probe = self.discover(PROBE_TIMEOUT);
+        if !self.is_alive() {
+            return Err(probe
+                .err()
+                .unwrap_or_else(|| self.exited_message("exited").into()));
+        }
+        match modern::judge_probe(probe, &SUPPORTED_VERSIONS)? {
+            Era::Modern(result) => {
+                self.adopt_capabilities(&result);
+                Ok(())
+            }
+            Era::Legacy => {
+                self.protocol_version.clear();
+                let Err(refused) = self.initialize() else {
+                    return Ok(());
+                };
+                // A modern server that was slow to start answers only to discovery.
+                if !matches!(refused, McpError::Rpc { .. }) || !self.is_alive() {
+                    return Err(refused);
+                }
+                let probe = self.discover(HANDSHAKE_TIMEOUT);
+                match modern::judge_probe(probe, &SUPPORTED_VERSIONS)? {
+                    Era::Modern(result) => {
+                        self.adopt_capabilities(&result);
+                        Ok(())
+                    }
+                    Era::Legacy => Err(refused),
+                }
+            }
+        }
+    }
+
+    fn discover(&mut self, timeout: Duration) -> Result<Value, McpError> {
+        self.protocol_version = MODERN_VERSION.to_string();
+        let params = modern::with_meta(json!({}), json!({}));
+        self.request("server/discover", params, timeout)
+    }
+
+    fn adopt_capabilities(&mut self, result: &Value) {
+        self.offers_tools = result
+            .pointer("/capabilities/tools")
+            .is_some_and(Value::is_object);
+        self.offers_resources = result
+            .pointer("/capabilities/resources")
+            .is_some_and(Value::is_object);
+        self.offers_prompts = result
+            .pointer("/capabilities/prompts")
+            .is_some_and(Value::is_object);
+    }
+
+    /// A list request: the answer is final.
+    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
+        let params = self.addressed(params, json!({}));
+        let result = self.request(method, params, LIST_TIMEOUT)?;
+        if !self.is_modern() {
+            return Ok(result);
+        }
+        match method {
+            "tools/list" => self.tools_fresh.record(&result),
+            "resources/list" => self.resources_fresh.record(&result),
+            _ => self.prompts_fresh.record(&result),
+        }
+        modern::complete(method, result)
+    }
+
+    /// `params` with the metadata a modern server wants on every request.
+    fn addressed(&self, params: Value, capabilities: Value) -> Value {
+        if self.is_modern() {
+            modern::with_meta(params, capabilities)
+        } else {
+            params
+        }
     }
 
     /// `initialize` + `notifications/initialized`, negotiating the protocol revision.
@@ -301,15 +388,7 @@ impl McpClient {
             .into());
         }
         self.protocol_version = version.to_string();
-        self.offers_tools = result
-            .pointer("/capabilities/tools")
-            .is_some_and(Value::is_object);
-        self.offers_resources = result
-            .pointer("/capabilities/resources")
-            .is_some_and(Value::is_object);
-        self.offers_prompts = result
-            .pointer("/capabilities/prompts")
-            .is_some_and(Value::is_object);
+        self.adopt_capabilities(&result);
         self.send(&initialized_notification())
     }
 
@@ -343,17 +422,17 @@ impl McpClient {
 
     /// `tools/list_changed` arrived since the last call; clears the flag.
     pub(super) fn take_tools_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.tools_dirty)
+        std::mem::take(&mut self.tools_dirty) | self.tools_fresh.take_stale()
     }
 
     /// `resources/list_changed` arrived since the last call; clears the flag.
     pub(super) fn take_resources_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.resources_dirty)
+        std::mem::take(&mut self.resources_dirty) | self.resources_fresh.take_stale()
     }
 
     /// `prompts/list_changed` arrived since the last call; clears the flag.
     pub(super) fn take_prompts_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.prompts_dirty)
+        std::mem::take(&mut self.prompts_dirty) | self.prompts_fresh.take_stale()
     }
 
     /// Why a server went away, with the redacted tail of what it said on stderr.
@@ -417,16 +496,15 @@ impl McpClient {
                 Err(RecvTimeoutError::Timeout) if slice < remaining => {}
                 Ok(Ok(Incoming::Message(message))) => {
                     if let Some(outcome) = match_response(&message, id) {
-                        return outcome.map_err(|err| {
-                            McpError::Message(redact(&err.to_string(), &self.secrets))
-                        });
+                        return outcome
+                            .map_err(|err| err.map_text(|text| redact(text, &self.secrets)));
                     }
                     self.handle_unsolicited(&message)?;
                 }
                 // The message that was set aside may have been our answer: do not wait out the timeout.
                 Ok(Ok(Incoming::Rejected(why))) => return Err(format!("{method}: {why}").into()),
                 Ok(Err(err)) => {
-                    return Err(McpError::Message(redact(&err.to_string(), &self.secrets)));
+                    return Err(err.map_text(|text| redact(text, &self.secrets)));
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     // Tell the server to stop (spec: cancellation); a late answer is ignored by id.
@@ -468,11 +546,7 @@ impl McpClient {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request(
-                "tools/list",
-                tools_list_params(cursor.as_deref()),
-                LIST_TIMEOUT,
-            )?;
+            let result = self.list("tools/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("tools").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "tools/list result missing tools array".to_string(),
@@ -507,12 +581,11 @@ impl McpClient {
         &mut self,
         tool_name: &str,
         arguments: &Value,
+        interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
-        let result = self.request(
-            "tools/call",
-            tools_call_params(tool_name, arguments),
-            call_timeout(),
-        )?;
+        let params = tools_call_params(tool_name, arguments);
+        let result = modern::drive(self, "tools/call", params, interaction)
+            .map_err(|err| err.map_text(|text| redact(text, &self.secrets)))?;
         extract_tool_result(&result)
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
@@ -522,11 +595,7 @@ impl McpClient {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request(
-                "resources/list",
-                tools_list_params(cursor.as_deref()),
-                LIST_TIMEOUT,
-            )?;
+            let result = self.list("resources/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("resources").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "resources/list result missing resources array".to_string(),
@@ -557,12 +626,13 @@ impl McpClient {
         Ok(resources)
     }
 
-    pub(super) fn read_resource(&mut self, uri: &str) -> Result<String, McpError> {
-        let result = self.request(
-            "resources/read",
-            crate::mcp::content::resources_read_params(uri),
-            LIST_TIMEOUT,
-        )?;
+    pub(super) fn read_resource(
+        &mut self,
+        uri: &str,
+        interaction: &mut Interaction<'_>,
+    ) -> Result<String, McpError> {
+        let params = crate::mcp::content::resources_read_params(uri);
+        let result = modern::drive(self, "resources/read", params, interaction)?;
         extract_resource_contents(&result)
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
@@ -572,11 +642,7 @@ impl McpClient {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request(
-                "prompts/list",
-                tools_list_params(cursor.as_deref()),
-                LIST_TIMEOUT,
-            )?;
+            let result = self.list("prompts/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("prompts").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "prompts/list result missing prompts array".to_string(),
@@ -611,12 +677,10 @@ impl McpClient {
         &mut self,
         name: &str,
         arguments: &std::collections::BTreeMap<String, String>,
+        interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
-        let result = self.request(
-            "prompts/get",
-            crate::mcp::content::prompts_get_params(name, arguments),
-            call_timeout(),
-        )?;
+        let params = crate::mcp::content::prompts_get_params(name, arguments);
+        let result = modern::drive(self, "prompts/get", params, interaction)?;
         extract_prompt_messages(&result)
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
@@ -624,6 +688,34 @@ impl McpClient {
     /// Redact `text` with this server's configured secrets.
     pub(super) fn redacted(&self, text: &str) -> String {
         redact(text, &self.secrets)
+    }
+}
+
+impl Session for McpClient {
+    fn is_modern(&self) -> bool {
+        self.protocol_version == MODERN_VERSION
+    }
+
+    fn round_trip(
+        &mut self,
+        method: &str,
+        params: Value,
+        capabilities: Value,
+    ) -> Result<Value, McpError> {
+        let params = self.addressed(params, capabilities);
+        let timeout = if method == "resources/read" {
+            LIST_TIMEOUT
+        } else {
+            call_timeout()
+        };
+        self.request(method, params, timeout)
+    }
+
+    fn send_and_forget(&mut self, method: &str, params: Value, capabilities: Value) {
+        let id = self.next_id.get();
+        self.next_id = RequestId::new(id.wrapping_add(1).max(1));
+        let params = self.addressed(params, capabilities);
+        let _ = self.send(&request_message(id, method, params));
     }
 }
 

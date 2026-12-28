@@ -264,11 +264,14 @@ impl State {
             agent_session: None,
             side: true,
         };
+        let side = self.routed_on(crate::RoutedWork::Side, &request.provider);
         let providers = Arc::clone(&self.providers);
         self.scm.ai_commit = true;
         self.spawn_task(
             crate::i18n::tr("scm.drafting"),
-            move || crate::chat_compact::summarize(&providers, &request, None),
+            move || {
+                crate::chat_compact::summarize_routed(&providers, &request, side.as_deref(), None)
+            },
             |state, result| state.finish_commit_draft(result),
         );
         true
@@ -303,6 +306,8 @@ impl State {
             .total_tokens
             .saturating_add(outcome.input_tokens.saturating_add(outcome.output_tokens));
         self.total_cost += outcome.cost_usd;
+        let chat = self.active_session_id();
+        self.record_side_spend(&chat, "commit_message", &outcome);
         let clean = commit_message_from_reply(&outcome.text);
         if clean.is_empty() {
             notice(

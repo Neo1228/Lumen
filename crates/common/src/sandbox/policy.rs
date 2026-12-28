@@ -1,0 +1,180 @@
+//! What one confined command may reach.
+
+use std::path::{Path, PathBuf};
+
+use super::resolved;
+
+/// Credential folders and files below the home folder.
+const HOME_SECRETS: [&str; 30] = [
+    ".ssh",
+    ".aws",
+    ".azure",
+    ".gnupg",
+    ".kube",
+    ".okta",
+    ".config/gcloud",
+    ".config/gh",
+    ".config/git/credentials",
+    ".docker/config.json",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".git-credentials",
+    ".vault-token",
+    ".terraformrc",
+    ".terraform.d/credentials.tfrc.json",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".claude/.credentials.json",
+    ".codex/auth.json",
+    ".mozilla",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".local/share/keyrings",
+    "Library/Keychains",
+    "Library/Cookies",
+    "Library/Safari",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Google/Chrome",
+];
+
+/// Variables that move a credential file or folder away from its usual place.
+const SECRET_VARS: [&str; 5] = [
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "CLOUDSDK_CONFIG",
+    "DOCKER_CONFIG",
+    "GNUPGHOME",
+    "KUBECONFIG",
+];
+
+/// What one confined command may reach. Every path is absolute with links resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Policy {
+    /// The folder the command works in.
+    pub workspace: PathBuf,
+    /// Folders it may write besides the workspace.
+    pub writable: Vec<PathBuf>,
+    /// Folders and files it may neither read nor write.
+    pub hidden: Vec<PathBuf>,
+    /// Git directories whose `config` and `hooks` stay read-only.
+    pub git_dirs: Vec<PathBuf>,
+    /// Whether it may use the network.
+    pub network: bool,
+    /// A writable folder kept for temporary files and local sockets (`TMPDIR`).
+    pub tmpdir: PathBuf,
+}
+
+impl Policy {
+    /// The policy for a command in `workspace` of a user whose home folder is `home`.
+    /// `data_dir` holds Lumen's own keys and tokens and is hidden. `shared` are folders the
+    /// caller hands the command (its scratch home, for one) and are writable.
+    ///
+    /// # Errors
+    ///
+    /// The workspace cannot be confined: it is missing, holds the home folder, or lies inside a
+    /// credential folder.
+    pub fn new(
+        workspace: &Path,
+        home: &Path,
+        data_dir: &Path,
+        shared: &[PathBuf],
+        network: bool,
+    ) -> Result<Self, String> {
+        let workspace = crate::paths::canonicalize(workspace)
+            .map_err(|err| super::refusal(&format!("cannot resolve the workspace: {err}")))?;
+        let home = resolved(home);
+        if home.starts_with(&workspace) {
+            return Err(super::refusal(
+                "the workspace holds your home folder, so limiting writes to it would limit \
+                 nothing; open a project folder",
+            ));
+        }
+        let hidden = hidden(&home, data_dir);
+        if hidden.iter().any(|secret| workspace.starts_with(secret)) {
+            return Err(super::refusal("the workspace is a credential folder"));
+        }
+        let tmpdir = scratch_tmp()?;
+        let mut writable = Vec::new();
+        let temp_roots = [std::env::temp_dir(), PathBuf::from("/tmp")];
+        for root in temp_roots.iter().chain(shared) {
+            let root = resolved(root);
+            // A temporary folder set to the home folder or above must not open it.
+            if root.is_dir() && !home.starts_with(&root) && !writable.contains(&root) {
+                writable.push(root);
+            }
+        }
+        writable.push(tmpdir.clone());
+        let mut git_dirs = vec![workspace.join(".git")];
+        if let Some(common) = linked_git_dir(&workspace, &home) {
+            writable.push(common.clone());
+            git_dirs.push(common);
+        }
+        Ok(Self {
+            workspace,
+            writable,
+            hidden,
+            git_dirs,
+            network,
+            tmpdir,
+        })
+    }
+}
+
+/// The credential paths to hide: the usual places, the ones environment variables name and
+/// Lumen's data folder. A link is hidden together with its target.
+fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = HOME_SECRETS.iter().map(|rel| home.join(rel)).collect();
+    for name in SECRET_VARS {
+        if let Some(value) = std::env::var_os(name) {
+            found.extend(
+                std::env::split_paths(&value)
+                    .filter(|path| path.is_absolute() && crate::host::allows(path)),
+            );
+        }
+    }
+    found.push(data_dir.to_path_buf());
+    let targets: Vec<PathBuf> = found.iter().map(|path| resolved(path)).collect();
+    found.extend(targets);
+    found.sort();
+    found.dedup();
+    // A variable may name the home folder itself, which would hide everything.
+    found.retain(|path| !home.starts_with(path));
+    found
+}
+
+fn scratch_tmp() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join(format!("lumen-sandbox-{}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .create(&dir)
+        .map_err(|err| super::refusal(&format!("cannot create a temporary folder: {err}")))?;
+    Ok(resolved(&dir))
+}
+
+/// The shared git directory of a linked worktree, so that commits work there. The `.git` file
+/// is in the workspace and a command could rewrite it, so it is believed only when the named
+/// directory links back and sits in that repository's own `worktrees` folder.
+fn linked_git_dir(workspace: &Path, home: &Path) -> Option<PathBuf> {
+    let dot_git = workspace.join(".git");
+    if !dot_git.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let named = text.strip_prefix("gitdir:")?.trim();
+    let git_dir = crate::paths::canonicalize(workspace.join(named)).ok()?;
+    let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
+    if crate::paths::canonicalize(back.trim()).ok()? != dot_git {
+        return None;
+    }
+    let common = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
+    let common = crate::paths::canonicalize(git_dir.join(common.trim())).ok()?;
+    let owns =
+        git_dir.parent()?.file_name()? == "worktrees" && git_dir.parent()?.parent()? == common;
+    (owns && common.join("HEAD").is_file() && !home.starts_with(&common)).then_some(common)
+}

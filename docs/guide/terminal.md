@@ -46,7 +46,7 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 - The toolbar reserves its right-hand controls first and shortens the title and tab strip to the pane width; below 420 px it folds History, Copy, Restart and Broadcast into the context menu while keeping New tab, Find and the pane controls. Exited tabs carry a red dot. Hovering a shortened title, tab label, working directory, hint, find query or find summary shows the full text in a tooltip.
 - The find bar drops the **All tabs** toggle and match summary when the pane is too narrow for them, keeping the query field and navigation usable.
 - When the shell exits, an exit banner offers **Restart**.
-- Closing a terminal tab stops its shell process tree. On macOS and Linux a background daemon keeps the other shells and agent CLIs running after the app quits, and the next launch joins them again. On Windows and in headless runs they stop with the app, and saved screens show as `restored-stopped`.
+- Closing a terminal tab stops its shell process tree. A background daemon keeps the other shells and agent CLIs running after the app quits, and the next launch joins them again. It talks over a private Unix socket on macOS and Linux and over a named pipe on Windows, where it runs from a copy of `lumen.exe` in the data folder so that updates can replace the original. In headless runs, or when the daemon cannot start, shells stop with the app and saved screens show as `restored-stopped`.
 
 ## Shell integration and commands
 

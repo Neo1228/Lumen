@@ -1,8 +1,10 @@
-//! In-tree fallback walker: sorted recursive scan respecting `.gitignore`, the include/exclude
-//! globs, secret paths, binary files and the 5 MB file cap.
+//! In-tree walker: sorted recursive scan respecting `.gitignore`, secret paths, symlinks and the
+//! 5 MB file cap. The text search falls back to it without ripgrep; structural search and the
+//! repository map always use it.
 
 use std::fs;
 use std::io::Read;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,22 +23,98 @@ pub(crate) fn run(
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(SearchEvent),
 ) -> SearchDone {
-    let mut ignores = IgnoreRules::default();
-    read_ignores(&mut ignores, root, "");
-    let mut state = WalkState {
-        prepared,
-        cancel,
-        emit,
-        total: 0,
-        truncated: false,
-        cancelled: false,
-    };
-    state.visit_dir(root, "", &ignores, 0);
+    let mut total = 0;
+    let mut truncated = false;
+    walk(root, "", cancel, &mut |path, rel| {
+        if !prepared.allows(rel) {
+            return ControlFlow::Continue(());
+        }
+        let Some(text) = read_text(path) else {
+            return ControlFlow::Continue(());
+        };
+        let mut matches: Vec<SearchMatch> = Vec::new();
+        let remaining = prepared.cap.saturating_sub(total);
+        for (index, line) in text.lines().enumerate() {
+            if truncated || cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let found = prepared
+                .finder
+                .regex()
+                .find_ranges(line, remaining.saturating_add(1));
+            for item in found {
+                if total >= prepared.cap {
+                    truncated = true;
+                    break;
+                }
+                if let Some(built) = build_match(RawMatch {
+                    line: u32::try_from(index + 1).unwrap_or(u32::MAX),
+                    text: line,
+                    start: item.start,
+                    end: item.end,
+                }) {
+                    matches.push(built);
+                    total += 1;
+                }
+            }
+        }
+        if !matches.is_empty() {
+            emit(SearchEvent::Matches {
+                path: rel.to_owned(),
+                matches,
+            });
+        }
+        if truncated {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
     SearchDone {
         engine: SearchEngineKind::Walker,
-        truncated: state.truncated,
+        truncated,
         error: None,
     }
+}
+
+/// Call `file` for every searchable file under `root` (only those below `scope`, a
+/// workspace-relative folder or file, when it is not empty), in name order, until it breaks or
+/// `cancel` is set.
+pub(crate) fn walk(
+    root: &Path,
+    scope: &str,
+    cancel: &AtomicBool,
+    file: &mut dyn FnMut(&Path, &str) -> ControlFlow<()>,
+) {
+    let mut ignores = IgnoreRules::default();
+    read_ignores(&mut ignores, root, "");
+    let mut state = Walk {
+        scope: scope.trim_matches('/'),
+        cancel,
+        file,
+    };
+    let _ = state.visit_dir(root, "", &ignores, 0);
+}
+
+/// The text of a file within the size cap that does not look binary.
+pub(crate) fn read_text(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.by_ref()
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_FILE_BYTES || bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+        return None;
+    }
+    Some(match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    })
 }
 
 /// The ignore files ripgrep reads in a directory; `.ignore` wins, so it is read last.
@@ -48,40 +126,41 @@ fn read_ignores(ignores: &mut IgnoreRules, dir: &Path, rel_dir: &str) {
     }
 }
 
-struct WalkState<'a> {
-    prepared: &'a Prepared,
-    cancel: &'a AtomicBool,
-    emit: &'a mut dyn FnMut(SearchEvent),
-    total: usize,
-    truncated: bool,
-    cancelled: bool,
+/// Whether `path` is `folder` or below it.
+fn under(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-impl WalkState<'_> {
-    fn visit_dir(&mut self, dir: &Path, rel_dir: &str, inherited: &IgnoreRules, depth: usize) {
-        if self.cancelled || self.truncated || depth > MAX_DEPTH {
-            return;
-        }
-        if self.cancel.load(Ordering::Relaxed) {
-            self.cancelled = true;
-            return;
+struct Walk<'a> {
+    scope: &'a str,
+    cancel: &'a AtomicBool,
+    file: &'a mut dyn FnMut(&Path, &str) -> ControlFlow<()>,
+}
+
+impl Walk<'_> {
+    fn visit_dir(
+        &mut self,
+        dir: &Path,
+        rel_dir: &str,
+        inherited: &IgnoreRules,
+        depth: usize,
+    ) -> ControlFlow<()> {
+        if depth > MAX_DEPTH {
+            return ControlFlow::Continue(());
         }
         let mut ignores = inherited.clone();
         if !rel_dir.is_empty() {
             read_ignores(&mut ignores, dir, rel_dir);
         }
         let Ok(read) = fs::read_dir(dir) else {
-            return;
+            return ControlFlow::Continue(());
         };
         let mut entries: Vec<_> = read.flatten().collect();
         entries.sort_by_key(|entry| entry.file_name());
         for entry in entries {
-            if self.cancelled || self.truncated {
-                return;
-            }
             if self.cancel.load(Ordering::Relaxed) {
-                self.cancelled = true;
-                return;
+                return ControlFlow::Break(());
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             if name == ".git" || name == ".jj" || is_secret_component(&name) {
@@ -98,87 +177,16 @@ impl WalkState<'_> {
             } else {
                 format!("{rel_dir}/{name}")
             };
+            let inside = self.scope.is_empty() || under(&rel, self.scope);
             let path = entry.path();
             if file_type.is_dir() {
-                if is_secret_component(rel.rsplit('/').next().unwrap_or(&rel)) {
-                    continue;
+                if (inside || under(self.scope, &rel)) && !ignores.ignored(&rel, true) {
+                    self.visit_dir(&path, &rel, &ignores, depth + 1)?;
                 }
-                if ignores.ignored(&rel, true) {
-                    continue;
-                }
-                self.visit_dir(&path, &rel, &ignores, depth + 1);
-            } else if file_type.is_file() {
-                if ignores.ignored(&rel, false) || !self.prepared.allows(&rel) {
-                    continue;
-                }
-                self.scan_file(&path, &rel);
+            } else if file_type.is_file() && inside && !ignores.ignored(&rel, false) {
+                (self.file)(&path, &rel)?;
             }
         }
-    }
-
-    fn scan_file(&mut self, path: &Path, rel: &str) {
-        let Ok(meta) = fs::metadata(path) else {
-            return;
-        };
-        if meta.len() > MAX_FILE_BYTES {
-            return;
-        }
-        let Ok(mut file) = fs::File::open(path) else {
-            return;
-        };
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        if file
-            .by_ref()
-            .take(MAX_FILE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .is_err()
-            || bytes.len() as u64 > MAX_FILE_BYTES
-        {
-            return;
-        }
-        if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
-            return;
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        let mut matches: Vec<SearchMatch> = Vec::new();
-        let remaining = self.prepared.cap.saturating_sub(self.total);
-        for (index, line) in text.lines().enumerate() {
-            if self.cancelled || self.truncated {
-                break;
-            }
-            if self.cancel.load(Ordering::Relaxed) {
-                self.cancelled = true;
-                break;
-            }
-            let found = self
-                .prepared
-                .finder
-                .regex()
-                .find_ranges(line, remaining.saturating_add(1));
-            for item in found {
-                if self.total >= self.prepared.cap {
-                    self.truncated = true;
-                    break;
-                }
-                if let Some(built) = build_match(RawMatch {
-                    line: u32::try_from(index + 1).unwrap_or(u32::MAX),
-                    text: line,
-                    start: item.start,
-                    end: item.end,
-                }) {
-                    matches.push(built);
-                    self.total += 1;
-                }
-            }
-            if self.truncated {
-                break;
-            }
-        }
-        if !matches.is_empty() {
-            (self.emit)(SearchEvent::Matches {
-                path: rel.to_owned(),
-                matches,
-            });
-        }
+        ControlFlow::Continue(())
     }
 }

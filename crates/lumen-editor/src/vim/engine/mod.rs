@@ -19,28 +19,11 @@ use super::{CmdKind, Mode, Options, Selection, VimEvent, VimHost, VimKey, Visual
 const MAX_MACRO_DEPTH: u32 = 20;
 /// Most keys one macro or `.` replay may feed (a macro that calls itself would not end).
 const MAX_REPLAY_KEYS: usize = 200_000;
-/// Undo groups kept.
-const MAX_UNDO: usize = 500;
 
 /// Everything the handlers touch besides the engine itself.
 pub(super) struct Cx<'a> {
     pub(super) buf: &'a mut Buffer,
     pub(super) host: &'a mut dyn VimHost,
-}
-
-/// One undoable command: its edits, in the order they were made.
-#[derive(Clone, Debug)]
-struct Group {
-    edits: Vec<Edit>,
-    /// Cursor when the command that made the first edit started.
-    cursor_before: usize,
-}
-
-#[derive(Debug, Default)]
-struct UndoLog {
-    done: Vec<Group>,
-    undone: Vec<Group>,
-    open: Option<Group>,
 }
 
 /// The pending command being typed (`"a3d2w` is register, count, operator, count, motion).
@@ -131,7 +114,6 @@ pub struct Vim {
     /// are the `'<` and `'>` marks.
     pub(super) last_visual: Option<(VisualKind, bool)>,
     pub(super) cmdline: CmdLine,
-    undo: UndoLog,
     pub(super) insert: insert::Insert,
     pub(super) dot: Option<Dot>,
     pub(super) dot_build: Option<Dot>,
@@ -330,10 +312,10 @@ impl Vim {
             self.pending = Pending::default();
         }
         let before = cx.buf.cursor;
-        self.close_undo_group();
+        cx.buf.history.close_group();
         edit(cx.buf);
         self.after_key(&mut cx, before);
-        self.close_undo_group();
+        cx.buf.history.close_group();
     }
 
     /// Cmd+Z / Cmd+Shift+Z: undo or redo whatever mode the engine is in.
@@ -357,9 +339,9 @@ impl Vim {
         self.regs.yank(Some(name), content, host, false);
     }
 
-    /// Replace the text from outside (reload, formatter): history that no longer fits is dropped.
+    /// Another text is about to be edited: forget what `U` would put back.
     pub fn reset_history(&mut self) {
-        self.undo = UndoLog::default();
+        self.line_undo = None;
     }
 
     pub(super) fn feed(&mut self, key: VimKey, cx: &mut Cx<'_>, record: bool) {
@@ -410,17 +392,9 @@ impl Vim {
             self.note_line_change(cx.buf, &edits);
             // `'.` is where the last edit landed; a new undoable change starts a change-list entry.
             let last = edits.last().map_or(before, |edit| edit.at);
-            cx.buf.note_change(last, self.undo.open.is_none());
+            cx.buf.note_change(last, !cx.buf.history.group_open());
             self.goal = None;
-            self.undo.undone.clear();
-            self.undo
-                .open
-                .get_or_insert_with(|| Group {
-                    edits: Vec::new(),
-                    cursor_before: before,
-                })
-                .edits
-                .extend(edits);
+            cx.buf.history.extend_group(before, edits);
         }
         if matches!(self.mode, Mode::Normal | Mode::Visual(_)) {
             if matches!(self.mode, Mode::Normal) {
@@ -438,7 +412,7 @@ impl Vim {
                 cx.buf.cursor = cx.buf.cursor.min(cx.buf.len());
             }
             if self.pending.idle() && self.replaying == 0 && self.sub_confirm.is_none() {
-                self.close_undo_group();
+                cx.buf.history.close_group();
             }
         }
     }
@@ -492,35 +466,23 @@ impl Vim {
         cx.buf.set_mark(U_MARK, start);
     }
 
-    fn close_undo_group(&mut self) {
-        if let Some(group) = self.undo.open.take() {
-            self.undo.done.push(group);
-            if self.undo.done.len() > MAX_UNDO {
-                self.undo.done.remove(0);
-            }
-        }
-    }
-
     /// `u`: undo `count` groups.
     pub(super) fn undo(&mut self, count: usize, cx: &mut Cx<'_>) {
-        self.close_undo_group();
         let mut applied = 0;
         for _ in 0..count {
-            let Some(group) = self.undo.done.pop() else {
+            let mut history = std::mem::take(&mut cx.buf.history);
+            let step = history.undo(cx.buf);
+            cx.buf.history = history;
+            let Some(step) = step else {
                 break;
             };
-            let at = group.edits.iter().map(|e| e.at).min().unwrap_or(0);
-            for edit in group.edits.iter().rev() {
-                let end = edit.at + edit.inserted.len();
-                cx.buf.replace(edit.at..end, &edit.removed);
-            }
+            let at = step.first_at();
             cx.buf.drain_journal();
-            let whole_lines = group
-                .edits
+            let whole_lines = step
+                .changes
                 .iter()
                 .any(|e| e.at == at && e.inserted.ends_with('\n') && e.removed.is_empty());
-            cx.buf.cursor = undo_cursor(cx.buf, at, group.cursor_before_in_text(), whole_lines);
-            self.undo.undone.push(group);
+            cx.buf.cursor = undo_cursor(cx.buf, at, step.before.primary.cursor, whole_lines);
             applied += 1;
         }
         self.message = Some(if applied == 0 {
@@ -536,8 +498,8 @@ impl Vim {
 
     /// `:undo N`: go to the text as it was after change `N` (0 is the original).
     pub(super) fn undo_to(&mut self, target: usize, cx: &mut Cx<'_>) {
-        self.close_undo_group();
-        let have = self.undo.done.len();
+        cx.buf.history.close_group();
+        let have = cx.buf.history.depth();
         if target < have {
             self.undo(have - target, cx);
         } else if target > have {
@@ -547,20 +509,17 @@ impl Vim {
 
     /// Ctrl-R: redo `count` groups.
     pub(super) fn redo(&mut self, count: usize, cx: &mut Cx<'_>) {
-        self.close_undo_group();
         let mut applied = 0;
         for _ in 0..count {
-            let Some(group) = self.undo.undone.pop() else {
+            let mut history = std::mem::take(&mut cx.buf.history);
+            let step = history.redo(cx.buf);
+            cx.buf.history = history;
+            let Some(step) = step else {
                 break;
             };
-            let at = group.edits.iter().map(|e| e.at).min().unwrap_or(0);
-            for edit in &group.edits {
-                let end = edit.at + edit.removed.len();
-                cx.buf.replace(edit.at..end, &edit.inserted);
-            }
             cx.buf.drain_journal();
-            cx.buf.cursor = undo_cursor(cx.buf, at, group.cursor_before_in_text(), false);
-            self.undo.done.push(group);
+            let at = step.first_at();
+            cx.buf.cursor = undo_cursor(cx.buf, at, step.before.primary.cursor, false);
             applied += 1;
         }
         self.message = Some(if applied == 0 {
@@ -652,12 +611,6 @@ impl Vim {
         for _ in 0..count {
             self.replay(&keys, cx);
         }
-    }
-}
-
-impl Group {
-    fn cursor_before_in_text(&self) -> usize {
-        self.cursor_before
     }
 }
 

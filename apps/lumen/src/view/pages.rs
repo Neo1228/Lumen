@@ -43,6 +43,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
         PageKind::Mobile => crate::view::mobile::mobile_body(state, content_w),
         PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
+        PageKind::Evidence => crate::view::evidence::evidence_body(state, content_w),
         PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
     };
     // Bodies that open with a field or a tab need air under the header line.

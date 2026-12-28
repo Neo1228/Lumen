@@ -43,6 +43,10 @@ impl State {
     pub(crate) fn keep_deleted(&mut self, index: usize, session: Session, batch: bool) {
         let now = self.store.clock.now();
         let queued = self.take_queued(&session.id);
+        if !batch {
+            self.evidence_purge_deleted();
+        }
+        self.evidence_trash(&session.id);
         match self.deleted_sessions.as_mut() {
             Some(kept) if batch => {
                 kept.removed.push((index, session));
@@ -94,6 +98,7 @@ impl State {
             return false;
         };
         for (index, session) in kept.removed.into_iter().rev() {
+            self.evidence_restore(&session.id);
             // Clearing the only session keeps its row; put the transcript back into it.
             if let Some(cleared) = self.sessions.iter_mut().find(|s| s.id == session.id) {
                 *cleared = session;

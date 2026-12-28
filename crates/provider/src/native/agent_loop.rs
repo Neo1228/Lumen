@@ -128,7 +128,7 @@ pub(crate) fn start_mcp(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> crate::mcp::McpManager {
     // Plan mode refuses every MCP tool, so spawning a server there would only run code for nothing.
-    if request.mode == HarnessMode::Plan {
+    if request.mode == HarnessMode::Plan || super::routing::current().isolated {
         return crate::mcp::McpManager::none();
     }
     let mut mcp_config = crate::mcp::McpConfig::load_in(&crate::mcp::config_dir(), root);
@@ -143,6 +143,7 @@ pub(crate) fn start_mcp(
     }
     let mut mcp = crate::mcp::McpManager::start_with_config(root, mcp_config);
     mcp.resume(cache_key(root, request));
+    mcp.set_asker(request.approval.clone());
     if let Some(status) = mcp.status_summary() {
         emit(ChatEvent::Status(status));
     }
@@ -214,11 +215,12 @@ struct StepContext<'a> {
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
-const PARALLEL_TOOLS: [&str; 6] = [
+const PARALLEL_TOOLS: [&str; 7] = [
     "read_file",
     "list_dir",
     "glob",
     "search_files",
+    "symbol_map",
     "file_hash",
     "web_fetch",
 ];
@@ -514,8 +516,9 @@ fn run_call(
             ("stopped before the tool ran".to_string(), ToolStatus::Error)
         } else {
             let watch = watches.then(|| ctx.gates.watch());
-            let answer = match super::cancel::scope(&request.cancel, || mcp.call_tool(name, &args))
-            {
+            let answer = match super::cancel::scope(&request.cancel, || {
+                mcp.call_tool_reporting(name, &args, &mut |line| emit(ChatEvent::Status(line)))
+            }) {
                 Ok(text) => (text, ToolStatus::Done),
                 Err(err) => (err.to_string(), ToolStatus::Error),
             };
@@ -741,7 +744,7 @@ pub(super) fn send_native_depth(
     check_cancel(request, emit)?;
     let gates = match child {
         Some((_, gates)) => std::sync::Arc::clone(gates),
-        None if request.side => std::sync::Arc::default(),
+        None if request.side || super::routing::current().isolated => std::sync::Arc::default(),
         None => std::sync::Arc::new(Gates::load(&root, &request.extra_roots)),
     };
 

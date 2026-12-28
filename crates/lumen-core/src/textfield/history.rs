@@ -13,7 +13,7 @@ pub(super) const HISTORY_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// What produced an edit; consecutive edits of one kind merge into a single undo step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EditKind {
+pub enum EditKind {
     /// Typed a single grapheme; merges while the class (space / non-space) stays the same.
     Type { space: bool },
     /// Backspace over one grapheme.
@@ -26,14 +26,14 @@ pub(super) enum EditKind {
 
 /// One replacement: `removed` was at `at..at + inserted.len()` after the edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Edit {
-    pub(super) at: usize,
-    pub(super) removed: String,
-    pub(super) inserted: String,
-    pub(super) caret_before: usize,
-    pub(super) anchor_before: Option<usize>,
-    pub(super) caret_after: usize,
-    kind: EditKind,
+pub struct Edit {
+    pub at: usize,
+    pub removed: String,
+    pub inserted: String,
+    pub caret_before: usize,
+    pub anchor_before: Option<usize>,
+    pub caret_after: usize,
+    pub kind: EditKind,
 }
 
 impl Edit {

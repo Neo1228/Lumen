@@ -520,6 +520,11 @@ impl State {
                 allowed,
             });
         }
+        if let Some(id) = slot
+            .and_then(|(session, _)| self.sessions.get(session).map(|session| session.id.clone()))
+        {
+            self.evidence_approval(&id, &asked.tool, &asked.detail, allowed);
+        }
     }
 
     /// True when the user toggled hunk `hunk_id` of approval `id` to denied.

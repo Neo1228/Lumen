@@ -583,7 +583,8 @@ function renderApprovals() {
         button('approve', _t('step.done')) + button('deny', _t('step.cannot'), true));
     }
     const secrets = Array.isArray(item.gets_secrets) ? '<div class="muted">' + esc(_t('approvals.gets_secrets', { names: item.gets_secrets.join(', ') })) + '</div>' : '';
-    return card(title, secrets + detail, button('approve', _t('approvals.approve')) + button('deny', _t('approvals.deny'), true));
+    const network = item.needs_network ? '<div class="muted">' + esc(_t('approvals.needs_network')) + '</div>' : '';
+    return card(title, network + secrets + detail, button('approve', _t('approvals.approve')) + button('deny', _t('approvals.deny'), true));
   }).join(''));
   if (!repainted) return;
   for (const field of fields()) {

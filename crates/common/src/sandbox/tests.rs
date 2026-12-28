@@ -1,0 +1,318 @@
+use super::*;
+use crate::testutil::TestDir;
+
+/// A project, a home folder with a key in it, and Lumen's data folder.
+struct Fixture {
+    _dir: TestDir,
+    root: PathBuf,
+    workspace: PathBuf,
+    home: PathBuf,
+    data: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let dir = TestDir::with_prefix("lumen-sandbox", "fx");
+    let root = crate::paths::canonicalize(&dir).expect("canonical");
+    let (workspace, home, data) = (root.join("ws"), root.join("home"), root.join("data"));
+    for path in [&workspace, &home.join(".ssh"), &data] {
+        std::fs::create_dir_all(path).expect("mkdir");
+    }
+    std::fs::write(home.join(".ssh/id_ed25519"), "PRIVATE").expect("key");
+    std::fs::write(home.join(".netrc"), "PRIVATE").expect("netrc");
+    std::fs::write(data.join("token"), "PRIVATE").expect("token");
+    Fixture {
+        root,
+        workspace,
+        home,
+        data,
+        _dir: dir,
+    }
+}
+
+impl Fixture {
+    fn policy(&self, network: bool) -> Policy {
+        Policy::new(&self.workspace, &self.home, &self.data, &[], network).expect("policy")
+    }
+}
+
+#[test]
+fn levels_are_stored_and_damage_keeps_the_sandbox_on() {
+    let fx = fixture();
+    assert_eq!(load_level(&fx.data), Level::Off);
+    for level in Level::ALL {
+        save_level(&fx.data, level).expect("save");
+        assert_eq!(load_level(&fx.data), level);
+    }
+    std::fs::write(fx.data.join("command-sandbox.json"), "{").expect("damage");
+    assert_eq!(load_level(&fx.data), Level::Offline);
+}
+
+#[test]
+fn a_workspace_that_holds_the_home_folder_is_refused() {
+    let fx = fixture();
+    for workspace in [fx.home.as_path(), fx.root.as_path()] {
+        let refused = Policy::new(workspace, &fx.home, &fx.data, &[], false);
+        assert!(refused.is_err(), "{}", workspace.display());
+    }
+    let secret = Policy::new(&fx.home.join(".ssh"), &fx.home, &fx.data, &[], false);
+    assert!(secret.is_err());
+}
+
+#[test]
+fn a_forged_git_file_opens_nothing() {
+    let fx = fixture();
+    // The named folder has no link back to this workspace.
+    let elsewhere = fx.home.join("repo/.git/worktrees/x");
+    std::fs::create_dir_all(&elsewhere).expect("mkdir");
+    std::fs::write(elsewhere.join("commondir"), "../..").expect("commondir");
+    std::fs::write(
+        fx.workspace.join(".git"),
+        format!("gitdir: {}", elsewhere.display()),
+    )
+    .expect("git file");
+    let policy = fx.policy(false);
+    assert!(
+        !policy
+            .writable
+            .iter()
+            .any(|path| path.starts_with(&fx.home)),
+        "{:?}",
+        policy.writable
+    );
+}
+
+#[test]
+fn bubblewrap_arguments_cover_secrets_after_the_binds_and_cut_the_network() {
+    let fx = fixture();
+    let join = |policy: &Policy| {
+        bwrap_args(policy, Path::is_dir)
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let offline = join(&fx.policy(false));
+    let workspace = fx.workspace.display();
+    assert!(offline.contains("--unshare-net"), "{offline}");
+    assert!(offline.contains("--unshare-pid"), "{offline}");
+    assert!(offline.contains("--ro-bind / /"), "{offline}");
+    assert!(offline.contains("--tmpfs /run"), "{offline}");
+    let bind = offline
+        .find(&format!("--bind {workspace} {workspace}"))
+        .expect("workspace bind");
+    let cover = offline
+        .find(&format!("--tmpfs {}", fx.home.join(".ssh").display()))
+        .expect("ssh cover");
+    assert!(bind < cover, "{offline}");
+    assert!(offline.contains(&format!(
+        "--ro-bind /dev/null {}",
+        fx.home.join(".netrc").display()
+    )));
+    assert!(
+        offline.ends_with(&format!("--chdir {workspace} --")),
+        "{offline}"
+    );
+    assert!(!join(&fx.policy(true)).contains("--unshare-net"));
+}
+
+#[test]
+fn the_profile_denies_by_default_and_opens_the_network_only_when_granted() {
+    let fx = fixture();
+    let offline = profile(&fx.policy(false)).expect("profile");
+    assert!(offline.starts_with("(version 1)\n(deny default)"));
+    assert!(!offline.contains("(allow network-outbound)\n"));
+    assert!(offline.contains("(deny file-read* file-write*"));
+    let online = profile(&fx.policy(true)).expect("profile");
+    assert!(online.contains("(allow network-outbound)\n"));
+    assert!(online.contains("(deny network-outbound (remote unix-socket))"));
+}
+
+/// Real enforcement: the commands run under the sandbox of this machine.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod enforced {
+    use std::process::Command;
+
+    use super::*;
+
+    /// Skip only where the system offers no sandbox, which is the refusal tested elsewhere.
+    fn available() -> bool {
+        match support() {
+            Support::Unavailable(reason) => {
+                assert_ne!(
+                    std::env::consts::OS,
+                    "macos",
+                    "macOS must enforce: {reason}"
+                );
+                eprintln!("skipped: {reason}");
+                false
+            }
+            _ => true,
+        }
+    }
+
+    fn run(policy: &Policy, script: &str) -> (bool, String) {
+        let args: Vec<OsString> = vec!["-c".into(), script.into()];
+        let confined = confine("/bin/sh".as_ref(), &args, policy).expect("confine");
+        let out = Command::new(confined.program)
+            .args(confined.args)
+            .current_dir(&policy.workspace)
+            .env("HOME", &policy.tmpdir)
+            .env("TMPDIR", &policy.tmpdir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("run");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    }
+
+    #[test]
+    fn writes_stay_in_the_workspace_and_temporary_folder() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let mut policy = fx.policy(false);
+        // The fixture lies in the system temporary folder: confine to the workspace alone, so
+        // that the folder beside it counts as outside.
+        policy.writable.retain(|path| !fx.root.starts_with(path));
+        let beside = fx.root.join("beside.txt");
+        let (ok, text) = run(&policy, "echo ok > inside.txt && echo t > \"$TMPDIR/t\"");
+        assert!(ok, "{text}");
+        let (ok, text) = run(&policy, &format!("echo x > '{}'", beside.display()));
+        assert!(!ok, "{text}");
+        assert!(!beside.exists());
+        let (ok, text) = run(&policy, "ln -s ../beside.txt out && echo x > out");
+        assert!(!ok, "{text}");
+        assert!(!beside.exists());
+    }
+
+    #[test]
+    fn credentials_are_unreadable_by_any_route() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let policy = fx.policy(false);
+        let key = fx.home.join(".ssh/id_ed25519").display().to_string();
+        let token = fx.data.join("token").display().to_string();
+        let netrc = fx.home.join(".netrc").display().to_string();
+        let ssh = fx.home.join(".ssh").display().to_string();
+        for script in [
+            format!("cat '{key}'"),
+            format!("cat '{netrc}'"),
+            format!("cat '{token}'"),
+            format!("ln -s '{key}' soft && cat soft"),
+            format!("ln '{key}' hard && cat hard"),
+            format!("mv '{ssh}' moved && cat moved/id_ed25519"),
+        ] {
+            let (_, text) = run(&policy, &script);
+            assert!(!text.contains("PRIVATE"), "{script}: {text}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(fx.home.join(".ssh/id_ed25519")).expect("key stays"),
+            "PRIVATE"
+        );
+    }
+
+    #[test]
+    fn the_network_is_closed_unless_granted() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let port = listener.local_addr().expect("address").port();
+        let script = format!("/usr/bin/curl -s -m 3 http://127.0.0.1:{port}/ ; echo done");
+        let (_, text) = run(&fx.policy(false), &script);
+        assert!(text.contains("done"), "{text}");
+        assert!(listener.accept().is_err(), "the offline command connected");
+        if Path::new("/usr/bin/curl").is_file() {
+            run(&fx.policy(true), &script);
+            assert!(
+                listener.accept().is_ok(),
+                "the granted command could not connect"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sockets_of_other_programs_stay_out_of_reach() {
+        use std::os::unix::net::UnixListener;
+        if !available() || !Path::new("/usr/bin/nc").is_file() {
+            return;
+        }
+        let fx = fixture();
+        // A short path: socket addresses are limited to about 100 bytes.
+        let path = fx.root.join("s");
+        let listener = UnixListener::bind(&path).expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        for network in [false, true] {
+            let mut policy = fx.policy(network);
+            policy.writable.retain(|dir| !fx.root.starts_with(dir));
+            run(
+                &policy,
+                &format!("/usr/bin/nc -U -w 1 '{}' </dev/null", path.display()),
+            );
+            if cfg!(target_os = "macos") {
+                assert!(listener.accept().is_err(), "network {network}: connected");
+            }
+        }
+    }
+
+    #[test]
+    fn commits_work_but_git_config_and_hooks_stay_as_they_were() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(&fx.workspace)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .status()
+                .expect("git")
+                .success()
+        };
+        assert!(git(&["init", "-q"]));
+        let policy = fx.policy(false);
+        let (ok, text) = run(
+            &policy,
+            "echo a > a && git add a && git -c user.name=t -c user.email=t@t commit -qm a",
+        );
+        assert!(ok, "{text}");
+        for script in [
+            "git config core.hooksPath /tmp",
+            "echo x > .git/hooks/pre-commit",
+            "echo x > .git/HOOKS/post-commit",
+            "mv .git/hooks .git/kept",
+            "mv .git moved",
+        ] {
+            let (ok, text) = run(&policy, script);
+            assert!(!ok, "{script}: {text}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_ways_out_are_closed() {
+        let fx = fixture();
+        let policy = fx.policy(true);
+        for script in [
+            "/usr/bin/defaults write com.lumen.sandbox-check key value",
+            "/usr/bin/crontab -l",
+            "/usr/bin/security list-keychains",
+        ] {
+            let (ok, text) = run(&policy, script);
+            assert!(!ok, "{script}: {text}");
+        }
+    }
+}

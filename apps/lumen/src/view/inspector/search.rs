@@ -123,12 +123,14 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
     let committed = inner.text().to_owned();
     let caret = inner.caret().min(committed.len());
     let budget = (width - 18.0).max(24.0);
+    let structural = state.search().structural;
     let body = single_line_body(
         state,
         field.key(),
         inner,
         focused,
         &match field {
+            SearchField::Query if structural => tr("editor_files.search.structural_placeholder"),
             SearchField::Include => tr("editor_files.search.include_placeholder"),
             SearchField::Exclude => tr("editor_files.search.exclude_placeholder"),
             _ => crate::state::i18n::tr_source(field.placeholder()),
@@ -232,39 +234,52 @@ fn filter_toggle(state: &State, width: f32) -> El {
 fn toggles_row(state: &State, width: f32) -> El {
     let panel = state.search();
     let replace_w = 70.0;
-    let chip_w = ((width - replace_w - 6.0) / 3.0).clamp(34.0, 46.0);
+    let chip_w = ((width - replace_w - TOGGLE_H - 20.0) / 4.0).clamp(30.0, 46.0);
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
         .gap(4.0)
-        .align(Align::Center);
+        .align(Align::Center)
+        .child(chip(
+            state,
+            "search.toggle.structural",
+            "{}",
+            &tr("editor_files.search.structural"),
+            panel.structural,
+            chip_w,
+            |s: &mut State| s.search_toggle_structural(),
+        ));
+    // Case, whole word and regular expression are text matching; a code pattern has none.
+    if !panel.structural {
+        row_el = row_el
+            .child(chip(
+                state,
+                "search.toggle.case",
+                "Aa",
+                &tr("inspector.search.match_case"),
+                panel.case_sensitive,
+                chip_w,
+                |s: &mut State| s.search_toggle_case(),
+            ))
+            .child(chip(
+                state,
+                "search.toggle.word",
+                "ab",
+                &tr("inspector.search.match_whole_word"),
+                panel.whole_word,
+                chip_w,
+                |s: &mut State| s.search_toggle_word(),
+            ))
+            .child(chip(
+                state,
+                "search.toggle.regex",
+                ".*",
+                &tr("inspector.search.use_regex"),
+                panel.use_regex,
+                chip_w,
+                |s: &mut State| s.search_toggle_regex(),
+            ));
+    }
     row_el = row_el
-        .child(chip(
-            state,
-            "search.toggle.case",
-            "Aa",
-            &tr("inspector.search.match_case"),
-            panel.case_sensitive,
-            chip_w,
-            |s: &mut State| s.search_toggle_case(),
-        ))
-        .child(chip(
-            state,
-            "search.toggle.word",
-            "ab",
-            &tr("inspector.search.match_whole_word"),
-            panel.whole_word,
-            chip_w,
-            |s: &mut State| s.search_toggle_word(),
-        ))
-        .child(chip(
-            state,
-            "search.toggle.regex",
-            ".*",
-            &tr("inspector.search.use_regex"),
-            panel.use_regex,
-            chip_w,
-            |s: &mut State| s.search_toggle_regex(),
-        ))
         .child(filter_toggle(state, TOGGLE_H))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(pill(
@@ -856,19 +871,21 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
         .gap(0.0);
     // The three segments share the row: each takes what is left, the cut one ends in `…`.
     let mut left = max_w;
+    // A segment needs room for one character; a sliver would spill over the row.
+    let glyph = mono_width("0", FS_CAPTION).ceil() + 1.0;
     fn segment(text: String, left: &mut f32) -> (String, f32) {
         let shown = fit_mono_head(&text, FS_CAPTION, (*left - 1.0).max(0.0));
         let w = (mono_width(&shown, FS_CAPTION).ceil() + 1.0).min((*left).max(0.0));
         *left -= w;
         (shown, w)
     }
-    if !before.is_empty() && left > 1.0 {
+    if !before.is_empty() && left >= glyph {
         let (shown, w) = segment(before, &mut left);
         row_el = row_el.child(
             El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         );
     }
-    if !hit.is_empty() && left > 1.0 {
+    if !hit.is_empty() && left >= glyph {
         let (shown, w) = segment(hit, &mut left);
         row_el = row_el.child(
             row()
@@ -882,7 +899,7 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
                 ),
         );
     }
-    if !after.is_empty() && left > 1.0 {
+    if !after.is_empty() && left >= glyph {
         let (shown, w) = segment(after, &mut left);
         row_el = row_el.child(
             El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),

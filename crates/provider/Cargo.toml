@@ -15,6 +15,7 @@ categories = ["api-bindings"]
 workspace = true
 
 [dependencies]
+lumen-agents.workspace = true
 lumen-common.workspace = true
 lumen-computer.workspace = true
 lumen-integrations.workspace = true

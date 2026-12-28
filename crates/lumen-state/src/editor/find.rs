@@ -588,10 +588,6 @@ impl State {
         }
         edits.sort_by_key(|(start, _, _, _)| *start);
         let count = edits.len();
-        let mut new_text = text.clone();
-        for (start, end, insert, _) in edits.iter().rev() {
-            new_text.replace_range(*start..*end, insert);
-        }
         // New caret for each edited span, walking edits in source order; spans without an
         // edit shift by the edits before them.
         let mut delta: isize = 0;
@@ -620,12 +616,15 @@ impl State {
             let caret = (span.caret as isize + shift).max(0) as usize;
             new_carets[index] = (caret, caret);
         }
-        let primary_caret = new_carets[0].0.min(new_text.len());
         let new_primary = multi::CursorSpan {
-            caret: primary_caret,
+            caret: new_carets[0].0,
             anchor: None,
         };
-        self.multi_commit(new_text, new_primary, Vec::new());
+        let edits = edits
+            .into_iter()
+            .map(|(start, end, insert, _)| (start..end, insert))
+            .collect();
+        self.multi_commit(edits, new_primary, Vec::new());
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "a11y_i18n.plural.state.msg.replaced_count_selection_arg0",
             &[

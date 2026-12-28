@@ -1,6 +1,6 @@
 # Slash command reference
 
-Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 88 entries and 107 routed names (plus dynamic MCP prompt commands).
+Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 89 entries and 108 routed names (plus dynamic MCP prompt commands).
 
 | Command | Usage | What it does |
 | --- | --- | --- |
@@ -75,6 +75,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/usage` | /usage | Show usage |
 | `/context` | /context | Show what fills the model context |
 | `/stats` | /stats [csv] | Show token statistics |
+| `/evidence` | /evidence [export] | Show what this chat's turns ran, changed and spent, or export it |
 | `/history` | /history [query] | Show session history |
 | `/artifacts` | /artifacts | Open Artifacts |
 | `/skills` | /skills [new\|command] | Open Skills, or create one |

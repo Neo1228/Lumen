@@ -2,6 +2,8 @@
 
 use super::http_transport::{McpHttpClient, SESSION_HEADER};
 use crate::mcp::config::McpServerConfig;
+use crate::mcp::error::McpError;
+use crate::mcp::modern::Interaction;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -18,6 +20,17 @@ fn config(url: String) -> McpServerConfig {
         url: Some(url),
         headers: BTreeMap::from([("Authorization".into(), "Bearer secret-token".into())]),
     }
+}
+
+/// Call a tool with nobody to answer the server.
+fn call(client: &mut McpHttpClient, name: &str, args: &Value) -> Result<String, McpError> {
+    let mut progress = |_: String| {};
+    let mut interaction = Interaction {
+        server: "http-stub",
+        ask: None,
+        progress: &mut progress,
+    };
+    client.call_tool(name, args, &mut interaction)
 }
 
 struct Seen {
@@ -157,9 +170,7 @@ fn initialize_sends_session_id_and_parses_json_and_sse_results() {
     let tools = client.list_tools().expect("tools/list");
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].name, "echo");
-    let answer = client
-        .call_tool("echo", &json!({"text": "hi"}))
-        .expect("tools/call");
+    let answer = call(&mut client, "echo", &json!({"text": "hi"})).expect("tools/call");
     assert_eq!(answer, "echo:hi");
     let seen = seen.recv().expect("server transcript");
     assert_eq!(seen.len(), 5);
@@ -246,7 +257,7 @@ fn an_answer_on_a_stream_that_stays_open_is_returned() {
     let (url, _seen) = open_stream_server(true);
     let mut client = McpHttpClient::connect(&config(url)).expect("client");
     let started = std::time::Instant::now();
-    let answer = client.call_tool("echo", &json!({})).expect("answer");
+    let answer = call(&mut client, "echo", &json!({})).expect("answer");
     assert_eq!(answer, "done");
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
@@ -262,7 +273,7 @@ fn stop_abandons_a_silent_call_and_tells_the_server() {
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
     });
     let started = std::time::Instant::now();
-    let err = crate::native::cancel_scope(&cancel, || client.call_tool("echo", &json!({})))
+    let err = crate::native::cancel_scope(&cancel, || call(&mut client, "echo", &json!({})))
         .expect_err("stopped");
     assert!(presser.join().is_ok());
     assert!(err.to_string().contains("cancelled"), "{err}");

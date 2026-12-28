@@ -14,11 +14,12 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Tools whose repeated, identical answer teaches the model nothing.
-const READ_ONLY: [&str; 6] = [
+const READ_ONLY: [&str; 7] = [
     "read_file",
     "list_dir",
     "glob",
     "search_files",
+    "symbol_map",
     "file_hash",
     "web_fetch",
 ];

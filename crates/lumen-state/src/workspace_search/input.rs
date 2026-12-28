@@ -200,8 +200,12 @@ impl State {
 
     /// Edit a field, then re-run the search when the field shapes the query.
     fn search_edit<R>(&mut self, field: SearchField, edit: impl FnOnce(&mut TextField) -> R) -> R {
+        let before = self.search_panel.replacement.revision();
         let out = edit(self.search_field_mut(field));
-        if field != SearchField::Replace {
+        // A structural rewrite is computed by the scan, so its text is part of the query.
+        let rewrite_changed =
+            self.search_panel.structural && self.search_panel.replacement.revision() != before;
+        if field != SearchField::Replace || rewrite_changed {
             self.search_after_edit();
         } else {
             self.search_panel.bump_layout();

@@ -176,19 +176,13 @@ impl State {
                 return true;
             }
             KeyInput::Undo => {
-                if self.multi_undo(false) {
-                    return true;
-                }
-                if self.edit_buffer(|field| field.undo()) != Some(true) {
+                if !self.plain_undo_redo(false) {
                     self.status = StatusMessage::info(crate::status::nothing_to_undo());
                 }
                 return true;
             }
             KeyInput::Redo => {
-                if self.multi_undo(true) {
-                    return true;
-                }
-                if self.edit_buffer(|field| field.redo()) != Some(true) {
+                if !self.plain_undo_redo(true) {
                     self.status = StatusMessage::info(crate::status::nothing_to_redo());
                 }
                 return true;

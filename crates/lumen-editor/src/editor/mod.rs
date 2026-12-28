@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::transaction::{Caret, History, Transaction};
+
 mod encoding;
 mod save_job;
 
@@ -40,6 +42,8 @@ pub struct EditorState {
     /// For a `.ipynb` edited as cells: the notebook the buffer's text was made from. A save
     /// writes the notebook again, never the cell text.
     pub notebook: Option<String>,
+    /// Undo and redo of this buffer, shared by every way of editing it.
+    pub history: History,
 }
 
 /// The buffer's text for a decoded file, and the notebook behind it for a `.ipynb`.
@@ -117,10 +121,34 @@ pub fn load(cwd: &Path, path: &str, max_bytes: usize) -> Result<EditorState, Str
         eol: doc.eol,
         mixed_eols: doc.mixed,
         disk_mtime: modified(&resolved),
+        history: History::default(),
     })
 }
 
 impl EditorState {
+    /// Take back the newest step and put the caret where it started. `false` with nothing to
+    /// undo.
+    pub fn undo(&mut self) -> Option<Transaction> {
+        let step = self.history.undo(&mut self.text)?;
+        self.place(step.before.primary);
+        Some(step)
+    }
+
+    /// Make the newest undone step again and put the caret where it ended.
+    pub fn redo(&mut self) -> Option<Transaction> {
+        let step = self.history.redo(&mut self.text)?;
+        self.place(step.after.primary);
+        Some(step)
+    }
+
+    fn place(&mut self, caret: Caret) {
+        self.cursor = caret.cursor;
+        self.clamp_cursor();
+        self.anchor = caret
+            .anchor
+            .filter(|anchor| *anchor != self.cursor && self.text.is_char_boundary(*anchor));
+        self.dirty = self.text != self.original_text;
+    }
     pub fn insert_char(&mut self, ch: char) {
         if ch == '\0' {
             return;
@@ -358,6 +386,7 @@ impl EditorState {
         self.eol = doc.eol;
         self.mixed_eols = doc.mixed;
         self.disk_mtime = modified(&target);
+        self.history.clear();
         self.dirty = false;
         self.conflict = false;
         if self.cursor > self.text.len() {

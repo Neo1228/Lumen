@@ -697,6 +697,11 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("blame-commit", |state| state.scene_blame_commit()),
     ("tab-drag", |state| state.scene_tab_drag()),
     ("search", |state| state.scene_search()),
+    ("search-structural", |state| state.scene_search_structural()),
+    ("search-structural-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_search_structural();
+    }),
     ("onboarding", |state| state.open_onboarding()),
     ("onboarding-ko", |state| {
         state.set_language(crate::Lang::Ko);

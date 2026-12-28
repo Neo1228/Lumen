@@ -15,13 +15,14 @@ use crate::mcp::content::{
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, SUPPORTED_VERSIONS, extract_tool_result,
     initialize_params, match_response, notification_message, reply_to_server_request,
-    request_message, tools_call_params, tools_list_params, unbatch,
+    request_message, rpc_error, tools_call_params, tools_list_params, unbatch,
 };
 use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
+use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
 use crate::mcp::redact::redact;
 use crate::sse::SseReader;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, Read};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -51,7 +52,7 @@ enum Part {
 
 fn timeout_for(method: &str) -> Duration {
     match method {
-        "initialize" => super::client::HANDSHAKE_TIMEOUT,
+        "initialize" | "server/discover" => super::client::HANDSHAKE_TIMEOUT,
         "tools/list" => super::client::LIST_TIMEOUT,
         _ => super::client::CALL_TIMEOUT,
     }
@@ -72,6 +73,11 @@ pub(super) struct McpHttpClient {
     tools_dirty: bool,
     resources_dirty: bool,
     prompts_dirty: bool,
+    tools_fresh: Freshness,
+    resources_fresh: Freshness,
+    prompts_fresh: Freshness,
+    /// Arguments a modern server wants repeated as headers, by tool name.
+    param_headers: BTreeMap<String, Vec<(String, Vec<String>)>>,
 }
 
 impl std::fmt::Debug for McpHttpClient {
@@ -141,6 +147,10 @@ impl McpHttpClient {
             tools_dirty: false,
             resources_dirty: false,
             prompts_dirty: false,
+            tools_fresh: Freshness::default(),
+            resources_fresh: Freshness::default(),
+            prompts_fresh: Freshness::default(),
+            param_headers: BTreeMap::new(),
         })
     }
 
@@ -151,19 +161,53 @@ impl McpHttpClient {
     }
 
     pub(super) fn take_tools_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.tools_dirty)
+        std::mem::take(&mut self.tools_dirty) | self.tools_fresh.take_stale()
     }
 
     pub(super) fn take_resources_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.resources_dirty)
+        std::mem::take(&mut self.resources_dirty) | self.resources_fresh.take_stale()
     }
 
     pub(super) fn take_prompts_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.prompts_dirty)
+        std::mem::take(&mut self.prompts_dirty) | self.prompts_fresh.take_stale()
     }
 
     pub(super) fn redacted(&self, text: &str) -> String {
         redact(text, &self.secrets)
+    }
+
+    /// Find out which protocol the server speaks: a modern `server/discover` first, the
+    /// `initialize` handshake when it is not understood.
+    pub(super) fn negotiate(&mut self) -> Result<(), McpError> {
+        self.protocol_version = MODERN_VERSION.to_string();
+        let params = modern::with_meta(json!({}), json!({}));
+        let probe = self.request("server/discover", params);
+        if self.expired {
+            // A refused token: the handshake would be refused too.
+            return probe.map(drop);
+        }
+        match modern::judge_probe(probe, &SUPPORTED_VERSIONS)? {
+            Era::Modern(result) => {
+                self.adopt_capabilities(&result);
+                Ok(())
+            }
+            Era::Legacy => {
+                self.protocol_version.clear();
+                self.initialize()
+            }
+        }
+    }
+
+    fn adopt_capabilities(&mut self, result: &Value) {
+        self.offers_tools = result
+            .pointer("/capabilities/tools")
+            .is_some_and(Value::is_object);
+        self.offers_resources = result
+            .pointer("/capabilities/resources")
+            .is_some_and(Value::is_object);
+        self.offers_prompts = result
+            .pointer("/capabilities/prompts")
+            .is_some_and(Value::is_object);
     }
 
     pub(super) fn initialize(&mut self) -> Result<(), McpError> {
@@ -180,15 +224,7 @@ impl McpHttpClient {
             .into());
         }
         self.protocol_version = version.to_string();
-        self.offers_tools = result
-            .pointer("/capabilities/tools")
-            .is_some_and(Value::is_object);
-        self.offers_resources = result
-            .pointer("/capabilities/resources")
-            .is_some_and(Value::is_object);
-        self.offers_prompts = result
-            .pointer("/capabilities/prompts")
-            .is_some_and(Value::is_object);
+        self.adopt_capabilities(&result);
         self.notify("notifications/initialized", json!({}))
     }
 
@@ -229,8 +265,13 @@ impl McpHttpClient {
             return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
         }
         let timeout = timeout_for(method);
-        let request = self
-            .request_builder()
+        let mut builder = self.request_builder();
+        if self.is_modern() {
+            for (name, value) in self.routing_headers(value, method) {
+                builder = builder.header(name, value);
+            }
+        }
+        let request = builder
             .config()
             .timeout_global(Some(timeout))
             // A tool may work for its whole budget before it says anything.
@@ -246,6 +287,36 @@ impl McpHttpClient {
             })
             .map_err(|err| format!("failed to start MCP request thread: {err}"))?;
         Ok(rx)
+    }
+
+    /// The headers a modern server routes by, mirrored from the body.
+    fn routing_headers(&self, message: &Value, method: &str) -> Vec<(String, String)> {
+        let mut headers = vec![("Mcp-Method".to_string(), method.to_string())];
+        let field = match method {
+            "tools/call" | "prompts/get" => "name",
+            "resources/read" => "uri",
+            "tasks/get" | "tasks/update" | "tasks/cancel" => "taskId",
+            _ => return headers,
+        };
+        let Some(name) = message
+            .get("params")
+            .and_then(|params| params.get(field))
+            .and_then(Value::as_str)
+        else {
+            return headers;
+        };
+        headers.push(("Mcp-Name".to_string(), modern::header_value(name)));
+        if method == "tools/call"
+            && let Some(annotated) = self.param_headers.get(name)
+            && let Some(arguments) = message.pointer("/params/arguments")
+        {
+            for (header, path) in annotated {
+                if let Some(text) = modern::parameter_text(arguments, path) {
+                    headers.push((format!("Mcp-Param-{header}"), modern::header_value(&text)));
+                }
+            }
+        }
+        headers
     }
 
     /// Send `value`. With `id` set, returns the matching answer, if the server gave one; without
@@ -265,7 +336,10 @@ impl McpHttpClient {
                 .as_ref()
                 .is_some_and(|flag| flag.load(Ordering::Relaxed))
             {
-                if let Some(id) = id {
+                // Over modern HTTP, closing the response stream is the cancellation.
+                if let Some(id) = id
+                    && !self.is_modern()
+                {
                     // Tell the server to stop; nobody waits for this to arrive.
                     let _ = self.post(
                         &notification_message(
@@ -282,7 +356,9 @@ impl McpHttpClient {
             }
             match rx.recv_timeout(CANCEL_POLL) {
                 Ok(Ok(Part::Accepted { session })) => {
-                    if let Some(session) = session {
+                    if let Some(session) = session
+                        && !self.is_modern()
+                    {
                         self.set_session(&session)?;
                     }
                     if id.is_none() {
@@ -291,17 +367,29 @@ impl McpHttpClient {
                 }
                 Ok(Ok(Part::Refused { status, body })) => {
                     self.expired |= status == 401 || (status == 404 && self.session_id.is_some());
-                    return Err(McpError::Message(self.redacted(&format!(
+                    let text = self.redacted(&format!(
                         "MCP HTTP {status}: {}",
                         crate::wire::extract_api_error(&body)
-                    ))));
+                    ));
+                    // A modern server explains a refusal with a JSON-RPC error.
+                    let code = serde_json::from_str::<Value>(&body)
+                        .ok()
+                        .and_then(|body| body.get("error").map(rpc_error));
+                    return Err(match code {
+                        Some(McpError::Rpc {
+                            code, supported, ..
+                        }) => McpError::Rpc {
+                            code,
+                            text,
+                            supported,
+                        },
+                        _ => McpError::Message(text),
+                    });
                 }
                 Ok(Ok(Part::Message(Incoming::Message(message)))) => {
                     if let Some(outcome) = id.and_then(|id| match_response(&message, id)) {
                         answer =
-                            Some(outcome.map_err(|err| {
-                                McpError::Message(self.redacted(&err.to_string()))
-                            })?);
+                            Some(outcome.map_err(|err| err.map_text(|text| self.redacted(text)))?);
                         answered_at = Some(Instant::now());
                     } else {
                         self.handle_unsolicited(&message)?;
@@ -353,7 +441,10 @@ impl McpHttpClient {
     }
 
     fn handle_unsolicited(&mut self, message: &Value) -> Result<(), McpError> {
-        if let Some(reply) = reply_to_server_request(message) {
+        // A modern server sends no requests, and takes no responses.
+        if !self.is_modern()
+            && let Some(reply) = reply_to_server_request(message)
+        {
             self.exchange_value(&reply, "response", None)?;
             return Ok(());
         }
@@ -370,8 +461,9 @@ impl McpHttpClient {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
+        self.param_headers.clear();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request("tools/list", tools_list_params(cursor.as_deref()))?;
+            let result = self.list("tools/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("tools").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "tools/list result missing tools array".to_string(),
@@ -381,7 +473,9 @@ impl McpHttpClient {
                 if tools.len() >= MAX_TOOLS {
                     return Ok(tools);
                 }
-                if let Some(tool) = parse_tool(item) {
+                if let Some(tool) = parse_tool(item)
+                    && self.accept_headers(&tool)
+                {
                     tools.push(tool);
                 }
             }
@@ -402,12 +496,51 @@ impl McpHttpClient {
         Ok(tools)
     }
 
+    /// Note which arguments of `tool` travel as headers; false for a definition the
+    /// specification says a client must not offer.
+    fn accept_headers(&mut self, tool: &McpTool) -> bool {
+        if !self.is_modern() {
+            return true;
+        }
+        match modern::header_parameters(&tool.input_schema) {
+            Ok(headers) => {
+                if !headers.is_empty() {
+                    self.param_headers.insert(tool.name.clone(), headers);
+                }
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// A list request: the answer is final.
+    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
+        if !self.is_modern() {
+            return self.request(method, params);
+        }
+        let result = self.request(method, modern::with_meta(params, json!({})))?;
+        match method {
+            "tools/list" => self.tools_fresh.record(&result),
+            "resources/list" => self.resources_fresh.record(&result),
+            _ => self.prompts_fresh.record(&result),
+        }
+        modern::complete(method, result)
+    }
+
     pub(super) fn call_tool(
         &mut self,
         tool_name: &str,
         arguments: &Value,
+        interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
-        let result = self.request("tools/call", tools_call_params(tool_name, arguments))?;
+        let params = tools_call_params(tool_name, arguments);
+        let mut outcome = modern::drive(self, "tools/call", params.clone(), interaction);
+        // The tool's headers changed since it was listed: read them and try once more.
+        if outcome.as_ref().is_err_and(modern::is_header_mismatch) {
+            self.list_tools()?;
+            outcome = modern::drive(self, "tools/call", params, interaction);
+        }
+        let result = outcome.map_err(|err| err.map_text(|text| self.redacted(text)))?;
         extract_tool_result(&result)
             .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
     }
@@ -417,7 +550,7 @@ impl McpHttpClient {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request("resources/list", tools_list_params(cursor.as_deref()))?;
+            let result = self.list("resources/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("resources").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "resources/list result missing resources array".to_string(),
@@ -448,11 +581,13 @@ impl McpHttpClient {
         Ok(resources)
     }
 
-    pub(super) fn read_resource(&mut self, uri: &str) -> Result<String, McpError> {
-        let result = self.request(
-            "resources/read",
-            crate::mcp::content::resources_read_params(uri),
-        )?;
+    pub(super) fn read_resource(
+        &mut self,
+        uri: &str,
+        interaction: &mut Interaction<'_>,
+    ) -> Result<String, McpError> {
+        let params = crate::mcp::content::resources_read_params(uri);
+        let result = modern::drive(self, "resources/read", params, interaction)?;
         extract_resource_contents(&result)
             .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
     }
@@ -462,7 +597,7 @@ impl McpHttpClient {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = BTreeSet::new();
         for _page in 0..MAX_TOOL_PAGES {
-            let result = self.request("prompts/list", tools_list_params(cursor.as_deref()))?;
+            let result = self.list("prompts/list", tools_list_params(cursor.as_deref()))?;
             let Some(items) = result.get("prompts").and_then(Value::as_array) else {
                 return Err(McpError::Message(
                     "prompts/list result missing prompts array".to_string(),
@@ -496,14 +631,40 @@ impl McpHttpClient {
     pub(super) fn get_prompt(
         &mut self,
         name: &str,
-        arguments: &std::collections::BTreeMap<String, String>,
+        arguments: &BTreeMap<String, String>,
+        interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
-        let result = self.request(
-            "prompts/get",
-            crate::mcp::content::prompts_get_params(name, arguments),
-        )?;
+        let params = crate::mcp::content::prompts_get_params(name, arguments);
+        let result = modern::drive(self, "prompts/get", params, interaction)?;
         extract_prompt_messages(&result)
             .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
+    }
+}
+
+impl Session for McpHttpClient {
+    fn is_modern(&self) -> bool {
+        self.protocol_version == MODERN_VERSION
+    }
+
+    fn round_trip(
+        &mut self,
+        method: &str,
+        params: Value,
+        capabilities: Value,
+    ) -> Result<Value, McpError> {
+        if self.is_modern() {
+            self.request(method, modern::with_meta(params, capabilities))
+        } else {
+            self.request(method, params)
+        }
+    }
+
+    fn send_and_forget(&mut self, method: &str, params: Value, capabilities: Value) {
+        let id = self.next_id.get();
+        self.next_id = RequestId::new(id.wrapping_add(1).max(1));
+        let message = request_message(id, method, modern::with_meta(params, capabilities));
+        // The request thread sends it whether or not anyone reads the answer.
+        let _ = self.post(&message, method);
     }
 }
 
@@ -624,7 +785,7 @@ mod expiry_tests {
         };
         let mut client = McpHttpClient::connect(&config).expect("client");
         client.session_id = Some("old-session".to_string());
-        assert!(client.call_tool("echo", &serde_json::json!({})).is_err());
+        assert!(client.request("tools/call", serde_json::json!({})).is_err());
         assert!(!client.is_alive());
         let _ = server.join();
     }

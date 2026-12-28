@@ -9,6 +9,8 @@
 //! * [`maintain`]: install and update commands, shown to the user before they run.
 //! * [`release`]: latest-release lookup (npm, GitHub) for the daily update check.
 //! * [`sleep`]: which idle agent tabs may hibernate, and how they wake.
+//! * [`pins`]: the executables Lumen starts, asked about when they change.
+//! * [`registry`]: agents from the public Agent Client Protocol registry.
 //! * [`admin`]: what the administrator policy changes about a launch.
 //!
 //! Everything is pure data or pure functions over explicit inputs (PATH string, home directory,
@@ -21,8 +23,10 @@ pub mod failure;
 mod jsonc;
 pub mod launch;
 pub mod maintain;
+pub mod pins;
 pub mod plugin;
 pub mod ready;
+pub mod registry;
 pub mod release;
 pub mod sleep;
 pub mod spec;
