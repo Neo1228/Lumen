@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::proto::{self, AttachInfo, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec};
+use super::proto::{
+    self, AttachInfo, MIN_PROTO_VERSION, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
+};
 use super::transport::{self, Stream};
 use super::{DaemonStatus, Launch, PersistTarget, Program, socket_path};
 use crate::terminal::remote::{RemoteLink, remote_parts};
@@ -38,7 +40,7 @@ pub(super) struct Connected {
     pub(super) stream: Stream,
     pid: u32,
     build: String,
-    protocol: u32,
+    pub(super) protocol: u32,
 }
 
 pub(super) fn connect(data_dir: &Path) -> Result<Connected, Failure> {
@@ -69,7 +71,7 @@ pub(super) fn connect(data_dir: &Path) -> Result<Connected, Failure> {
             pid,
             ..
         } => {
-            if protocol != PROTO_VERSION {
+            if !(MIN_PROTO_VERSION..=PROTO_VERSION).contains(&protocol) {
                 // Let an idle daemon of another protocol go; a busy one finishes its sessions.
                 let _ = proto::write_json(&mut stream, &Request::Retire);
                 return Err(Failure::Refused(format!(

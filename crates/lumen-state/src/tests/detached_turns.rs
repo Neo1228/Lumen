@@ -18,6 +18,11 @@ use crate::*;
 const ASKS: &str = r#"say '{"jsonrpc":"2.0","id":100,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"c1","kind":"execute","title":"touch it"},"options":[{"optionId":"yes","kind":"allow_once","name":"Allow"},{"optionId":"no","kind":"reject_once","name":"Reject"}]}}'
 read -r answer
 printf '%s\n' "$answer" >> "$dir/answers""#;
+/// The agent runs a tool, then asks for permission.
+const RUNS_THEN_ASKS: &str = r#"say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","kind":"execute","title":"list","status":"pending"}}}'
+say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed"}}}'
+say '{"jsonrpc":"2.0","id":100,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"c1","kind":"execute","title":"touch it"},"options":[{"optionId":"yes","kind":"allow_once","name":"Allow"}]}}'
+read -r answer"#;
 /// The agent works until the test creates `release`.
 const WORKS: &str = r#"while [ ! -e "$dir/release" ]; do sleep 0.02; done"#;
 /// The agent rewrites a file that decides what agents may do, without asking.
@@ -59,6 +64,7 @@ while read -r line; do :; done
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
         let agents = serde_json::json!([{ "id": "fake", "command": program }]);
         std::fs::write(dir.join("data/acp_agents.json"), agents.to_string()).expect("agents");
+        lumen_provider::use_data_dir_for_tests(&dir.join("data"));
         Self { dir }
     }
 
@@ -254,6 +260,48 @@ fn a_protected_file_changed_while_closed_is_still_asked_about() {
     second.decide_pending_approval(false);
     wait_for(&mut second, |s| !s.busy());
     assert!(!protected.exists(), "a refused change is taken back");
+    drop(second);
+    fixture.stop_daemon(server);
+}
+
+#[test]
+fn a_replayed_tool_call_is_recorded_once_in_the_evidence_ledger() {
+    let fixture = Fixture::new(RUNS_THEN_ASKS);
+    let server = fixture.daemon();
+    let mut first = fixture.start_turn();
+    wait_for(&mut first, |s| s.pending_approvals().len() == 1);
+    let session = first.active_session().expect("session").id.clone();
+    // Saved with the finished call, as the quit does.
+    drop(first);
+    fixture.wait_let_go();
+
+    let mut second = State::new_with_data_dir(fixture.data());
+    wait_for(&mut second, |s| s.pending_approvals().len() == 1);
+    second.decide_pending_approval(true);
+    wait_for(&mut second, |s| !s.busy());
+    let path = evidence::ledger_path(&fixture.data(), &session);
+    let calls = evidence::read_records(&path)
+        .iter()
+        .filter(|(record, _)| matches!(record.item, EvidenceItem::Tool { .. }))
+        .count();
+    assert_eq!(calls, 1);
+    drop(second);
+    fixture.stop_daemon(server);
+}
+
+#[test]
+fn a_launch_that_finds_the_quitting_app_still_holding_the_turn_joins_it_later() {
+    let fixture = Fixture::new(ASKS);
+    let server = fixture.daemon();
+    let mut first = fixture.start_turn();
+    wait_for(&mut first, |s| s.pending_approvals().len() == 1);
+    let mut second = State::new_with_data_dir(fixture.data());
+    assert!(!second.busy() && !interrupted(&second));
+    drop(first);
+    wait_for(&mut second, |s| s.pending_approvals().len() == 1);
+    second.decide_pending_approval(true);
+    wait_for(&mut second, |s| !s.busy());
+    assert_eq!(reply(&second), "before after");
     drop(second);
     fixture.stop_daemon(server);
 }

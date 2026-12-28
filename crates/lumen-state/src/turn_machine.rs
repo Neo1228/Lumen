@@ -118,6 +118,8 @@ pub(crate) struct Run {
     pub(crate) message: usize,
     /// The turn was joined again after a restart: its agent reports it from the start.
     pub(crate) joined: bool,
+    /// Calls of a joined turn that had ended before this run: the ledger already has them.
+    pub(crate) ended_calls: Vec<String>,
     /// The reply still shows the text, or the reasoning, the replay is about to repeat.
     pub(crate) stale_text: bool,
     pub(crate) stale_thought: bool,
@@ -143,6 +145,7 @@ impl Run {
             model: String::new(),
             message,
             joined: false,
+            ended_calls: Vec::new(),
             stale_text: false,
             stale_thought: false,
         }

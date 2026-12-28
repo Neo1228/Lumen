@@ -442,6 +442,13 @@ impl State {
         if tool.status == ToolStatus::Done && tool.kind() == ToolKind::Edit {
             self.diag.auto_pending = true;
         }
+        // A replay of a joined turn repeats the calls the run that left already ended, and
+        // the ledger has them.
+        let kept = self
+            .turn
+            .chat(id)
+            .and_then(|machine| machine.current())
+            .is_some_and(|run| run.ended_calls.contains(&tool.id));
         let mut ended = None;
         self.with_stream_msg(id, |msg| {
             if msg.tools.is_empty() {
@@ -449,7 +456,7 @@ impl State {
                 msg.lead = (lead > 0).then_some(lead);
             }
             let row = record_tool(&mut msg.tools, tool);
-            ended = msg.tools.get(row).cloned();
+            ended = msg.tools.get(row).filter(|_| !kept).cloned();
         });
         if let Some(note) = ended {
             self.evidence_tool(id, &note);

@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use lumen_core::jobs::{Job, JobPoll};
 use lumen_provider::{AgentSession, ChatRequest, Effort, HarnessMode, HostLink, TokenBudget};
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,28 @@ fn store(data_dir: &Path, turns: &[HeldTurn]) {
         let _ = std::fs::remove_file(path);
     } else if let Ok(text) = serde_json::to_string(turns) {
         let _ = lumen_core::fsutil::write_private(&path, text);
+    }
+}
+
+/// Turns whose agent a client still held at launch.
+pub(crate) struct HeldWait {
+    turns: Vec<HeldTurn>,
+    job: Job<Vec<(String, bool)>>,
+}
+
+/// The daemon's agent sessions once the quitting app let go of `keys`. Runs on a worker.
+fn released_agents(data_dir: &Path, keys: &[String]) -> Vec<(String, bool)> {
+    #[cfg(any(unix, windows))]
+    {
+        lumen_terminal::daemon::agent::list_released(data_dir, keys, RELEASE_WAIT)
+            .into_iter()
+            .map(|one| (one.key, one.attached))
+            .collect()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (data_dir, keys);
+        Vec::new()
     }
 }
 
@@ -165,7 +188,7 @@ mod daemon_host {
         }
 
         fn stop(&self, key: &str) {
-            let _ = lumen_terminal::daemon::kill_session(&self.data_dir, key);
+            let _ = agent::end(&self.data_dir, key);
         }
     }
 }
@@ -264,26 +287,18 @@ impl State {
             return plan;
         }
         let allowed = self.daemon_link("", false).is_some();
-        let deadline = Instant::now() + RELEASE_WAIT;
-        let agents = loop {
-            let agents = allowed
-                .then(|| daemon_agents(&self.data_dir))
-                .flatten()
-                .unwrap_or_default();
-            let busy = agents
-                .iter()
-                .any(|(name, attached)| *attached && held.iter().any(|t| key(&t.session) == *name));
-            if !busy || Instant::now() >= deadline {
-                break agents;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
+        let agents = allowed
+            .then(|| daemon_agents(&self.data_dir))
+            .flatten()
+            .unwrap_or_default();
+        let mut waiting = Vec::new();
         for turn in held {
             let name = key(&turn.session);
             match agents.iter().find(|(agent, _)| *agent == name) {
-                // Another window runs it.
+                // Another window runs it, or the app that just quit has not let go yet.
                 Some((_, true)) => {
-                    plan.running.insert(turn.session);
+                    plan.running.insert(turn.session.clone());
+                    waiting.push(turn);
                 }
                 Some((_, false)) => {
                     plan.running.insert(turn.session.clone());
@@ -292,7 +307,60 @@ impl State {
                 None => plan.lost.push(turn),
             }
         }
+        self.await_release(waiting);
         plan
+    }
+
+    /// Look again, on a worker, at the turns whose agent is still held.
+    fn await_release(&mut self, turns: Vec<HeldTurn>) {
+        if turns.is_empty() {
+            return;
+        }
+        let data_dir = self.data_dir.clone();
+        let keys: Vec<String> = turns.iter().map(|turn| key(&turn.session)).collect();
+        self.held_wait = Some(HeldWait {
+            turns,
+            job: Job::spawn(move || released_agents(&data_dir, &keys)),
+        });
+    }
+
+    /// Join the turns the quitting app has let go of; what another window still holds stays
+    /// with it.
+    pub(crate) fn poll_held_turns(&mut self) -> bool {
+        let Some(wait) = &self.held_wait else {
+            return false;
+        };
+        let agents = match wait.job.poll() {
+            JobPoll::Pending => return false,
+            JobPoll::Done(agents) => Some(agents),
+            JobPoll::Lost => None,
+        };
+        let Some(wait) = self.held_wait.take() else {
+            return false;
+        };
+        let Some(agents) = agents else {
+            return false;
+        };
+        // A chat that started another turn meanwhile has dropped its record.
+        let records = load(&self.data_dir);
+        let mut plan = HeldPlan::default();
+        for turn in wait.turns {
+            if !records.iter().any(|held| held.session == turn.session) {
+                continue;
+            }
+            let name = key(&turn.session);
+            match agents.iter().find(|(agent, _)| *agent == name) {
+                Some((_, true)) => {}
+                Some((_, false)) => plan.join.push(turn),
+                None => plan.lost.push(turn),
+            }
+        }
+        let changed = !plan.join.is_empty() || !plan.lost.is_empty();
+        if self.mark_lost_turns(&plan) {
+            self.save();
+        }
+        self.join_held_turns(plan);
+        changed
     }
 
     /// Mark the replies whose agent is gone as interrupted. True when something changed.
@@ -331,7 +399,8 @@ impl State {
         };
         // The chat or its reply is gone: nobody will read what the agent does.
         if !reply {
-            link.host.stop(&link.key);
+            // Ending it asks the daemon, which is not the window thread's to wait for.
+            std::thread::spawn(move || link.host.stop(&link.key));
             self.forget_held_turn(&turn.session);
             return;
         }
@@ -381,6 +450,15 @@ impl State {
         run.stale_text = true;
         run.stale_thought = true;
         run.joined = true;
+        run.ended_calls = self
+            .session_position(&turn.session)
+            .and_then(|index| self.sessions.get(index))
+            .and_then(|session| session.messages.get(turn.message))
+            .into_iter()
+            .flat_map(|msg| &msg.tools)
+            .filter(|note| !note.id.is_empty() && note.state() != lumen_common::ToolStatus::Running)
+            .map(|note| note.id.clone())
+            .collect();
         self.begin_chat_turn(&turn.session, run, turn_id);
         (self.provider, self.model, self.mode) = selected;
         self.save();

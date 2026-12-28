@@ -37,6 +37,8 @@ pub(crate) use gateway::{
 };
 pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;
+#[cfg(any(test, feature = "test-support"))]
+pub use paths::use_data_dir_for_tests;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
 pub(crate) use text::{
     APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt,

@@ -7,8 +7,10 @@
 //! (shared secret, `0600`) and `lock` (held by the running daemon). The directory is `0700`, the
 //! socket is only trusted when it belongs to the data directory's owner, and every connection
 //! must open with the token, so another local user cannot reach the sessions. `N` is the
-//! protocol version: daemons of different versions live side by side and never see each
-//! other's clients.
+//! version of the wire format: daemons of different formats live side by side and never see
+//! each other's clients. Within one format the protocol only gains requests, and the
+//! handshake settles on what both sides know, so an updated app keeps the shells of a daemon
+//! started before the update.
 //!
 //! The daemon exits when it has had no session and no connection for a while, on `Shutdown`,
 //! or after `Retire` once its last session ended. Sessions end on an explicit close, when the
@@ -100,7 +102,7 @@ pub(crate) use transport::running;
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir
         .join("ptyd")
-        .join(format!("v{}.sock", proto::PROTO_VERSION))
+        .join(format!("v{}.sock", proto::SOCKET_VERSION))
 }
 
 #[cfg(any(unix, windows))]

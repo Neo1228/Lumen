@@ -7,12 +7,13 @@
 
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::PersistTarget;
-use super::client::{Failure, connect, ensure};
+use super::client::{Connected, Failure, connect, ensure};
 use super::proto::{
-    self, Frame, LineKind, MAX_LINE, PipeInfo, PipeSpec, Request, Response, line_chunk,
+    self, Frame, LineKind, MAX_LINE, PIPE_PROTO_VERSION, PipeInfo, PipeSpec, Request, Response,
+    line_chunk,
 };
 use super::transport::{self, Stream};
 
@@ -189,10 +190,23 @@ fn join(mut stream: Stream, request: &Request) -> Result<AgentSession, String> {
     }
 }
 
+/// A daemon started before an update keeps its shells but holds no agent.
+fn takes_agents(connected: &Connected) -> Result<(), String> {
+    if connected.protocol < PIPE_PROTO_VERSION {
+        return Err(format!(
+            "the running daemon speaks protocol {} and holds no agents",
+            connected.protocol
+        ));
+    }
+    Ok(())
+}
+
 /// Start `program` as the agent session `target.key`, starting the daemon when none runs. An
-/// error means nothing was started: no daemon, one of another protocol, or the key is held.
+/// error means nothing was started: no daemon, one of an unknown protocol or from before
+/// agent sessions, or the key is held.
 pub fn start(target: &PersistTarget, program: &AgentProgram<'_>) -> Result<AgentSession, String> {
     let connected = ensure(target)?;
+    takes_agents(&connected)?;
     let spec = PipeSpec {
         key: target.key.clone(),
         cwd: program.cwd.to_string_lossy().into_owned(),
@@ -206,6 +220,7 @@ pub fn start(target: &PersistTarget, program: &AgentProgram<'_>) -> Result<Agent
 /// Become the client of the agent session `key`; refused while another client holds it.
 pub fn attach(data_dir: &Path, key: &str) -> Result<AgentSession, String> {
     let connected = connect(data_dir).map_err(Failure::message)?;
+    takes_agents(&connected)?;
     join(
         connected.stream,
         &Request::PipeAttach {
@@ -214,9 +229,31 @@ pub fn attach(data_dir: &Path, key: &str) -> Result<AgentSession, String> {
     )
 }
 
+/// [`list`] once no client holds any of `keys`, or as it is after `within`: an app that is
+/// quitting lets go of its agents a moment later. Blocks, so call it from a worker.
+pub fn list_released(data_dir: &Path, keys: &[String], within: Duration) -> Vec<PipeInfo> {
+    let deadline = Instant::now() + within;
+    loop {
+        let agents = list(data_dir).unwrap_or_default();
+        let held = agents.iter().any(|a| a.attached && keys.contains(&a.key));
+        if !held || Instant::now() >= deadline {
+            return agents;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// End the agent session `key`, whoever holds it.
+pub fn end(data_dir: &Path, key: &str) -> Result<(), String> {
+    super::kill_session(data_dir, key)
+}
+
 /// The agent sessions of the running daemon (it is never started by this call).
 pub fn list(data_dir: &Path) -> Result<Vec<PipeInfo>, String> {
     let mut connected = connect(data_dir).map_err(Failure::message)?;
+    if connected.protocol < PIPE_PROTO_VERSION {
+        return Ok(Vec::new());
+    }
     match super::client::call(&mut connected.stream, &Request::Pipes)? {
         Response::Pipes { pipes } => Ok(pipes),
         _ => Err("unexpected daemon reply".to_owned()),

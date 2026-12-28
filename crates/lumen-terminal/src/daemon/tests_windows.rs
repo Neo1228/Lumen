@@ -17,6 +17,7 @@ fn fast() -> ServerConfig {
         tick: Duration::from_millis(40),
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
+        protocol: super::proto::PROTO_VERSION,
     }
 }
 

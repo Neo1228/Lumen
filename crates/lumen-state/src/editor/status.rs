@@ -14,6 +14,17 @@ pub enum EditorStatusPicker {
     Indent,
 }
 
+/// The footer's and the picker's words for an indentation style.
+pub(super) fn indent_label(style: IndentStyle) -> String {
+    match style {
+        IndentStyle::Tabs => crate::i18n::tr("editor_files.indent_tabs"),
+        IndentStyle::Spaces(n) => crate::i18n::tr_args(
+            "editor_files.indent_spaces",
+            &[("n", crate::i18n::Arg::Str(&n.to_string()))],
+        ),
+    }
+}
+
 impl State {
     /// The picker currently open above the editor footer.
     pub fn editor_status_picker(&self) -> Option<EditorStatusPicker> {
@@ -83,10 +94,7 @@ impl State {
     pub fn editor_set_indent(&mut self, indent: IndentStyle) {
         self.tools.indent = indent;
         self.tools.status_picker = None;
-        let label = match indent {
-            IndentStyle::Tabs => "Tabs".to_owned(),
-            IndentStyle::Spaces(n) => format!("Spaces: {n}"),
-        };
+        let label = indent_label(indent);
         self.status = StatusMessage::info(crate::i18n::tr_with(
             "korean.msg.indentation_set_to",
             &[("label", &label)],
@@ -128,10 +136,7 @@ impl State {
                 ]
                 .into_iter()
                 .map(|style| {
-                    let label = match style {
-                        IndentStyle::Tabs => "Tabs".to_owned(),
-                        IndentStyle::Spaces(n) => format!("Spaces: {n}"),
-                    };
+                    let label = indent_label(style);
                     (label, current == style)
                 })
                 .collect()

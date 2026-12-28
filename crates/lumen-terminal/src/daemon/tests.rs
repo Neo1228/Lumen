@@ -21,6 +21,7 @@ fn fast() -> ServerConfig {
         tick: Duration::from_millis(40),
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
+        protocol: proto::PROTO_VERSION,
     }
 }
 
@@ -136,6 +137,7 @@ fn a_detached_session_is_ended_after_its_ttl_and_the_daemon_idles_out() {
         tick: Duration::from_millis(30),
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
+        protocol: proto::PROTO_VERSION,
     };
     let server = {
         let data = dir.to_path_buf();
@@ -265,6 +267,76 @@ fn a_daemon_of_another_protocol_is_refused_with_a_clear_reason() {
     let err = status(&dir).expect_err("mismatch");
     assert!(err.contains("protocol 999"), "got {err}");
     assert!(fake.join().expect("fake daemon"), "retire was requested");
+}
+
+#[test]
+fn a_daemon_from_before_an_update_keeps_its_shells_and_holds_no_agent() {
+    let dir = short_temp_dir();
+    let old = ServerConfig {
+        protocol: 1,
+        ..fast()
+    };
+    let server = daemon(&dir, old);
+    // The name a protocol 1 daemon listens under.
+    assert!(socket_path(&dir).ends_with("ptyd/v1.sock"));
+    let mut first = spawn_cat(&dir, "pane-1");
+    wait_text(&mut first, "before-quit");
+    let pid = first.process_id().expect("shell pid");
+    drop(first);
+
+    let report = status(&dir).expect("status");
+    assert_eq!(report.protocol, 1);
+    assert_eq!(report.sessions.len(), 1);
+    assert_eq!(report.sessions[0].key, "pane-1");
+    let mut again = TerminalSession::attach_persistent(
+        &target(&dir, "pane-1"),
+        (12, 60),
+        TerminalConfig::default(),
+    )
+    .expect("rejoin");
+    wait_text(&mut again, "before-quit");
+    assert_eq!(again.process_id(), Some(pid));
+
+    let args = ["-c".to_owned(), "exec cat".to_owned()];
+    let program = AgentProgram {
+        cwd: &dir,
+        program: "/bin/sh",
+        args: &args,
+        env: &[],
+    };
+    let refused = agent::start(&target(&dir, "acp-1"), &program).expect_err("no agents");
+    assert!(refused.contains("protocol 1"), "got {refused}");
+    assert!(agent::attach(&dir, "acp-1").is_err());
+    assert_eq!(agent::list(&dir), Ok(Vec::new()));
+    // Refusing agents did not retire it: it still takes a new shell.
+    let second = spawn_cat(&dir, "pane-2");
+    drop(second);
+    drop(again);
+    stop_daemon(&dir, server);
+}
+
+#[test]
+fn a_client_from_before_an_update_is_answered_in_its_own_protocol() {
+    let dir = short_temp_dir();
+    let server = daemon(&dir, fast());
+    let token = std::fs::read_to_string(dir.join("ptyd").join("token")).expect("token");
+    let mut stream = UnixStream::connect(socket_path(&dir)).expect("connect");
+    proto::write_json(
+        &mut stream,
+        &Request::Hello {
+            proto: 1,
+            build: "old".to_owned(),
+            token: token.trim().to_owned(),
+        },
+    )
+    .expect("hello");
+    let answer = proto::read_json::<Response>(&mut stream).expect("answer");
+    assert!(
+        matches!(answer, Response::Hello { proto: 1, .. }),
+        "got {answer:?}"
+    );
+    drop(stream);
+    stop_daemon(&dir, server);
 }
 
 /// A daemon over `dir` with `config`.

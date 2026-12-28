@@ -25,6 +25,23 @@ cargo test --doc --workspace
 
 `scripts/check.sh` uses the project-local toolchain and `--offline` when `.local/toolchain` exists. Adjust with `LOCKED=1`, `OFFLINE=0`, or `NEXTEST_PROFILE=ci`. If `$TMPDIR` is inside a git work tree, the script switches it to `/tmp` so git tests do not discover the surrounding repository.
 
+## Preflight
+
+`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names).
+
+| Step | Stands in for |
+| --- | --- |
+| `fmt`, `docs`, `guards` | the `fmt` job, the documentation links, the UI and retro guards |
+| `portability` | a Windows test job: `scripts/ci/test_portability.py` flags test lines this branch adds that use `/bin/sh` or Unix sockets without `cfg(unix)` (`--all` judges every line, data strings included) |
+| `clippy`, `rustdoc` | the `clippy` job, warnings denied |
+| `tests`, `doctests` | the test slices, unsplit, under `host_guard.sh`, and the doctests |
+| `deny`, `machete` | the `deps` job; offline, `cargo deny` uses the advisory database already fetched |
+| `structure` | `scripts/regression_gate.sh check-structure` (no CI job) |
+| `windows` | `windows-lint`: clippy for `x86_64-pc-windows-msvc` with stand-ins for the C compiler, archiver and assembler |
+| `linux` | the Linux `clippy` job for every crate that does not need ALSA or PipeWire headers |
+
+The cross steps type-check only: nothing is linked or run, so a Windows or Linux test failure still shows first in CI. They need the target's standard library. `linux` also needs OpenSSL 3 headers (Homebrew's `openssl@3`, or `X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR`), and it cannot check `lumen`, `lumen-cli`, `lumen-state`, `lumen-provider`, `lumen-computer` and `lumen-bots`, whose dependencies need ALSA or PipeWire headers. The step lists what it skipped. Build output goes to `target/preflight`.
+
 ## Test suite
 
 `cargo-nextest` 0.9.131 or newer (0.9.154 recommended), `.config/nextest.toml`.
