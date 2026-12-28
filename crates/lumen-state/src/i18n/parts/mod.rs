@@ -99,13 +99,18 @@ mod git;
 mod korean;
 mod motion;
 mod nav_flows;
+mod perf;
 mod pixel;
 mod platform_cli;
+mod portable;
 mod settings_a;
 mod settings_b;
+mod shake;
 mod sidebar_home;
 mod state_fix;
+mod surfaces;
 mod terminal_browser;
+mod ui_polish;
 mod visual_fix;
 
 /// Every part, in owner order. The registry itself never changes: a new owner file is added here
@@ -129,6 +134,11 @@ pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
     ("Korean", korean::MESSAGES),
     ("ErrorL10n", errors::MESSAGES),
     ("StateFix", state_fix::MESSAGES),
+    ("Shake", shake::MESSAGES),
+    ("Portable", portable::MESSAGES),
+    ("Surfaces", surfaces::MESSAGES),
+    ("UiPolish", ui_polish::MESSAGES),
+    ("Perf", perf::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.
