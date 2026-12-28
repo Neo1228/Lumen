@@ -78,6 +78,7 @@ mod sidebar_home_parts;
 mod source_control;
 mod sweeps;
 mod table;
+mod tailscale;
 mod terminal_browser_parts;
 mod token_guard;
 mod transcript;

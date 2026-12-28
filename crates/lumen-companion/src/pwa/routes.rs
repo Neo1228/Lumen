@@ -173,6 +173,51 @@ fn host_ok(inner: &Inner, headers: &Headers) -> bool {
     })
 }
 
+/// What `tailscale` adds to a proxied request decides who may go on. Bot webhooks prove
+/// themselves with their own signature and may come from the internet or from a tagged machine.
+/// The login header never grants anything: a paired device is still required.
+fn tailnet_ok(inner: &Inner, route: Route<'_>, headers: &Headers) -> Result<(), HttpError> {
+    if matches!(route, Route::BotWebhook(..)) {
+        return Ok(());
+    }
+    if headers.first(Header::TailscaleFunnelRequest).is_some() {
+        return Err(HttpError::new(
+            403,
+            "Lumen is not available from the internet through Tailscale Funnel",
+        ));
+    }
+    if inner.tailnet_logins.is_empty() {
+        return Ok(());
+    }
+    // A request without any mark of a proxy was made on this computer.
+    let proxied = [
+        Header::ForwardedFor,
+        Header::ForwardedHost,
+        Header::TailscaleUserLogin,
+    ]
+    .into_iter()
+    .any(|header| headers.first(header).is_some())
+        || headers.all(Header::Host).any(|host| {
+            host.split(':')
+                .next()
+                .is_some_and(|name| name.trim().to_ascii_lowercase().ends_with(".ts.net"))
+        });
+    if !proxied {
+        return Ok(());
+    }
+    let mut logins = headers.all(Header::TailscaleUserLogin);
+    match (logins.next(), logins.next()) {
+        (Some(login), None) if crate::tailnet::login_allowed(login, &inner.tailnet_logins) => {
+            Ok(())
+        }
+        _ => Err(HttpError::new(
+            403,
+            "This Tailscale account may not open Lumen. Sign the phone in with the same account \
+             as the computer, or turn off the account check in Settings, Mobile.",
+        )),
+    }
+}
+
 /// Split `target` into its decoded path and raw query, rejecting anything that could escape the
 /// route table (fragments, bad escapes, NUL/backslash/control characters, `..`).
 fn split_target(target: &str) -> Result<(Cow<'_, str>, &str), HttpError> {
@@ -202,6 +247,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     if !host_ok(inner, &req.headers) {
         return Err(HttpError::new(403, "unexpected host"));
     }
+    tailnet_ok(inner, route, &req.headers)?;
     if matches!(req.method, Method::Post | Method::Delete)
         && !matches!(route, Route::BotWebhook(_, _))
         && !same_origin_ok(&req.headers)
