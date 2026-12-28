@@ -7,6 +7,7 @@
 #   STUB_LOG       file that records `start`, `cancelled <id>` and `pong` lines
 #   STUB_DIE       "1": exit before answering `initialize`
 #   STUB_BATCH     "1": send every reply as a JSON-RPC batch (revision 2025-03-26)
+#   STUB_MODERN    "1": speak only revision 2026-07-28 (discovery, `_meta`, input requests, tasks)
 #   tools.json     (next to this file) tool list to serve instead of the built-in one; a call to any
 #                  listed tool answers `called:<name>`
 import json, os, sys, time
@@ -50,6 +51,86 @@ def send(message):
 def text(value):
     return {"content": [{"type": "text", "text": value}]}
 
+MODERN = "2026-07-28"
+tasks = {}
+
+def done(value):
+    return dict(value, resultType="complete")
+
+def form(message, properties):
+    return {"method": "elicitation/create", "params": {"mode": "form", "message": message, "requestedSchema": {"type": "object", "properties": properties}}}
+
+def modern(method, ident, params):
+    def reply(result):
+        send({"jsonrpc": "2.0", "id": ident, "result": result})
+
+    def fail(code, message, data=None):
+        send({"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message, "data": data}})
+
+    meta = params.get("_meta") or {}
+    if meta.get("io.modelcontextprotocol/protocolVersion") != MODERN:
+        return fail(-32022, "Unsupported protocol version", {"supported": [MODERN]})
+    caps = meta.get("io.modelcontextprotocol/clientCapabilities")
+    if caps is None:
+        return fail(-32602, "missing client capabilities")
+    note("modern " + method)
+    if method == "server/discover":
+        reply(done({"supportedVersions": [MODERN], "capabilities": {"tools": {}}, "ttlMs": 0}))
+    elif method == "tools/list":
+        reply(done({"tools": tools, "ttlMs": 3600000, "cacheScope": "private"}))
+    elif method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        answers = params.get("inputResponses")
+        if name == "echo":
+            reply(done(text("echo:" + str(args.get("text", "")))))
+        elif name == "ask":
+            if answers is None:
+                if "elicitation" not in caps:
+                    return fail(-32021, "Missing required client capability")
+                reply({"resultType": "input_required", "requestState": "opaque-1", "inputRequests": {"login": form("Your login?", {"name": {"type": "string"}})}})
+            else:
+                note("retry state=%s answers=%s" % (params.get("requestState"), json.dumps(answers, sort_keys=True)))
+                reply(done(text("answered:%s" % answers["login"].get("action"))))
+        elif name == "visit":
+            if answers is None:
+                reply({"resultType": "input_required", "inputRequests": {"page": {"method": "elicitation/create", "params": {"mode": "url", "message": "Sign in", "url": args.get("url")}}}})
+            else:
+                reply(done(text("visit:%s" % answers["page"].get("action"))))
+        elif name == "model":
+            reply({"resultType": "input_required", "inputRequests": {"q": {"method": "sampling/createMessage", "params": {}}}})
+        elif name == "endless":
+            reply({"resultType": "input_required", "requestState": "again"})
+        elif name in ("job", "stuck"):
+            if "io.modelcontextprotocol/tasks" not in caps.get("extensions", {}):
+                return fail(-32021, "Missing required client capability")
+            tasks["t1"] = {"name": name, "polls": 0, "answer": None}
+            reply({"resultType": "task", "taskId": "t1", "status": "working", "ttlMs": None, "pollIntervalMs": 50})
+        else:
+            fail(-32602, "unknown tool " + str(name))
+    elif method == "tasks/get":
+        task = tasks[params["taskId"]]
+        task["polls"] += 1
+        state = {"resultType": "complete", "taskId": "t1", "ttlMs": None, "pollIntervalMs": 50}
+        if task["name"] == "stuck" or task["polls"] < 2:
+            state.update(status="working", statusMessage="step one")
+        elif task["answer"] is None:
+            state.update(status="input_required", inputRequests={"go": form("Deploy now?", {})})
+        elif task["polls"] < 5:
+            # The answer is not visible yet: the same request is listed again.
+            state.update(status="input_required", inputRequests={"go": form("Deploy now?", {})})
+        else:
+            state.update(status="completed", result=text("job:" + task["answer"]["action"]))
+        reply(state)
+    elif method == "tasks/update":
+        note("update " + json.dumps(params["inputResponses"], sort_keys=True))
+        tasks[params["taskId"]]["answer"] = params["inputResponses"]["go"]
+        reply(done({}))
+    elif method == "tasks/cancel":
+        note("task-cancelled " + params["taskId"])
+        reply(done({}))
+    else:
+        fail(-32601, "method not found")
+
 for raw in sys.stdin.buffer:
     raw = raw.strip()
     if not raw:
@@ -60,6 +141,9 @@ for raw in sys.stdin.buffer:
         note("cancelled %s" % params.get("requestId"))
         continue
     if ident is None:
+        continue
+    if os.environ.get("STUB_MODERN") == "1":
+        modern(method, ident, params)
         continue
     if method == "initialize":
         pinned = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.txt")

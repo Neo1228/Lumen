@@ -81,6 +81,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
+| `command-sandbox.json` | JSON | The command sandbox level: `off`, `workspace` or `offline` |
 
 `LUMEN_HOME` overrides the data directory. The complete lookup order is in [Configuration and data directories](../getting-started/configuration.md).
 
@@ -495,7 +496,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `agent_updates.json` (mode `0600`) holds `{"last_check": <unix seconds>, "latest": {<agent id>: <version>}, "notified": {<agent id>: <version>}}`: the daily release check and the versions a notification was already shown for.
 
-`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
+`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read. An entry added from the ACP registry also has `"registry": "<version>"`; Lumen changes and removes only those.
+
+`agent_binaries.json` maps each agent program path Lumen has started to `{"sha256", "version", "resolved"}`. Delete it to record the programs again.
 
 ## Secrets and integration accounts
 

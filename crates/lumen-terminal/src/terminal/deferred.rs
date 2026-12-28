@@ -365,6 +365,7 @@ impl MasterPty for DeferredMaster {
         Err(PtyError::msg("the session owns the writer"))
     }
 
+    #[cfg(unix)]
     fn process_group_leader(&self) -> Option<i32> {
         lock(&self.0.state)
             .master
@@ -372,10 +373,12 @@ impl MasterPty for DeferredMaster {
             .and_then(|master| master.process_group_leader())
     }
 
+    #[cfg(unix)]
     fn as_raw_fd(&self) -> Option<portable_pty::unix::RawFd> {
         None
     }
 
+    #[cfg(unix)]
     fn tty_name(&self) -> Option<PathBuf> {
         None
     }
@@ -415,6 +418,11 @@ impl Child for DeferredChild {
             .child
             .as_ref()
             .and_then(|child| child.process_id())
+    }
+
+    #[cfg(windows)]
+    fn as_raw_handle(&self) -> Option<std::os::windows::io::RawHandle> {
+        None
     }
 }
 

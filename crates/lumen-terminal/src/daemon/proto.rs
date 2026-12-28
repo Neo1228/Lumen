@@ -3,10 +3,10 @@
 //! Every message is one frame: `u32` big-endian payload length, one tag byte, the payload. Terminal
 //! bytes travel raw (`OUTPUT`, `INPUT`); everything else is a JSON [`Request`] or [`Response`].
 
-// Only the Unix client and server speak the protocol.
+// Only the daemon's client and server speak the protocol.
 #![cfg_attr(
-    not(unix),
-    allow(dead_code, reason = "only the Unix client and server use these")
+    not(any(unix, windows)),
+    allow(dead_code, reason = "only the daemon client and server use these")
 )]
 
 use std::io::{self, Read, Write};

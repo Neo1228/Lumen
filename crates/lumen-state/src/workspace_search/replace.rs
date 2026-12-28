@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_workspace::search::{
-    LinePattern, MAX_FILE_BYTES, SearchMatch, SearchOptions, match_still_reads,
+    LinePattern, MAX_FILE_BYTES, SearchMatch, SearchOptions, StructuralQuery, match_still_reads,
 };
 
 use crate::State;
@@ -127,6 +127,58 @@ fn resolve_file(root: &Path, relative: &str) -> Option<PathBuf> {
     Some(full)
 }
 
+/// What one replace run does to a file's text: the text to write and the replacements made.
+enum Replacer {
+    Text(LinePattern, String),
+    /// The rewrite is part of the query.
+    Structural(StructuralQuery),
+}
+
+impl Replacer {
+    fn new(options: &SearchOptions, replacement: String) -> Result<Self, String> {
+        if options.structural {
+            StructuralQuery::new(options).map(Self::Structural)
+        } else {
+            LinePattern::new(options).map(|pattern| Self::Text(pattern, replacement))
+        }
+    }
+
+    /// `Ok(None)` when there is nothing to replace (the match moved or is gone).
+    fn apply(
+        &self,
+        path: &str,
+        text: &str,
+        target: &ReplaceTarget,
+    ) -> Result<Option<(String, usize)>, String> {
+        let one = match target {
+            ReplaceTarget::Match {
+                path: _,
+                line,
+                column,
+                length,
+                shown,
+            } => Some((*line, *column, *length, shown)),
+            ReplaceTarget::File(_) | ReplaceTarget::Paths(_) => None,
+        };
+        Ok(match (self, one) {
+            (Self::Text(pattern, replacement), Some((line, column, length, shown))) => {
+                match_still_reads(text, shown)
+                    .then(|| pattern.replace_match(text, line, column, length, replacement))
+                    .flatten()
+                    .map(|new_text| (new_text, 1))
+            }
+            (Self::Text(pattern, replacement), None) => {
+                Some(pattern.replace_all(text, replacement))
+            }
+            (Self::Structural(query), Some((.., shown))) => query
+                .rewrite_match(path, text, shown)
+                .map(|new_text| (new_text, 1)),
+            (Self::Structural(query), None) => Some(query.rewrite_all(path, text)?),
+        }
+        .filter(|(_, count)| *count > 0))
+    }
+}
+
 fn run_apply(
     root: PathBuf,
     options: SearchOptions,
@@ -135,8 +187,8 @@ fn run_apply(
 ) -> ReplaceOutcome {
     let root = lumen_common::paths::canonicalize(&root).unwrap_or(root);
     let mut outcome = ReplaceOutcome::empty();
-    let pattern = match LinePattern::new(&options) {
-        Ok(pattern) => pattern,
+    let replacer = match Replacer::new(&options, replacement) {
+        Ok(replacer) => replacer,
         Err(error) => {
             outcome.errors.push(error);
             return outcome;
@@ -183,27 +235,14 @@ fn run_apply(
             outcome.stopped = true;
             break;
         }
-        let (new_text, count) = match &target {
-            ReplaceTarget::Match {
-                path: _,
-                line,
-                column,
-                length,
-                shown,
-            } => {
-                if !match_still_reads(&text, shown) {
-                    continue;
-                }
-                match pattern.replace_match(&text, *line, *column, *length, &replacement) {
-                    Some(new_text) => (new_text, 1),
-                    None => continue,
-                }
-            }
-            ReplaceTarget::File(_) | ReplaceTarget::Paths(_) => {
-                match pattern.replace_all(&text, &replacement) {
-                    (_, 0) => continue,
-                    replaced => replaced,
-                }
+        let (new_text, count) = match replacer.apply(&path, &text, &target) {
+            Ok(Some(replaced)) => replaced,
+            Ok(None) => continue,
+            Err(error) => {
+                outcome
+                    .errors
+                    .push(format!("{path}: {}", crate::error_text::localize(&error)));
+                continue;
             }
         };
         if new_text == text {
@@ -339,7 +378,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_replace"));
             return;
         }
-        if let Err(error) = LinePattern::new(&options) {
+        if let Err(error) = Replacer::new(&options, String::new()) {
             self.report_invalid_pattern(&error);
             return;
         }
@@ -568,6 +607,9 @@ impl State {
         if options.query.trim().is_empty() {
             return None;
         }
+        if options.structural {
+            return structural_preview(m);
+        }
         let replacement = self.search_panel.replacement.text();
         // Every listed row asks, so the pattern is compiled once per set of options.
         let mut cache = self.search_panel.preview_pattern.borrow_mut();
@@ -585,6 +627,29 @@ impl State {
     }
 }
 
+/// The row's line with a structural match rewritten. A match or rewrite that runs over several
+/// lines shows its first one and an ellipsis.
+fn structural_preview(m: &SearchMatch) -> Option<String> {
+    let structural = m.structural.as_deref()?;
+    let rewrite = structural.rewrite.as_deref()?;
+    let column = m.display_column.saturating_sub(1) as usize;
+    let before: String = m.line_content.chars().take(column).collect();
+    let after: String = m
+        .line_content
+        .chars()
+        .skip(column + m.display_length as usize)
+        .collect();
+    let mut lines = rewrite.lines();
+    let first = lines.next().unwrap_or_default();
+    Some(
+        if lines.next().is_some() || structural.text.contains('\n') {
+            format!("{before}{first} …")
+        } else {
+            format!("{before}{first}{after}")
+        },
+    )
+}
+
 #[cfg(test)]
 mod undo_tests {
     use super::*;
@@ -600,6 +665,7 @@ mod undo_tests {
             line_content: "drop old".to_owned(),
             display_column: 6,
             display_length: 3,
+            structural: None,
         };
         let done = run_apply(
             dir.to_path_buf(),
@@ -614,6 +680,30 @@ mod undo_tests {
             "new".to_owned(),
         );
         assert_eq!(done.replacements, 0);
+    }
+
+    #[test]
+    fn a_structural_rewrite_applies_across_lines_and_can_be_undone() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "structural");
+        let source = "fn f() {\n    a\n        .map(g)\n        .unwrap_or(false);\n}\n";
+        fs::write(dir.join("a.rs"), source).expect("write");
+        fs::write(dir.join("a.md"), source).expect("write");
+        let mut options = SearchOptions::new("$A.map($F).unwrap_or(false)");
+        options.structural = true;
+        options.rewrite = Some("$A.is_some_and($F)".to_owned());
+        let done = run_apply(
+            dir.to_path_buf(),
+            options,
+            ReplaceTarget::Paths(vec!["a.rs".to_owned(), "a.md".to_owned()]),
+            String::new(),
+        );
+        assert_eq!((done.replacements, done.errors.len()), (1, 0));
+        assert_eq!(
+            fs::read_to_string(dir.join("a.rs")).expect("read"),
+            "fn f() {\n    a.is_some_and(g);\n}\n"
+        );
+        assert_eq!(run_undo(dir.to_path_buf(), done.changed).restored, 1);
+        assert_eq!(fs::read_to_string(dir.join("a.rs")).expect("read"), source);
     }
 
     #[test]

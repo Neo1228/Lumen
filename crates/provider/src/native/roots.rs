@@ -98,7 +98,7 @@ fn absolute(root: &Path, path: &str) -> String {
 
 /// Listing and search results are relative to the root they ran in; say which one.
 pub(crate) fn label_output(primary: &Path, root: &Path, name: &str, text: String) -> String {
-    if root != primary && matches!(name, "list_dir" | "glob" | "search_files") {
+    if root != primary && matches!(name, "list_dir" | "glob" | "search_files" | "symbol_map") {
         format!("Paths below are relative to {}\n{text}", root.display())
     } else {
         text

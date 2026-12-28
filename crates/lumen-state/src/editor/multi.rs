@@ -1,16 +1,16 @@
 //! Multi-cursor editing for the plain editor: extra carets at the same column, Alt+click
-//! carets, next-occurrence selection (Cmd+D), edits applied at every cursor and snapshot undo
-//! so one multi-cursor edit undoes in one step.
+//! carets, next-occurrence selection (Cmd+D) and edits applied at every cursor. One such edit is
+//! one transaction of the buffer's history, so it undoes in one step with the carets back.
+
+use std::ops::Range;
 
 use lumen_core::textfield::boundary;
+use lumen_editor::transaction::{Caret, Carets, Transaction};
 use lumen_input::{Chord, ChordKey, KeyInput};
 
 use super::CaretSpan;
 use crate::State;
 use crate::status::StatusMessage;
-
-/// Undo steps kept for multi-cursor edits.
-const MULTI_UNDO_MAX: usize = 100;
 
 /// One caret and its optional selection anchor (byte offsets on character boundaries).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,16 +28,27 @@ impl CursorSpan {
     fn start(&self) -> usize {
         self.range().map_or(self.caret, |(start, _)| start)
     }
+
+    fn history_caret(self) -> Caret {
+        Caret {
+            cursor: self.caret,
+            anchor: self.anchor,
+        }
+    }
+
+    fn from_history(caret: Caret) -> Self {
+        Self {
+            caret: caret.cursor,
+            anchor: caret.anchor,
+        }
+    }
 }
 
-#[derive(Clone, Debug)]
-struct MultiUndo {
-    text: String,
-    primary: CursorSpan,
-    extras: Vec<CursorSpan>,
-    new_text: String,
-    new_primary: CursorSpan,
-    new_extras: Vec<CursorSpan>,
+fn carets(primary: CursorSpan, extras: &[CursorSpan]) -> Carets {
+    Carets {
+        primary: primary.history_caret(),
+        extra: extras.iter().map(|span| span.history_caret()).collect(),
+    }
 }
 
 /// A rectangular (column) selection: anchor and head as (line, character column).
@@ -56,14 +67,12 @@ impl BlockSelection {
     }
 }
 
-/// Extra cursors of the open buffer and the snapshot undo stack of multi-cursor edits.
+/// Extra cursors of the open buffer and the column selection.
 #[derive(Default)]
 pub(crate) struct MultiState {
     pub(crate) cursors: Vec<CursorSpan>,
     /// Active column selection started with Alt+Shift drag.
     pub(crate) block: Option<BlockSelection>,
-    undo: Vec<MultiUndo>,
-    redo: Vec<MultiUndo>,
 }
 
 impl MultiState {
@@ -74,11 +83,6 @@ impl MultiState {
 
     pub(crate) fn has_cursors(&self) -> bool {
         !self.cursors.is_empty()
-    }
-
-    pub(super) fn undo_reset(&mut self) {
-        self.undo.clear();
-        self.redo.clear();
     }
 }
 
@@ -155,10 +159,6 @@ impl State {
             caret: editor.cursor,
             anchor: editor.anchor,
         })
-    }
-
-    pub(super) fn multi_undo_reset(&mut self) {
-        self.tools.multi.undo_reset();
     }
 
     /// Number of edit cursors (the primary plus the extra ones).
@@ -376,16 +376,16 @@ impl State {
             return;
         }
         let first_caret = edits[0].0 + insert.len();
-        let mut new_text = text.clone();
-        for (start, end, replacement) in edits.iter().rev() {
-            new_text.replace_range(*start..*end, replacement);
-        }
         self.tools.multi.block = None;
         let primary = CursorSpan {
-            caret: first_caret.min(new_text.len()),
+            caret: first_caret,
             anchor: None,
         };
-        self.multi_commit(new_text, primary, Vec::new());
+        let edits = edits
+            .into_iter()
+            .map(|(start, end, replacement)| (start..end, replacement))
+            .collect();
+        self.multi_commit(edits, primary, Vec::new());
     }
 
     /// Keys while a column selection is active: typing replaces the rectangle, Backspace and
@@ -554,107 +554,84 @@ impl State {
         self.mark_dirty();
     }
 
-    fn multi_snapshot(&self) -> Option<(String, CursorSpan, Vec<CursorSpan>)> {
-        let editor = self.editor.as_ref()?;
-        Some((
-            editor.text.clone(),
-            CursorSpan {
-                caret: editor.cursor,
-                anchor: editor.anchor,
-            },
-            self.tools.multi.cursors.clone(),
-        ))
-    }
-
-    /// Write a multi-cursor edit result into the editor, keeping the field's text in step.
-    fn multi_write(&mut self, text: String, primary: CursorSpan, extras: Vec<CursorSpan>) {
+    /// Put the carets where `primary` and `extras` say and bring the view up to date.
+    fn multi_place(&mut self, primary: CursorSpan, extras: Vec<CursorSpan>, text_changed: bool) {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
-        editor.text = text;
         editor.cursor = boundary::floor(&editor.text, primary.caret);
         editor.anchor = primary
             .anchor
             .filter(|anchor| *anchor != editor.cursor && *anchor <= editor.text.len());
         editor.dirty = editor.text != editor.original_text;
-        let cursor = editor.cursor;
+        let (cursor, anchor) = (editor.cursor, editor.anchor);
         self.tools.multi.cursors = sorted_unique(extras);
-        // Keep the shared field's history; sync its text/caret to the new buffer.
+        // The shared field remembers a selection of its own; bring it to the same place.
         let mut field = std::mem::take(&mut self.tools.field);
-        field.swap_in(editor.text.clone(), cursor);
-        field.move_to(cursor, false);
-        let _ = field.swap_out();
+        field.swap_in(std::mem::take(&mut editor.text), cursor);
+        field.move_to(anchor.unwrap_or(cursor), false);
+        field.move_to(cursor, anchor.is_some());
+        editor.text = field.swap_out().0;
         self.tools.field = field;
-        self.sync_editor_view(true);
+        if text_changed && editor.dirty {
+            self.promote_preview_active();
+        }
+        self.sync_editor_view(text_changed);
         self.ensure_editor_caret_visible();
+        self.split_follow_caret();
     }
 
+    /// Make the replacements of one edit at every cursor as a single history step.
     pub(super) fn multi_commit(
         &mut self,
-        new_text: String,
+        edits: Vec<(Range<usize>, String)>,
         new_primary: CursorSpan,
         new_extras: Vec<CursorSpan>,
     ) {
-        let Some((text, primary, extras)) = self.multi_snapshot() else {
+        let Some(primary) = self.primary_span() else {
             return;
         };
-        if text == new_text
-            && primary == new_primary
-            && extras.len() == new_extras.len()
-            && extras
-                .iter()
-                .zip(&new_extras)
-                .all(|(a, b)| a.caret == b.caret)
-        {
+        let before = carets(primary, &self.tools.multi.cursors);
+        let after = carets(new_primary, &new_extras);
+        let Some(editor) = self.editor.as_mut() else {
             return;
-        }
-        let entry = MultiUndo {
-            text,
-            primary,
-            extras,
-            new_text: new_text.clone(),
-            new_primary,
-            new_extras: new_extras.clone(),
         };
-        self.tools.multi.undo.push(entry);
-        if self.tools.multi.undo.len() > MULTI_UNDO_MAX {
-            self.tools.multi.undo.remove(0);
+        let step = Transaction::replace_ranges(&mut editor.text, edits, before, after);
+        let changed = step.is_some();
+        if let Some(step) = step {
+            editor.history.record(step);
         }
-        self.tools.multi.redo.clear();
-        self.multi_write(new_text, new_primary, new_extras);
-        self.lsp_after_typing(None);
+        self.multi_place(new_primary, new_extras, changed);
+        if changed {
+            self.lsp_after_typing(None);
+        }
     }
 
-    /// Undo (`redo = false`) or redo one multi-cursor edit snapshot. False when the stack is empty.
-    pub(super) fn multi_undo(&mut self, redo: bool) -> bool {
-        let entry = if redo {
-            self.tools.multi.redo.pop()
-        } else {
-            self.tools.multi.undo.pop()
-        };
-        let Some(entry) = entry else {
+    /// Cmd+Z / Cmd+Shift+Z of the plain editor: one step of the buffer's history, with the
+    /// carets it had. `false` with nothing left to undo or redo.
+    pub(super) fn plain_undo_redo(&mut self, redo: bool) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
             return false;
         };
-        let (text, primary, extras) = if redo {
-            (
-                entry.new_text.clone(),
-                entry.new_primary,
-                entry.new_extras.clone(),
-            )
-        } else {
-            (entry.text.clone(), entry.primary, entry.extras.clone())
+        let step = if redo { editor.redo() } else { editor.undo() };
+        let Some(step) = step else {
+            return false;
         };
-        if redo {
-            self.tools.multi.undo.push(entry);
-        } else {
-            self.tools.multi.redo.push(entry);
+        let carets = if redo { step.after } else { step.before };
+        let several = step.changes.len() > 1 || !carets.extra.is_empty();
+        let extras = carets
+            .extra
+            .into_iter()
+            .map(CursorSpan::from_history)
+            .collect();
+        self.multi_place(CursorSpan::from_history(carets.primary), extras, true);
+        if several {
+            self.status = StatusMessage::info(if redo {
+                crate::i18n::tr("state.msg.redo")
+            } else {
+                crate::i18n::tr("inspector.search.undo")
+            });
         }
-        self.multi_write(text, primary, extras);
-        self.status = StatusMessage::info(if redo {
-            crate::i18n::tr("state.msg.redo")
-        } else {
-            crate::i18n::tr("inspector.search.undo")
-        });
         true
     }
 
@@ -835,10 +812,6 @@ impl State {
             new_positions[*index] = (new_caret, new_start);
             delta += insert.len() as isize - (*end - *start) as isize;
         }
-        let mut new_text = text.to_owned();
-        for (start, end, insert, _, _) in kept.iter().rev() {
-            new_text.replace_range(*start..*end, insert);
-        }
         // Cursors whose span had no edit move by the delta of edits before them.
         let mut movement: Vec<(usize, isize)> = kept
             .iter()
@@ -866,7 +839,7 @@ impl State {
             }
         };
         let new_primary = CursorSpan {
-            caret: position(0, &primary).min(new_text.len()),
+            caret: position(0, &primary),
             anchor: None,
         };
         let new_extras: Vec<CursorSpan> = spans
@@ -874,11 +847,15 @@ impl State {
             .enumerate()
             .skip(1)
             .map(|(index, span)| CursorSpan {
-                caret: position(index, span).min(new_text.len()),
+                caret: position(index, span),
                 anchor: None,
             })
             .collect();
-        self.multi_commit(new_text, new_primary, new_extras);
+        let edits = kept
+            .into_iter()
+            .map(|(start, end, insert, _, _)| (start..end, insert))
+            .collect();
+        self.multi_commit(edits, new_primary, new_extras);
     }
 
     /// Move every cursor for a plain arrow/home/end/page key.
@@ -932,7 +909,10 @@ impl State {
         let new_primary = move_one(primary, key);
         let new_extras: Vec<CursorSpan> =
             extras.into_iter().map(|span| move_one(span, key)).collect();
-        self.multi_write(text, new_primary, new_extras);
+        if let Some(editor) = self.editor.as_mut() {
+            editor.history.break_run();
+        }
+        self.multi_place(new_primary, new_extras, false);
         true
     }
 

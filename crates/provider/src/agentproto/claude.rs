@@ -85,6 +85,9 @@ pub(crate) fn send_claude_stream(
     if let Some(err) = crate::claude::full_access_refusal(request) {
         return fail(emit, err);
     }
+    if let Err(why) = super::pinned::verify("Claude Code", executable, request) {
+        return fail(emit, ProviderError::Other(why));
+    }
     let stored = request.agent_session.as_ref().and_then(|slot| slot.id());
     let mut resume = stored;
     // Lumen's MCP servers reach the agent through a private file that lives for this turn.

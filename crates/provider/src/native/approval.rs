@@ -2,7 +2,7 @@ use super::agent_tools::AgentTool;
 use super::error::ToolError;
 use super::fs_tools::{
     ToolOutcome, preview_write_or_replace, run_replace_in_file, run_write_file, tool_file_hash,
-    tool_glob, tool_list_dir, tool_read_file, tool_search_files,
+    tool_glob, tool_list_dir, tool_read_file, tool_search_files, tool_symbol_map,
 };
 use super::patch::{apply_edit, apply_patch, patch_preview};
 use super::shell::tool_run_command;
@@ -36,6 +36,7 @@ pub(crate) enum Tool {
     FileHash,
     SearchFiles,
     Glob,
+    SymbolMap,
     RunCommand,
     WebFetch,
     Todo,
@@ -59,6 +60,7 @@ impl Tool {
             "file_hash" => Self::FileHash,
             "search_files" => Self::SearchFiles,
             "glob" => Self::Glob,
+            "symbol_map" => Self::SymbolMap,
             "run_command" => Self::RunCommand,
             "web_fetch" => Self::WebFetch,
             "todo" => Self::Todo,
@@ -75,6 +77,7 @@ impl Tool {
             | Self::FileHash
             | Self::SearchFiles
             | Self::Glob
+            | Self::SymbolMap
             | Self::WebFetch
             // The task list is the plan itself.
             | Self::Todo
@@ -185,7 +188,9 @@ pub(crate) fn request_approval(
     } else {
         Vec::new()
     };
-    if required.is_none() && secrets.is_empty() {
+    // Using the network despite the sandbox is for a person to decide, in every mode.
+    let network = name == "run_command" && super::command_sandbox::asks_for_network(args);
+    if required.is_none() && secrets.is_empty() && !network {
         if !asks_first(mode) || !requires_approval(name, args) {
             return Ok(None);
         }
@@ -207,9 +212,10 @@ pub(crate) fn request_approval(
         preview,
         ..ApprovalRequest::tool(name, detail)
     };
-    request.context.explicit = required.is_some() || !secrets.is_empty();
+    request.context.explicit = required.is_some() || !secrets.is_empty() || network;
     request.context.reason = required;
     request.context.secrets = secrets;
+    request.context.network = network;
     match hook(request) {
         ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),
         ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),
@@ -358,6 +364,7 @@ fn execute_untraced(
         Tool::FileHash => (tool_file_hash(root, args, allow_outside), Vec::new()),
         Tool::SearchFiles => (tool_search_files(root, args, allow_outside), Vec::new()),
         Tool::Glob => (tool_glob(root, args, allow_outside), Vec::new()),
+        Tool::SymbolMap => (tool_symbol_map(root, args, allow_outside), Vec::new()),
         Tool::RunCommand => {
             let before = super::workspace_snapshot::capture(root);
             let outcome = tool_run_command(root, args);

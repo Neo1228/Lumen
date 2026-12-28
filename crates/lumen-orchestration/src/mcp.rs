@@ -1,7 +1,8 @@
 //! MCP stdio tool surface for orchestration.
 //!
-//! Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout (MCP 2025-06-18 stdio transport):
-//! `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Every tool
+//! Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout. Clients of revision 2026-07-28 are served
+//! statelessly (`server/discover`, per-request `_meta`, `tools/list`, `tools/call`); clients of
+//! earlier revisions get `initialize`, `notifications/initialized` and `ping` as well. Every tool
 //! maps to the same operations as the `lumen orchestrate` CLI.
 
 use std::io::{BufRead, Write};
@@ -16,6 +17,11 @@ use crate::store::Store;
 
 /// Protocol revision answered when the client does not propose a supported one.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// The stateless revision, chosen by a client with `_meta` on every request.
+const MODERN_VERSION: &str = "2026-07-28";
+/// How long a client may keep the tool list: it only changes with the program.
+const TOOLS_TTL_MS: u64 = 60 * 60 * 1000;
 
 /// Tool catalogue: name, description, JSON input schema.
 #[allow(
@@ -242,6 +248,19 @@ fn handle_message(
     // Notifications (initialized, cancelled) have no id and take no reply.
     let id = request.get("id").cloned()?;
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    if let Some(meta) = request.pointer("/params/_meta").filter(|meta| {
+        meta.get("io.modelcontextprotocol/protocolVersion")
+            .is_some()
+    }) {
+        return Some(handle_modern(
+            orchestrator,
+            data_dir,
+            &id,
+            method,
+            meta,
+            request,
+        ));
+    }
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
             let proposed = request
@@ -260,17 +279,7 @@ fn handle_message(
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tool_definitions()})),
-        "tools/call" => {
-            let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
-            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            call_tool(orchestrator, data_dir, name, &args)
-                .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
-                .map_err(|err| (-32602, err))
-        }
+        "tools/call" => call_result(orchestrator, data_dir, request),
         other => Err((-32601, format!("method not found: {other}"))),
     };
     Some(match result {
@@ -279,6 +288,78 @@ fn handle_message(
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
         }
     })
+}
+
+fn call_result(
+    orchestrator: &mut Orchestrator,
+    data_dir: &Path,
+    request: &Value,
+) -> Result<Value, (i64, String)> {
+    let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
+    let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    call_tool(orchestrator, data_dir, name, &args)
+        .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
+        .map_err(|err| (-32602, err))
+}
+
+/// One request of a 2026-07-28 client. Nothing is remembered between requests.
+fn handle_modern(
+    orchestrator: &mut Orchestrator,
+    data_dir: &Path,
+    id: &Value,
+    method: &str,
+    meta: &Value,
+    request: &Value,
+) -> Value {
+    let supported = [MODERN_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
+    let asked = meta
+        .get("io.modelcontextprotocol/protocolVersion")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let error = |code: i64, message: &str, data: Value| json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message, "data": data}});
+    if asked != MODERN_VERSION {
+        return error(
+            -32022,
+            "Unsupported protocol version",
+            json!({"supported": supported, "requested": asked}),
+        );
+    }
+    if !meta
+        .get("io.modelcontextprotocol/clientCapabilities")
+        .is_some_and(Value::is_object)
+    {
+        return error(-32602, "missing client capabilities", Value::Null);
+    }
+    let result = match method {
+        "server/discover" => Ok(json!({
+            "supportedVersions": supported,
+            "capabilities": {"tools": {}},
+            "ttlMs": TOOLS_TTL_MS,
+            "cacheScope": "private",
+        })),
+        "tools/list" => Ok(json!({
+            "tools": tool_definitions(),
+            "ttlMs": TOOLS_TTL_MS,
+            "cacheScope": "private",
+        })),
+        "tools/call" => call_result(orchestrator, data_dir, request),
+        other => Err((-32601, format!("method not found: {other}"))),
+    };
+    match result {
+        Ok(mut result) => {
+            result["resultType"] = json!("complete");
+            result["_meta"] = json!({"io.modelcontextprotocol/serverInfo": {
+                "name": "lumen-orchestration",
+                "version": env!("CARGO_PKG_VERSION"),
+            }});
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        }
+        Err((code, message)) => error(code, &message, Value::Null),
+    }
 }
 
 #[allow(

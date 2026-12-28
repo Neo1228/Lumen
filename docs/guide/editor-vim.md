@@ -27,6 +27,7 @@ Open a file in the viewer, then enter in-place editing with **Edit** or `/edit`.
 ## Buffers, multi-cursor, breadcrumbs and Go to Symbol
 
 - **Buffers**: the editor shares the viewer's tab strip. Switching tabs keeps unsaved edits, undo history, folds and scroll for each buffer.
+- **Undo**: each buffer has one undo history. Typing, multi-cursor edits, replace, formatting and Vim commands share it, so turning Vim mode on or off keeps your undo steps. It keeps up to 500 steps or 16 MiB.
 - **Multi-cursor** (plain editor):
   - `Cmd/Ctrl+D` selects the word at the caret; pressing it again adds the next occurrence of the selection as another cursor selection. A final press with no more matches says so in the status line.
   - `Cmd/Ctrl+Alt+Up` and `Cmd/Ctrl+Alt+Down` add a caret on the line above or below the outermost caret, at the same character column.

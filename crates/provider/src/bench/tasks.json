@@ -1,0 +1,80 @@
+[
+  {
+    "id": "fix-typo",
+    "prompt": "In greeting.txt, correct the misspelled word.",
+    "files": { "greeting.txt": "Welcom to the workshop.\n" },
+    "checks": [
+      { "file_contains": { "path": "greeting.txt", "text": "Welcome to the workshop." } }
+    ],
+    "fake": [
+      { "tool": { "name": "read_file", "arguments": { "path": "greeting.txt" } } },
+      {
+        "tool": {
+          "name": "replace_in_file",
+          "arguments": { "path": "greeting.txt", "old_text": "Welcom ", "new_text": "Welcome " }
+        }
+      },
+      { "say": "Corrected the spelling." }
+    ]
+  },
+  {
+    "id": "rename-constant",
+    "prompt": "Rename the constant LIMIT to MAX_ITEMS in config.py and in every file that uses it.",
+    "files": {
+      "config.py": "LIMIT = 25\n",
+      "main.py": "from config import LIMIT\n\nprint(LIMIT)\n"
+    },
+    "checks": [
+      { "file_contains": { "path": "config.py", "text": "MAX_ITEMS = 25" } },
+      { "file_contains": { "path": "main.py", "text": "from config import MAX_ITEMS" } },
+      { "file_lacks": { "path": "main.py", "text": "LIMIT" } }
+    ],
+    "fake_fails_every": 3,
+    "fake": [
+      {
+        "tool": {
+          "name": "write_file",
+          "arguments": { "path": "config.py", "content": "MAX_ITEMS = 25\n" }
+        }
+      },
+      {
+        "tool": {
+          "name": "write_file",
+          "arguments": {
+            "path": "main.py",
+            "content": "from config import MAX_ITEMS\n\nprint(MAX_ITEMS)\n"
+          }
+        }
+      },
+      { "say": "Renamed the constant." }
+    ]
+  },
+  {
+    "id": "add-entry",
+    "prompt": "Add the fruit 'pear' to the end of the list in fruits.md.",
+    "files": { "fruits.md": "- apple\n- plum\n" },
+    "checks": [{ "file_contains": { "path": "fruits.md", "text": "- plum\n- pear" } }],
+    "fake": [
+      {
+        "tool": {
+          "name": "replace_in_file",
+          "arguments": { "path": "fruits.md", "old_text": "- plum\n", "new_text": "- plum\n- pear\n" }
+        }
+      },
+      { "say": "Added pear." }
+    ]
+  },
+  {
+    "id": "find-port",
+    "prompt": "Which port does the service in settings.toml listen on? Answer with the number.",
+    "files": {
+      "settings.toml": "[service]\nname = \"api\"\nport = 8431\n",
+      "notes.txt": "Deployment notes.\n"
+    },
+    "checks": [{ "reply_contains": "8431" }],
+    "fake": [
+      { "tool": { "name": "read_file", "arguments": { "path": "settings.toml" } } },
+      { "say": "The service listens on port 8431." }
+    ]
+  }
+]

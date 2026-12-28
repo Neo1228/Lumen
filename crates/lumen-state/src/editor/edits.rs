@@ -63,8 +63,9 @@ impl State {
         let now = self.store.clock.now();
         if let Some(last) = self.tools.last_edit
             && now.saturating_duration_since(last) > UNDO_PAUSE
+            && let Some(editor) = self.editor.as_mut()
         {
-            self.tools.field.break_undo_group();
+            editor.history.break_run();
         }
         self.tools.last_edit = Some(now);
     }

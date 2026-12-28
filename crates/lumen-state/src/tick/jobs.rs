@@ -347,6 +347,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "AgentLaunchState.sessions_job",
             "HibernateState.scan",
             "MaintainState.release_job",
+            "RegistryState.job",
         ],
         &[
             "poll_agent_launch",
@@ -356,6 +357,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "poll_agent_maintain",
             "poll_release_job",
             "poll_command_run",
+            "poll_agent_registry",
         ],
         Some(agent_launch_pending),
         poll_agent_launch,

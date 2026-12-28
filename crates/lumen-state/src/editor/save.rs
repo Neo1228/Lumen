@@ -265,10 +265,9 @@ impl State {
         if draft == disk {
             return;
         }
+        // Two steps of their own: the draft, then the file as it is on disk.
         self.edit_buffer(|field| {
-            field.break_undo_group();
             field.replace_all(&draft);
-            field.break_undo_group();
             field.replace_all(&disk);
         });
         self.status =

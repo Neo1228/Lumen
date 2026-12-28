@@ -224,7 +224,7 @@ pub(crate) struct AgentLaunchState {
     pub(crate) data_dir: PathBuf,
     pub(crate) prefs: crate::pane_prefs::PanePrefs,
     clis: Vec<AgentCli>,
-    catalog_open: bool,
+    pub(crate) catalog_open: bool,
     detect_job: Option<Job<Vec<(&'static str, AgentCliStatus)>>>,
     pub(crate) detecting: bool,
     expanded: Option<String>,
@@ -249,6 +249,9 @@ pub(crate) struct AgentLaunchState {
     pub(crate) background: bool,
     pub(crate) hibernate: HibernateState,
     pub(crate) maintain: crate::agent_maintain::MaintainState,
+    pub(crate) registry: crate::agent_registry::RegistryState,
+    /// A launch held because the agent's executable changed.
+    pub(crate) changed: Option<crate::agent_change::AgentChange>,
     /// Test override of the PATH detection searches.
     #[cfg(test)]
     pub(crate) detect_path_override: Option<String>,
@@ -306,6 +309,8 @@ impl AgentLaunchState {
             background: false,
             hibernate: HibernateState::default(),
             maintain: crate::agent_maintain::MaintainState::new(data_dir),
+            registry: crate::agent_registry::RegistryState::default(),
+            changed: None,
             #[cfg(test)]
             detect_path_override: None,
         }
@@ -432,6 +437,21 @@ fn format_command(program: &str, args: &[String]) -> String {
     parts.join(" ")
 }
 
+/// Hash the installed agents in the background, so a later launch does not wait for it.
+fn warm_agent_digests(statuses: &[(&'static str, AgentCliStatus)]) {
+    let paths: Vec<PathBuf> = statuses
+        .iter()
+        .filter_map(|(_, status)| status.path().map(PathBuf::from))
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
+    // Without the thread the launch hashes for itself.
+    let _ = std::thread::Builder::new()
+        .name("lumen-agent-hash".to_owned())
+        .spawn(move || paths.iter().for_each(|path| lumen_agents::pins::warm(path)));
+}
+
 impl State {
     /// The catalog rows, in catalog order.
     pub fn agent_clis(&self) -> &[AgentCli] {
@@ -459,6 +479,7 @@ impl State {
             || self.agent_launch.post_start.is_some()
             || self.agent_launch.hibernate.scan.is_some()
             || self.agent_launch.maintain.pending()
+            || self.agent_registry_loading()
     }
 
     pub fn agent_expanded(&self) -> Option<&str> {
@@ -517,7 +538,8 @@ impl State {
         if !self.agent_launch.catalog_open {
             return false;
         }
-        let max = 6_000.0;
+        // Room for every catalog row and every registry row; the view clamps to what it shows.
+        let max = 14_000.0;
         self.agent_launch.catalog_scroll =
             (self.agent_launch.catalog_scroll - delta).clamp(0.0, max);
         true
@@ -1115,6 +1137,25 @@ impl State {
         ok
     }
 
+    /// Start again the launch that waited for a changed executable to be allowed; false when
+    /// it cannot be repeated (a resumed session).
+    pub(crate) fn repeat_held_launch(&mut self, agent_id: &str) -> bool {
+        let Some(request) = self
+            .agent_launch
+            .last_request
+            .clone()
+            .filter(|request| request.agent_id == agent_id)
+        else {
+            return false;
+        };
+        self.launch_agent_with(
+            &request.agent_id,
+            request.model.as_deref(),
+            request.permission,
+            request.prompt.as_deref(),
+        )
+    }
+
     /// The catalog row, its resolved executable and its parsed environment, or a status error
     /// when the agent is unknown, missing, turned off or has a malformed environment.
     pub(crate) fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
@@ -1180,6 +1221,9 @@ impl State {
     ) -> bool {
         if let Some(reason) = &planned.refused {
             self.status = StatusMessage::error(reason.clone());
+            return false;
+        }
+        if self.hold_changed_agent(row.id, row.name, &planned.program) {
             return false;
         }
         let command = format_command(row.program, &planned.args);
@@ -1307,12 +1351,14 @@ impl State {
     /// non-zero exit. Called from `tick`.
     pub(crate) fn poll_agent_launch(&mut self) -> bool {
         let mut changed = self.poll_agent_maintain();
+        changed |= self.poll_agent_registry();
         if let Some(job) = self.agent_launch.detect_job.as_ref() {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(statuses) => {
                     self.agent_launch.detect_job = None;
                     self.agent_launch.detecting = false;
+                    warm_agent_digests(&statuses);
                     for (id, status) in statuses {
                         if let Some(row) =
                             self.agent_launch.clis.iter_mut().find(|row| row.id == id)

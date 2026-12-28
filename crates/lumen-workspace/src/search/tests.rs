@@ -48,6 +48,85 @@ fn lines_of(files: &[SearchFileResult]) -> Vec<(String, u32, u32)> {
 }
 
 #[test]
+fn structural_search_reads_code_and_rewrites_only_the_listed_match() {
+    let root = TestDir::new("search-structural");
+    write(
+        &root,
+        "src/main.rs",
+        "fn f() {\n    a.map(g).unwrap_or(false);\n    b.map(h).unwrap_or(false);\n}\n",
+    );
+    write(&root, "notes.md", "a.map(g).unwrap_or(false)\n");
+    write(
+        &root,
+        "target/gen.rs",
+        "fn f() { a.map(g).unwrap_or(false); }\n",
+    );
+    write(&root, ".gitignore", "target/\n");
+    let cancel = AtomicBool::new(false);
+    let mut options = SearchOptions::new("$A.map($F).unwrap_or(false)");
+    options.structural = true;
+    options.rewrite = Some("$A.is_some_and($F)".to_owned());
+    let (done, files) = collect(&root, &options, SearchBackend::Auto, &cancel);
+    assert_eq!(done.engine, SearchEngineKind::Structural);
+    assert_eq!(
+        lines_of(&files),
+        [
+            ("src/main.rs".to_owned(), 2, 5),
+            ("src/main.rs".to_owned(), 3, 5)
+        ]
+    );
+    let shown = &files[0].matches[1];
+    let text = fs::read_to_string(root.join("src/main.rs")).expect("read");
+    let query = StructuralQuery::new(&options).expect("query");
+    let one = query
+        .rewrite_match("src/main.rs", &text, shown)
+        .expect("still there");
+    assert!(one.contains("a.map(g).unwrap_or(false);\n    b.is_some_and(h);"));
+    // The code changed since the row was listed: nothing is rewritten.
+    let edited = text.replace("b.map(h)", "b.map(other)");
+    assert_eq!(query.rewrite_match("src/main.rs", &edited, shown), None);
+}
+
+#[test]
+fn a_structural_query_no_grammar_reads_is_reported() {
+    let root = TestDir::new("search-structural-bad");
+    let cancel = AtomicBool::new(false);
+    let mut options = SearchOptions::new("fn (");
+    options.structural = true;
+    let (done, files) = collect(&root, &options, SearchBackend::Auto, &cancel);
+    assert!(files.is_empty());
+    assert!(
+        done.error
+            .is_some_and(|error| error.contains("does not parse"))
+    );
+}
+
+#[test]
+fn the_symbol_map_lists_declarations_and_leaves_out_skipped_and_secret_files() {
+    let root = TestDir::new("symbol-map");
+    write(
+        &root,
+        "src/a.rs",
+        "struct A;\nimpl A {\n    fn go(&self) {}\n}\n",
+    );
+    write(&root, "src/b.py", "def run():\n    pass\n");
+    write(&root, "vendor/c.rs", "fn hidden() {}\n");
+    write(&root, "credentials.py", "def secret():\n    pass\n");
+    let cancel = AtomicBool::new(false);
+    let map = repo_map(&root, "", &["vendor"], 10, 4096, &cancel);
+    assert_eq!(
+        map.text,
+        "src/a.rs\n struct A 1\n impl A 2\n  fn go 3\nsrc/b.py\n def run 1\n"
+    );
+    assert_eq!((map.files, map.truncated), (2, false));
+    let one = repo_map(&root, "", &["vendor"], 1, 4096, &cancel);
+    assert_eq!((one.files, one.truncated), (1, true));
+    // A skipped folder asked for by name is mapped.
+    let asked = repo_map(&root, "vendor", &["vendor"], 10, 4096, &cancel);
+    assert_eq!(asked.text, "vendor/c.rs\n fn hidden 1\n");
+}
+
+#[test]
 fn walker_finds_literal_matches_with_lines_and_columns() {
     let root = TestDir::new("search-walk");
     write(

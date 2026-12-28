@@ -17,6 +17,7 @@
 //! plugin, the start fails: the host never silently falls back once it told the user it was on.
 
 use super::caps::{Capability, CapabilityKind, FsRoot, Scope};
+use lumen_common::sandbox::sbpl_quote;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -195,23 +196,6 @@ pub fn plan_for(
         }
     }
     plan
-}
-
-/// Escape text for a quoted SBPL string.
-fn sbpl_quote(path: &Path) -> String {
-    let mut out = String::from("\"");
-    for ch in path.to_string_lossy().chars() {
-        match ch {
-            '"' | '\\' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// The macOS profile text: deny everything, then allow system files, the plan's folders and

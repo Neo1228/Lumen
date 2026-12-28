@@ -9,8 +9,8 @@ use lumen_provider::HarnessMode;
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    ApprovalMode, Confirm, DictationEngine, DictationLanguage, PickerKind, SettingsField,
-    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
+    ApprovalMode, CommandSandboxLevel as Level, Confirm, DictationEngine, DictationLanguage,
+    PickerKind, SettingsField, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -202,6 +202,31 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
             kp,
             State::set_keepawake_mode,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "command-sandbox",
+        settings_toggle_row(
+            state,
+            cols,
+            "chat_agents.sandbox.title",
+            state.command_sandbox_explanation(),
+            &choice_options(
+                state.command_sandbox_level(),
+                &[
+                    ("chat_agents.sandbox.off", "off", Level::Off),
+                    (
+                        "chat_agents.sandbox.workspace",
+                        "workspace",
+                        Level::Workspace,
+                    ),
+                    ("chat_agents.sandbox.offline", "offline", Level::Offline),
+                ],
+            ),
+            kp,
+            State::set_command_sandbox_level,
         ),
     ));
     rows.push(anchored(

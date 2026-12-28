@@ -501,6 +501,52 @@ fn mcp_stdio_lists_tools_and_calls_orchestration_ops() {
 }
 
 #[test]
+fn a_2026_07_28_client_is_served_without_a_handshake() {
+    let dir = TestDir::new("mcp-modern");
+    let meta = serde_json::json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let old = serde_json::json!({
+        "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let mut input = Vec::new();
+    for (id, method, params) in [
+        (1, "server/discover", serde_json::json!({"_meta": meta})),
+        (2, "tools/list", serde_json::json!({"_meta": meta})),
+        (
+            3,
+            "tools/call",
+            serde_json::json!({"_meta": meta, "name": "orchestrate_list", "arguments": {}}),
+        ),
+        (4, "tools/list", serde_json::json!({"_meta": old})),
+    ] {
+        let line = serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        input.extend_from_slice(format!("{line}\n").as_bytes());
+    }
+    let mut output = Vec::new();
+    mcp::serve(&dir, input.as_slice(), &mut output).expect("serve");
+    let replies: Vec<serde_json::Value> = String::from_utf8(output)
+        .expect("utf8")
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(replies.len(), 4);
+    for reply in &replies[..3] {
+        assert_eq!(reply["result"]["resultType"], "complete", "{reply}");
+    }
+    assert_eq!(replies[0]["result"]["supportedVersions"][0], "2026-07-28");
+    assert!(
+        replies[1]["result"]["ttlMs"]
+            .as_u64()
+            .is_some_and(|ttl| ttl > 0)
+    );
+    assert_eq!(replies[1]["result"]["cacheScope"], "private");
+    assert_eq!(replies[3]["error"]["code"], -32022);
+}
+
+#[test]
 fn plan_parsing_accepts_fences_gate_labels_and_test_commands() {
     let output = "Here is the plan:\n```json\n{\"tasks\":[{\"id\":\"a\",\"title\":\"A\",\"prompt\":\"do a\",\"gate\":\"tests\",\"test_command\":\"cargo test -p lumen\"},{\"id\":\"b\",\"title\":\"B\",\"prompt\":\"do b\",\"deps\":[\"a\"],\"gate\":\"review\"}]}\n```\n";
     let config = OrchestrationConfig::default();

@@ -421,6 +421,12 @@ impl Exposed {
         }
         Ok(exposed)
     }
+
+    /// The folder of the temporary secret files, when the command gets one.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        let (path, _) = self.files.first()?;
+        path.parent().map(PathBuf::from)
+    }
 }
 
 impl Drop for Exposed {

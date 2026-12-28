@@ -22,7 +22,8 @@ mod tests;
 
 use std::ops::Range;
 
-use history::{Edit, EditKind, History, applies_redo, applies_undo};
+pub use history::{Edit, EditKind};
+use history::{History, applies_redo, applies_undo};
 pub use recall::{Recall, RecallDir};
 
 /// Single-line fields (picker queries) turn newlines into spaces; multi-line fields keep them.
@@ -44,6 +45,8 @@ pub struct TextField {
     lines: Lines,
     max_graphemes: usize,
     rev: u64,
+    /// Edits waiting for a host that keeps its own history (see [`TextField::journal_edits`]).
+    journal: Option<Vec<Edit>>,
 }
 
 impl Default for TextField {
@@ -64,7 +67,26 @@ impl TextField {
             lines,
             max_graphemes: usize::MAX,
             rev: 0,
+            journal: None,
         }
+    }
+
+    /// Record later edits for the host instead of in this field's own undo stack: a host with
+    /// one history for every way of editing collects them with [`Self::take_journal`]. The
+    /// field's `undo` and `redo` then have nothing to do.
+    pub fn journal_edits(&mut self) {
+        if self.journal.is_none() {
+            self.journal = Some(Vec::new());
+            self.history.clear();
+        }
+    }
+
+    /// The edits made since the last call, oldest first.
+    pub fn take_journal(&mut self) -> Vec<Edit> {
+        self.journal
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// A field holding `text` with the caret at its end.
@@ -532,14 +554,18 @@ impl TextField {
         self.caret = range.start + with.len();
         self.anchor = None;
         self.goal_col = None;
-        self.history.record(Edit::new(
+        let edit = Edit::new(
             range.start,
             removed,
             with.to_owned(),
             before,
             self.caret,
             kind,
-        ));
+        );
+        match self.journal.as_mut() {
+            Some(journal) => journal.push(edit),
+            None => self.history.record(edit),
+        }
     }
 }
 

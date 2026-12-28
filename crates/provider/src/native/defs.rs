@@ -181,6 +181,20 @@ fn native_tool_definitions() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "symbol_map",
+                "description": "List the declarations (name and line) of the Rust, TS/JS, Python and Go files under a path. Cheaper than reading files to find where something is.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Directory or file. Defaults to '.'."},
+                        "max_files": {"type": "integer", "description": "Files listed (1-400). Defaults to 40."}
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "glob",
                 "description": "Find files by glob pattern (such as **/*.rs or src/**/*.ts) under the working directory. Skips hidden files and build directories.",
                 "parameters": {
@@ -267,6 +281,7 @@ pub(crate) fn tool_definitions_for(
         defs.extend(super::user_input::definitions());
     }
     defs.extend(super::agent_tools::definitions());
+    super::command_sandbox::advertise_network(&mut defs);
     defs.retain(|def| scope.allows(def["function"]["name"].as_str().unwrap_or_default()));
     // The MCP manager already orders these so the request prefix, and so the provider's cache,
     // stays stable.

@@ -1,17 +1,14 @@
 //! The daemon process: socket setup, the session table, housekeeping and idle exit.
 
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{conn, socket_path};
+use super::{conn, socket_path, transport};
 use crate::terminal::TerminalSession;
 
 /// Most sessions one daemon holds.
@@ -127,28 +124,6 @@ impl Hub {
     }
 }
 
-/// 192 random bits as hex, from the OS.
-fn new_token() -> Result<String, String> {
-    let mut bytes = [0u8; 24];
-    File::open("/dev/urandom")
-        .and_then(|mut file| file.read_exact(&mut bytes))
-        .map_err(|err| format!("cannot read randomness: {err}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    let _ = fs::remove_file(&tmp);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
-}
-
 /// Run the daemon in the foreground until it idles out, is shut down or retires. Returns at
 /// once when another daemon already holds the lock.
 pub fn run(data_dir: &Path) -> Result<(), String> {
@@ -156,14 +131,14 @@ pub fn run(data_dir: &Path) -> Result<(), String> {
 }
 
 /// Serve connections until the hub shuts down.
-fn accept(hub: &Arc<Hub>, listener: &UnixListener) {
+fn accept(hub: &Arc<Hub>, mut listener: transport::Listener) {
     loop {
         let accepted = listener.accept();
         if hub.shutdown.load(Ordering::Acquire) {
             return;
         }
         match accepted {
-            Ok((stream, _)) => {
+            Ok(stream) => {
                 let hub = Arc::clone(hub);
                 let spawned = thread::Builder::new()
                     .name("lumen-ptyd-conn".into())
@@ -179,34 +154,34 @@ fn accept(hub: &Arc<Hub>, listener: &UnixListener) {
 pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), String> {
     let dir = data_dir.join("ptyd");
     fs::create_dir_all(&dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+    transport::protect_dir(&dir)
         .map_err(|err| format!("cannot protect {}: {err}", dir.display()))?;
     let socket = socket_path(data_dir);
-    // sockaddr_un is short (104 bytes on macOS): a longer path cannot be bound.
-    if socket.as_os_str().len() >= 100 {
-        return Err(format!("socket path too long: {}", socket.display()));
-    }
-    let lock_file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let lock_file = options
         .open(dir.join("lock"))
         .map_err(|err| format!("cannot open the daemon lock: {err}"))?;
-    match lock_file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(()),
-        Err(TryLockError::Error(err)) => return Err(format!("cannot lock the daemon: {err}")),
+    // A client probing for a daemon holds the lock for an instant: try again before
+    // concluding that another daemon runs.
+    let mut attempts = 0;
+    loop {
+        match lock_file.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) if attempts < 20 => {
+                attempts += 1;
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => return Ok(()),
+            Err(TryLockError::Error(err)) => return Err(format!("cannot lock the daemon: {err}")),
+        }
     }
-    let token = new_token()?;
-    write_private(&dir.join("token"), &token)
+    let token = transport::new_token()?;
+    transport::write_private(&dir.join("token"), &token)
         .map_err(|err| format!("cannot write the daemon token: {err}"))?;
-    // The lock proves no daemon runs: whatever socket is left is stale.
-    let _ = fs::remove_file(&socket);
-    let listener =
-        UnixListener::bind(&socket).map_err(|err| format!("cannot bind the socket: {err}"))?;
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))
-        .map_err(|err| format!("cannot protect the socket: {err}"))?;
+    let listener = transport::Listener::bind(data_dir)?;
     let hub = Arc::new(Hub {
         sessions: Mutex::new(HashMap::new()),
         token,
@@ -219,7 +194,7 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
     let accepting = Arc::clone(&hub);
     let acceptor = thread::Builder::new()
         .name("lumen-ptyd-accept".into())
-        .spawn(move || accept(&accepting, &listener))
+        .spawn(move || accept(&accepting, listener))
         .map_err(|err| format!("cannot start the accept thread: {err}"))?;
     let mut idle_since = Instant::now();
     while !hub.shutdown.load(Ordering::Acquire) {
@@ -236,7 +211,7 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
     // Leaving always takes the shells along: nothing may outlive its daemon.
     hub.stop_all();
     // A last connection wakes the accept thread, which then drops the listener.
-    if UnixStream::connect(&socket).is_ok() {
+    if transport::wake(data_dir) {
         let _ = acceptor.join();
     }
     let _ = fs::remove_file(&socket);

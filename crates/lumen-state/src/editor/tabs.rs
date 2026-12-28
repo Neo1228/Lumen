@@ -73,6 +73,8 @@ pub(crate) struct StashedBuffer {
     pub(crate) edit_mode: bool,
     pub(crate) scroll: f32,
     pub(crate) field: TextField,
+    /// Vim marks are offsets into this buffer's text.
+    pub(crate) vim_marks: lumen_editor::vim::Marks,
     pub(crate) folded_lines: Vec<usize>,
     pub(crate) fold_path: String,
     /// Content signature and the moment it was first seen, for the resting-tab auto-save.
@@ -338,6 +340,8 @@ impl State {
         self.editor = None;
         self.edit_mode = false;
         self.tools.field = TextField::default();
+        self.tools.vim_marks.clear();
+        self.tools.multi.clear();
         self.tools.bar = None;
         self.tools.prompt = None;
         self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
@@ -603,11 +607,15 @@ impl State {
             edit_mode: self.edit_mode,
             scroll: self.viewer_scroll,
             field: std::mem::take(&mut self.tools.field),
+            vim_marks: std::mem::take(&mut self.tools.vim_marks),
             folded_lines: std::mem::take(&mut self.tools.folded_lines),
             fold_path: std::mem::take(&mut self.tools.fold_path),
             autosave_seen: None,
             metrics: self.tools.metrics.replace(EditorMetrics::default()),
         };
+        // Cursors and `U` belong to the buffer that is leaving.
+        self.tools.multi.clear();
+        self.tools.vim.reset_history();
         self.tools.tabs.slots[index].path = payload.viewer.path.clone();
         self.tools.tabs.slots[index].payload = Some(payload);
         self.edit_mode = false;
@@ -641,6 +649,7 @@ impl State {
         }
         self.viewer_scroll = payload.scroll;
         self.tools.field = payload.field;
+        self.tools.vim_marks = payload.vim_marks;
         self.tools.folded_lines = payload.folded_lines;
         self.tools.fold_path = payload.fold_path;
         self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
@@ -877,12 +886,15 @@ impl State {
         // The active slot holds the live buffer; move it into the closed stack.
         let mut closed_now: Option<StashedBuffer> = removed.payload;
         if let Some(viewer) = self.viewer.take() {
+            self.tools.multi.clear();
+            self.tools.vim.reset_history();
             closed_now = Some(StashedBuffer {
                 viewer,
                 editor: self.editor.take(),
                 edit_mode: self.edit_mode,
                 scroll: self.viewer_scroll,
                 field: std::mem::take(&mut self.tools.field),
+                vim_marks: std::mem::take(&mut self.tools.vim_marks),
                 folded_lines: std::mem::take(&mut self.tools.folded_lines),
                 fold_path: std::mem::take(&mut self.tools.fold_path),
                 autosave_seen: None,

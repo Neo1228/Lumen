@@ -144,6 +144,7 @@ ChatAgents	apps/lumen/src/view/approval_reply.rs
 ChatAgents	apps/lumen/src/view/user_input_card.rs
 ChatAgents	apps/lumen/src/view/agent_cards.rs
 ChatAgents	apps/lumen/src/view/agents_catalog.rs
+ChatAgents	apps/lumen/src/view/agents_registry.rs
 ChatAgents	apps/lumen/src/view/queue_panel.rs
 ChatAgents	apps/lumen/src/view/todo_panel.rs
 ChatAgents	apps/lumen/src/view/slash_popup.rs
@@ -169,6 +170,8 @@ ChatAgents	apps/lumen/src/view/tests/inline.rs
 ChatAgents	apps/lumen/src/view/tests/table.rs
 ChatAgents	apps/lumen/src/view/tests/transcript/*
 ChatAgents	crates/lumen-state/src/agent_backend.rs
+ChatAgents	crates/lumen-state/src/agent_change.rs
+ChatAgents	crates/lumen-state/src/agent_registry.rs
 ChatAgents	crates/lumen-state/src/agent_handoff.rs
 ChatAgents	crates/lumen-state/src/agent_hibernate.rs
 ChatAgents	crates/lumen-state/src/agent_history.rs
@@ -232,6 +235,7 @@ ChatAgents	crates/lumen-state/src/tests/agent_launch.rs
 ChatAgents	crates/lumen-state/src/tests/ux_items.rs
 ChatAgents	crates/lumen-workspace/src/folder_review.rs
 ChatAgents	crates/lumen-state/src/tests/agent_maintain.rs
+ChatAgents	crates/lumen-state/src/tests/agent_protocols.rs
 ChatAgents	crates/lumen-state/src/tests/agents_approvals.rs
 ChatAgents	crates/lumen-state/src/tests/approval_attention.rs
 ChatAgents	crates/lumen-state/src/tests/user_input_cards.rs
@@ -277,6 +281,11 @@ ChatAgents	docs/guide/automations.md
 ChatAgents	docs/guide/bots.md
 ChatAgents	docs/guide/orchestration.md
 ChatAgents	docs/guide/sessions.md
+ChatAgents	docs/guide/evidence-and-costs.md
+ChatAgents	crates/lumen-state/src/evidence/*
+ChatAgents	crates/lumen-state/src/model_routing.rs
+ChatAgents	crates/lumen-state/src/tests/evidence.rs
+ChatAgents	apps/lumen/src/view/evidence.rs
 ChatAgents	docs/guide/computer-use.md
 ChatAgents	docs/guide/command-history.md
 ChatAgents	docs/reference/slash-commands.md
@@ -321,6 +330,7 @@ SettingsA	crates/lumen-state/src/settings/integrations.rs
 SettingsA	crates/lumen-state/src/pane_prefs.rs
 SettingsA	crates/lumen-state/src/accounts.rs
 SettingsA	crates/lumen-state/src/cli_accounts.rs
+SettingsA	crates/lumen-state/src/command_sandbox.rs
 SettingsA	crates/lumen-state/src/tests/cli_accounts.rs
 SettingsA	crates/lumen-state/src/tests/settings_general.rs
 SettingsA	crates/lumen-state/src/tests/settings_general_prefs.rs
@@ -451,6 +461,8 @@ EditorFiles	crates/lumen-state/src/tests/vim_visual.rs
 EditorFiles	crates/lumen-state/src/tests/viewer_ext.rs
 EditorFiles	crates/lumen-state/src/tests/scroll_extents.rs
 EditorFiles	crates/lumen-editor/*
+EditorFiles	crates/lumen-state/src/tests/editor_history.rs
+EditorFiles	crates/lumen-state/src/tests/editor_latency.rs
 EditorFiles	crates/lumen-workspace/src/search/*
 EditorFiles	crates/lumen-workspace/src/quick/*
 EditorFiles	crates/lumen-core/src/textfield/*

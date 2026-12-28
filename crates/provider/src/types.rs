@@ -338,6 +338,16 @@ pub enum ChatEvent {
         cached_input_tokens: u64,
         cost_usd: f64,
     },
+    /// Usage of a model other than the turn's own, after the user routed part of the turn to it.
+    /// Counts like [`Self::Usage`]; hosts that never set [`crate::Routing`] never see it.
+    RoutedUsage {
+        model: String,
+        purpose: crate::Purpose,
+        input_tokens: u64,
+        output_tokens: u64,
+        cached_input_tokens: u64,
+        cost_usd: f64,
+    },
     Done {
         text: String,
     },
@@ -712,6 +722,8 @@ pub struct ApprovalContext {
     /// A person has to decide: a hook asked, or the call changed a protected file. No mode,
     /// saved rule or unattended hook approves it.
     pub explicit: bool,
+    /// The command asks for the network, which the command sandbox closes.
+    pub network: bool,
 }
 
 /// Shared mark that the provider no longer waits for an answer.

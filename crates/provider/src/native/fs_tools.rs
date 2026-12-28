@@ -2,7 +2,9 @@ use super::error::ToolError;
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::native::defs::{LIST_LIMIT, arg_str};
 use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
-use lumen_workspace::search::{LinePattern, SearchBackend, SearchEvent, SearchOptions, run_search};
+use lumen_workspace::search::{
+    LinePattern, SearchBackend, SearchEvent, SearchOptions, repo_map, run_search,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -1037,6 +1039,64 @@ pub(super) fn tool_search_files(root: &Path, args: &Value, allow_outside: bool) 
     ToolOutcome::Done(truncate_bytes(&text, LIST_LIMIT))
 }
 
+/// Files the symbol map lists unless the call asks for more.
+const MAP_FILES: u64 = 40;
+/// Most files one symbol map lists.
+const MAX_MAP_FILES: u64 = 400;
+/// Room left under `LIST_LIMIT` for the truncation note.
+const MAP_NOTE_BYTES: usize = 128;
+
+pub(super) fn tool_symbol_map(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let target_arg = arg_str(args, "path")
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(".");
+    let target = match resolve_tool_path(root, target_arg, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    let max_files = args
+        .get("max_files")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAP_FILES)
+        .clamp(1, MAX_MAP_FILES) as usize;
+    // Inside the workspace the map keeps workspace paths and the root's ignore files.
+    let canonical = lumen_common::paths::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let inside = target
+        .strip_prefix(&canonical)
+        .or_else(|_| target.strip_prefix(root))
+        .ok();
+    let (base, scope) = match inside {
+        Some(relative) => (
+            canonical.as_path(),
+            relative.to_string_lossy().replace('\\', "/"),
+        ),
+        None if target.is_dir() => (target.as_path(), String::new()),
+        None => (
+            target.parent().unwrap_or(&target),
+            target
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ),
+    };
+    let map = repo_map(
+        base,
+        &scope,
+        &SKIPPED_DIRS,
+        max_files,
+        LIST_LIMIT - MAP_NOTE_BYTES,
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    if map.files == 0 && !map.truncated {
+        return ToolOutcome::Done("(no symbols)".to_string());
+    }
+    let mut text = map.text;
+    if map.truncated {
+        text.push_str("… [more files truncated; pass a narrower path]");
+    }
+    ToolOutcome::Done(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1094,6 +1154,26 @@ mod search_tests {
     use super::*;
     use lumen_core::testutil::TestDir;
     use serde_json::json;
+
+    #[test]
+    fn the_symbol_map_answers_with_workspace_paths() {
+        let dir = TestDir::with_prefix("lumen-tools", "symbol-map");
+        fs::create_dir_all(dir.join("src")).expect("folder");
+        fs::write(dir.join("src/a.rs"), "fn alpha() {}\n").expect("write");
+        fs::write(dir.join("src/b.rs"), "fn beta() {}\n").expect("write");
+        let root = lumen_common::paths::canonicalize(&dir).expect("canonical folder");
+        let map = |args| match tool_symbol_map(&root, &args, false) {
+            ToolOutcome::Done(text) => text,
+            ToolOutcome::Denied(text) | ToolOutcome::Error(text) => text,
+        };
+        assert_eq!(
+            map(json!({})),
+            "src/a.rs\n fn alpha 1\nsrc/b.rs\n fn beta 1\n"
+        );
+        assert_eq!(map(json!({"path": "src/b.rs"})), "src/b.rs\n fn beta 1\n");
+        assert!(map(json!({"max_files": 1})).contains("truncated"));
+        assert!(map(json!({"path": ".."})).contains("escapes workspace root"));
+    }
 
     #[test]
     fn search_reads_a_regex_unless_asked_for_text() {

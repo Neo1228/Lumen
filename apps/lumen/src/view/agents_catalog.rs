@@ -43,7 +43,9 @@ pub(in crate::view) fn agents_catalog_overlay(
     width: f32,
     height: f32,
 ) -> Option<El> {
-    if state.agent_catalog_open() {
+    if let Some(held) = crate::view::agents_registry::agent_change_overlay(state, width, height) {
+        Some(held)
+    } else if state.agent_catalog_open() {
         Some(catalog_dialog(state, width, height))
     } else {
         failure_overlay(state, width, height)
@@ -204,6 +206,9 @@ fn catalog_column(
             let card = settings_card(state, cli, content_w, card_y, field_ys);
             column = add(column, card);
         }
+    }
+    for block in crate::view::agents_registry::registry_blocks(state, content_w) {
+        column = add(column, block);
     }
     column = add(
         column,
@@ -406,7 +411,7 @@ fn dot(color: Color) -> El {
         .radius(RADIUS_XS)
 }
 
-fn primary_button(
+pub(in crate::view) fn primary_button(
     state: &State,
     label: &str,
     key: &str,

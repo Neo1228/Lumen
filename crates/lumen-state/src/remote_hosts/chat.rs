@@ -274,6 +274,7 @@ const CHAT_COMMANDS: &[&str] = &[
     "/status",
     "/usage",
     "/stats",
+    "/evidence",
     "/history",
     "/tree",
     "/help",

@@ -4,10 +4,10 @@
 //! The screen model stays in this process and is fed the daemon's output (the replay of the
 //! screen first), so rendering, search and selection work as for a local shell.
 
-// Only the Unix daemon client builds these sessions; the shared types still name them.
+// Only the daemon client builds these sessions; the shared types still name them.
 #![cfg_attr(
-    not(unix),
-    allow(dead_code, reason = "only the Unix client and server use these")
+    not(any(unix, windows)),
+    allow(dead_code, reason = "only the daemon client and server use these")
 )]
 
 use std::io::{self, Read, Write};
@@ -280,7 +280,7 @@ pub(crate) fn remote_parts(
         remote: Some(link),
         title: info.title.clone(),
         cwd: info.cwd.clone(),
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         deferred: None,
     }
 }
@@ -297,14 +297,14 @@ impl TerminalSession {
     }
 
     /// Run `run` in the terminal daemon under `persist.key`, so it survives the app. When the
-    /// daemon cannot take it (not unix, not startable, full) the shell runs locally instead and
+    /// daemon cannot take it (no daemon here, not startable, full) the shell runs locally instead and
     /// dies with the app, exactly as without a daemon.
     pub fn spawn_persistent(
         persist: &PersistTarget,
         run: &Program<'_>,
         config: TerminalConfig,
     ) -> Result<Self, String> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Ok(session) = crate::daemon::spawn_session(persist, run, config) {
             return Ok(session);
         }
@@ -327,9 +327,9 @@ impl TerminalSession {
         size: (u16, u16),
         config: TerminalConfig,
     ) -> Result<Self, String> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         return crate::daemon::attach_session(persist, size.0, size.1, config);
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (persist, size, config);
             Err("the terminal daemon needs a unix platform".to_owned())
@@ -338,7 +338,7 @@ impl TerminalSession {
 
     /// Key of the daemon session this terminal shows, `None` for a local shell.
     pub fn persistent_key(&self) -> Option<&str> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Some(slot) = &self.deferred {
             return slot.key();
         }

@@ -23,6 +23,7 @@ pub mod host;
 pub mod net_proxy;
 pub mod paths;
 pub mod proc;
+pub mod sandbox;
 pub mod secret_paths;
 pub mod secrets;
 #[cfg(any(test, feature = "test-support"))]
