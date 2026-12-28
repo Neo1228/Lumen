@@ -1433,7 +1433,13 @@ mod tests {
             let config = home.join(installer_spec(agent).expect("spec").config_rel);
             let text = std::fs::read_to_string(&config).expect("config");
             let expected = usize::from(GATED_AGENTS.contains(&agent));
-            let gates = text.matches(&format!("lumen-{agent}-gate")).count();
+            // A gate is a script named for the agent, or (Claude Code on Windows) the Lumen
+            // program started with `hook gate --agent <agent>` and no shell.
+            let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            let gates = text.matches(&format!("lumen-{agent}-gate")).count()
+                + compact
+                    .matches(&format!("\"hook\",\"gate\",\"--agent\",\"{agent}\""))
+                    .count();
             assert_eq!(gates, expected, "{agent}: {text}");
             remove(agent, &home, &data);
             assert!(!config.exists(), "{agent}");

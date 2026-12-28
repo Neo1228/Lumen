@@ -9,6 +9,8 @@ use crate::types::PickerKind;
 fn picker_enter_on_a_model_with_no_way_in_opens_its_setup() {
     let dir = TestDir::with_prefix("lumen-picker", "no-way-in");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
+    // The list opens only with a usable connection; do not depend on the machine's CLIs.
+    assert!(state.add_fake_model("fake-ready", "ready", |_, _| {}));
     assert!(state.add_unavailable_model("acp-local", "ghost"));
     let before = (state.provider.clone(), state.model.clone());
     state.set_picker(PickerKind::Models);

@@ -947,6 +947,8 @@ mod connect_tests {
     fn press_unusable(provider: &str) -> (TestDir, Runtime<State>) {
         let dir = TestDir::with_prefix("lumen-view-picker", provider);
         let mut state = State::new_with_data_dir(dir.to_path_buf());
+        // The list opens only with a usable connection; do not depend on the machine's CLIs.
+        assert!(state.add_fake_model("fake-ready", "ready", |_, _| {}));
         assert!(state.add_unavailable_model(provider, "zz-unreachable"));
         state.set_picker(PickerKind::Models);
         state.handle_key(KeyInput::Text("zz-unreachable".into()));
