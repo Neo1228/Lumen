@@ -111,6 +111,12 @@ impl Policy {
             writable.push(common.clone());
             git_dirs.push(common);
         }
+        // Linux can only protect a path that exists; a repository may lack its hooks folder.
+        #[cfg(target_os = "linux")]
+        for dir in git_dirs.iter().filter(|dir| dir.is_dir()) {
+            std::fs::create_dir_all(dir.join("hooks"))
+                .map_err(|_| super::refusal("the repository's hooks folder cannot be protected"))?;
+        }
         Ok(Self {
             workspace,
             writable,
