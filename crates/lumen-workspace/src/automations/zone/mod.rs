@@ -383,7 +383,10 @@ fn zone_bytes(name: &str) -> Result<Vec<u8>, String> {
             .map_err(|err| format!("cannot read time zone '{name}': {err}"))?;
         return Ok(bytes);
     }
-    #[cfg(windows)]
+    // Windows has no system database. Tests take the same path on every host: CLDR names some
+    // regions by old aliases (`Asia/Katmandu`) that newer Linux systems ship only in an extra
+    // package (`tzdata-legacy` on Ubuntu 24.04).
+    #[cfg(any(windows, test))]
     if let Some((_, bytes)) = jiff_tzdb::get(name) {
         return Ok(bytes.to_vec());
     }
