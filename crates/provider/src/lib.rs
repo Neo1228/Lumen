@@ -49,6 +49,9 @@ mod tokens;
 mod types;
 mod wire;
 
+pub use agentproto::hosted::{
+    AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
+};
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };

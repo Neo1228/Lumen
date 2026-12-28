@@ -681,6 +681,124 @@ impl State {
         self.orchestration.check.as_deref()
     }
 
+    /// Show the evidence ledger of the run on screen.
+    pub fn orchestration_open_ledger(&mut self) {
+        if let Some(run) = self.orchestration.run.as_ref() {
+            let session = lumen_orchestration::ledger::session_of(&run.meta.id);
+            self.open_evidence_of(&session);
+        }
+    }
+
+    /// Scene: two tasks judged by acceptance criteria, one waiting for approval.
+    pub(crate) fn scene_orchestration_spec(&mut self) {
+        use lumen_orchestration::model::{
+            AcceptanceSpec, Criterion, CriterionJudge, CriterionResult, GateSpec, RunMeta, Task,
+            TaskSpec,
+        };
+        let ko = self.lang() == crate::Language::Ko;
+        let text = |english: &str, korean: &str| if ko { korean } else { english }.to_owned();
+        let criterion = |text: String, check: &str| Criterion {
+            text,
+            check: check.split_whitespace().map(str::to_owned).collect(),
+        };
+        let result = |number, passed, detail: &str| CriterionResult {
+            number,
+            passed,
+            by: CriterionJudge::Check,
+            detail: detail.to_owned(),
+            at: 1_700_000_400,
+        };
+        let config = OrchestrationConfig::default();
+        let mut run = Run::new(RunMeta {
+            id: "r-91c2".to_owned(),
+            goal: text(
+                "Make uploads survive a dropped connection",
+                "연결이 끊겨도 업로드가 이어지게 만들기",
+            ),
+            repo: Some("/work/lumen".to_owned()),
+            base_branch: Some("main".to_owned()),
+            workspace: "/work/lumen".to_owned(),
+            created_at: 1_700_000_000,
+            depth: 0,
+            config: config.clone(),
+        });
+        run.state = RunState::Running;
+        let task = |id: &str, title: String, spec: AcceptanceSpec| {
+            lumen_orchestration::graph::task_from_spec(
+                &TaskSpec {
+                    id: id.to_owned(),
+                    title,
+                    prompt: String::new(),
+                    deps: Vec::new(),
+                    agent: String::new(),
+                    gates: vec![GateSpec::Spec(spec)],
+                    max_retries: None,
+                    timeout_secs: None,
+                },
+                0,
+                config.max_retries,
+                config.timeout_secs,
+            )
+        };
+        let retry = task(
+            "retry",
+            text("Retry failed uploads", "실패한 업로드 다시 시도"),
+            AcceptanceSpec {
+                goal: text(
+                    "A dropped connection does not lose the file",
+                    "연결이 끊겨도 파일을 잃지 않는다",
+                ),
+                non_goals: vec![text("Changing the server protocol", "서버 프로토콜 변경")],
+                criteria: vec![
+                    criterion(
+                        text("Upload tests pass", "업로드 테스트가 통과한다"),
+                        "cargo test -p upload",
+                    ),
+                    criterion(
+                        text("No lint warnings", "린트 경고가 없다"),
+                        "cargo clippy -p upload",
+                    ),
+                    criterion(
+                        text(
+                            "The progress bar resumes where it stopped",
+                            "진행 막대가 멈춘 지점부터 이어진다",
+                        ),
+                        "",
+                    ),
+                ],
+                ..AcceptanceSpec::default()
+            },
+        );
+        run.tasks.push(Task {
+            state: TaskState::Review,
+            attempts: 1,
+            criteria: vec![result(1, true, "ok"), result(2, true, "ok")],
+            ..retry
+        });
+        let resume = task(
+            "resume",
+            text("Resume after restart", "다시 시작한 뒤 이어 올리기"),
+            AcceptanceSpec {
+                criteria: vec![criterion(
+                    text("Restart tests pass", "재시작 테스트가 통과한다"),
+                    "cargo test -p upload",
+                )],
+                ..AcceptanceSpec::default()
+            },
+        );
+        run.tasks.push(Task {
+            state: TaskState::Failed,
+            attempts: 2,
+            criteria: vec![result(1, false, "1 test failed")],
+            error: Some("spec gate failed: criteria 1".to_owned()),
+            order: 1,
+            ..resume
+        });
+        self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
+        self.orchestration.run = Some(run);
+        self.route_to_page(PageKind::Orchestration);
+    }
+
     /// Open the Orchestration page (task graph with states).
     pub fn open_orchestration_page(&mut self) {
         self.note_feature("orchestration");
@@ -740,6 +858,7 @@ impl State {
             summary: Some("Found 6 merged pull requests for this release.".to_owned()),
             error: None,
             gate_output: None,
+            criteria: Vec::new(),
             dispatches: vec![Dispatch {
                 id: "d-plan-1".to_owned(),
                 task_id: "plan".to_owned(),
@@ -779,6 +898,7 @@ impl State {
             summary: Some("Drafted 12 bullets; tests pass.".to_owned()),
             error: None,
             gate_output: Some("test result: ok. 3762 passed".to_owned()),
+            criteria: Vec::new(),
             dispatches: vec![
                 Dispatch {
                     id: "d-notes-1".to_owned(),
@@ -831,6 +951,7 @@ impl State {
             summary: None,
             error: None,
             gate_output: None,
+            criteria: Vec::new(),
             dispatches: Vec::new(),
             order: 2,
             retried: false,
@@ -852,6 +973,7 @@ impl State {
             summary: None,
             error: Some("worker exited 1: screenshot tool unavailable".to_owned()),
             gate_output: None,
+            criteria: Vec::new(),
             dispatches: Vec::new(),
             order: 3,
             retried: false,

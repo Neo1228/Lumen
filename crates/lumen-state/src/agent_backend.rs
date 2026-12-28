@@ -153,6 +153,13 @@ impl AgentSessions {
         }
     }
 
+    /// The slot of the turn of `session_id` on `provider` that has not been flushed.
+    pub(crate) fn live_slot(&self, session_id: &str, provider: &str) -> Option<Arc<AgentSession>> {
+        self.live
+            .get(&key(session_id, provider))
+            .map(|(slot, _)| Arc::clone(slot))
+    }
+
     /// The live turn of `session_id` on an agent that can stop one subagent.
     fn stop_slot(&self, session_id: &str) -> Option<&Arc<AgentSession>> {
         ["claude-cli", "codex-cli", "lumen-native", "openai"]

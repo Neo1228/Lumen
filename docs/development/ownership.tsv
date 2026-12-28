@@ -85,6 +85,8 @@ ChatAgents	apps/lumen/src/view/history_cli.rs
 SidebarHome	crates/lumen-state/src/stats.rs
 SidebarHome	crates/lumen-state/src/skills.rs
 SidebarHome	crates/lumen-state/src/skill_review.rs
+SidebarHome	crates/lumen-state/src/skill_draft.rs
+SidebarHome	crates/lumen-state/src/tests/skill_draft.rs
 SidebarHome	crates/lumen-state/src/content_pins.rs
 SidebarHome	crates/lumen-state/src/artifacts.rs
 SidebarHome	crates/lumen-state/src/kanban.rs
@@ -171,6 +173,7 @@ ChatAgents	apps/lumen/src/view/tests/table.rs
 ChatAgents	apps/lumen/src/view/tests/transcript/*
 ChatAgents	crates/lumen-state/src/agent_backend.rs
 ChatAgents	crates/lumen-state/src/agent_change.rs
+ChatAgents	crates/lumen-state/src/agent_detach.rs
 ChatAgents	crates/lumen-state/src/agent_registry.rs
 ChatAgents	crates/lumen-state/src/agent_handoff.rs
 ChatAgents	crates/lumen-state/src/agent_hibernate.rs
@@ -230,6 +233,7 @@ ChatAgents	crates/lumen-state/src/input/key_picker.rs
 ChatAgents	crates/lumen-state/src/tick/queue.rs
 ChatAgents	crates/lumen-state/src/tick/turn.rs
 ChatAgents	crates/lumen-state/src/tests/agent_backend.rs
+ChatAgents	crates/lumen-state/src/tests/detached_turns.rs
 ChatAgents	crates/lumen-state/src/tests/agent_history.rs
 ChatAgents	crates/lumen-state/src/tests/agent_launch.rs
 ChatAgents	crates/lumen-state/src/tests/ux_items.rs

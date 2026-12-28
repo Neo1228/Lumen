@@ -67,7 +67,7 @@ pub fn run_agent_until(
     cwd: Option<&Path>,
     env: &AgentEnv,
     timeout: Option<Duration>,
-    mut stop: impl FnMut() -> bool,
+    stop: impl FnMut() -> bool,
 ) -> Result<AgentOutput, String> {
     if config.program.trim().is_empty() {
         return Err("no agent program configured".to_owned());
@@ -83,16 +83,26 @@ pub fn run_agent_until(
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
-    command.stdin(Stdio::null());
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::piped());
     for (key, value) in &env.vars {
         command.env(key, value);
     }
+    run_process(command, config.program.trim(), timeout, stop)
+}
+
+/// Run a prepared `command`, named `program` in errors, to its end with captured output.
+pub(crate) fn run_process(
+    mut command: Command,
+    program: &str,
+    timeout: Option<Duration>,
+    mut stop: impl FnMut() -> bool,
+) -> Result<AgentOutput, String> {
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
     // Own process group: a timeout takes down the agent's descendants too, which otherwise keep
     // the output pipes open and block the reader threads forever.
     let mut child = lumen_common::proc::spawn_group(&mut command)
-        .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))?;
+        .map_err(|err| format!("cannot start agent '{program}': {err}"))?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let stdout_handle = thread::spawn(move || capture(stdout_pipe));

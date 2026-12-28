@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::agent::{AgentEnv, extract_json, run_agent};
 use crate::graph::validate_specs;
-use crate::model::{GateSpec, OrchestrationConfig, Plan, TaskSpec};
+use crate::model::{AcceptanceSpec, GateSpec, OrchestrationConfig, Plan, TaskSpec};
 
 /// Build the coordinator prompt for `goal`.
 pub fn coordinator_prompt(config: &OrchestrationConfig, goal: &str) -> String {
@@ -79,7 +79,8 @@ pub fn parse_plan(text: &str, config: &OrchestrationConfig) -> Result<Vec<TaskSp
 }
 
 /// Parse `{ "tasks": [ ... ] }` where a task may use `"gate": "tests"|"review"|"none"` or a gates
-/// array, and `"test_command": "cmd arg"`.
+/// array, `"test_command": "cmd arg"`, and a `"spec"` with `goal`, `non_goals`, `criteria`
+/// (`text`, optional `check`) and `verify` (`person` or `session`).
 fn parse_objects(value: &serde_json::Value) -> Result<Plan, String> {
     let tasks = value
         .get("tasks")
@@ -135,6 +136,12 @@ fn parse_objects(value: &serde_json::Value) -> Result<Plan, String> {
                 "review" | "reviewer" => vec![GateSpec::default_review()],
                 _ => Vec::new(),
             };
+        }
+        if let Some(value) = item.get("spec") {
+            // The plan's own checks come first: a spec is judged on top of them.
+            let spec: AcceptanceSpec = serde_json::from_value(value.clone())
+                .map_err(|err| format!("invalid spec in task '{id}': {err}"))?;
+            gates.push(GateSpec::Spec(spec));
         }
         out.push(TaskSpec {
             id,

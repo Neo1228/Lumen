@@ -116,6 +116,11 @@ pub(crate) struct Run {
     pub(crate) model: String,
     /// Index of the reply being streamed, in the messages of the machine's own session.
     pub(crate) message: usize,
+    /// The turn was joined again after a restart: its agent reports it from the start.
+    pub(crate) joined: bool,
+    /// The reply still shows the text, or the reasoning, the replay is about to repeat.
+    pub(crate) stale_text: bool,
+    pub(crate) stale_thought: bool,
 }
 
 impl Run {
@@ -137,6 +142,9 @@ impl Run {
             provider: String::new(),
             model: String::new(),
             message,
+            joined: false,
+            stale_text: false,
+            stale_thought: false,
         }
     }
 }
@@ -228,6 +236,18 @@ impl TurnMachine {
             Phase::Stopping { run, .. } => Some(run),
             Phase::Idle | Phase::Failed(_) => None,
         }
+    }
+
+    /// Whether the reply's old text (or reasoning, with `thought`) must go before the first
+    /// replayed one is added. True once.
+    pub(crate) fn take_stale(&mut self, thought: bool) -> bool {
+        self.run_mut().is_some_and(|run| {
+            std::mem::take(if thought {
+                &mut run.stale_thought
+            } else {
+                &mut run.stale_text
+            })
+        })
     }
 
     /// The index of the reply being streamed. Only a running turn has one.

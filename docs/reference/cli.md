@@ -2594,13 +2594,13 @@ lumen agent status [--json]
 | --- | --- | --- |
 | `start` | `--goal TEXT` or `--plan FILE`, `--repo PATH`, `--base REF`, `--depth N` | Creates a run. Without `--plan`, the coordinator agent decomposes the goal into a task graph |
 | `run` | start flags, `--timeout SECS`, `--poll-ms MS`, `--no-recover` | Starts a run and drives it: recovers stale tasks, dispatches ready tasks into worktrees, evaluates gates, retries and timeouts |
-| `add-task` | `--run ID`, `--id ID`, `--title`, `--prompt`, `--deps a,b`, `--agent PROG`, `--gate tests\|review\|none`, `--test-cmd "..."`, `--retries N`, `--timeout SECS` | Adds a node to a run's DAG (cycles, unknown deps and duplicate ids are rejected) |
+| `add-task` | `--run ID`, `--id ID`, `--title`, `--prompt`, `--deps a,b`, `--agent PROG`, `--gate tests\|review\|none`, `--test-cmd "..."`, `--acceptance FILE`, `--retries N`, `--timeout SECS` | Adds a node to a run's DAG (cycles, unknown deps and duplicate ids are rejected) |
 | `list` / `status` | `--run ID` | Lists runs, or prints the task graph with states, attempts, summaries, errors and messages |
 | `tick` | `--run ID`, `--wait`, `--timeout SECS` | One scheduler step, or drive until terminal |
 | `send` | `--run ID`, `--from A`, `--to B`, `--subject`, `--body`, `--kind status\|question\|answer\|handoff\|review\|...` | Posts a mailbox message (`to` may be a task id, `coordinator` or `*`) |
 | `inbox` | `--run ID`, `--agent ID`, `--peek` | Returns unread messages for an agent and marks them read; `--peek` leaves them unread |
 | `done` | `--run ID`, `--task ID`, `--status ok\|failed`, `--summary TEXT` | Reports a task result; starts gates and unblocks dependents |
-| `gate` | `--run ID`, `--task ID`, `--approve` / `--reject`, `--note TEXT` | Resolves a task waiting on a review gate |
+| `gate` | `--run ID`, `--task ID`, `--approve` / `--reject`, `--note TEXT` | Resolves a task waiting on a review gate, or on approval of acceptance criteria. A worker or reviewer of the run cannot approve |
 | `retry` | `--task ID`, `--run ID` | Puts a failed or cancelled task, and the tasks cancelled because of it, back into the run with a fresh retry budget. The running app dispatches it; otherwise continue with `tick --wait` |
 | `recover` | `--run ID`, `--drive` | Requeues tasks left active by a previous process from the JSONL store |
 | `cancel` | `--run ID`, `--task ID` | Cancels a run or one task |

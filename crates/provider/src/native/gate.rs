@@ -286,6 +286,53 @@ pub(crate) struct Watch {
     files: Vec<Snapshot>,
 }
 
+/// One guarded file of an exported [`Watch`].
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Kept {
+    path: PathBuf,
+    identity: String,
+    link: Option<PathBuf>,
+    bytes: Option<Vec<u8>>,
+}
+
+impl Watch {
+    /// The files as they were, for a turn that may end in a later run of the app.
+    pub(crate) fn export(&self) -> Option<String> {
+        let kept: Vec<Kept> = self
+            .files
+            .iter()
+            .map(|file| Kept {
+                path: file.path.clone(),
+                identity: file.identity.clone(),
+                link: file.state.link.clone(),
+                bytes: file.state.bytes.clone(),
+            })
+            .collect();
+        serde_json::to_string(&kept).ok()
+    }
+
+    /// An exported watch. What Lumen itself wrote since counts as a change, because this run
+    /// cannot tell it from the agent's.
+    pub(crate) fn import(text: &str) -> Option<Self> {
+        let kept: Vec<Kept> = serde_json::from_str(text).ok()?;
+        Some(Self {
+            data_dir: crate::mcp::config_dir(),
+            files: kept
+                .into_iter()
+                .map(|file| Snapshot {
+                    generation: lumen_common::guarded::generation(&file.path),
+                    identity: file.identity,
+                    state: State {
+                        link: file.link,
+                        bytes: file.bytes,
+                    },
+                    path: file.path,
+                })
+                .collect(),
+        })
+    }
+}
+
 /// A change the user did not approve, taken back.
 pub(crate) struct Reverted {
     pub(crate) paths: Vec<PathBuf>,

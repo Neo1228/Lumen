@@ -62,7 +62,7 @@ impl State {
                         )],
                     )));
                     Step::Changed
-                } else if auto_save {
+                } else if auto_save && !editor.never_saved() {
                     // Resting buffers cannot be edited in place while stashed; a new
                     // autosave timer is all that is needed, not a full-buffer hash.
                     let signature = 0_u64;
