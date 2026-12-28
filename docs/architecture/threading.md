@@ -90,7 +90,7 @@ Caret blink is a runtime timer independent of state polling. With no timers, the
 - Process helpers live in `lumen-common::proc` (re-exported as `lumen_core::proc`): `read_bounded`, `spawn_group`, `wait_bounded`, `capture`, `capture_until`, `kill_tree`, `kill_process_tree`, `kill_groups`, `read_capped`.
 - Commands whose output exceeds the cap still drain the excess to avoid SIGPIPE or blocking.
 - On Unix, process groups and a `ps` snapshot kill descendants with a pid-reuse guard. Windows uses `taskkill /T /F` (runtime unverified).
-- A PTY session owns `portable-pty` and its own event loop. It leaves a snapshot when closing. In-process sessions end with the app; on macOS and Linux, shells held by the background terminal daemon keep running and the next launch joins them again (see [Terminal](../guide/terminal.md)).
+- A PTY session owns `portable-pty` and its own event loop. It leaves a snapshot when closing. In-process sessions end with the app; on macOS and Linux, shells held by the background terminal daemon keep running and the next launch joins them again (see [Terminal](../guide/terminal.md)). The daemon holds the agents of ACP chat turns the same way, as pipe sessions with a sequenced log and one client at a time; the provider thread is the client, and it replays the log when it joins (see [Turns that outlive the app](../guide/agent-chat.md#turns-that-outlive-the-app)).
 - Restore jobs such as `terminal_restore` run off the UI thread.
 
 ## Stream and queue bounds

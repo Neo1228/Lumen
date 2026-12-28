@@ -11,13 +11,15 @@ use lumen_workspace::placement::Placement;
 use lumen_workspace::worktree_scan::{self, CreateSpec};
 
 use crate::agent::{AgentEnv, AgentOutput, run_agent_until};
+use crate::check::{command_line, run_check};
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::error::OrchestrationError;
 use crate::graph::{self, Outcome};
+use crate::ledger::{self, Judged};
 use crate::model::{
-    Decider, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
-    OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta, RunState, Task,
-    TaskSpec, TaskState, truncate,
+    AcceptanceSpec, CriterionJudge, CriterionResult, Decider, DispatchKind, DispatchStatus, Event,
+    GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
+    RunMeta, RunState, SpecVerifier, Task, TaskSpec, TaskState, truncate,
 };
 use crate::store::{Store, fresh_id, now_secs};
 
@@ -699,6 +701,19 @@ impl Orchestrator {
         else {
             return Ok(None);
         };
+        self.reviewer_request(run_id, task_id, |engine, run, task| {
+            engine.reviewer_prompt(run, task, prompt)
+        })
+        .map(Some)
+    }
+
+    /// The launch of the reviewer dispatch that `task_id` has running, with its prompt.
+    fn reviewer_request(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        prompt: impl FnOnce(&Self, &Run, &Task) -> String,
+    ) -> Result<SpawnRequest, OrchestrationError> {
         let run = self.store.load_run(run_id)?;
         let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
         let dispatch = task
@@ -712,8 +727,8 @@ impl Orchestrator {
             .cloned()
             .ok_or_else(|| OrchestrationError::Corrupt("reviewer dispatch missing".to_owned()))?;
         let reviewer = self.reviewer_agent(task);
-        let prompt = self.reviewer_prompt(&run, task, prompt);
-        Ok(Some(SpawnRequest {
+        let prompt = prompt(self, &run, task);
+        Ok(SpawnRequest {
             run_id: run_id.to_owned(),
             dispatch_id: dispatch.id.clone(),
             task_id: task.id.clone(),
@@ -723,7 +738,7 @@ impl Orchestrator {
             timeout_secs: task.timeout_secs,
             role: "reviewer",
             depth: run.meta.depth.saturating_add(1),
-        }))
+        })
     }
 
     fn reviewer_agent(&self, _task: &Task) -> crate::model::AgentConfig {
@@ -770,12 +785,13 @@ impl Orchestrator {
             run.meta.id, task.id
         );
         format!(
-            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n\nDependencies:\n{}\n\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
+            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}\nDependencies:\n{}\n\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
             self.config.coordinator_prompt.trim(),
             run.meta.goal,
             task.id,
             task.title,
             task.prompt,
+            acceptance_brief(task),
             if deps.is_empty() {
                 "(none)"
             } else {
@@ -1015,6 +1031,11 @@ impl Orchestrator {
             .find(|dispatch| dispatch.id == finished.dispatch_id)
             .map(|dispatch| dispatch.kind)
             .unwrap_or(DispatchKind::Worker);
+        if kind == DispatchKind::Reviewer
+            && let Some(spec) = task.current_spec().cloned()
+        {
+            return self.record_verification(finished, &spec);
+        }
         if kind == DispatchKind::Reviewer {
             let (approved, summary) = parse_reviewer_result(&finished.output);
             let outcome = self.store.with_lock(|store| {
@@ -1078,8 +1099,151 @@ impl Orchestrator {
         Ok(continuation(run_id, &finished.task_id, outcome))
     }
 
-    /// Run tests gates, launch the next reviewer, or finish. `next` advances as gates are
-    /// recorded, so a retry after a failed write repeats only the unrecorded one.
+    /// Run the bound checks of a spec gate, then decide, or ask for the approvals it still
+    /// needs.
+    fn judge_spec(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        spec: &AcceptanceSpec,
+    ) -> Result<Outcome, OrchestrationError> {
+        let (worktree, timeout) = {
+            let run = self.store.load_run(run_id)?;
+            let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
+            (self.task_cwd(&run, task), task.timeout_secs)
+        };
+        let mut results = Vec::new();
+        for (number, criterion) in spec.numbered() {
+            if criterion.check.is_empty() {
+                continue;
+            }
+            let (passed, detail) = run_check(
+                self.store.data_dir(),
+                &criterion.check,
+                &worktree,
+                timeout,
+                || self.store.cancel_requested(run_id, task_id),
+            );
+            results.push(CriterionResult {
+                number,
+                passed,
+                by: CriterionJudge::Check,
+                detail,
+                at: now_secs(),
+            });
+        }
+        let (outcome, recorded, ask_session) = self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let Some(task) = run.task_mut(task_id).filter(|task| {
+                task.state == TaskState::Verifying && task.current_spec() == Some(spec)
+            }) else {
+                return Ok((Outcome::Idle, false, false));
+            };
+            task.criteria.clone_from(&results);
+            let report = criteria_report(spec, &results);
+            let failed = results.iter().any(|result| !result.passed);
+            let mut ask_session = false;
+            let outcome = if failed || spec.unbound().is_empty() {
+                let outcome =
+                    graph::complete_gate(&mut run, task_id, !failed, Some(report), now_secs());
+                name_failed_criteria(&mut run, task_id);
+                outcome
+            } else {
+                task.state = TaskState::Review;
+                task.gate_output = Some(report);
+                if spec.verify == SpecVerifier::Session {
+                    let worktree = task.worktree.clone();
+                    graph::start_dispatch(
+                        &mut run,
+                        task_id,
+                        DispatchKind::Reviewer,
+                        &worktree,
+                        "",
+                        &self.config.reviewer_agent.program,
+                        &fresh_id("d"),
+                        now_secs(),
+                    );
+                    ask_session = true;
+                }
+                Outcome::Idle
+            };
+            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Ok((outcome, true, ask_session))
+        })?;
+        if recorded {
+            self.record_criteria(run_id, task_id, spec, &results);
+        }
+        if ask_session {
+            let request = self.reviewer_request(run_id, task_id, |_, run, task| {
+                verifier_prompt(run, task, spec)
+            })?;
+            self.spawn_request(request)?;
+        }
+        Ok(outcome)
+    }
+
+    /// The answer of a spec gate's verification session: every criterion it was asked about has
+    /// to be approved by number.
+    fn record_verification(
+        &mut self,
+        finished: &Finished,
+        spec: &AcceptanceSpec,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        let run_id = finished.run_id.as_str();
+        let task_id = finished.task_id.as_str();
+        let results = parse_verification(&finished.output, &spec.unbound());
+        let approved = results.iter().all(|result| result.passed);
+        let outcome = self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            graph::finish_dispatch(
+                &mut run,
+                &finished.dispatch_id,
+                if approved {
+                    DispatchStatus::Done
+                } else {
+                    DispatchStatus::Failed
+                },
+                finished.output.code,
+                None,
+                now_secs(),
+            );
+            let Some(task) = run.task_mut(task_id) else {
+                return Ok(Outcome::Idle);
+            };
+            merge_judgements(task, &results);
+            let report = criteria_report(spec, &task.criteria);
+            let outcome =
+                graph::complete_gate(&mut run, task_id, approved, Some(report), now_secs());
+            name_failed_criteria(&mut run, task_id);
+            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Ok(outcome)
+        })?;
+        self.record_criteria(run_id, task_id, spec, &results);
+        Ok(continuation(run_id, task_id, outcome))
+    }
+
+    fn record_criteria(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        spec: &AcceptanceSpec,
+        results: &[CriterionResult],
+    ) {
+        let judged: Vec<Judged<'_>> = results
+            .iter()
+            .filter_map(|result| {
+                let index = usize::try_from(result.number).ok()?.checked_sub(1)?;
+                Some(Judged {
+                    criterion: spec.criteria.get(index)?,
+                    result,
+                })
+            })
+            .collect();
+        ledger::record(self.store.data_dir(), run_id, task_id, &judged);
+    }
+
+    /// Run tests and spec checks, launch the next reviewer, or finish. `next` advances as gates
+    /// are recorded, so a retry after a failed write repeats only the unrecorded one.
     fn continue_outcome(&mut self, next: &mut Continuation) -> Result<(), OrchestrationError> {
         let run_id = next.run_id.clone();
         let task_id = next.task_id.clone();
@@ -1094,9 +1258,10 @@ impl Orchestrator {
                         let task = run.task(&task_id).ok_or_else(|| unknown_task(&task_id))?;
                         (self.task_cwd(&run, task), task.timeout_secs)
                     };
-                    let (passed, output) = run_gate_command(command, &worktree, timeout, || {
-                        self.store.cancel_requested(&run_id, &task_id)
-                    });
+                    let (passed, output) =
+                        run_check(self.store.data_dir(), command, &worktree, timeout, || {
+                            self.store.cancel_requested(&run_id, &task_id)
+                        });
                     next.outcome = self.store.with_lock(|store| {
                         let mut run = store.load_run(&run_id)?;
                         let outcome = graph::complete_gate(
@@ -1118,6 +1283,13 @@ impl Orchestrator {
                         self.spawn_request(req)?;
                     }
                     return Ok(());
+                }
+                Outcome::Gate {
+                    gate: GateSpec::Spec(spec),
+                    ..
+                } => {
+                    let spec = spec.clone();
+                    next.outcome = self.judge_spec(&run_id, &task_id, &spec)?;
                 }
                 _ => return Ok(()),
             }
@@ -1363,7 +1535,8 @@ impl Orchestrator {
             })
     }
 
-    /// Resolve a review gate manually (`--approve` / `--reject`).
+    /// Resolve a review gate, or the criteria of a spec gate that wait for approval, manually
+    /// (`--approve` / `--reject`).
     pub fn gate_decision(
         &mut self,
         run_id: &str,
@@ -1385,6 +1558,7 @@ impl Orchestrator {
         approved: bool,
         note: Option<&str>,
     ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
+        let mut judged: Option<(AcceptanceSpec, Vec<CriterionResult>)> = None;
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let Some(task) = run.task_mut(task_id) else {
@@ -1396,19 +1570,47 @@ impl Orchestrator {
                     task.state.label()
                 )));
             }
+            let mut report = note.map(str::to_owned);
+            // An approval never stands in for a check: those must have passed first.
+            if let Some(spec) = task.current_spec().cloned() {
+                let checked = spec.numbered().all(|(number, criterion)| {
+                    criterion.check.is_empty()
+                        || task.judgement(number).is_some_and(|result| result.passed)
+                });
+                if task.state != TaskState::Review || !checked {
+                    return Err(OrchestrationError::Invalid(format!(
+                        "the checks of task '{task_id}' have not all passed yet"
+                    )));
+                }
+                let results: Vec<CriterionResult> = spec
+                    .unbound()
+                    .into_iter()
+                    .map(|number| CriterionResult {
+                        number,
+                        passed: approved,
+                        by: CriterionJudge::Person,
+                        detail: truncate(note.unwrap_or_default(), 1_000),
+                        at: now_secs(),
+                    })
+                    .collect();
+                merge_judgements(task, &results);
+                report = Some(criteria_report(&spec, &task.criteria));
+                judged = Some((spec, results));
+            }
             if task.state == TaskState::Review {
                 graph::close_active_dispatch(&mut run, task_id, DispatchStatus::Done, now_secs());
             }
-            let outcome = graph::complete_gate(
-                &mut run,
-                task_id,
-                approved,
-                note.map(str::to_owned),
-                now_secs(),
-            );
+            let outcome =
+                graph::complete_gate(&mut run, task_id, approved, report.clone(), now_secs());
+            if judged.is_some() {
+                name_failed_criteria(&mut run, task_id);
+            }
             self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
             Ok(outcome)
         })?;
+        if let Some((spec, results)) = judged {
+            self.record_criteria(run_id, task_id, &spec, &results);
+        }
         self.recorded(run_id, task_id, outcome)
     }
 
@@ -1589,38 +1791,158 @@ fn continuation(run_id: &str, task_id: &str, outcome: Outcome) -> Option<Continu
     })
 }
 
-/// Run a tests gate command (argv, no shell) in `cwd` with the task's timeout.
-fn run_gate_command(
-    command: &[String],
-    cwd: &Path,
-    timeout_secs: u64,
-    stop: impl FnMut() -> bool,
-) -> (bool, String) {
-    let Some((program, args)) = command.split_first() else {
-        return (false, "empty gate command".to_owned());
-    };
-    let config = crate::model::AgentConfig {
-        program: program.clone(),
-        args: args.to_vec(),
-    };
-    let timeout = if timeout_secs == 0 {
-        None
-    } else {
-        Some(Duration::from_secs(timeout_secs))
-    };
-    match run_agent_until(&config, "", Some(cwd), &AgentEnv::default(), timeout, stop) {
-        Ok(output) => {
-            let mut text = output.stdout.trim().to_owned();
-            let err = output.stderr.trim();
-            if !err.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(err);
-            }
-            (output.ok(), truncate(&text, 2_000))
+/// The numbered criteria of one spec, as a prompt names them.
+fn criteria_lines(spec: &AcceptanceSpec) -> String {
+    let mut out = String::new();
+    if !spec.goal.trim().is_empty() {
+        out.push_str(&format!("Goal of this task: {}\n", spec.goal.trim()));
+    }
+    for non_goal in spec.non_goals.iter().filter(|text| !text.trim().is_empty()) {
+        out.push_str(&format!("Not a goal: {}\n", non_goal.trim()));
+    }
+    for (number, criterion) in spec.numbered() {
+        let how = if criterion.check.is_empty() {
+            "approved by a person or an independent verifier".to_owned()
+        } else {
+            format!("checked by `{}`", command_line(&criterion.check))
+        };
+        out.push_str(&format!("{number}. {} ({how})\n", criterion.text.trim()));
+    }
+    out
+}
+
+/// What the worker is told it will be judged by, with why the last attempt failed.
+fn acceptance_brief(task: &Task) -> String {
+    let mut out = String::new();
+    for gate in &task.gates {
+        if let GateSpec::Spec(spec) = gate {
+            out.push_str("\nAcceptance criteria, all of which must hold:\n");
+            out.push_str(&criteria_lines(spec));
         }
-        Err(err) => (false, err),
+    }
+    let failed: Vec<&CriterionResult> = task
+        .criteria
+        .iter()
+        .filter(|result| !result.passed)
+        .collect();
+    if !failed.is_empty() {
+        out.push_str("The last attempt failed:\n");
+        for result in failed {
+            out.push_str(&format!(
+                "- criterion {}: {}\n",
+                result.number,
+                truncate(result.detail.trim(), 500)
+            ));
+        }
+    }
+    out
+}
+
+/// The request that asks an independent session to judge the criteria no command checks.
+fn verifier_prompt(run: &Run, task: &Task, spec: &AcceptanceSpec) -> String {
+    let asked: Vec<String> = spec.unbound().iter().map(u32::to_string).collect();
+    format!(
+        "You are an independent verifier for task '{}' of run {}. You did not do this work. \
+         Judge it from the files in this folder, not from what anyone says about it, and change \
+         no file.\n\n{}\nTask: {}\nThe worker's own unverified summary: {}\n\nJudge criteria {}; \
+         the others are checked by commands. Answer with one JSON object: \
+         {{\"criteria\":[{{\"number\":1,\"approved\":true|false,\"note\":\"why\"}}]}}.",
+        task.id,
+        run.meta.id,
+        criteria_lines(spec),
+        task.prompt,
+        task.summary.as_deref().unwrap_or("(none)"),
+        asked.join(", ")
+    )
+}
+
+/// A judgement for each of `asked` from the verifier's answer; anything it did not approve by
+/// number is not approved.
+fn parse_verification(output: &AgentOutput, asked: &[u32]) -> Vec<CriterionResult> {
+    let answer = (!output.timed_out && output.ok())
+        .then(|| crate::agent::extract_json(&output.stdout))
+        .flatten()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok());
+    let entries = answer
+        .as_ref()
+        .and_then(|value| value.get("criteria"))
+        .and_then(serde_json::Value::as_array);
+    asked
+        .iter()
+        .map(|&number| {
+            let entry = entries.and_then(|list| {
+                list.iter().find(|entry| {
+                    entry.get("number").and_then(serde_json::Value::as_u64)
+                        == Some(u64::from(number))
+                })
+            });
+            let passed = entry
+                .and_then(|entry| entry.get("approved"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true);
+            let detail = entry
+                .and_then(|entry| entry.get("note"))
+                .and_then(serde_json::Value::as_str)
+                .map_or_else(
+                    || {
+                        if entry.is_some() {
+                            String::new()
+                        } else {
+                            "the verification session did not judge this criterion".to_owned()
+                        }
+                    },
+                    |note| truncate(note, 1_000),
+                );
+            CriterionResult {
+                number,
+                passed,
+                by: CriterionJudge::Session,
+                detail,
+                at: now_secs(),
+            }
+        })
+        .collect()
+}
+
+/// Replace the judgements `results` names, keeping the others, in number order.
+fn merge_judgements(task: &mut Task, results: &[CriterionResult]) {
+    task.criteria
+        .retain(|known| !results.iter().any(|result| result.number == known.number));
+    task.criteria.extend_from_slice(results);
+    task.criteria.sort_by_key(|result| result.number);
+}
+
+/// One line per criterion, for the task's gate output.
+fn criteria_report(spec: &AcceptanceSpec, results: &[CriterionResult]) -> String {
+    spec.numbered()
+        .map(|(number, criterion)| {
+            let verdict = results
+                .iter()
+                .find(|result| result.number == number)
+                .map_or(
+                    "waiting",
+                    |result| {
+                        if result.passed { "passed" } else { "failed" }
+                    },
+                );
+            format!("{number}. {verdict}: {}\n", criterion.text.trim())
+        })
+        .collect()
+}
+
+/// Say in a failed spec gate's error which criteria failed.
+fn name_failed_criteria(run: &mut Run, task_id: &str) {
+    let Some(task) = run.task_mut(task_id) else {
+        return;
+    };
+    let failed: Vec<String> = task
+        .criteria
+        .iter()
+        .filter(|result| !result.passed)
+        .map(|result| result.number.to_string())
+        .collect();
+    if !failed.is_empty() && task.error.is_some() {
+        task.error = Some(format!("spec gate failed: criteria {}", failed.join(", ")));
     }
 }
 

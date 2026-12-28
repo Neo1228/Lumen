@@ -55,7 +55,7 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 
 ## External agents
 
-Claude Code, Codex and every ACP agent run behind their own machine protocols, so their tool calls, approvals, questions, plans and usage arrive as data instead of terminal text. Each turn spawns the agent CLI, resumes its stored session, streams the answer into the transcript and tears the process down (a crash shows the exit status and the last stderr lines).
+Claude Code, Codex and every ACP agent run behind their own machine protocols, so their tool calls, approvals, questions, plans and usage arrive as data instead of terminal text. Each turn spawns the agent CLI, resumes its stored session, streams the answer into the transcript and tears the process down (a crash shows the exit status and the last stderr lines). An ACP turn also [goes on while the app is closed](#turns-that-outlive-the-app).
 
 | Provider | Process and protocol |
 |---|---|
@@ -82,6 +82,21 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 - **Cost of resumed sessions**: ACP agents report the cost of the whole session. Lumen records the figure after each turn (`agent_sessions.json`) and charges a resumed turn only the difference; a replayed `session/load` does not count, and a session whose earlier cost was never recorded charges nothing for that turn instead of the whole session again.
 
 Limits: a denial reason is delivered to Claude Code (permission `message`) and Codex (steering message); ACP's permission reply has no field for it. The ACP `terminal/*` and `fs/*` methods are offered but many agents ignore them and use their own tools.
+
+### Turns that outlive the app
+
+On macOS and Linux the [terminal daemon](terminal.md) that keeps shells also keeps the agent of an ACP turn. Quitting Lumen, or a crash, leaves the turn running; the next launch joins it, rebuilds the reply and brings back the cards the agent is waiting on. On Windows this needs the terminal daemon opt-in (`LUMEN_WINDOWS_TERMINAL_DAEMON=1`).
+
+- The daemon only passes lines along. It never answers the agent: a permission request, a question, a file read or write or a command waits until you are back.
+- Only one window holds a turn. A second window leaves it alone.
+- **Stop** ends the agent as usual. So does `terminal-daemon restart`, which ends every shell too.
+- An agent nobody is attached to is ended after two hours without output. Its lines are kept for a day, so a finished answer is still collected. After that, or after a reboot, the reply is marked interrupted and offers retry.
+- The daemon keeps up to 16 MiB of a turn's lines in memory, never on disk. A turn that outgrows it loses its oldest lines, which the rebuilt reply says. Lines the app has not received are never dropped; the agent waits instead.
+- The agent's program is checked (changed-program prompt, administrator policy) before it starts, and the policy again when the turn is joined. Its environment goes to the daemon over the authenticated socket only. Protected files the agent changed while the app was closed are asked about when the turn ends.
+- That question needs the turn to be joined again. The files as they were when the turn began are held only in the daemon's memory, with the turn, so there is nothing to compare or put back after a reboot, after `terminal-daemon restart`, or once the daemon dropped the lines (a day). The reply is then marked interrupted: check `.claude/settings.json`, `.lumen/mcp.json` and the other [protected files](extensions.md#protected-files) yourself. A changed gate hook file still refuses every tool call until you review it.
+- A secret you type into an agent's password field is sent to the agent as any answer is, so it stays in the daemon's memory with the turn's lines. The transcript shows it masked, and a joined turn does not ask for it again.
+- The [evidence ledger](evidence-and-costs.md) records a call of a joined turn once. A call that ends while the app is closed is recorded when the turn is joined.
+- Claude Code and Codex turns, subagent runs, headless commands (`lumen ask`, the queue) and a daemon that is unavailable or of an older version run the agent inside the app, where closing the app ends the turn. Commands Lumen runs for the agent (`terminal/*`) end with the app either way.
 
 ## Always-allowed commands
 
@@ -224,6 +239,7 @@ The **Skills & commands** page (`/skills`, or palette `Open skills & commands`) 
 - **Open** opens the file in the inspector editor; **New skill** and **New command** create templated files under `.lumen/skills/<name>/SKILL.md` and `.lumen/commands/<name>.md` without overwriting existing ones.
 - **Remove** (press twice) moves a user or workspace skill folder, or a command file, to the Trash; `/undelete` brings it back. `lumen skills remove --skill NAME` does the same. A plugin's skills go with the plugin.
 - `/skills new` and `/skills command` open the page and create the respective template.
+- **Save as skill** (`/save-skill [name]` in a finished chat, or the button on its Evidence page) drafts `.lumen/skills/<name>/SKILL.md` with when to use it, the steps and the checks. The chat's model writes the draft from the transcript and the evidence ledger; the model for side work is asked first when you picked one. Secrets, home folder paths and tool output are left out of what the model reads. The draft opens in the editor **unsaved**: read and change it, then save. Nothing is a skill before that, and what you save is what gets approved. When no model answers, the draft lists the requests, commands, files and passing checks that were recorded.
 - The project instruction files (`LUMEN.md`, `AGENTS.md`, `CLAUDE.md`) are listed too. They cannot be switched off, shared or removed there.
 - Each row shows when its text reaches the model and about how many tokens it costs. Instruction files are **always loaded**. Skills and commands are **on demand**: a listed skill adds only its name and description to every request (the `+N always` figure), and its text is read when it is used.
 

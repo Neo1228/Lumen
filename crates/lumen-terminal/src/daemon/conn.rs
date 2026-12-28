@@ -8,8 +8,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::pipe;
 use super::proto::{
-    self, AttachInfo, Frame, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
+    self, AttachInfo, Frame, PIPE_PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
 };
 use super::server::{Hub, MAX_SESSIONS, Session, lock};
 use super::transport::{self, Stream};
@@ -67,15 +68,18 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
     }
     let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-    let Ok(Request::Hello { token, .. }) = proto::read_json::<Request>(&mut stream) else {
+    let Ok(Request::Hello { proto, token, .. }) = proto::read_json::<Request>(&mut stream) else {
         return;
     };
     if token != hub.token {
         let _ = reply(&mut stream, &failure("bad token"));
         return;
     }
+    // Both sides use the older of the two protocols; a client that only knows the first
+    // one accepts no other number.
+    let spoken = proto.min(hub.config.protocol);
     let hello = Response::Hello {
-        proto: PROTO_VERSION,
+        proto: spoken,
         build: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
         sessions: hub.session_count(),
@@ -89,14 +93,47 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
         let Ok(request) = proto::read_json::<Request>(&mut stream) else {
             return;
         };
+        // A daemon of the first protocol cannot read these and hangs up.
+        if hub.config.protocol < PIPE_PROTO_VERSION
+            && matches!(
+                request,
+                Request::Pipes | Request::PipeSpawn(_) | Request::PipeAttach { .. }
+            )
+        {
+            return;
+        }
         let response = match request {
             Request::List => Response::Sessions {
                 sessions: list(hub),
             },
             Request::Kill { key } => {
                 kill(hub, &key);
+                pipe::kill(hub, &key);
                 Response::Ok
             }
+            Request::Pipes => Response::Pipes {
+                pipes: pipe::list(hub),
+            },
+            Request::PipeSpawn(spec) => {
+                if !valid_key(&spec.key) {
+                    failure("invalid session key")
+                } else {
+                    match pipe::start(hub, &spec) {
+                        Ok(session) => {
+                            pipe::serve(hub, &spec.key, &session, stream);
+                            return;
+                        }
+                        Err(message) => failure(message),
+                    }
+                }
+            }
+            Request::PipeAttach { key } => match pipe::claim(hub, &key) {
+                Ok(session) => {
+                    pipe::serve(hub, &key, &session, stream);
+                    return;
+                }
+                Err(message) => failure(message),
+            },
             Request::Shutdown => {
                 let ok = reply(&mut stream, &Response::Ok);
                 hub.stop_all();
@@ -127,9 +164,11 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
                     None => failure(format!("no session {key}")),
                 }
             }
-            Request::Hello { .. } | Request::Resize { .. } | Request::Stop => {
-                failure("unexpected request")
-            }
+            Request::Hello { .. }
+            | Request::Resize { .. }
+            | Request::Stop
+            | Request::PipePin
+            | Request::PipeNote { .. } => failure("unexpected request"),
         };
         if !reply(&mut stream, &response) {
             return;
@@ -294,7 +333,7 @@ fn read_client(session: &Session, mut stream: Stream, closed: &AtomicBool) {
                 }
                 _ => {}
             },
-            Ok(Frame::Output(_)) => {}
+            Ok(Frame::Output(_) | Frame::Line(_)) => {}
             Err(_) => break,
         }
     }

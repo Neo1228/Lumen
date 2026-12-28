@@ -49,9 +49,14 @@ mod tokens;
 mod types;
 mod wire;
 
+pub use agentproto::hosted::{
+    AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
+};
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use config::use_data_dir_for_tests;
 pub use config::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
 pub use discovery::{CliCommand, CliModel, agent_commands, is_model_id, save_reported};
 pub use images::{

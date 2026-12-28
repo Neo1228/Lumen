@@ -75,6 +75,8 @@ impl SaveRequest {
         if let Some(expected) = &self.expect_hash {
             match hash_file(&self.target) {
                 Ok(hash) if hash == *expected => {}
+                // A buffer that was never saved, for a file that is still not there.
+                Err(_) if expected.is_empty() && !self.target.exists() => {}
                 _ => return Err(DISK_CHANGED.to_owned()),
             }
         }

@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use super::agent::{self, AgentEvent, AgentProgram};
 use super::server::{ServerConfig, run_with};
 use super::{PersistTarget, Program, shutdown, socket_path, status, transport};
 use crate::terminal::{TerminalConfig, TerminalSession};
@@ -14,6 +15,9 @@ fn fast() -> ServerConfig {
         detached_ttl: Duration::from_secs(120),
         exited_keep: Duration::from_secs(120),
         tick: Duration::from_millis(40),
+        pipe_idle: Duration::from_secs(120),
+        pipe_log_bytes: 1 << 20,
+        protocol: super::proto::PROTO_VERSION,
     }
 }
 
@@ -96,4 +100,51 @@ fn shutdown_removes_the_endpoint() {
     server.join().expect("thread").expect("daemon");
     assert!(!socket_path(&dir).exists());
     assert!(transport::connect(&dir).is_err());
+}
+
+#[test]
+fn an_agent_session_has_one_holder_and_replays_over_the_pipe() {
+    let dir = TestDir::with_prefix("lumen-ptyd", "agent");
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_for("daemon", || transport::connect(&dir).is_ok());
+
+    let cwd = dir.to_path_buf();
+    let args = [
+        "/Q".to_owned(),
+        "/C".to_owned(),
+        "echo ready& set /p line=".to_owned(),
+    ];
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    let program = AgentProgram {
+        cwd: &cwd,
+        program: "cmd",
+        args: &args,
+        env: &env,
+    };
+    let mut first = agent::start(&target(&dir, "agent-1"), &program).expect("start");
+    assert_eq!(first.events.next_event(), Some(AgentEvent::Live));
+    assert!(matches!(
+        first.events.next_event(),
+        Some(AgentEvent::Line { client: false, text }) if text.starts_with("ready")
+    ));
+    assert!(agent::attach(&dir, "agent-1").is_err(), "one holder");
+    first.control.close();
+    wait_for("detached", || {
+        agent::list(&dir).is_ok_and(|all| all.len() == 1 && !all[0].attached)
+    });
+
+    let mut second = agent::attach(&dir, "agent-1").expect("attach");
+    assert!(matches!(
+        second.events.next_event(),
+        Some(AgentEvent::Line { client: false, text }) if text.starts_with("ready")
+    ));
+    second.control.stop();
+    wait_for("forgotten", || {
+        agent::list(&dir).is_ok_and(|all| all.is_empty())
+    });
+    shutdown(&dir).expect("shutdown");
+    server.join().expect("thread").expect("daemon");
 }

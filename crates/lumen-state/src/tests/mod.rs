@@ -31,6 +31,8 @@ mod debug_editor;
 mod deep_links;
 mod depth_fix;
 #[cfg(unix)]
+mod detached_turns;
+#[cfg(unix)]
 mod dictation;
 mod dock_layout;
 mod editor_depth;
@@ -94,6 +96,7 @@ mod settings_select;
 mod settings_workflow;
 mod sidebar_drop;
 mod sidebar_home_parts;
+mod skill_draft;
 mod slash_paths;
 mod split_panes;
 mod state_fix;

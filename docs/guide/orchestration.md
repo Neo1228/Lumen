@@ -34,6 +34,37 @@ When a run has a repository, each task gets its own worktree and branch `lumen-o
 
 A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. Failed workers or gates retry up to `max_retries` after the first attempt; a worker exceeding `timeout_secs` is killed and counts as a failed attempt.
 
+## Acceptance criteria (spec gate)
+
+A task can carry a goal, non-goals and numbered acceptance criteria. Each criterion may name a check command. The task passes only when every check passes and every other criterion is approved.
+
+In a plan file, add `spec` to the task. `check` is a command line split at spaces, or a list of words; no shell is involved, so write `sh -c "..."` (or `cmd /C` on Windows) when you need one.
+
+```json
+{"tasks":[
+  {"id":"retry","prompt":"Retry failed uploads","spec":{
+    "goal":"A dropped connection does not lose the file",
+    "non_goals":["Changing the server protocol"],
+    "criteria":[
+      {"text":"Upload tests pass","check":"cargo test -p upload"},
+      {"text":"The progress bar resumes where it stopped"}
+    ],
+    "verify":"person"
+  }}
+]}
+```
+
+`lumen orchestrate add-task --acceptance criteria.json` takes the same object from a file. A spec comes after any other gate of the task, or can be written in `gates` as `{"kind":"spec", ...}`.
+
+- The checks run first, in the task's worktree, with the task's timeout. A failing check fails the attempt; the worker is told which criteria failed and why.
+- When the checks pass, the other criteria wait for approval. With `"verify":"person"` (the default) you answer with **Approve** or **Reject** on the Orchestration page or with `lumen orchestrate gate`. A waiting task takes no agent slot, does not time out and survives a restart. `run` keeps waiting for your answer.
+- With `"verify":"session"` the reviewer agent is started afresh to judge those criteria one by one. A criterion it does not approve by number fails. You may still answer first.
+- An approval never replaces a check, and an agent of the run cannot approve a gate with `lumen orchestrate gate`.
+
+Check commands, including those of `tests` gates, run like an agent's own commands. The [administrator policy](administrator-policy.md) can refuse them, the trusted [hook gates](agent-chat.md) of the repository can deny them (a hook that asks for a person counts as a denial), and they run under the [command sandbox](agent-chat.md) level you chose. A command that cannot be confined does not run.
+
+Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md). **View evidence** on the Orchestration page opens it.
+
 ## Messaging
 
 Every run has a mailbox stored in the run log. Agents read `lumen orchestrate inbox --agent <task>` and send with `lumen orchestrate send --from <task> --to <task|coordinator|*> --subject ... --body ...`. The human can read the same log in the task graph page or through `status --json`.

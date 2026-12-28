@@ -14,7 +14,7 @@ use lumen_common::secrets::Secret;
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
 use crate::native::Vault;
-use crate::native::gate::{self, Gates};
+use crate::native::gate::{self, Gates, Watch};
 use crate::types::{
     ChatEvent, ChatRequest, Effort, Failure, FailureCause, ModelSpec, ProviderError,
 };
@@ -149,8 +149,8 @@ impl std::fmt::Debug for ProviderRegistry {
 }
 
 /// Built-in and user-configured ACP agents that are installed on this machine.
-fn discover_acp_agents() -> Vec<crate::agentproto::catalog::ResolvedAgent> {
-    let custom = crate::agentproto::catalog::load_custom(&config::lumen_data_dir());
+fn discover_acp_agents(data_dir: &Path) -> Vec<crate::agentproto::catalog::ResolvedAgent> {
+    let custom = crate::agentproto::catalog::load_custom(data_dir);
     crate::agentproto::catalog::resolve(&custom, &|name| {
         let path = Path::new(name);
         if path.is_absolute() {
@@ -159,6 +159,17 @@ fn discover_acp_agents() -> Vec<crate::agentproto::catalog::ResolvedAgent> {
             config::find_on_path(name)
         }
     })
+}
+
+/// A turn that may not be joined again ends the agent kept from it.
+fn stop_held(request: &ChatRequest) {
+    let Some(slot) = &request.agent_session else {
+        return;
+    };
+    if let Some(link) = slot.host().filter(|link| link.reattach) {
+        link.host.stop(&link.key);
+        slot.set_held(false);
+    }
 }
 
 /// The agent's own default, then every model it listed in an earlier session.
@@ -251,7 +262,7 @@ impl ProviderRegistry {
             catalog.models(claude::PROVIDER_ID),
         ));
 
-        let acp_agents = discover_acp_agents();
+        let acp_agents = discover_acp_agents(data_dir);
         models.extend(
             acp_agents
                 .iter()
@@ -551,6 +562,7 @@ impl ProviderRegistry {
         // The one gate every turn passes: the chat, subagents' parent, bots, the CLI and IPC.
         let policy = lumen_common::admin_policy::current();
         if let Err(reason) = self.check_policy(&policy, request) {
+            stop_held(request);
             emit(ChatEvent::Error(reason.clone().into()));
             return Err(ProviderError::Other(reason));
         }
@@ -567,6 +579,7 @@ impl ProviderRegistry {
                 model: request.model.clone(),
                 reason: "model not found in registry".to_string(),
             };
+            stop_held(request);
             emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         };
@@ -581,6 +594,7 @@ impl ProviderRegistry {
                 model: request.model.clone(),
                 reason,
             };
+            stop_held(request);
             emit(ChatEvent::Error(Failure::from(&err)));
             return Err(err);
         }
@@ -600,12 +614,25 @@ impl ProviderRegistry {
             _ => request,
         };
         let mut watch = gates.as_deref().map(Gates::watch);
+        // A hosted turn may end in a later run: the protected files as they are now go with it.
+        let hosted = request
+            .agent_session
+            .as_deref()
+            .and_then(|slot| slot.host().map(|link| (slot, link.reattach)));
+        if let Some((slot, false)) = hosted {
+            slot.set_guard(watch.as_ref().and_then(Watch::export));
+        }
         let mut guarded = |event: ChatEvent| {
             // Asked before the turn ends, while there is still a chat to ask in.
             if matches!(event, ChatEvent::Done { .. } | ChatEvent::Error(_))
                 // An agent CLI is never handed a secret, so there is none to mask.
-                && let Some(reverted) = watch.take().and_then(|watch| {
-                    watch.settle(
+                && let Some(reverted) = watch.take().and_then(|fresh| {
+                    // A turn joined again is judged against the files as they were when it began.
+                    let began = match hosted {
+                        Some((slot, true)) => slot.guard().and_then(|text| Watch::import(&text)),
+                        _ => None,
+                    };
+                    began.unwrap_or(fresh).settle(
                         &request.provider,
                         None,
                         request.approval.as_ref(),

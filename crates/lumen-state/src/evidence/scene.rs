@@ -76,6 +76,54 @@ impl State {
         self.freeze_evidence_times(session);
     }
 
+    /// Scene: the ledger of an orchestration run judged by acceptance criteria.
+    pub(crate) fn scene_evidence_run(&mut self) {
+        let ko = self.lang() == crate::Language::Ko;
+        let session = "orchestration-r-91c2";
+        let _ = fs::remove_file(ledger_path(&self.data_dir, session));
+        self.evidence.cache.get_mut().remove(session);
+        for (number, english, korean, command, passed, by) in [
+            (
+                1,
+                "Upload tests pass",
+                "업로드 테스트가 통과한다",
+                "cargo test -p upload",
+                true,
+                "check",
+            ),
+            (
+                2,
+                "No lint warnings",
+                "린트 경고가 없다",
+                "cargo clippy -p upload",
+                false,
+                "check",
+            ),
+            (
+                3,
+                "The progress bar resumes where it stopped",
+                "진행 막대가 멈춘 지점부터 이어진다",
+                "",
+                true,
+                "person",
+            ),
+        ] {
+            let item = super::EvidenceItem::Criterion {
+                run: "r-91c2".to_owned(),
+                task: "retry".to_owned(),
+                number,
+                text: if ko { korean } else { english }.to_owned(),
+                command: command.to_owned(),
+                passed,
+                by: by.to_owned(),
+                output: String::new(),
+            };
+            self.append_evidence(session, item);
+        }
+        self.freeze_evidence_times(session);
+        self.open_evidence_of(session);
+    }
+
     /// Scene: the Evidence page of that chat.
     pub(crate) fn scene_evidence_page(&mut self) {
         self.scene_evidence_chat();

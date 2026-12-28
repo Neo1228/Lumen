@@ -28,6 +28,7 @@ mod claude_tests;
 pub(crate) mod codex;
 #[cfg(test)]
 mod codex_tests;
+pub(crate) mod hosted;
 pub(crate) mod lumen_mcp;
 mod pinned;
 mod rpc;

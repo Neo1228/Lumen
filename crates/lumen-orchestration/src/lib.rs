@@ -16,9 +16,11 @@
 )]
 
 pub mod agent;
+mod check;
 pub mod decompose;
 pub mod error;
 pub mod graph;
+pub mod ledger;
 pub mod mcp;
 pub mod model;
 pub mod runtime;
@@ -29,9 +31,10 @@ pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
 pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
-    AgentConfig, AgentRole, Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec,
-    Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run,
-    RunMeta, RunState, Task, TaskSpec, TaskState,
+    AcceptanceSpec, AgentConfig, AgentRole, Criterion, CriterionJudge, CriterionResult, Decider,
+    Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
+    OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta, RunState,
+    SpecVerifier, Task, TaskSpec, TaskState,
 };
 pub use runtime::{Continuation, Orchestrator};
 pub use server::{ServerHandle, start_server};

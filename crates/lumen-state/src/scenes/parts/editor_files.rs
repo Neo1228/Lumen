@@ -35,6 +35,12 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_viewer_preview()
     }),
+    ("editor-footer", |state| state.scene_editor_footer()),
+    ("editor-footer-picker-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_editor_footer();
+        state.toggle_editor_status_picker(crate::editor::EditorStatusPicker::Indent);
+    }),
     ("search-ko", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_search()
@@ -90,6 +96,46 @@ impl crate::State {
         });
         self.inspector_open = true;
         self.viewer_preview = true;
+        self.scene_adopt_viewer();
+        self.set_focus(FocusArea::Viewer);
+    }
+}
+
+const FOOTER_DOC: &str = "let total = 2 + 2;\n";
+
+impl crate::State {
+    /// A buffer in edit mode, so the status footer is on screen. The file lives in the data
+    /// folder, so the scene does not depend on the folder the app was started in.
+    fn scene_editor_footer(&mut self) {
+        use crate::types::{FocusArea, ViewerState};
+        let dir = self.data_dir.join("scene-footer");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("main.rs"), FOOTER_DOC);
+        // Which language servers the machine has installed must not show in the frame.
+        self.tools.lsp_disabled = true;
+        let Ok(editor) = lumen_editor::editor::load(&dir, "main.rs", 1 << 20) else {
+            self.scene_failure = Some("the footer scene file did not load".to_owned());
+            return;
+        };
+        self.viewer = Some(ViewerState {
+            rev: 1,
+            path: "main.rs".into(),
+            is_binary: false,
+            size: FOOTER_DOC.len() as u64,
+            lines: std::sync::Arc::new(FOOTER_DOC.lines().map(str::to_owned).collect()),
+            image_png: None,
+            encoding: None,
+            eol: None,
+            truncated: false,
+            search: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            selected_line: None,
+        });
+        self.editor = Some(editor);
+        self.edit_mode = true;
+        self.inspector_open = true;
+        self.viewer_preview = false;
         self.scene_adopt_viewer();
         self.set_focus(FocusArea::Viewer);
     }

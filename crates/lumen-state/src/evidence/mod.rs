@@ -107,6 +107,20 @@ pub enum EvidenceItem {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         claims: Vec<Claim>,
     },
+    /// An acceptance criterion of an orchestration task was judged, by its check `command` or by
+    /// `by` (`person`, `session`). The engine writes these into the run's own ledger.
+    Criterion {
+        run: String,
+        task: String,
+        number: u32,
+        text: String,
+        #[serde(default)]
+        command: String,
+        passed: bool,
+        by: String,
+        #[serde(default)]
+        output: String,
+    },
 }
 
 impl EvidenceItem {
@@ -654,6 +668,15 @@ impl State {
         self.save();
     }
 
+    /// The chat whose ledger the Evidence page shows.
+    #[must_use]
+    pub fn evidence_session(&self) -> Option<&str> {
+        self.evidence
+            .page
+            .as_ref()
+            .map(|(session, _)| session.as_str())
+    }
+
     /// The records of the Evidence page, oldest first.
     #[must_use]
     pub fn evidence_records(&self) -> &[EvidenceRecord] {
@@ -811,6 +834,26 @@ fn markdown(records: &[EvidenceRecord]) -> String {
                 "- usage {model} ({purpose}): {input_tokens} in ({cached_tokens} cached), \
                  {output_tokens} out, ${cost_usd:.6}\n"
             )),
+            EvidenceItem::Criterion {
+                task,
+                number,
+                text,
+                command,
+                passed,
+                by,
+                ..
+            } => {
+                let verdict = if *passed { "passed" } else { "failed" };
+                let how = if command.is_empty() {
+                    by.clone()
+                } else {
+                    format!("`{}`", one_line(command))
+                };
+                out.push_str(&format!(
+                    "- task {task}, criterion {number} {verdict} ({how}): {}\n",
+                    one_line(text)
+                ));
+            }
             EvidenceItem::Reply { ok, claims, .. } => {
                 let end = if *ok { "finished" } else { "failed" };
                 out.push_str(&format!("- turn {end}\n"));

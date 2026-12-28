@@ -12,7 +12,7 @@ use super::*;
 use crate::State;
 
 /// Height of the footer under the editor text.
-pub const EDITOR_FOOTER_H: f32 = 22.0;
+pub const EDITOR_FOOTER_H: f32 = 28.0;
 /// Height of the find / go-to-line / rename bar; the replace bar has two rows.
 pub const EDITOR_BAR_H: f32 = 30.0;
 /// Rows of the problems panel and the height of one.
@@ -258,10 +258,7 @@ impl State {
             lines: editor.text.matches('\n').count() + usize::from(!editor.text.ends_with('\n')),
             eol: editor.eol.label(),
             encoding: editor.encoding.label(),
-            indent: match &self.tools.indent {
-                lumen_editor::indent::IndentStyle::Tabs => "Tabs".into(),
-                lumen_editor::indent::IndentStyle::Spaces(n) => format!("Spaces: {n}"),
-            },
+            indent: status::indent_label(self.tools.indent),
             errors,
             warnings,
             language: self.editor_language(),

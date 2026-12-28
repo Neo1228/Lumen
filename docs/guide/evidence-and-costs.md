@@ -30,6 +30,10 @@ The check is a set of text rules for English and Korean replies, not a model. It
 
 Turns run by `/spawn` agents are recorded in the chat they were started from. Agent CLIs are recorded as far as they report their tool calls.
 
+### Orchestration runs
+
+A run whose tasks have [acceptance criteria](orchestration.md) keeps its own ledger: each criterion that was judged, by which command or by whom, and what the command printed. It follows the same masking, limits and Settings switch, also for runs driven from the command line.
+
 ## Cheaper models for side work
 
 Under Settings, Usage you can pick a model for:

@@ -49,7 +49,23 @@ pub fn lumen_data_dir_for(env: &DataDirEnv) -> PathBuf {
     default
 }
 
+/// Make `dir` the data folder of this test process. A host's test names its own folder, so
+/// what the providers keep (program pins, undone changes) does not land in the home folder.
+#[cfg(any(test, feature = "test-support"))]
+pub fn use_data_dir_for_tests(dir: &std::path::Path) {
+    if let Ok(mut chosen) = TEST_DATA_DIR.write() {
+        *chosen = Some(dir.to_path_buf());
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+static TEST_DATA_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
 pub fn lumen_data_dir() -> PathBuf {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(dir) = TEST_DATA_DIR.read().ok().and_then(|dir| dir.clone()) {
+        return dir;
+    }
     let var = lumen_common::host::dir_var;
     let lumen_home =
         var(crate::config::LUMEN_HOME_ENV).or_else(|| var(crate::config::HEARTH_LUMEN_HOME_ENV));

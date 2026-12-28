@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lumen_common::ToolStatus;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::agentproto::hosted::HostLink;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Effort {
@@ -732,12 +734,12 @@ pub struct Withdrawal(Arc<AtomicBool>);
 
 impl Withdrawal {
     pub fn withdraw(&self) {
-        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.0.store(true, Ordering::SeqCst);
     }
 
     #[must_use]
     pub fn is_withdrawn(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.load(Ordering::SeqCst)
     }
 }
 
@@ -832,16 +834,22 @@ pub struct AgentSession {
     cost: std::sync::Mutex<Option<f64>>,
     /// Subagent calls the user asked to stop, waiting for the driver to pick them up.
     stops: std::sync::Mutex<Vec<String>>,
+    /// Where this turn's agent may live so it outlives the app.
+    host: std::sync::Mutex<Option<HostLink>>,
+    /// The app is closing: a hosted agent is left running.
+    leaving: AtomicBool,
+    /// The host holds the turn, so it goes on without the app.
+    held: AtomicBool,
+    /// The protected files as they were when a hosted turn began, serialised.
+    guard: std::sync::Mutex<Option<String>>,
+    /// The host no longer had the start of a turn joined again.
+    truncated: AtomicBool,
 }
 
 impl AgentSession {
     #[must_use]
     pub fn new(id: Option<String>) -> Self {
-        Self {
-            id: std::sync::Mutex::new(id),
-            cost: std::sync::Mutex::new(None),
-            stops: std::sync::Mutex::new(Vec::new()),
-        }
+        Self::resumed(id, None)
     }
 
     /// A slot for a stored session, with the cumulative cost recorded after its last turn.
@@ -850,7 +858,59 @@ impl AgentSession {
         Self {
             id: std::sync::Mutex::new(id),
             cost: std::sync::Mutex::new(cost),
-            stops: std::sync::Mutex::new(Vec::new()),
+            ..Self::default()
+        }
+    }
+
+    /// Offer the turn a host for its agent. Only agents spoken to over pipes use it.
+    pub fn set_host(&self, link: HostLink) {
+        if let Ok(mut guard) = self.host.lock() {
+            *guard = Some(link);
+        }
+    }
+
+    #[must_use]
+    pub fn host(&self) -> Option<HostLink> {
+        self.host.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    /// The app is closing. Call it before cancelling the turn: a held agent then goes on.
+    pub fn leave(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn leaving(&self) -> bool {
+        self.leaving.load(Ordering::SeqCst)
+    }
+
+    /// Whether the host holds the turn, so closing the app leaves it running.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
+    }
+
+    pub fn set_held(&self, held: bool) {
+        self.held.store(held, Ordering::SeqCst);
+    }
+
+    /// Whether a turn joined again misses its oldest output.
+    #[must_use]
+    pub fn truncated(&self) -> bool {
+        self.truncated.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_truncated(&self, truncated: bool) {
+        self.truncated.store(truncated, Ordering::SeqCst);
+    }
+
+    pub(crate) fn guard(&self) -> Option<String> {
+        self.guard.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub(crate) fn set_guard(&self, value: Option<String>) {
+        if let Ok(mut guard) = self.guard.lock() {
+            *guard = value;
         }
     }
 

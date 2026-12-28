@@ -1,7 +1,7 @@
 //! Chat turns: system prompt, history, submit, streaming start/stop and @mentions.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -220,6 +220,19 @@ pub(super) fn spawn_chat_turn(
     })
 }
 
+/// The events of a turn joined again after a restart: nothing is prepared or sent, the
+/// provider rejoins the agent `request` names.
+pub(crate) fn spawn_joined_turn(
+    providers: Arc<ProviderRegistry>,
+    request: ChatRequest,
+) -> mpsc::Receiver<ChatEvent> {
+    let language = crate::i18n::current();
+    stream_events(move |emit| {
+        crate::i18n::set_current(language);
+        let _ = providers.send(&request, emit);
+    })
+}
+
 fn stream_events(
     run: impl FnOnce(&mut dyn FnMut(ChatEvent)) + Send + 'static,
 ) -> mpsc::Receiver<ChatEvent> {
@@ -245,7 +258,7 @@ fn stream_events(
 pub(super) const INTERRUPTED_NOTE: &str =
     "The app closed while this response was in progress. Use /retry to send the prompt again.";
 
-fn mark_interrupted(msg: &mut Msg) {
+pub(crate) fn mark_interrupted(msg: &mut Msg) {
     if msg.text.trim().is_empty() {
         msg.text = crate::i18n::tr_source(INTERRUPTED_NOTE);
     } else {
@@ -576,10 +589,7 @@ impl State {
         }
         let (provider, model) = (spec.provider.clone(), spec.id.clone());
         let (effort, mode) = (self.effort, self.mode);
-        let session_for_bot = self.sessions.get(session_index).map(|s| s.id.clone());
-        let bot_binding = session_for_bot
-            .as_deref()
-            .and_then(|id| self.bots.chat_binding_for(id));
+        let bot_binding = self.bots.chat_binding_for(&id);
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
             None => folder.unwrap_or_else(|| self.turn_folder(&id)),
@@ -651,6 +661,7 @@ impl State {
             agent_session,
             side: false,
         };
+        self.hold_agent_turn(&session_id, &request, placeholder_index);
         let prep = TurnPrep {
             models: self.turn_started(&session_id, &raw, &request.provider, &request.model),
             base_system,
@@ -832,6 +843,10 @@ impl State {
 
     /// Cancel the turn of chat `id`: its approvals are denied and its queued prompts held.
     pub(crate) fn stop_chat_turn(&mut self, id: &str) {
+        // A stopped turn is not one to join again.
+        if self.hosted_slot(id).is_some() {
+            self.forget_held_turn(id);
+        }
         let worked = self.elapsed_secs(id);
         // A prompt for no chat in particular belongs to the one on screen.
         let on_screen = self.session_on_screen(id);
@@ -884,7 +899,8 @@ impl State {
     }
 
     /// App exit with turns in flight: keep what already streamed, mark the answers interrupted
-    /// (an error row, so the retry action shows) and cancel the provider threads.
+    /// (an error row, so the retry action shows) and cancel the provider threads. A turn whose
+    /// agent the daemon holds is left running instead, for the next launch to join.
     pub(super) fn interrupt_turn_for_exit(&mut self) {
         let mut marked = false;
         for id in self.turn.sessions() {
@@ -893,10 +909,18 @@ impl State {
                 .turn
                 .chat(&id)
                 .is_some_and(|machine| machine.kind() == PhaseKind::Stopping);
+            let hosted = self.hosted_slot(&id);
+            // Before the cancel: the driver must not tell a held agent to stop.
+            if let Some(slot) = &hosted
+                && !stopping
+            {
+                slot.leave();
+            }
             let Some(run) = self.turn.abort(&id) else {
                 continue;
             };
             let mut partial = String::new();
+            let mut finished = false;
             if let Some(rx) = &run.rx {
                 while let Ok(event) = rx.try_recv() {
                     match event {
@@ -904,9 +928,19 @@ impl State {
                         ChatEvent::FileChange(change) => {
                             self.checkpoint_record_change(&id, change);
                         }
+                        ChatEvent::Done { .. } => finished = true,
                         _ => {}
                     }
                 }
+            }
+            let kept = !stopping && hosted.as_ref().is_some_and(|slot| slot.held());
+            // A held agent that already answered has nothing left to interrupt.
+            let answered = finished && hosted.is_some();
+            if !kept && let Some(link) = hosted.and_then(|slot| slot.host()) {
+                if !answered {
+                    link.host.stop(&link.key);
+                }
+                self.forget_held_turn(&id);
             }
             if !stopping
                 && let Some(msg) = self
@@ -915,7 +949,9 @@ impl State {
                     .and_then(|session| session.messages.get_mut(run.message))
             {
                 msg.text.push_str(&partial);
-                mark_interrupted(msg);
+                if !kept && !answered {
+                    mark_interrupted(msg);
+                }
                 marked = true;
             }
             self.checkpoint_commit_turn(&id);
@@ -928,10 +964,11 @@ impl State {
 
     /// After a load: an assistant answer that is still empty belongs to a turn that was cut off
     /// (crash, kill). Mark it so the transcript does not show a prompt with no reply.
-    pub(super) fn repair_interrupted_turns(&mut self) -> bool {
+    pub(super) fn repair_interrupted_turns(&mut self, running: &BTreeSet<String>) -> bool {
         let mut changed = false;
         for session in &mut self.sessions {
-            if let [.., user, assistant] = session.messages.as_mut_slice()
+            if !running.contains(&session.id)
+                && let [.., user, assistant] = session.messages.as_mut_slice()
                 && user.role == RoleKind::User
                 && assistant.role == RoleKind::Assistant
                 && assistant.text.trim().is_empty()

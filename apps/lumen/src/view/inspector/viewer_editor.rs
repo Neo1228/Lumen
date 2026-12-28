@@ -511,7 +511,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                 .child(
                     El::text(mode, FS_CAPTION, fg_text())
                         .medium()
-                        .size(Size::Fixed(chip_w - 6.0), Size::Fixed(14.0)),
+                        .size(Size::Fixed(chip_w - 6.0), Size::Fixed(16.0)),
                 ),
         );
     }
@@ -595,7 +595,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
     .build(
         row()
             .label(tr("inspector.editor.toggle_problems"))
-            .size(Size::Fixed(problems_w), Size::Fixed(18.0))
+            .size(Size::Fixed(problems_w), Size::Fixed(24.0))
             .radius(RADIUS_XS)
             .align(Align::Center)
             .padding(Edges::xy(4.0, 0.0))
@@ -611,7 +611,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                         muted()
                     },
                 )
-                .size(Size::Fixed(problems_w - 8.0), Size::Fixed(14.0)),
+                .size(Size::Fixed(problems_w - 8.0), Size::Fixed(16.0)),
             ),
         |s: &mut State| s.toggle_problems(),
     );
@@ -636,11 +636,11 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                         muted()
                     },
                 )
-                .size(Size::Fixed(server_w), Size::Fixed(14.0))
+                .size(Size::Fixed(server_w), Size::Fixed(16.0))
             }))
             .children((line_w > 0.0).then(|| {
                 El::text(line_label, FS_CAPTION, muted())
-                    .size(Size::Fixed(line_w), Size::Fixed(14.0))
+                    .size(Size::Fixed(line_w), Size::Fixed(16.0))
             }))
             .child(status_segment(
                 state,
@@ -677,6 +677,7 @@ fn status_segment(
     let active = state.editor_status_picker() == Some(picker);
     let hovered = is_hovered(state, key);
     let shown = fit_text(label, FS_CAPTION, (width - 8.0).max(20.0), false);
+    let shown_w = text_width_px(&shown, FS_CAPTION, false).ceil();
     crate::view::widgets::press::Pressable::new(
         key,
         tr_args(
@@ -697,15 +698,14 @@ fn status_segment(
                 "inspector.editor.change_segment",
                 &[("label", Arg::Str(label))],
             ))
-            .size(Size::Fixed(width), Size::Fixed(18.0))
+            .size(Size::Fixed(width), Size::Fixed(24.0))
             .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
             .radius(RADIUS_XS)
             .center()
-            .child(El::text(
-                shown,
-                FS_CAPTION,
-                if active { fg_text() } else { muted() },
-            )),
+            .child(
+                El::text(shown, FS_CAPTION, if active { fg_text() } else { muted() })
+                    .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+            ),
         move |s: &mut State| s.toggle_editor_status_picker(picker),
     )
 }
@@ -731,15 +731,19 @@ pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
         .align(Align::Center)
         .child(El::text(title.clone(), FS_CAPTION, muted()).size(
             Size::Fixed(text_width_px(&title, FS_CAPTION, false) + 6.0),
-            Size::Fixed(14.0),
+            Size::Fixed(16.0),
         ));
+    // Every option is as wide as the widest, so they read as one set.
+    let w = options
+        .iter()
+        .map(|(label, _)| text_width_px(label, FS_CAPTION, false) + 16.0)
+        .fold(40.0_f32, f32::max)
+        .ceil();
     for (index, (label, active)) in options.iter().enumerate() {
-        let w = (text_width_px(label, FS_CAPTION, false) + 16.0)
-            .max(40.0)
-            .ceil();
         let key = format!("editor.status.option.{index}");
         let hovered = is_hovered(state, &key);
         let shown = fit_text(label, FS_CAPTION, (w - 10.0).max(20.0), false);
+        let shown_w = text_width_px(&shown, FS_CAPTION, false).ceil();
         bar = bar.child(
             crate::view::widgets::press::Pressable::new(
                 key,
@@ -757,7 +761,7 @@ pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(22.0))
+                    .size(Size::Fixed(w), Size::Fixed(24.0))
                     .border(
                         if *active {
                             accent()
@@ -768,11 +772,10 @@ pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
                     )
                     .radius(RADIUS_XS)
                     .center()
-                    .child(El::text(
-                        shown,
-                        FS_CAPTION,
-                        if *active { fg_text() } else { muted() },
-                    )),
+                    .child(
+                        El::text(shown, FS_CAPTION, if *active { fg_text() } else { muted() })
+                            .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                    ),
                 move |s: &mut State| s.editor_status_picker_pick(index),
             ),
         );
@@ -782,10 +785,12 @@ pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
         crate::view::widgets::press::Pressable::new("editor.status.close", tr("picker.close"))
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(22.0))
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
                     .radius(RADIUS_XS)
                     .center()
-                    .child(El::text("×", FS_SMALL, muted())),
+                    .child(
+                        El::text("×", FS_SMALL, muted()).size(Size::Fixed(10.0), Size::Fixed(18.0)),
+                    ),
                 |s: &mut State| s.close_editor_status_picker(),
             ),
     )
