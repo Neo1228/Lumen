@@ -18,6 +18,7 @@ mod scenes;
 mod setup;
 mod sidebar;
 mod store;
+mod tailnet;
 mod upload;
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -232,7 +233,9 @@ impl RemoteConnect {
                     let stderr = if err.session_closed || !link.is_alive() {
                         link.settled_stderr()
                     } else {
-                        String::new()
+                        Some(link.stderr_text())
+                            .filter(|text| tailscale_check_url(text).is_some())
+                            .unwrap_or_default()
                     };
                     Err((err.message, stderr))
                 }
@@ -315,13 +318,28 @@ fn backoff(attempts: u32) -> Duration {
 
 /// A failure that retrying cannot fix: the key or the login was refused.
 fn permanent_ssh_error(error: &str, host: &RemoteHost) -> bool {
-    [
-        "REMOTE HOST IDENTIFICATION HAS CHANGED",
-        "Host key verification failed",
-        "Permission denied",
-    ]
-    .iter()
-    .any(|stderr| classify_ssh_error(stderr, &host.host) == error)
+    // A sign-in Tailscale SSH asks for needs the user as well; retrying only mints new links.
+    error.contains("https://login.tailscale.com/")
+        || [
+            "REMOTE HOST IDENTIFICATION HAS CHANGED",
+            "Host key verification failed",
+            "Permission denied",
+            TAILSCALE_SSH_DENIED,
+        ]
+        .iter()
+        .any(|stderr| classify_ssh_error(stderr, &host.host) == error)
+}
+
+/// What the Tailscale SSH server says when the tailnet policy refuses a login.
+const TAILSCALE_SSH_DENIED: &str = "tailnet policy does not permit you";
+
+/// The link of a Tailscale SSH check-mode banner. The banner is text from the other machine, so
+/// only a Tailscale sign-in address is taken from it.
+pub(crate) fn tailscale_check_url(stderr: &str) -> Option<String> {
+    stderr
+        .contains("Tailscale SSH requires an additional check")
+        .then(|| lumen_companion::tailnet::login_url(stderr))
+        .flatten()
 }
 
 /// Turn ssh's stderr into an actionable message; the host key is never weakened.
@@ -342,6 +360,13 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
             "korean.msg.host_key_verification_failed_for_confirm",
             &[("host", &host), ("target", &target)],
         )
+    } else if let Some(url) = tailscale_check_url(text) {
+        crate::i18n::tr_with(
+            "platform_cli.tailscale.ssh.check",
+            &[("host", &host), ("url", &url)],
+        )
+    } else if text.contains(TAILSCALE_SSH_DENIED) {
+        crate::i18n::tr_with("platform_cli.tailscale.ssh.policy", &[("host", &host)])
     } else if text.contains("Permission denied") {
         match login {
             Some(login) => crate::i18n::tr_with(
@@ -586,7 +611,10 @@ impl RemoteLink {
                     &[("op", &op)],
                 )));
             }
-            match self.lines.recv_timeout(remaining) {
+            match self
+                .lines
+                .recv_timeout(remaining.min(Duration::from_millis(200)))
+            {
                 Ok(line) => {
                     let Ok(reply) = serde_json::from_str::<Value>(&line) else {
                         continue;
@@ -604,10 +632,14 @@ impl RemoteLink {
                     return Err(RequestError::failed(error));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(RequestError::failed(crate::i18n::tr_with(
-                        "korean.msg.timed_out_waiting_for_the_remote_host",
-                        &[("op", &op)],
-                    )));
+                    // The greeting (the first request) waits on a Tailscale sign-in the user
+                    // cannot see from here: stop and show the link instead.
+                    if id == 1 && tailscale_check_url(&self.stderr_text()).is_some() {
+                        return Err(RequestError::failed(crate::i18n::tr_with(
+                            "korean.msg.timed_out_waiting_for_the_remote_host",
+                            &[("op", &op)],
+                        )));
+                    }
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(RequestError {
@@ -781,6 +813,7 @@ pub struct RemoteHostsUi {
     /// Extra rows of a host's tree the user asked to see.
     files_more: BTreeMap<usize, usize>,
     mention: mention::RemoteMention,
+    tailnet: tailnet::TailnetSearch,
     askpass: Option<askpass::AskpassServer>,
     question: Option<AskpassPrompt>,
     /// Hosts connected last time have been reconnected.

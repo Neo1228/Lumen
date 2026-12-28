@@ -430,7 +430,7 @@ Statuses are `pending`, `in_progress`, or `completed`. Missing or malformed file
 }
 ```
 
-Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` and `on_stop` commands, 30 seconds for `on_pre_tool_use` and `on_post_tool_use`, and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600); a gate hook entry may also set `"sandbox": false` to run outside the [command sandbox](../guide/agent-chat.md#command-sandbox). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` and `on_stop` commands, 30 seconds for `on_pre_tool_use` and `on_post_tool_use`, and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
 
 Entries of the [gate events](../guide/extensions.md#gate-hooks) take two more keys: `tools` (tool names or `prefix*` patterns; absent means every tool) and, for `on_stop`, `retries` (0–10, default 3). `<data dir>/hook-gates.json` records which workspaces have trusted gates.
 

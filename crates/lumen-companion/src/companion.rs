@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::mdns::{self, Advertiser};
 use crate::pwa::{self, DEFAULT_BIND as DEFAULT_COMPANION_BIND, TlsMode};
+use crate::tailnet::{Diagnosis, diagnose};
 use crate::tailscale::{self, TailscaleStatus};
 
 /// Parsed `lumen companion` command line.
@@ -21,6 +22,9 @@ pub enum CompanionCommand {
         tailscale: bool,
         /// Fetch a publicly trusted certificate with `tailscale cert` and serve it directly.
         tailscale_cert: bool,
+        /// Let every tailnet account through `tailscale serve`, not only this computer's owner
+        /// (`--any-tailnet-user`).
+        any_tailnet_user: bool,
         /// Advertise `_lumen._tcp` over mDNS while serving (off with `--no-mdns`).
         mdns: bool,
     },
@@ -35,6 +39,7 @@ pub fn parse_args(args: &[String]) -> Result<CompanionCommand, String> {
     let mut tls_proxy = false;
     let mut tailscale = false;
     let mut tailscale_cert = false;
+    let mut any_tailnet_user = false;
     let mut mdns_on = true;
     let mut index = 0;
     while index < args.len() {
@@ -44,6 +49,7 @@ pub fn parse_args(args: &[String]) -> Result<CompanionCommand, String> {
             "--tls-proxy" => tls_proxy = true,
             "--tailscale" => tailscale = true,
             "--tailscale-cert" => tailscale_cert = true,
+            "--any-tailnet-user" => any_tailnet_user = true,
             "--no-mdns" => mdns_on = false,
             "--bind" | "-b" => {
                 index += 1;
@@ -77,6 +83,9 @@ pub fn parse_args(args: &[String]) -> Result<CompanionCommand, String> {
     }
     if tailscale && tailscale_cert {
         return Err("--tailscale and --tailscale-cert cannot be combined".into());
+    }
+    if any_tailnet_user && !tailscale {
+        return Err("--any-tailnet-user only applies to --tailscale".into());
     }
     if tailscale {
         if !is_loopback(&bind) {
@@ -117,6 +126,7 @@ pub fn parse_args(args: &[String]) -> Result<CompanionCommand, String> {
         tls_proxy,
         tailscale,
         tailscale_cert,
+        any_tailnet_user,
         mdns: mdns_on,
     })
 }
@@ -136,34 +146,69 @@ pub fn is_loopback(bind: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Resolve the Tailscale CLI and its status for the two tailnet flows.
-fn tailscale_ready(bin: Option<PathBuf>) -> Result<(PathBuf, TailscaleStatus), String> {
-    let bin = bin.or_else(tailscale::find_bin).ok_or_else(|| {
-        "tailscale CLI not found: install Tailscale or run without --tailscale".to_owned()
-    })?;
-    let status = tailscale::probe_with(&bin);
-    if !status.installed {
-        return Err(status
-            .error
-            .unwrap_or_else(|| "tailscale status failed".to_owned()));
+/// A tailnet that `tailscale serve` and `tailscale cert` can work on.
+#[derive(Debug)]
+pub struct Tailnet {
+    bin: PathBuf,
+    status: TailscaleStatus,
+}
+
+impl Tailnet {
+    /// Ask the Tailscale CLI, before anything is started or changed.
+    ///
+    /// # Errors
+    /// A step is missing; the text says which one and what to do.
+    pub fn check() -> Result<Self, String> {
+        let bin = tailscale::find_bin().ok_or_else(|| Diagnosis::NotInstalled.advice())?;
+        let status = tailscale::probe_with(&bin);
+        let found = diagnose(&status, pwa::DEFAULT_PORT);
+        if found.blocks_tailnet() {
+            return Err(match (&found, status.reported_error()) {
+                (Diagnosis::Unreachable, Some(error)) => format!("{} ({error})", found.advice()),
+                _ => found.advice(),
+            });
+        }
+        Ok(Self { bin, status })
     }
-    if !status.running {
-        return Err(format!(
-            "Tailscale is not running (backend state: {})",
-            if status.backend_state.is_empty() {
-                "unknown"
-            } else {
-                status.backend_state.as_str()
+
+    /// The logins the server answers through Serve: this computer's owner, unless the whole
+    /// tailnet was asked for or the computer has none.
+    #[must_use]
+    pub fn logins(&self, any_user: bool) -> Vec<String> {
+        self.status
+            .self_login
+            .iter()
+            .filter(|_| !any_user)
+            .cloned()
+            .collect()
+    }
+
+    /// One line telling the user who can reach the served address.
+    #[must_use]
+    pub fn access_note(&self, any_user: bool) -> String {
+        match self.logins(any_user).first() {
+            Some(login) => format!(
+                "Through Tailscale only the account {login} is answered (--any-tailnet-user allows the whole tailnet)."
+            ),
+            None => {
+                "Every device your tailnet policy lets in can reach the pairing page.".to_owned()
             }
-        ));
+        }
     }
-    if status.magic_dns_name().is_none() {
-        return Err(
-            "Tailscale has no MagicDNS name for this machine; enable MagicDNS and HTTPS certificates in the tailnet admin console"
-                .to_owned(),
-        );
+
+    /// Publish `port` with `tailscale serve --bg`.
+    ///
+    /// # Errors
+    /// Port 443 serves something else, or Tailscale refuses.
+    pub fn serve(&self, port: u16) -> Result<TailnetServe, String> {
+        tailscale::start_serve(&self.bin, port)
+            .map_err(|err| format!("tailscale serve failed: {err}"))?;
+        Ok(TailnetServe {
+            bin: self.bin.clone(),
+            status: self.status.clone(),
+            port,
+        })
     }
-    Ok((bin, status))
 }
 
 /// `tailscale serve` in front of a loopback listener, turned off again on drop.
@@ -175,17 +220,6 @@ pub struct TailnetServe {
 }
 
 impl TailnetServe {
-    /// Publish `port` on the tailnet with `tailscale serve --bg`.
-    ///
-    /// # Errors
-    /// Tailscale is missing, not running, has no MagicDNS name or refuses to serve.
-    pub fn start(port: u16) -> Result<Self, String> {
-        let (bin, status) = tailscale_ready(None)?;
-        tailscale::run(&bin, &tailscale::serve_args(port))
-            .map_err(|err| format!("tailscale serve failed: {err}"))?;
-        Ok(Self { bin, status, port })
-    }
-
     /// The pairing address on the tailnet (`tailscale serve` publishes HTTPS on 443).
     #[must_use]
     pub fn pair_url(&self) -> Option<String> {
@@ -213,18 +247,20 @@ pub fn run(
     out: &mut impl std::io::Write,
 ) -> Result<(), String> {
     let write_failed = |err: std::io::Error| format!("could not write output: {err}");
-    let (bind, workspace, insecure_http, tls_proxy, want_tailscale, want_cert, mdns_on) =
+    let (bind, workspace, insecure_http, tls_proxy, want_tailscale, want_cert, any_user, mdns_on) =
         match command {
             CompanionCommand::Help => {
                 let usage = concat!(
                     "Usage: lumen companion [--bind 127.0.0.1:7341] [--workspace DIR] [--insecure-http]\n",
                     "                      [--tls-proxy] [--tailscale] [--tailscale-cert] [--no-mdns]\n",
+                    "                      [--any-tailnet-user]\n",
                     "  Serves the Lumen companion web app (PWA); a network bind uses HTTPS with a local CA\n",
                     "  --insecure-http: force plain HTTP on a network address (unencrypted; explicit opt-in)\n",
                     "  --tls-proxy: an HTTPS reverse proxy in front terminates TLS; the device cookie is marked Secure\n",
                     "  --tailscale: run `tailscale serve --bg PORT` and listen on loopback behind it (MagicDNS name, trusted certificate)\n",
                     "  --tailscale-cert: fetch a certificate with `tailscale cert` into the data dir and serve it on a tailnet-reachable bind\n",
                     "  --no-mdns: do not advertise _lumen._tcp over mDNS (dns-sd on macOS, avahi-publish-service on Linux)\n",
+                    "  --any-tailnet-user: with --tailscale, answer every tailnet account, not only this computer's owner\n",
                 );
                 out.write_all(usage.as_bytes()).map_err(write_failed)?;
                 return Ok(());
@@ -236,6 +272,7 @@ pub fn run(
                 tls_proxy,
                 tailscale,
                 tailscale_cert,
+                any_tailnet_user,
                 mdns,
             } => (
                 bind,
@@ -244,39 +281,32 @@ pub fn run(
                 tls_proxy,
                 tailscale,
                 tailscale_cert,
+                any_tailnet_user,
                 mdns,
             ),
         };
 
     let port = bind_port(&bind).unwrap_or(pwa::DEFAULT_PORT);
-    let tailnet: Option<(PathBuf, TailscaleStatus)> = if want_tailscale || want_cert {
-        Some(tailscale_ready(None)?)
+    let tailnet = if want_tailscale || want_cert {
+        Some(Tailnet::check()?)
     } else {
         None
     };
-    if want_tailscale {
-        let Some((bin, _)) = tailnet.as_ref() else {
-            return Err("tailscale CLI not found".into());
-        };
-        tailscale::run(bin, &tailscale::serve_args(port))
-            .map_err(|err| format!("tailscale serve failed: {err}"))?;
-    }
     if want_cert {
-        let (Some((bin, _)), Some(name)) = (
-            tailnet.as_ref(),
-            tailnet
-                .as_ref()
-                .and_then(|(_, status)| status.magic_dns_name()),
-        ) else {
-            return Err("tailscale has no MagicDNS name".into());
+        let Some((tailnet, name)) = tailnet
+            .as_ref()
+            .and_then(|tailnet| Some((tailnet, tailnet.status.magic_dns_name()?)))
+        else {
+            return Err(Diagnosis::NoMagicDns.advice());
         };
-        if let Err(err) = tailscale::fetch_cert(bin, data_dir, name) {
-            if want_tailscale {
-                let _ = tailscale::serve_off(bin, port);
-            }
-            return Err(format!("tailscale cert failed: {err}"));
-        }
+        tailscale::fetch_cert(&tailnet.bin, data_dir, name)
+            .map_err(|err| format!("tailscale cert failed: {err}"))?;
     }
+    let logins = tailnet
+        .as_ref()
+        .filter(|_| want_tailscale)
+        .map(|tailnet| tailnet.logins(any_user))
+        .unwrap_or_default();
 
     let config = pwa::CompanionConfig {
         bind,
@@ -285,14 +315,11 @@ pub fn run(
         insecure_http,
         tls_proxy,
     };
-    let server = match pwa::start(config) {
-        Ok(server) => server,
-        Err(err) => {
-            if want_tailscale && let Some((bin, _)) = tailnet.as_ref() {
-                let _ = tailscale::serve_off(bin, port);
-            }
-            return Err(err);
-        }
+    // The listener, with its account check, is up before Serve points at it.
+    let server = pwa::start_for_tailnet(config, logins)?;
+    let serve = match tailnet.as_ref().filter(|_| want_tailscale) {
+        Some(tailnet) => Some(tailnet.serve(port)?),
+        None => None,
     };
     let advertiser = start_mdns(&server, tls_proxy, mdns_on);
     let mut banner = String::new();
@@ -303,19 +330,23 @@ pub fn run(
             tailscale: want_tailscale,
             tailscale_cert: want_cert,
         },
-        tailnet.as_ref().map(|(_, status)| status),
+        tailnet.as_ref().map(|tailnet| &tailnet.status),
         advertiser.as_ref(),
     );
+    if let Some(tailnet) = tailnet.as_ref().filter(|_| want_tailscale) {
+        banner.push_str(&tailnet.access_note(any_user));
+        banner.push('\n');
+    }
     if let Err(err) = out.write_all(banner.as_bytes()).and_then(|()| out.flush()) {
         drop(advertiser);
-        finish_tailscale(&tailnet, want_tailscale, port);
+        drop(serve);
         server.stop();
         return Err(write_failed(err));
     }
     wait_for_stop();
     drop(advertiser);
     server.stop();
-    finish_tailscale(&tailnet, want_tailscale, port);
+    drop(serve);
     Ok(())
 }
 
@@ -332,12 +363,6 @@ fn wait_for_stop() {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             _ => break,
         }
-    }
-}
-
-fn finish_tailscale(bin: &Option<(PathBuf, TailscaleStatus)>, serve: bool, port: u16) {
-    if serve && let Some((bin, _)) = bin.as_ref() {
-        let _ = tailscale::serve_off(bin, port);
     }
 }
 

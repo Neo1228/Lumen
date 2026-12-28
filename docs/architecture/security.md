@@ -53,6 +53,7 @@
 - Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
 - The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
+- Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
 - Network access for one command is an explicit approval (`ApprovalContext::network`).
 - Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
 

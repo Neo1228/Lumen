@@ -191,9 +191,26 @@ fn pending_note(pending: &lumen_common::trust::Pending) -> String {
             path.display(),
             truncate_output(text.trim(), SHOWN_CHARS)
         ));
+        // Listed apart from the file text, which may be cut off above it.
+        if let Some(opted_out) = unsandboxed_note(text) {
+            note.push_str(&format!("\n\n{opted_out}"));
+        }
     }
     note.push_str(&crate::i18n::tr_source(
         "\n\nRun /hooks trust to allow them, or ignore this to keep them off.",
     ));
     note
+}
+
+/// The gate commands of hook file `text` that would run outside the command sandbox, named.
+pub(crate) fn unsandboxed_note(text: &str) -> Option<String> {
+    let commands = lumen_workspace::hook_gate::unsandboxed(text);
+    (!commands.is_empty()).then(|| {
+        let mut note = crate::i18n::tr("chat_agents.ux.trust.unsandboxed");
+        for command in commands {
+            note.push_str("\n- ");
+            note.push_str(&command);
+        }
+        note
+    })
 }

@@ -4,6 +4,7 @@
 //! Hooks are local shell commands run synchronously with a strict per-command
 //! timeout and bounded output capture.
 
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::WorkspaceError;
+use lumen_common::sandbox::{self, Level, Policy};
 use lumen_common::trust::{self, Access, Kind, Pending};
 use lumen_core::jobs::join_within;
 use lumen_core::proc::{WaitOutcome, read_bounded, wait_bounded};
@@ -321,20 +323,98 @@ pub fn run_shell_streaming(
     let Script { cwd, command, env } = *script;
     let mut shell = build_shell_command(cwd, command, event);
     shell.envs(env.iter().map(|(name, value)| (name, value)));
+    stream_child(shell, command, event, payload, timeout, cancel, sink)
+}
+
+/// Like [`run_shell_streaming`], with the shell confined to `script.cwd` at the sandbox
+/// `level`. When the level cannot be enforced the command does not run and the outcome is a
+/// failure that says why.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the run of run_shell_streaming plus where the sandbox comes from"
+)]
+pub(crate) fn run_confined_streaming(
+    script: &Script<'_>,
+    level: Level,
+    data_dir: &Path,
+    event: &str,
+    payload: &str,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> HookOutcome {
+    let Script { cwd, command, env } = *script;
+    let mut shell = build_shell_command(cwd, command, event);
+    shell.envs(env.iter().map(|(name, value)| (name, value)));
+    match confined_shell(&shell, cwd, level, data_dir) {
+        Ok(confined) => stream_child(confined, command, event, payload, timeout, cancel, sink),
+        Err(reason) => not_run(event, command, reason),
+    }
+}
+
+/// `shell`, with its environment and folder, behind the sandbox helper.
+fn confined_shell(
+    shell: &Command,
+    workspace: &Path,
+    level: Level,
+    data_dir: &Path,
+) -> Result<Command, String> {
+    let home = lumen_common::host::home_dir()
+        .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
+    let mut policy = Policy::new(workspace, &home, data_dir, &[], level != Level::Offline)?;
+    policy.seal(&sandbox::secret_root(), None);
+    let args: Vec<OsString> = shell.get_args().map(OsStr::to_owned).collect();
+    let confined = sandbox::confine(shell.get_program(), &args, &policy)?;
+    let mut command = Command::new(confined.program);
+    command.args(confined.args);
+    for (name, value) in shell.get_envs() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    if let Some(dir) = shell.get_current_dir() {
+        command.current_dir(dir);
+    }
+    command
+        .env("TMPDIR", &policy.tmpdir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    Ok(command)
+}
+
+/// The outcome of a command that could not be started.
+fn not_run(event: &str, command: &str, why: String) -> HookOutcome {
+    HookOutcome {
+        event: event.to_owned(),
+        command: command.to_owned(),
+        ok: false,
+        exit_code: None,
+        timed_out: false,
+        cancelled: false,
+        stdout: String::new(),
+        stderr: why,
+    }
+}
+
+fn stream_child(
+    mut shell: Command,
+    command: &str,
+    event: &str,
+    payload: &str,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> HookOutcome {
     let mut child = match shell.spawn() {
         Ok(child) => child,
-        Err(error) => {
-            return HookOutcome {
-                event: event.to_owned(),
-                command: command.to_owned(),
-                ok: false,
-                exit_code: None,
-                timed_out: false,
-                cancelled: false,
-                stdout: String::new(),
-                stderr: format!("failed to spawn hook: {error}"),
-            };
-        }
+        Err(error) => return not_run(event, command, format!("failed to spawn hook: {error}")),
     };
     let pid = child.id();
     let stdin_writer = child.stdin.take().map(|mut stdin| {

@@ -17,6 +17,8 @@ use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
 /// Most remote folders listed for one host; the rest are counted.
 const WORKSPACE_ROWS: usize = 40;
+/// Most tailnet devices listed.
+const TAILNET_ROWS: usize = 50;
 
 pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let hosts = state.remote_hosts();
@@ -151,6 +153,7 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
+    rows.extend(tailnet_rows(state, cols, kp));
     rows.push(anchored(
         state,
         kp,
@@ -160,6 +163,69 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             tr("settings_a.remote.ssh_keys_desc"),
         ),
     ));
+    rows
+}
+
+/// Computers of the tailnet that can be saved as hosts.
+fn tailnet_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let busy = state.remote_tailnet_busy();
+    let found = state.remote_tailnet();
+    let description = if busy {
+        tr("platform_cli.tailscale.devices.searching")
+    } else if let Some(problem) = state.remote_tailnet_problem() {
+        problem
+    } else if found.is_some_and(|status| status.peers.is_empty()) {
+        tr("platform_cli.tailscale.devices.none")
+    } else {
+        tr("platform_cli.tailscale.devices.desc")
+    };
+    let mut rows = vec![anchored(
+        state,
+        kp,
+        "remote-tailnet",
+        settings_action_row(
+            cols,
+            "platform_cli.tailscale.devices.title",
+            &description,
+            vec![action_button(
+                state,
+                kp,
+                "remote.tailnet.find",
+                "platform_cli.tailscale.devices.find",
+                State::remote_tailnet_find,
+            )],
+        ),
+    )];
+    let peers = found.map_or(&[][..], |status| status.peers.as_slice());
+    for (index, peer) in peers.iter().take(TAILNET_ROWS).enumerate() {
+        let address = peer
+            .address(found.is_some_and(|status| status.magic_dns_enabled))
+            .unwrap_or_default();
+        let presence = tr(if peer.online {
+            "platform_cli.tailscale.devices.online"
+        } else {
+            "platform_cli.tailscale.devices.offline"
+        });
+        let mut detail = format!("{address} \u{b7} {} \u{b7} {presence}", peer.os);
+        if peer.tailscale_ssh {
+            detail.push_str(" \u{b7} Tailscale SSH");
+        }
+        let key = format!("{kp}settings.remote.tailnet.add.{index}");
+        let name = format!("{} {}", tr("Add"), peer.name);
+        rows.push(settings_action_row(
+            cols,
+            &peer.name,
+            &detail,
+            vec![named_button(
+                state,
+                &key,
+                &format!("remote.tailnet.add.{index}"),
+                "Add",
+                name,
+                move |s| s.remote_tailnet_add(index),
+            )],
+        ));
+    }
     rows
 }
 

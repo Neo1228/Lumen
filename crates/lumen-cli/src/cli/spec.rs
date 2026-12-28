@@ -437,6 +437,11 @@ const BASE_COMMANDS: &[Command] = &[
                 None,
                 "Publish on your tailnet with `tailscale serve` (HTTPS, loopback listener)",
             ),
+            switch(
+                "--any-tailnet-user",
+                None,
+                "With --tailscale, answer every tailnet account, not only this computer's owner",
+            ),
             JSON,
         ],
         summary: "Run the headless daemon: agent runs, queues and the companion web app",

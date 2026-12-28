@@ -301,6 +301,48 @@ fn destructive_privacy_actions_need_a_second_press() {
 }
 
 #[test]
+fn a_scene_keeps_its_row_highlight_however_long_it_takes_to_render() {
+    for (scene, stays) in [(false, false), (true, true)] {
+        let (mut state, _dir) = fresh_state("settings-highlight");
+        state.store.clock.freeze();
+        if scene {
+            state.begin_scene();
+        }
+        state.show_settings_anchor(SettingsPane::Advanced, "flag-pet");
+        state.store.clock.advance(Duration::from_secs(60));
+        state.tick();
+        assert_eq!(
+            state.settings_ui().highlighted("flag-pet"),
+            stays,
+            "scene: {scene}"
+        );
+    }
+}
+
+#[test]
+fn every_missing_tailnet_step_has_its_own_message() {
+    use crate::{TailnetDiagnosis as Diagnosis, tailnet_diagnosis_text};
+    for found in [
+        Diagnosis::NotInstalled,
+        Diagnosis::Unreachable,
+        Diagnosis::SignedOut,
+        Diagnosis::NeedsApproval,
+        Diagnosis::Stopped,
+        Diagnosis::Starting,
+        Diagnosis::KeyExpired,
+        Diagnosis::NoMagicDns,
+        Diagnosis::HttpsDisabled,
+        Diagnosis::Funneled,
+        Diagnosis::PortTaken {
+            target: "there".into(),
+        },
+    ] {
+        let text = tailnet_diagnosis_text(&found).expect("a missing step");
+        assert!(!text.starts_with("platform_cli."), "{found:?}: {text}");
+    }
+}
+
+#[test]
 fn forgetting_workspace_trust_deletes_every_grant() {
     let (mut state, _dir) = fresh_state("settings-forget");
     fs::create_dir_all(state.cwd.join(".lumen")).expect("dir");
