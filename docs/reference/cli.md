@@ -337,7 +337,7 @@ Default builds include the `ssh` feature. Without it, `lumen remote` exits 2 wit
 
 ```text
 lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
-                [--tailscale] [--tailscale-cert] [--no-mdns]
+                [--tailscale] [--tailscale-cert] [--no-mdns] [--any-tailnet-user]
 ```
 
 | Flag | Value | Description |
@@ -349,13 +349,14 @@ lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
 | `--tailscale` | — | Run `tailscale serve --bg <port>` and listen on loopback behind it (`--tls-proxy` cookies, MagicDNS URL) |
 | `--tailscale-cert` | — | Fetch a certificate with `tailscale cert` into `<data dir>/companion-tailscale/`, bind `0.0.0.0`, and serve it directly |
 | `--no-mdns` | — | Do not advertise `_lumen._tcp` with `dns-sd`/`avahi-publish-service` |
+| `--any-tailnet-user` | — | With `--tailscale`, answer every tailnet account, not only this computer's owner |
 
 A non-loopback bind serves HTTPS with a local CA by default, or with the `tailscale cert` certificate when present (see [companion TLS](../architecture/companion-tls.md)). `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2. `--tailscale` requires the CLI, a loopback bind and a MagicDNS name; `--tailscale-cert` cannot be combined with `--tailscale`, `--tls-proxy` or `--insecure-http` and refuses a loopback bind.
 
 ### `serve`
 
 ```text
-lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--tailscale] [--port PORT] [--no-pairing] [--json]
+lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--tailscale] [--any-tailnet-user] [--port PORT] [--no-pairing] [--json]
 ```
 
 | Flag | Value | Description |
@@ -366,6 +367,7 @@ lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insec
 | `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS |
 | `--tailscale` | — | Publish the loopback listener on your tailnet with `tailscale serve` |
+| `--any-tailnet-user` | — | With `--tailscale`, answer every tailnet account, not only this computer's owner |
 | `--port` | `PORT` | Listen on `127.0.0.1:PORT` |
 | `--no-pairing` | — | Do not print a pairing code |
 
@@ -682,7 +684,7 @@ lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
 ### `serve`
 
 ```text
-lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--port PORT] [--no-pairing] [--tailscale] [--json]
+lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--port PORT] [--no-pairing] [--tailscale] [--any-tailnet-user] [--json]
 ```
 
 | Flag | Value | Description |
@@ -695,6 +697,7 @@ lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insec
 | `--port` | `PORT` | Listen port (shorthand for --bind 127.0.0.1:PORT) |
 | `--no-pairing` | `-` | Do not print a pairing code |
 | `--tailscale` | `-` | Publish on your tailnet with `tailscale serve` (HTTPS, loopback listener) |
+| `--any-tailnet-user` | `-` | With --tailscale, answer every tailnet account, not only this computer's owner |
 | `--json` | `-` | Machine-readable output on stdout |
 
 ### `orchestrate`

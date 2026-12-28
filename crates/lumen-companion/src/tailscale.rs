@@ -17,8 +17,9 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
-
 use serde::{Deserialize, Serialize};
+
+use crate::tailnet::{Diagnosis, Port443, TailnetPeer, login_url, parse_peers, port_443};
 
 /// Environment variable overriding where the `tailscale` CLI is looked up (tests and custom installs).
 pub const BIN_ENV: &str = "LUMEN_TAILSCALE";
@@ -60,6 +61,18 @@ pub struct TailscaleStatus {
     pub cert_domains: Vec<String>,
     /// Why detection failed, when it did (`stderr` of the CLI or a parse error).
     pub error: Option<String>,
+    /// Login of the person this computer is signed in as; `None` for a tagged computer.
+    pub self_login: Option<String>,
+    /// The computer carries tags, so no person owns it.
+    pub self_tagged: bool,
+    /// The sign-in of this computer expired (`Self.Expired`).
+    pub key_expired: bool,
+    /// Sign-in link the service offers while signed out (`AuthURL`).
+    pub auth_url: Option<String>,
+    /// Other computers of the tailnet (`Peer`).
+    pub peers: Vec<TailnetPeer>,
+    /// `tailscale serve status --json`, when the probe asked for it.
+    pub serve_config: Option<String>,
 }
 
 impl TailscaleStatus {
@@ -175,7 +188,31 @@ pub fn parse_status_json(text: &str) -> Result<TailscaleStatus, String> {
         .map(|name| name.trim_end_matches('.').to_ascii_lowercase())
         .filter(|name| valid_dns_name(name))
         .collect();
+    let self_tagged = !string_array(self_node.and_then(|node| node.get("Tags"))).is_empty();
+    let self_login = self_node
+        .and_then(|node| node.get("UserID"))
+        .and_then(serde_json::Value::as_u64)
+        .filter(|_| !self_tagged)
+        .and_then(|id| value.get("User")?.get(id.to_string())?.get("LoginName"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|login| !login.is_empty() && !login.chars().any(char::is_control))
+        .map(str::to_owned);
+    let key_expired = self_node
+        .and_then(|node| node.get("Expired"))
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    let auth_url = value
+        .get("AuthURL")
+        .and_then(serde_json::Value::as_str)
+        .filter(|url| url.starts_with("https://"))
+        .map(str::to_owned);
     Ok(TailscaleStatus {
+        self_login,
+        self_tagged,
+        key_expired,
+        auth_url,
+        peers: parse_peers(&value),
+        serve_config: None,
         installed: true,
         running: backend_state == "Running",
         backend_state,
@@ -228,9 +265,23 @@ fn which(program: &str) -> Option<PathBuf> {
         .filter(|path| lumen_common::host::allows(path))
 }
 
-/// Run `tailscale status --json` with `bin` and parse it. Never blocks on stdin.
+/// Run `tailscale status --json` with `bin` and parse it, then `serve status --json` when the
+/// tailnet is up. Never blocks on stdin.
 #[must_use]
 pub fn probe_with(bin: &Path) -> TailscaleStatus {
+    let mut status = probe_status(bin);
+    if status.running {
+        status.serve_config = serve_config(bin).ok();
+    }
+    status
+}
+
+fn serve_config(bin: &Path) -> Result<String, String> {
+    let query = ["serve", "status", "--json"].map(str::to_owned);
+    run_within(bin, &query, STATUS_TIMEOUT)
+}
+
+fn probe_status(bin: &Path) -> TailscaleStatus {
     let output = invoke(
         bin,
         &["status".to_owned(), "--json".to_owned()],
@@ -245,6 +296,13 @@ pub fn probe_with(bin: &Path) -> TailscaleStatus {
             };
         }
     };
+    if output.timed_out {
+        return TailscaleStatus {
+            installed: true,
+            error: Some("tailscale status did not answer".to_owned()),
+            ..TailscaleStatus::default()
+        };
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     match parse_status_json(&stdout) {
@@ -323,6 +381,7 @@ pub fn cert_args(dns_name: &str, cert_path: &Path, key_path: &Path) -> Vec<Strin
 
 struct Finished {
     success: bool,
+    timed_out: bool,
     code: Option<i32>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
@@ -350,14 +409,18 @@ fn invoke(bin: &Path, args: &[String], limit: Duration) -> Result<Finished, Stri
     match captured.outcome {
         WaitOutcome::Exited(status) => Ok(Finished {
             success: status.success(),
+            timed_out: false,
             code: status.code(),
             stdout: captured.stdout,
             stderr: captured.stderr,
         }),
-        WaitOutcome::TimedOut => Err(format!(
-            "tailscale did not answer within {} seconds",
-            limit.as_secs()
-        )),
+        WaitOutcome::TimedOut => Ok(Finished {
+            success: false,
+            timed_out: true,
+            code: None,
+            stdout: captured.stdout,
+            stderr: captured.stderr,
+        }),
         WaitOutcome::Failed(err) => Err(format!("could not run {}: {err}", bin.display())),
     }
 }
@@ -374,6 +437,18 @@ pub fn run(bin: &Path, args: &[String]) -> Result<String, String> {
 
 fn run_within(bin: &Path, args: &[String], limit: Duration) -> Result<String, String> {
     let output = invoke(bin, args, limit)?;
+    if output.timed_out {
+        // `serve` and `cert` wait for the user to enable a feature and print where.
+        let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
+        said.push_str(&String::from_utf8_lossy(&output.stderr));
+        return Err(match login_url(&said) {
+            Some(url) => format!("Tailscale waits for your approval: open {url}, then try again"),
+            None => format!(
+                "tailscale did not answer within {} seconds",
+                limit.as_secs()
+            ),
+        });
+    }
     if output.success {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -385,47 +460,27 @@ fn run_within(bin: &Path, args: &[String], limit: Duration) -> Result<String, St
 /// Whether HTTPS 443, as `tailscale serve status --json` describes it, holds nothing but the
 /// proxy to `port`. Output that cannot be read counts as ours.
 fn serve_is_ours(status: &str, port: u16) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(status) else {
-        return true;
-    };
-    let web: Vec<&serde_json::Value> = value
-        .get("Web")
-        .and_then(serde_json::Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter(|(host, _)| host.ends_with(":443"))
-        .map(|(_, site)| site)
-        .collect();
-    if web.is_empty() {
-        return value.pointer("/TCP/443").is_none();
-    }
-    let ours = [
-        format!("http://127.0.0.1:{port}"),
-        format!("http://localhost:{port}"),
-    ];
-    web.iter().all(|site| {
-        site.get("Handlers")
-            .and_then(serde_json::Value::as_object)
-            .is_some_and(|handlers| {
-                handlers.values().all(|handler| {
-                    handler
-                        .get("Proxy")
-                        .and_then(serde_json::Value::as_str)
-                        .is_some_and(|proxy| {
-                            ours.iter().any(|our| our == proxy.trim_end_matches('/'))
-                        })
-                })
-            })
-    })
+    !matches!(port_443(status, port), Some(Port443::Taken(_)))
 }
 
 /// Turn off the HTTPS 443 serve that publishes `port`; a serve the user set up is left alone.
 pub fn serve_off(bin: &Path, port: u16) -> Result<(), String> {
-    let query = ["serve", "status", "--json"].map(str::to_owned);
-    if run_within(bin, &query, STATUS_TIMEOUT).is_ok_and(|status| !serve_is_ours(&status, port)) {
+    if serve_config(bin).is_ok_and(|status| !serve_is_ours(&status, port)) {
         return Ok(());
     }
     run(bin, &serve_off_args()).map(drop)
+}
+
+/// Publish the loopback `port` on HTTPS 443 of the tailnet. A 443 that serves something else is
+/// never replaced; one that Funnel published becomes private again.
+pub fn start_serve(bin: &Path, port: u16) -> Result<(), String> {
+    match port_443(&serve_config(bin)?, port) {
+        Some(Port443::Taken(target)) => Err(Diagnosis::PortTaken { target }.advice()),
+        Some(Port443::Free | Port443::Ours | Port443::Public) => {
+            run(bin, &serve_args(port)).map(drop)
+        }
+        None => Err("could not read `tailscale serve status --json`; nothing changed".to_owned()),
+    }
 }
 
 /// Directory holding the certificate fetched with `tailscale cert`.

@@ -196,14 +196,37 @@ impl CompanionServer {
 /// ephemeral port). The accept loop runs on a background thread until
 /// [`CompanionServer::stop`] is called or the last handle is dropped.
 pub fn start(config: CompanionConfig) -> Result<CompanionServer, String> {
+    start_for_tailnet(config, Vec::new())
+}
+
+/// [`start`] for a loopback listener behind `tailscale serve`: a request that came through the
+/// proxy is answered only when its `Tailscale-User-Login` header is one of `logins`. An empty
+/// list checks nothing. The header only ever narrows access; pairing is still required.
+///
+/// # Errors
+///
+/// As [`start`], or `logins` is given for a listener other machines can reach directly, where
+/// anyone could write the header.
+pub fn start_for_tailnet(
+    config: CompanionConfig,
+    logins: Vec<String>,
+) -> Result<CompanionServer, String> {
     lumen_common::admin_policy::current().check_companion()?;
+    if !logins.is_empty() && !crate::companion::is_loopback(&config.bind) {
+        return Err(format!(
+            "the Tailscale account check needs a loopback listener, not {}",
+            config.bind
+        ));
+    }
     let listener =
         TcpListener::bind(&config.bind).map_err(|err| format!("bind {}: {err}", config.bind))?;
     let addr = listener
         .local_addr()
         .map_err(|err| format!("local_addr: {err}"))?;
     let pairing_code = pairing_code();
-    let inner = Arc::new(Inner::new(config, pairing_code.clone())?);
+    let mut inner = Inner::new(config, pairing_code.clone())?;
+    inner.tailnet_logins = logins;
+    let inner = Arc::new(inner);
 
     let weak = Arc::downgrade(&inner);
     let handle = std::thread::Builder::new()
