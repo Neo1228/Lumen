@@ -17,6 +17,11 @@ const COMPANION_FILE: &str = "companion.json";
 pub(crate) const MAX_DEVICES: usize = 16;
 const LAST_SEEN_PERSIST_SECS: u64 = 60;
 const MAX_NAME_CHARS: usize = 64;
+/// How long a sign-in lasts, counted from pairing; the cookie says the same.
+pub(crate) const DEVICE_LIFETIME_SECS: u64 = 30 * 86_400;
+/// November 2023, before any pairing could happen: an earlier date means the computer's clock
+/// was not set when the device paired.
+const CLOCK_SET_UNIX: u64 = 1_700_000_000;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PersistedDevices {
@@ -26,9 +31,17 @@ struct PersistedDevices {
 /// Why a device could not be added.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AddError {
-    /// [`MAX_DEVICES`] devices are already paired.
-    Full,
     Persist(String),
+}
+
+/// Whether the sign-in of `device` is over. The age is counted to the latest time the device
+/// was seen as well as to `now`, so setting the clock back does not revive it.
+pub(crate) fn expired(device: &PairedDevice, now: u64) -> bool {
+    device.created_unix >= CLOCK_SET_UNIX
+        && now
+            .max(device.last_seen_unix)
+            .saturating_sub(device.created_unix)
+            >= DEVICE_LIFETIME_SECS
 }
 
 #[derive(Debug)]
@@ -75,17 +88,28 @@ impl Devices {
         Ok(())
     }
 
-    pub(crate) fn add(&self, device: PairedDevice) -> Result<(), AddError> {
+    /// Add a device. A full list first drops the expired ones, then the least recently used;
+    /// returns the names of those that were still signed in, so the user can be told.
+    pub(crate) fn add(&self, device: PairedDevice) -> Result<Vec<String>, AddError> {
         let mut devices = self.locked();
+        let before = devices.clone();
         if devices.len() >= MAX_DEVICES {
-            return Err(AddError::Full);
+            devices.retain(|known| !expired(known, device.created_unix));
+        }
+        let mut removed = Vec::new();
+        while devices.len() >= MAX_DEVICES {
+            let Some(oldest) = (0..devices.len()).min_by_key(|at| devices[*at].last_seen_unix)
+            else {
+                break;
+            };
+            removed.push(devices.remove(oldest).name);
         }
         devices.push(device);
         if let Err(err) = self.persist(devices.as_slice()) {
-            devices.pop();
+            *devices = before;
             return Err(AddError::Persist(err));
         }
-        Ok(())
+        Ok(removed)
     }
 
     /// Remove device `id`; `Ok(false)` when it is not paired.
@@ -117,16 +141,38 @@ impl Devices {
                 found = Some(index);
             }
         }
-        let device = devices.get_mut(found?)?;
-        let migrate = token.matches(&device.token_hash) == HashMatch::Legacy;
+        let index = found?;
+        let migrate = token.matches(&devices.get(index)?.token_hash) == HashMatch::Legacy;
+        self.admit(&mut devices, index, token, migrate, now)
+    }
+
+    /// Let the device at `index` in unless its sign-in is over, and mark it seen.
+    fn admit(
+        &self,
+        devices: &mut [PairedDevice],
+        index: usize,
+        token: &TokenHashes,
+        migrate: bool,
+        now: u64,
+    ) -> Option<String> {
+        let device = devices.get_mut(index)?;
+        if expired(device, now) {
+            return None;
+        }
         if migrate {
             device.token_hash = token.current().to_owned();
         }
+        // Paired before the clock was set: the thirty days start now.
+        let dated = device.created_unix < CLOCK_SET_UNIX && now >= CLOCK_SET_UNIX;
+        if dated {
+            device.created_unix = now;
+        }
         let due = now.saturating_sub(device.last_seen_unix) >= LAST_SEEN_PERSIST_SECS;
-        device.last_seen_unix = now;
+        // Never moves back: it is what keeps a clock set back from extending the sign-in.
+        device.last_seen_unix = device.last_seen_unix.max(now);
         let id = device.id.clone();
-        if migrate || due {
-            let _ = self.persist(devices.as_slice());
+        if migrate || dated || due {
+            let _ = self.persist(devices);
         }
         Some(id)
     }
@@ -148,18 +194,7 @@ impl Devices {
             }
         }
         let (index, hit) = found?;
-        let device = devices.get_mut(index)?;
-        let migrate = hit == HashMatch::Legacy;
-        if migrate {
-            device.token_hash = token.current().to_owned();
-        }
-        let due = now.saturating_sub(device.last_seen_unix) >= LAST_SEEN_PERSIST_SECS;
-        device.last_seen_unix = now;
-        let id = device.id.clone();
-        if migrate || due {
-            let _ = self.persist(devices.as_slice());
-        }
-        Some(id)
+        self.admit(&mut devices, index, token, hit == HashMatch::Legacy, now)
     }
 
     pub(crate) fn contains(&self, id: &str) -> bool {
@@ -168,6 +203,13 @@ impl Devices {
 
     pub(crate) fn snapshot(&self) -> Vec<PairedDevice> {
         self.locked().clone()
+    }
+
+    /// The devices still signed in at `now`.
+    pub(crate) fn live(&self, now: u64) -> Vec<PairedDevice> {
+        let mut devices = self.snapshot();
+        devices.retain(|device| !expired(device, now));
+        devices
     }
 }
 
@@ -339,6 +381,99 @@ mod tests {
             "no rewrite on failure"
         );
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    /// A believable pairing date.
+    const PAIRED: u64 = 1_800_000_000;
+    const DAY: u64 = 86_400;
+
+    fn paired_at(id: &str, token: &str, created: u64, seen: u64) -> PairedDevice {
+        PairedDevice {
+            created_unix: created,
+            ..device(id, &hash_token(token), seen)
+        }
+    }
+
+    #[test]
+    fn a_device_older_than_thirty_days_is_refused() -> Result<(), String> {
+        let dir = scratch("expiry")?;
+        let devices = Devices::load(&dir);
+        devices
+            .add(paired_at("a", "tok", PAIRED, PAIRED))
+            .map_err(|e| format!("{e:?}"))?;
+        let tok = TokenHashes::of("tok");
+        assert!(devices.authenticate(&tok, PAIRED + 29 * DAY).is_some());
+        assert_eq!(devices.authenticate(&tok, PAIRED + 31 * DAY), None);
+        assert_eq!(
+            devices.authenticate_basic("a", &tok, PAIRED + 31 * DAY),
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn setting_the_clock_back_does_not_revive_a_device() -> Result<(), String> {
+        let dir = scratch("clock-back")?;
+        let devices = Devices::load(&dir);
+        // Last seen by a clock that already passed the thirty days.
+        devices
+            .add(paired_at("a", "tok", PAIRED, PAIRED + 31 * DAY))
+            .map_err(|e| format!("{e:?}"))?;
+        let tok = TokenHashes::of("tok");
+        assert_eq!(devices.authenticate(&tok, PAIRED + DAY), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_pairing_date_from_an_unset_clock_starts_the_thirty_days_at_first_use() -> Result<(), String>
+    {
+        let dir = scratch("unset-clock")?;
+        let devices = Devices::load(&dir);
+        devices
+            .add(paired_at("a", "tok", 1, 1))
+            .map_err(|e| format!("{e:?}"))?;
+        let tok = TokenHashes::of("tok");
+        assert!(devices.authenticate(&tok, PAIRED).is_some());
+        assert_eq!(Devices::load(&dir).snapshot()[0].created_unix, PAIRED);
+        assert_eq!(devices.authenticate(&tok, PAIRED + 31 * DAY), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_list_of_expired_devices_accepts_a_new_one() -> Result<(), String> {
+        let dir = scratch("full-expired")?;
+        let devices = Devices::load(&dir);
+        for number in 0..MAX_DEVICES {
+            devices
+                .add(paired_at(&format!("d{number}"), "x", PAIRED, PAIRED))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        let later = PAIRED + 31 * DAY;
+        devices
+            .add(paired_at("new", "tok", later, later))
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(devices.snapshot().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_list_evicts_the_least_recently_used() -> Result<(), String> {
+        let dir = scratch("full-lru")?;
+        let devices = Devices::load(&dir);
+        for number in 0..MAX_DEVICES as u64 {
+            let seen = PAIRED + if number == 3 { 0 } else { 100 + number };
+            devices
+                .add(paired_at(&format!("d{number}"), "x", PAIRED, seen))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        devices
+            .add(paired_at("new", "tok", PAIRED + 500, PAIRED + 500))
+            .map_err(|e| format!("{e:?}"))?;
+        let ids: Vec<String> = devices.snapshot().into_iter().map(|d| d.id).collect();
+        assert_eq!(ids.len(), MAX_DEVICES);
+        assert!(!ids.contains(&"d3".to_owned()), "{ids:?}");
+        assert!(ids.contains(&"new".to_owned()));
         Ok(())
     }
 

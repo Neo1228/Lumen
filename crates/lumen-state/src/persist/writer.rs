@@ -7,15 +7,20 @@
 //! wins). A failure is kept and surfaced ([`SaveStatus::Failed`]) and retried with backoff.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, SystemTime};
 
-use lumen_core::fsutil::{FileLock, write_private};
+use lumen_core::fsutil::FileLock;
 
 use super::StoreStamp;
+use super::companion::CompanionShare;
 use super::journal::{self, DeltaPayload};
+use super::scrub;
 use super::stream::{MainPayload, RecordPayload};
 
+/// A delta this small is carried into a new journal, and kept when the snapshot write fails.
+const SMALL_DELTA_BYTES: u64 = 64 * 1024;
 /// Longest a store write waits for the writes it depends on.
 const AFTER_WAIT: Duration = Duration::from_secs(30);
 
@@ -38,6 +43,9 @@ pub(super) struct CompactJournal {
     /// Include the save's delta after the checkpoint when it is small (keeps recovery logs useful
     /// and replay idempotent); large deltas are already in the checkpoint.
     pub(super) keep_delta: bool,
+    /// Purged sessions: the journal this one replaces goes, and every copy of the store loses
+    /// their records.
+    pub(super) purge: Vec<String>,
 }
 
 /// Stats of one journal write.
@@ -57,7 +65,7 @@ pub(super) struct WriteJob {
     pub(super) log: PathBuf,
     /// What to write as `sessions.json` and the digest to record once written.
     pub(super) main: Option<(MainPayload, u64)>,
-    pub(super) companion: Option<(PathBuf, String, u64)>,
+    pub(super) companion: Option<(Arc<CompanionShare>, String, u64)>,
     /// Journal delta for this save. With a compaction it is appended to the old journal first,
     /// so a crash between snapshot and journal replacement still recovers the new state.
     pub(super) delta: Option<DeltaPayload>,
@@ -148,7 +156,14 @@ pub(super) fn run(job: WriteJob) -> WriteDone {
                 main_digest = *digest;
             }
             Err(err) => {
+                // A small delta stays: the journal still names the old snapshot, so it is
+                // replayed, and it may be the only copy of the newest turns. A large one is
+                // taken back, or every retry would grow the journal by the whole history.
                 if let Some(len) = log_len_before
+                    && job
+                        .delta
+                        .as_ref()
+                        .is_some_and(|delta| delta.bytes() > SMALL_DELTA_BYTES)
                     && let Ok(file) = std::fs::OpenOptions::new().write(true).open(&job.log)
                 {
                     let _ = file.set_len(len);
@@ -162,8 +177,22 @@ pub(super) fn run(job: WriteJob) -> WriteDone {
             .delta
             .as_ref()
             .filter(|_delta| compact.keep_delta)
-            .filter(|delta| delta.bytes() <= 64 * 1024);
+            .filter(|delta| delta.bytes() <= SMALL_DELTA_BYTES);
         match journal::write_compacted(&job.log, main_digest, &compact.checkpoint, carried) {
+            Ok(_)
+                if !compact.purge.is_empty()
+                    && !(journal::remove_previous(&job.log)
+                        && scrub::copies(
+                            &job.store,
+                            &job.log,
+                            &compact.purge,
+                            job.lock.is_some(),
+                        )) =>
+            {
+                return WriteDone::Failed(crate::i18n::tr(
+                    "korean.msg.the_data_folder_is_not_writable",
+                ));
+            }
             Ok(bytes) => {
                 journal_done.compacted = Some(bytes);
                 journal_done.carried = carried.map_or(0, DeltaPayload::bytes);
@@ -172,8 +201,8 @@ pub(super) fn run(job: WriteJob) -> WriteDone {
         }
     }
     let mut companion = None;
-    if let Some((path, text, digest)) = &job.companion
-        && write_private(path, text).is_ok()
+    if let Some((share, text, digest)) = &job.companion
+        && share.publish(text).is_ok()
     {
         companion = Some(*digest);
     }
@@ -194,6 +223,7 @@ impl SaveWorker {
                 if done_tx.send(outcome).is_err() {
                     break;
                 }
+                lumen_core::jobs::notify_completion();
             }
         }));
         Self {
@@ -247,6 +277,47 @@ impl SaveWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A disk too full for the snapshot may still have taken the small delta: it is the only
+    /// copy of the newest turns once the app quits.
+    #[test]
+    fn a_failed_snapshot_write_keeps_the_small_delta() {
+        let dir = lumen_core::testutil::TestDir::new("writer-delta");
+        // A folder in the way of the store: the snapshot cannot be written.
+        let (store, log) = (dir.join("sessions.json"), dir.join("sessions.log.jsonl"));
+        std::fs::create_dir_all(store.join("in-the-way")).expect("dir");
+        std::fs::write(&log, "{\"journal\":1,\"base\":7}\n").expect("journal");
+        let delta = journal::delta_payload(&[], |_| None, |_| None, &[], "{}").expect("delta");
+        let job = WriteJob {
+            expect: store_stamp(&store, &log),
+            store,
+            log: log.clone(),
+            main: Some((
+                MainPayload::Stream {
+                    splice: super::super::stream::Splice::from_parts(String::new(), String::new()),
+                    blobs: Vec::new(),
+                },
+                1,
+            )),
+            companion: None,
+            delta: Some(delta),
+            compact: Some(CompactJournal {
+                checkpoint: RecordPayload {
+                    head: String::new(),
+                    blobs: Vec::new(),
+                    tail: String::new(),
+                },
+                keep_delta: true,
+                purge: Vec::new(),
+            }),
+            base_digest: 0,
+            lock: None,
+            after: None,
+        };
+        assert!(matches!(run(job), WriteDone::Failed(_)));
+        let journal = std::fs::read_to_string(&log).expect("journal");
+        assert_eq!(journal.lines().count(), 2, "{journal}");
+    }
 
     #[test]
     fn a_store_write_starts_only_after_the_writes_it_depends_on() {

@@ -396,6 +396,9 @@ pub struct Bot {
     pub scope: BotScope,
     /// Standing instructions added after the soul.
     pub instructions: String,
+    /// In a project or worktree, also send what a chat there sends: the approved instructions
+    /// files (LUMEN.md, AGENTS.md, CLAUDE.md) and the skills index. Off keeps the prompt as is.
+    pub project_instructions: bool,
     pub paused: bool,
     /// Template the bot was created from (empty = blank).
     pub template: String,
@@ -436,6 +439,7 @@ impl Default for Bot {
             agent: BotAgent::default(),
             scope: BotScope::default(),
             instructions: String::new(),
+            project_instructions: false,
             paused: false,
             template: String::new(),
             schedules: Vec::new(),

@@ -23,6 +23,7 @@ pub mod graph;
 pub mod ledger;
 pub mod mcp;
 pub mod model;
+mod provider;
 pub mod runtime;
 pub mod server;
 pub mod store;
@@ -31,11 +32,14 @@ pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
 pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
-    AcceptanceSpec, AgentConfig, AgentRole, Criterion, CriterionJudge, CriterionResult, Decider,
-    Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
+    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Criterion, CriterionJudge, CriterionResult,
+    Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
     OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta, RunState,
     SpecVerifier, Task, TaskSpec, TaskState,
 };
+pub use provider::{
+    Approve, PERMISSION_WAIT, ProviderHost, ProviderTask, Verdict, set_provider_host,
+};
 pub use runtime::{Continuation, Orchestrator};
 pub use server::{ServerHandle, start_server};
-pub use store::{ApiEndpoint, RunSummary, Store, fresh_id, now_secs, summarize};
+pub use store::{ApiEndpoint, PermissionWaiter, RunSummary, Store, fresh_id, now_secs, summarize};

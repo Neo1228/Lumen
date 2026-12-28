@@ -8,9 +8,11 @@
 pub(super) mod entries;
 pub(crate) mod file_menu;
 pub(crate) mod file_ops;
+mod row_menu;
 mod scm_menu;
 mod session;
 
+pub use self::row_menu::{Pick, RowOp, RowTarget};
 pub use self::scm_menu::{ScmCommitOp, ScmRowOp};
 pub(crate) use self::session::MenuSession;
 
@@ -31,6 +33,8 @@ use crate::status::StatusMessage;
 pub enum MenuAction {
     /// The row only opens its submenu.
     OpenSubmenu,
+    /// Cut, Copy, Paste or Select All of the focused text field.
+    TextField(EditorMenuAction),
     /// Submenu triggers that draw their own glyph.
     OpenStatusSubmenu,
     OpenOpenInSubmenu,
@@ -55,6 +59,12 @@ pub enum MenuAction {
     },
     /// Back to the lane the live agent state derives.
     ResetDashboardCard(String),
+    /// Open the workspace of a dashboard card.
+    OpenDashboardCard(String),
+    /// A command of a list row's overflow menu.
+    Row(RowTarget, RowOp),
+    /// A choice from a filter or "New" button.
+    Pick(Pick),
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -271,6 +281,8 @@ pub struct MenuEntry {
     pub destructive: bool,
     /// Disabled rows are dimmed, skipped by the keyboard and never run.
     pub enabled: bool,
+    /// The row is the current choice of a set (drawn with a check mark).
+    pub checked: bool,
     /// Rows of the submenu this row opens (empty for a plain row).
     pub submenu: Vec<MenuEntry>,
 }
@@ -294,6 +306,7 @@ fn entry(label: &str, action: MenuAction) -> MenuEntry {
         separator_before: false,
         destructive: false,
         enabled: true,
+        checked: false,
         submenu: Vec::new(),
     }
 }
@@ -353,6 +366,7 @@ impl State {
         };
         match action {
             MenuAction::Editor(action) => self.run_editor_menu_action(action),
+            MenuAction::TextField(action) => self.queue_text_edit(action),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
                 let path = self.cwd.display().to_string();
@@ -410,6 +424,11 @@ impl State {
             MenuAction::ResetDashboardCard(path) => {
                 self.dashboard_reset_card(&path);
             }
+            MenuAction::OpenDashboardCard(path) => {
+                self.dashboard_open(&path);
+            }
+            MenuAction::Row(target, op) => self.run_row_action(target, op),
+            MenuAction::Pick(pick) => self.run_pick(pick),
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::OpenHelp => self.show_help(),
             MenuAction::ShowOnboarding => self.open_onboarding(),

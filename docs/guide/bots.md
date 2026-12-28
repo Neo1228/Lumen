@@ -48,6 +48,25 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 - **Schedules**: five-field cron prompts the bot runs by itself; the answer goes to the first allowed chat. New schedules start off; **Run now** runs one immediately.
 - **Activity**: the last events (messages, replies, declined senders, errors, look-around runs, pull request events, webhooks, cleanups, memory tidies).
 
+## What a bot's turns leave behind
+
+Every run of a bot is recorded like a chat turn: the [evidence ledger](evidence-and-costs.md) of
+the conversation, `<data dir>/evidence/bot-<folder>-<conversation>.jsonl`, holds the prompt, tool
+calls, approvals, changed files and spend. For an agent CLI, a file that changed during the turn
+without the agent reporting it is marked `during_turn`, because another program may have written it.
+
+When a run changes files, what they held before is kept under
+`<data dir>/restore/bot-<folder>-<conversation>/` (the newest 20 runs). There is no screen or chat
+command to restore from it yet; the copies are plain files with a `manifest.json` naming them.
+They hold the bytes of your files, so only your account can read them, and they are never sent to
+a phone or another computer. They are removed after 30 days, when all restore copies together pass
+512 MiB (oldest first), on `/reset` of the conversation and when the bot is removed.
+
+In a project or worktree, set `"project_instructions": true` on the bot in `bots/bots.json` (with
+Lumen closed) to also send what a chat there sends: the approved instructions files (`LUMEN.md`,
+`AGENTS.md`, `CLAUDE.md`) and the skills index. It is off by default, so existing bots' prompts do
+not change.
+
 ## Connectors
 
 | Service | Protocol | You need |
@@ -59,6 +78,8 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 Who may ask: a message is answered only when its chat is in **Allowed chats** or its sender is in **Allowed people**. Anyone else gets one notice per hour and shows up as an access request on the bot's page with **Deny** and **Allow** buttons. In groups the bot answers only when mentioned or replied to (Telegram `/command@bot` counts). Each sender may send 6 messages a minute by default.
 
 Commands in every chat: `/status`, `/stop` (cancels the run and clears the queue), `/reset` (forget this conversation), `/help`. Follow-ups sent while the bot works wait in a queue of three.
+
+A message is confirmed to Telegram, Slack, Lark or Feishu (and the iMessage position is saved) only after the bot has taken it, so a bot that stops at that moment gets it again. Messages waiting in the queue are stored in `bots/state/queue-<bot>.json` and run after a restart, unless they are more than 24 hours old or their sender is no longer allowed. A run that had already started when the bot stopped is not repeated. Discord does not send messages again after a restart, so one that arrives while the bot is stopping can be lost.
 
 Long answers stream back in paragraph-sized blocks and are cut to each service's limit (Telegram 4096, Slack 3900, Discord 2000 characters).
 
@@ -74,6 +95,13 @@ Templates come with original skills. Skills and the two preview chat lines are t
 - **Delete finished bot workspaces** is stored in `bots/prefs.json`. Messages that arrive while a bot works always wait their turn (up to three per conversation).
 
 Bots run while Lumen is open.
+
+## More than one window
+
+Only one Lumen process per data folder runs bot connectors, bot schedules and automations, normally the window that was opened first. When it quits, another takes over.
+
+- Live connector status, access requests (with **Deny** and **Allow**) and the Activity of incoming messages appear in the window that runs the bots. In the other windows a configured connector reads **Running in another Lumen window**.
+- **Run now** and **Look now** pressed in another window run the prompt in that window. The answer is logged in the bot's home chat, but it is not sent to the chat services, because that window has no connection to them. **Run now** on an automation also runs in the window where you press it.
 
 ## Not included
 

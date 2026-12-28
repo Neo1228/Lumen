@@ -75,6 +75,7 @@ impl ThemeTokens {
             shell_frame: fg,
             split_divider: fg,
             split_divider_hover: ring,
+            control_off: secondary_text,
             tab_hover: selection,
             tab_inactive_foreground: secondary_text,
             tab_active_foreground: fg,

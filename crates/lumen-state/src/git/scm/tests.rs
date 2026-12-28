@@ -796,3 +796,72 @@ fn fork_sync_fast_forwards_origin_and_refuses_a_diverged_fork() {
     wait_until(&mut state, "diverged fork", idle);
     assert_eq!(git(&fork, &["rev-parse", &branch]), own);
 }
+
+/// An agent's edit deep inside a collapsed folder still moves the folder's change mark.
+#[test]
+fn a_change_under_an_unlisted_folder_reads_the_tree_marks_again() {
+    let (repo, _data, mut state) = seeded();
+    wait_until(&mut state, "the first marks", |state| {
+        state.tree.explorer.git_job.is_none() && state.tree.explorer.git_due.is_none()
+    });
+    state.tree.explorer.git_rest = None;
+    let root = lumen_common::paths::canonicalize(&repo.0).expect("root");
+    state.apply_watch_events(&[crate::files::watcher::WatchEvent {
+        path: root.join("a/b/c.rs"),
+        kind: crate::files::watcher::WatchKind::Changed,
+    }]);
+    assert!(state.tree.explorer.git_job.is_some() || state.tree.explorer.git_due.is_some());
+}
+
+/// A stalled event loop or a sleeping machine does not count as a slow repository.
+#[test]
+fn a_late_look_at_a_finished_read_does_not_stretch_the_refresh_gap() {
+    let (_repo, _data, mut state) = seeded();
+    state.inspector_open = true;
+    open_panel(&mut state);
+    state.scm_refresh_now();
+    state.scm.last_read = Instant::now().checked_sub(Duration::from_secs(3600));
+    wait_until(&mut state, "the read", |state| state.scm.refresh.is_none());
+    assert!(
+        state.scm.read_took < Duration::from_secs(60),
+        "{:?}",
+        state.scm.read_took
+    );
+}
+
+/// The panel reads on observed changes and on focus, never on a timer while unfocused.
+#[test]
+fn automatic_reads_follow_changes_and_focus() {
+    let (repo, _data, mut state) = seeded();
+    state.inspector_open = true;
+    open_panel(&mut state);
+    let long_ago = Instant::now()
+        .checked_sub(Duration::from_secs(3600))
+        .unwrap_or_else(Instant::now);
+    // Focused and nothing observed: a fresh read is not repeated after the old three seconds.
+    state.scm.last_read = Instant::now().checked_sub(Duration::from_secs(4));
+    state.poll_scm();
+    assert!(state.scm.refresh.is_none(), "no three-second poll");
+    write(&repo.0, "a.txt", "edited outside\n");
+    state.set_window_focused(false);
+    state.scm_mark_stale();
+    state.scm.last_read = Some(long_ago);
+    state.poll_scm();
+    state.poll_scm();
+    assert!(
+        state.scm.refresh.is_none(),
+        "an unfocused window reads nothing"
+    );
+    state.set_window_focused(true);
+    wait_until(&mut state, "the read after focus", |state| {
+        count(state, ScmArea::Changes) == 1
+    });
+    // A change observed while focused is read without any command.
+    write(&repo.0, "dir/b.txt", "also edited\n");
+    state.scm_mark_stale();
+    state.scm.last_read = Some(long_ago);
+    wait_until(&mut state, "the read after a change", |state| {
+        count(state, ScmArea::Changes) == 2
+    });
+    assert!(!state.scm.stale);
+}

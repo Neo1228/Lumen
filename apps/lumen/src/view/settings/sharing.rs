@@ -2,15 +2,14 @@
 //! published links (sessions, artifacts and skills). Every destination is local or the user's
 //! own: there is no Lumen account or hosted service.
 
-use crate::icons::AppIcon;
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button};
-use crate::view::settings::how_to::{OpenButton, how_to_row};
+use crate::view::settings::fields::named_button;
+use crate::view::settings::how_to::how_to_row;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_select_row,
+    SettingsCols, anchored, disclosure_row, settings_action_row, settings_group_marker_desc,
+    settings_info_row, settings_select_row,
 };
 
 fn link_row(
@@ -96,10 +95,11 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
         })
         .collect();
+    // What may be published, and where it goes.
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
-            "Shared links",
-            "Where links go and the links you've published.",
+            "ui_polish.sharing.publishing",
+            "ui_polish.sharing.publishing_desc",
         ),
         anchored(
             state,
@@ -115,61 +115,45 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::set_share_publish_links,
             ),
         ),
+        crate::view::settings::skills::allow_publish_row(state, cols, kp),
         anchored(
             state,
             kp,
-            "share-show-button",
-            crate::view::settings::rows::settings_switch_row(
+            "share-destination",
+            settings_select_row(
                 state,
                 cols,
-                "settings_a.share.show_button_title",
-                "settings_a.share.show_button_desc",
-                prefs.show_artifacts_button,
-                &format!("{kp}settings.share.show_button"),
-                State::set_show_artifacts_button,
+                "Share destination",
+                "Choose a file export, the companion server, a GitHub gist or an S3 bucket.",
+                &destination_options,
+                "share-destination",
+                kp,
+                State::sharing_set_destination,
             ),
         ),
-        settings_group_marker_desc(
-            "How to use Artifacts",
-            if prefs.share_publish_links {
-                "Publish HTML or Markdown files as public links, then share them with your team."
-            } else {
-                "Enable artifact sharing above to publish HTML or Markdown files as public links."
-            },
-        ),
-        anchored(
-            state,
-            kp,
-            "share-open-artifacts",
-            how_to_row(
-                &[
-                    (
-                        "Choose a file to share",
-                        "Open an HTML or Markdown file and select Share as artifact, or ask an agent to share it.",
-                    ),
-                    (
-                        "Copy the public link",
-                        "After publishing, copy the link and send it to your team.",
-                    ),
-                    (
-                        "Manage it in Lumen",
-                        "Open Artifacts from the sidebar to preview or remove links.",
-                    ),
-                ],
-                Some(OpenButton {
-                    key: format!("{kp}settings.sharing.open_artifacts"),
-                    title: "Open artifacts",
-                    description: "Preview, copy, and manage the files you share.",
-                    icon: AppIcon::Files,
-                    on_press: |s| {
-                        s.open_artifacts_page();
-                    },
-                }),
-                card_w,
-            ),
-        ),
-        settings_group_marker_desc("Published links", "Links you've published."),
     ];
+    let destination_note = match state.share_destination_kind() {
+        crate::state::DestinationKind::FileExport => {
+            "Bundles are written to the Lumen data folder as private .lumenshare files."
+        }
+        crate::state::DestinationKind::Companion => {
+            "Links are served by the companion server with an expiring token. Start the companion in Mobile settings first."
+        }
+        crate::state::DestinationKind::GitHubGist => {
+            "Uses sharing.json (gist token) or the gh CLI to create secret gists."
+        }
+        crate::state::DestinationKind::S3 => {
+            "Uses the bucket, endpoint, region and credentials stored in sharing.json."
+        }
+    };
+    rows.push(settings_info_row(
+        "Sharing targets",
+        destination_note.to_owned(),
+    ));
+    rows.push(settings_group_marker_desc(
+        "Published links",
+        "Links you've published.",
+    ));
     let links = state.share_links();
     let shown = links.len().min(SHARE_LINKS_LISTED);
     if links.is_empty() {
@@ -203,56 +187,55 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ));
     }
-    let destination_note = match state.share_destination_kind() {
-        crate::state::DestinationKind::FileExport => {
-            "Bundles are written to the Lumen data folder as private .lumenshare files."
-        }
-        crate::state::DestinationKind::Companion => {
-            "Links are served by the companion server with an expiring token. Start the companion in Mobile settings first."
-        }
-        crate::state::DestinationKind::GitHubGist => {
-            "Uses sharing.json (gist token) or the gh CLI to create secret gists."
-        }
-        crate::state::DestinationKind::S3 => {
-            "Uses the bucket, endpoint, region and credentials stored in sharing.json."
-        }
-    };
-    rows.push(settings_group_marker_desc(
-        "Sharing targets",
-        "Where new links and exported bundles go.",
+    rows.extend(crate::view::settings::skills::skills_rows(state, cols, kp));
+    rows.extend(crate::view::settings::artifacts::artifacts_rows(
+        state, cols, kp,
     ));
     rows.push(anchored(
         state,
         kp,
-        "share-destination",
-        settings_select_row(
+        "share-show-button",
+        crate::view::settings::rows::settings_switch_row(
             state,
             cols,
-            "Share destination",
-            "Choose a file export, the companion server, a GitHub gist or an S3 bucket.",
-            &destination_options,
-            "share-destination",
-            kp,
-            State::sharing_set_destination,
+            "settings_a.share.show_button_title",
+            "settings_a.share.show_button_desc",
+            prefs.show_artifacts_button,
+            &format!("{kp}settings.share.show_button"),
+            State::set_show_artifacts_button,
         ),
     ));
-    rows.push(settings_info_row(
-        "Sharing targets",
-        destination_note.to_owned(),
+    // The numbered walkthroughs are one press away instead of between the switches.
+    rows.push(disclosure_row(
+        state,
+        kp,
+        "sharing-how",
+        "ui_polish.sharing.how",
     ));
-    rows.push(settings_action_row(
-        cols,
-        "Share session or artifact",
-        "settings_a.ia.share_import",
-        vec![action_button(
+    if state.settings_disclosed("sharing-how") {
+        rows.push(anchored(
             state,
             kp,
-            "sharing.import",
-            "Import skills",
-            |s| {
-                s.skills_import_open("");
-            },
-        )],
-    ));
+            "share-open-artifacts",
+            how_to_row(
+                &[
+                    (
+                        "Choose a file to share",
+                        "Open an HTML or Markdown file and select Share as artifact, or ask an agent to share it.",
+                    ),
+                    (
+                        "Copy the public link",
+                        "After publishing, copy the link and send it to your team.",
+                    ),
+                    (
+                        "Manage it in Lumen",
+                        "Open Artifacts from the sidebar to preview or remove links.",
+                    ),
+                ],
+                card_w,
+            ),
+        ));
+        rows.push(crate::view::settings::skills::share_how_to(card_w));
+    }
     rows
 }

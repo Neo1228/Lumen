@@ -1,10 +1,12 @@
 //! Stat-based polling watcher for the workspace tree.
 //!
-//! Every tick stats a bounded slice of the workspace: directories whose mtime changed are
-//! re-listed (cheap add/remove detection) and known files are stat-checked round-robin for
-//! content edits. Work is capped per tick so a large repository never blocks the UI thread,
-//! and a forced rescan recovers from missed events. Uses only `std::fs` metadata, so it
-//! behaves the same on macOS, Linux and Windows with no extra dependency.
+//! Every tick stats what the app shows (visible tree rows and open files) and the repository's
+//! own state files, then a bounded slice of the rest of the workspace: directories whose mtime
+//! changed are re-listed (cheap add/remove detection) and known files are stat-checked
+//! round-robin for content edits. Work is capped per tick so a large repository never blocks the
+//! UI thread, and a forced rescan recovers from missed events. Uses only `std::fs` metadata, so
+//! it behaves the same on macOS, Linux and Windows with no extra dependency; the platform
+//! change APIs (`FSEvents`, inotify, `ReadDirectoryChangesW`) need one, or `unsafe`.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs;
@@ -18,6 +20,21 @@ pub(crate) const DIR_BUDGET: usize = 128;
 pub(crate) const FILE_BUDGET: usize = 800;
 /// Minimum gap between automatic ticks.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// The gap while the window is not focused: nobody is watching the tree change.
+const UNFOCUSED_INTERVAL: Duration = Duration::from_secs(2);
+/// Most shown files, and most shown folders, checked on every tick (about a millisecond).
+pub(crate) const HOT_BUDGET: usize = 256;
+/// Files under the git directory that change when the repository does, without any change to
+/// the work tree (commit, stage, checkout, fetch).
+const REPO_STATE_FILES: &[&str] = &[
+    "HEAD",
+    "index",
+    "logs/HEAD",
+    "FETCH_HEAD",
+    "reftable/tables.list",
+];
+/// The same, in the directory linked worktrees share (the git directory itself otherwise).
+const SHARED_STATE_FILES: &[&str] = &["packed-refs", "reftable/tables.list", "FETCH_HEAD"];
 /// Most events returned by one tick; the rest wait for the next one.
 pub(crate) const MAX_EVENTS: usize = 256;
 /// Folders never watched: VCS metadata and dependency/build output.
@@ -38,6 +55,8 @@ pub(crate) enum WatchKind {
     Created,
     Changed,
     Removed,
+    /// A repository state file changed; no workspace path did.
+    Repo,
 }
 
 /// One observed filesystem change, workspace-relative when possible.
@@ -52,6 +71,9 @@ struct FileStamp {
     is_dir: bool,
     len: u64,
     modified: Option<SystemTime>,
+    /// Inode and change time of a file, which a restored modification time does not undo.
+    #[cfg(unix)]
+    identity: (u64, i64, i64),
 }
 
 /// The directory mtime for a listing that starts now, and whether it is old enough that an equal
@@ -69,7 +91,42 @@ fn stamp_of(meta: &fs::Metadata) -> FileStamp {
         is_dir: meta.is_dir(),
         len: meta.len(),
         modified: meta.modified().ok(),
+        #[cfg(unix)]
+        identity: {
+            use std::os::unix::fs::MetadataExt;
+            if meta.is_dir() {
+                (0, 0, 0)
+            } else {
+                (meta.ino(), meta.ctime(), meta.ctime_nsec())
+            }
+        },
     }
+}
+
+/// The git directory of the repository holding `root`, following a `.git` file (linked
+/// worktrees and submodules).
+fn git_dir(root: &Path) -> Option<PathBuf> {
+    root.ancestors().find_map(|folder| {
+        let dot = folder.join(".git");
+        let meta = fs::metadata(&dot).ok()?;
+        if meta.is_dir() {
+            return Some(dot);
+        }
+        let text = fs::read_to_string(&dot).ok()?;
+        let target = text.strip_prefix("gitdir:")?.trim();
+        Some(folder.join(target))
+    })
+}
+
+fn stamp_at(path: &Path) -> Option<FileStamp> {
+    fs::metadata(path).ok().map(|meta| stamp_of(&meta))
+}
+
+/// Folders found and lost while listing, applied after the slice.
+#[derive(Default)]
+struct DirDelta {
+    new: Vec<PathBuf>,
+    removed: HashSet<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -95,6 +152,10 @@ pub(crate) struct PollWatcher {
     baseline_queue: VecDeque<PathBuf>,
     baseline_active: bool,
     baseline_entries: usize,
+    hot_dirs: Vec<PathBuf>,
+    hot_files: Vec<PathBuf>,
+    /// Repository state files and the stamp last seen for each.
+    repo_files: Vec<(PathBuf, Option<FileStamp>)>,
 }
 
 impl PollWatcher {
@@ -114,6 +175,60 @@ impl PollWatcher {
             baseline_queue: VecDeque::new(),
             baseline_active: false,
             baseline_entries: 0,
+            hot_dirs: Vec::new(),
+            hot_files: Vec::new(),
+            repo_files: Vec::new(),
+        }
+    }
+
+    /// Check these folders and files on every tick, ahead of the round-robin.
+    pub(crate) fn set_hot(&mut self, dirs: Vec<PathBuf>, files: Vec<PathBuf>) {
+        self.hot_dirs = dirs;
+        self.hot_files = files;
+    }
+
+    /// Poll at the focused or the background cadence; regaining focus ticks at once.
+    pub(crate) fn set_focused(&mut self, focused: bool) {
+        self.interval = if focused {
+            self.last_tick = None;
+            POLL_INTERVAL
+        } else {
+            UNFOCUSED_INTERVAL
+        };
+    }
+
+    fn baseline_repo(&mut self) {
+        self.repo_files = git_dir(&self.root).map_or_else(Vec::new, |dir| {
+            let shared = fs::read_to_string(dir.join("commondir"))
+                .map_or_else(|_| dir.clone(), |to| dir.join(to.trim()));
+            let mut paths: Vec<PathBuf> =
+                REPO_STATE_FILES.iter().map(|name| dir.join(name)).collect();
+            for name in SHARED_STATE_FILES {
+                let path = shared.join(name);
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+            paths
+                .into_iter()
+                .map(|path| {
+                    let stamp = stamp_at(&path);
+                    (path, stamp)
+                })
+                .collect()
+        });
+    }
+
+    fn scan_repo(&mut self, events: &mut Vec<WatchEvent>) {
+        for (path, stamp) in &mut self.repo_files {
+            let now = stamp_at(path);
+            if now != *stamp {
+                *stamp = now;
+                events.push(WatchEvent {
+                    path: path.clone(),
+                    kind: WatchKind::Repo,
+                });
+            }
         }
     }
 
@@ -166,11 +281,18 @@ impl PollWatcher {
             self.dirs.clear();
             self.dir_order.clear();
             self.files.clear();
+            self.baseline_repo();
             self.baseline_step(DIR_BUDGET);
             return events;
         }
+        self.scan_repo(&mut events);
+        self.scan_hot(&mut events);
         self.scan_dirs(&mut events);
         self.scan_files(&mut events);
+        // `git init` while watching: start following the new repository's state.
+        if self.repo_files.is_empty() && events.iter().any(|event| event.path.ends_with(".git")) {
+            self.baseline_repo();
+        }
         while let Some(event) = self.pending_events.pop_front() {
             if events.len() >= MAX_EVENTS {
                 self.pending_events.push_front(event);
@@ -190,6 +312,7 @@ impl PollWatcher {
         self.dirs.clear();
         self.dir_order.clear();
         self.files.clear();
+        self.baseline_repo();
         while self.baseline_active {
             self.baseline_step(usize::MAX);
         }
@@ -265,10 +388,24 @@ impl PollWatcher {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one linear sequence of steps; splitting would hide the order"
-    )]
+    /// The shown folders and files, every tick.
+    fn scan_hot(&mut self, events: &mut Vec<WatchEvent>) {
+        let mut delta = DirDelta::default();
+        let dirs = std::mem::take(&mut self.hot_dirs);
+        for dir in &dirs {
+            if self.dirs.contains_key(dir) {
+                self.scan_dir(dir, events, &mut delta);
+            }
+        }
+        self.hot_dirs = dirs;
+        self.apply_delta(delta, events);
+        let files = std::mem::take(&mut self.hot_files);
+        for path in &files {
+            self.check_file(path, events);
+        }
+        self.hot_files = files;
+    }
+
     fn scan_dirs(&mut self, events: &mut Vec<WatchEvent>) {
         let total = self.dir_order.len();
         if total == 0 {
@@ -276,119 +413,153 @@ impl PollWatcher {
         }
         let mut visited = 0;
         let start_cursor = self.dir_cursor;
-        let mut new_dirs: Vec<PathBuf> = Vec::new();
-        let mut removed_dirs: HashSet<PathBuf> = HashSet::new();
+        let mut delta = DirDelta::default();
         while visited < DIR_BUDGET && visited < total {
             let index = (start_cursor + visited) % total;
             visited += 1;
             let dir = self.dir_order[index].clone();
-            let Ok(meta) = fs::metadata(&dir) else {
-                // The directory vanished: every known path under it is gone.
-                if let Some(record) = self.dirs.remove(&dir) {
-                    for name in record.entries.keys() {
-                        events.push(WatchEvent {
-                            path: dir.join(name),
-                            kind: WatchKind::Removed,
-                        });
-                    }
-                }
-                removed_dirs.insert(dir);
+            self.scan_dir(&dir, events, &mut delta);
+        }
+        self.dir_cursor = (start_cursor + visited) % total;
+        self.apply_delta(delta, events);
+    }
+
+    /// Re-list `dir` when its mtime does not prove the listing current.
+    fn scan_dir(&mut self, dir: &Path, events: &mut Vec<WatchEvent>, delta: &mut DirDelta) {
+        let meta = match fs::metadata(dir) {
+            Ok(meta) => meta,
+            // The directory vanished: every known path under it is gone.
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                delta.removed.insert(dir.to_path_buf());
+                return;
+            }
+            // A mount that did not answer this time: what is known stays.
+            Err(_) => return,
+        };
+        let (mtime, settled) = dir_clock(&meta);
+        let recorded = self.dirs.get(dir);
+        let same_mtime = mtime.is_some() && recorded.is_some_and(|record| record.mtime == mtime);
+        if same_mtime && recorded.is_some_and(|record| record.settled) {
+            // Directory mtime shortcut: no entry add/remove/rename happened.
+            return;
+        }
+        let mut current: BTreeMap<String, FileStamp> = BTreeMap::new();
+        let Ok(read) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in read.flatten() {
+            if current.len() >= MAX_ENTRIES_PER_DIR {
+                break;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            let (mtime, settled) = dir_clock(&meta);
-            let recorded = self.dirs.get(&dir);
-            let same_mtime =
-                mtime.is_some() && recorded.is_some_and(|record| record.mtime == mtime);
-            if same_mtime && recorded.is_some_and(|record| record.settled) {
-                // Directory mtime shortcut: no entry add/remove/rename happened.
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.is_symlink() {
                 continue;
             }
-            let mut current: BTreeMap<String, FileStamp> = BTreeMap::new();
-            if let Ok(read) = fs::read_dir(&dir) {
-                for entry in read.flatten() {
-                    if current.len() >= MAX_ENTRIES_PER_DIR {
-                        break;
-                    }
-                    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                        continue;
-                    };
-                    let path = entry.path();
-                    let Ok(meta) = fs::symlink_metadata(&path) else {
-                        continue;
-                    };
-                    if meta.is_symlink() {
-                        continue;
-                    }
-                    if meta.is_dir()
-                        && !SKIP_DIRS.contains(&name.as_str())
-                        && !self.dirs.contains_key(&path)
-                    {
-                        new_dirs.push(path.clone());
-                    }
-                    current.insert(name, stamp_of(&meta));
-                }
+            if meta.is_dir()
+                && !SKIP_DIRS.contains(&name.as_str())
+                && !self.dirs.contains_key(&path)
+            {
+                delta.new.push(path.clone());
             }
-            let previous = self.dirs.get(&dir).map(|record| record.entries.clone());
-            if let Some(previous) = &previous {
-                for (name, stamp) in &mut current {
-                    match previous.get(name) {
-                        None => {
-                            if !stamp.is_dir {
-                                self.files.push(dir.join(name));
-                            }
-                            events.push(WatchEvent {
-                                path: dir.join(name),
-                                kind: WatchKind::Created,
-                            });
+            current.insert(name, stamp_of(&meta));
+        }
+        if let Some(previous) = self.dirs.get(dir).map(|record| &record.entries) {
+            for (name, stamp) in &mut current {
+                match previous.get(name) {
+                    None => {
+                        if !stamp.is_dir {
+                            self.files.push(dir.join(name));
                         }
-                        // Listed again only because the mtime was young: a content edit
-                        // is left to `scan_files`, which reports it within its budget.
-                        Some(old) if same_mtime && !old.is_dir && !stamp.is_dir => {
-                            *stamp = old.clone();
-                        }
-                        Some(old) if old != stamp => events.push(WatchEvent {
+                        events.push(WatchEvent {
                             path: dir.join(name),
-                            kind: WatchKind::Changed,
-                        }),
-                        Some(_) => {}
+                            kind: WatchKind::Created,
+                        });
                     }
-                }
-                for (name, old) in previous {
-                    if !current.contains_key(name) {
+                    // Listed again only because the mtime was young: a content edit
+                    // is left to the file checks, which report it within their budget.
+                    Some(old) if same_mtime && !old.is_dir && !stamp.is_dir => {
+                        *stamp = old.clone();
+                    }
+                    Some(old) if old != stamp => {
                         let path = dir.join(name);
-                        if !old.is_dir {
+                        if old.is_dir && !stamp.is_dir {
+                            // The folder of this name goes; the file that took it stays.
+                            delta.removed.insert(path.clone());
+                            self.files.push(path.clone());
+                        } else if stamp.is_dir && !old.is_dir {
                             self.files.retain(|known| known != &path);
                         }
                         events.push(WatchEvent {
                             path,
-                            kind: WatchKind::Removed,
+                            kind: WatchKind::Changed,
                         });
                     }
+                    Some(_) => {}
                 }
             }
-            self.dirs.insert(
-                dir,
-                DirRecord {
-                    mtime,
-                    settled,
-                    entries: current,
-                },
-            );
-        }
-        self.dir_cursor = if self.dir_order.is_empty() {
-            0
-        } else {
-            (start_cursor + visited) % self.dir_order.len()
-        };
-        if !removed_dirs.is_empty() {
-            self.dir_order.retain(|dir| !removed_dirs.contains(dir));
-            if self.dir_order.is_empty() {
-                self.dir_cursor = 0;
-            } else {
-                self.dir_cursor %= self.dir_order.len();
+            for (name, old) in previous {
+                if !current.contains_key(name) {
+                    let path = dir.join(name);
+                    if old.is_dir {
+                        delta.removed.insert(path.clone());
+                    } else {
+                        self.files.retain(|known| known != &path);
+                    }
+                    events.push(WatchEvent {
+                        path,
+                        kind: WatchKind::Removed,
+                    });
+                }
             }
         }
-        let mut queue: VecDeque<PathBuf> = new_dirs.into();
+        self.dirs.insert(
+            dir.to_path_buf(),
+            DirRecord {
+                mtime,
+                settled,
+                entries: current,
+            },
+        );
+    }
+
+    /// Drop vanished folders from the round-robin and record newly found ones.
+    fn apply_delta(&mut self, delta: DirDelta, events: &mut Vec<WatchEvent>) {
+        if !delta.removed.is_empty() {
+            // Everything below a lost folder goes with it. `starts_with` is case-sensitive, so
+            // `Src` renamed to `src` is lost too, though the old name still answers on some
+            // volumes.
+            let lost = |path: &Path| delta.removed.iter().any(|gone| path.starts_with(gone));
+            self.dirs.retain(|dir, record| {
+                let keep = !lost(dir);
+                if !keep {
+                    events.extend(record.entries.keys().map(|name| WatchEvent {
+                        path: dir.join(name),
+                        kind: WatchKind::Removed,
+                    }));
+                }
+                keep
+            });
+            self.dir_order.retain(|dir| !lost(dir));
+            self.files
+                .retain(|file| delta.removed.contains(file) || !lost(file));
+            self.dir_cursor = self
+                .dir_cursor
+                .checked_rem(self.dir_order.len())
+                .unwrap_or(0);
+            self.file_cursor = self.file_cursor.checked_rem(self.files.len()).unwrap_or(0);
+        }
+        let mut queue: VecDeque<PathBuf> = delta.new.into();
         while let Some(dir) = queue.pop_front() {
             if self.dirs.contains_key(&dir) {
                 continue;
@@ -437,54 +608,45 @@ impl PollWatcher {
         }
     }
 
+    /// Compare one known file with its recorded stamp. A failed stat changes nothing: the
+    /// parent's listing decides what is gone, so a file missed once is still checked.
+    fn check_file(&mut self, path: &Path, events: &mut Vec<WatchEvent>) {
+        let (Some(parent), Some(name)) = (
+            path.parent(),
+            path.file_name().and_then(|name| name.to_str()),
+        ) else {
+            return;
+        };
+        let Some(record) = self.dirs.get_mut(parent) else {
+            return;
+        };
+        let Some(recorded) = record.entries.get_mut(name) else {
+            return;
+        };
+        if let Ok(meta) = fs::metadata(path) {
+            let stamp = stamp_of(&meta);
+            if stamp != *recorded {
+                *recorded = stamp;
+                events.push(WatchEvent {
+                    path: path.to_path_buf(),
+                    kind: WatchKind::Changed,
+                });
+            }
+        }
+    }
+
     fn scan_files(&mut self, events: &mut Vec<WatchEvent>) {
         let total = self.files.len();
         if total == 0 {
             return;
         }
         let mut checked = 0;
-        let mut vanished: Vec<PathBuf> = Vec::new();
         while checked < FILE_BUDGET && checked < total {
             let index = self.file_cursor % total;
             self.file_cursor = (index + 1) % total;
             checked += 1;
             let path = self.files[index].clone();
-            let parent = match path.parent() {
-                Some(parent) => parent.to_path_buf(),
-                None => continue,
-            };
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let recorded = self
-                .dirs
-                .get(&parent)
-                .and_then(|record| record.entries.get(name))
-                .cloned();
-            match (fs::metadata(&path), recorded) {
-                (Ok(meta), Some(old)) => {
-                    let stamp = stamp_of(&meta);
-                    if stamp != old {
-                        if let Some(record) = self.dirs.get_mut(&parent) {
-                            record.entries.insert(name.to_owned(), stamp);
-                        }
-                        events.push(WatchEvent {
-                            path,
-                            kind: WatchKind::Changed,
-                        });
-                    }
-                }
-                (Err(_), Some(_)) => vanished.push(path),
-                _ => {}
-            }
-        }
-        if !vanished.is_empty() {
-            self.files.retain(|path| !vanished.contains(path));
-            if self.files.is_empty() {
-                self.file_cursor = 0;
-            } else {
-                self.file_cursor %= self.files.len();
-            }
+            self.check_file(&path, events);
         }
     }
 
@@ -550,32 +712,55 @@ impl PollWatcher {
     }
 }
 
+/// What the app tells the watch thread.
+enum Command {
+    Hot {
+        dirs: Vec<PathBuf>,
+        files: Vec<PathBuf>,
+    },
+    Focused(bool),
+}
+
 /// A [`PollWatcher`] on its own thread: the stat walk never runs on the UI thread. Dropping the
 /// handle ends the thread and discards what it had not delivered.
 #[derive(Debug)]
 pub(crate) struct WatchThread {
     root: PathBuf,
     events: Receiver<Vec<WatchEvent>>,
-    _stop: Sender<()>,
+    commands: Sender<Command>,
+    /// Shown folders and files last sent to the thread.
+    hot: (Vec<PathBuf>, Vec<PathBuf>),
+    /// When the shown set was last collected.
+    hot_at: Option<Instant>,
+    focused: bool,
 }
+
+/// Minimum gap between two collections of the shown set.
+const HOT_REFRESH: Duration = Duration::from_millis(250);
 
 impl WatchThread {
     /// Watch `root`; `None` when no thread could be started.
     pub(crate) fn spawn(root: PathBuf) -> Option<Self> {
         // One batch of room: the walk waits for the app instead of queueing without bound.
         let (events_tx, events) = mpsc::sync_channel(1);
-        let (stop, stopped) = mpsc::channel::<()>();
+        let (commands, told) = mpsc::channel::<Command>();
         let mut watcher = PollWatcher::new(root.clone());
         std::thread::Builder::new()
             .name("file-watcher".to_owned())
             .spawn(move || {
                 loop {
                     let batch = watcher.poll(Instant::now());
-                    if !batch.is_empty() && events_tx.send(batch).is_err() {
-                        break;
+                    if !batch.is_empty() {
+                        if events_tx.send(batch).is_err() {
+                            break;
+                        }
+                        lumen_core::jobs::notify_completion();
                     }
-                    if stopped.recv_timeout(POLL_INTERVAL) != Err(RecvTimeoutError::Timeout) {
-                        break;
+                    match told.recv_timeout(watcher.interval) {
+                        Ok(Command::Hot { dirs, files }) => watcher.set_hot(dirs, files),
+                        Ok(Command::Focused(focused)) => watcher.set_focused(focused),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })
@@ -583,7 +768,10 @@ impl WatchThread {
         Some(Self {
             root,
             events,
-            _stop: stop,
+            commands,
+            hot: (Vec::new(), Vec::new()),
+            hot_at: None,
+            focused: true,
         })
     }
 
@@ -595,6 +783,31 @@ impl WatchThread {
     /// The next delivered batch, without waiting.
     pub(crate) fn poll(&self) -> Vec<WatchEvent> {
         self.events.try_recv().unwrap_or_default()
+    }
+
+    /// Follow the window's focus: a background window is polled less often.
+    pub(crate) fn set_focused(&mut self, focused: bool) {
+        if self.focused != focused {
+            self.focused = focused;
+            let _ = self.commands.send(Command::Focused(focused));
+        }
+    }
+
+    /// True when the shown set is old enough to collect again.
+    pub(crate) fn hot_due(&self) -> bool {
+        self.hot_at.is_none_or(|at| at.elapsed() >= HOT_REFRESH)
+    }
+
+    /// The folders and files the app shows now, checked on every tick.
+    pub(crate) fn set_hot(&mut self, mut dirs: Vec<PathBuf>, mut files: Vec<PathBuf>) {
+        self.hot_at = Some(Instant::now());
+        dirs.truncate(HOT_BUDGET);
+        files.truncate(HOT_BUDGET);
+        if self.hot.0 == dirs && self.hot.1 == files {
+            return;
+        }
+        self.hot = (dirs.clone(), files.clone());
+        let _ = self.commands.send(Command::Hot { dirs, files });
     }
 }
 
@@ -703,6 +916,124 @@ mod tests {
         assert!(!later.is_empty());
     }
 
+    fn watched(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf, PollWatcher) {
+        let dir = lumen_core::testutil::TestDir::new(tag);
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let watcher = PollWatcher::new(root.clone());
+        (dir, root, watcher)
+    }
+
+    #[test]
+    fn a_removed_folder_leaves_nothing_behind() {
+        let (_dir, root, mut watcher) = watched("watch-subtree");
+        fs::create_dir_all(root.join("d/e")).expect("mkdir");
+        fs::write(root.join("d/a"), b"x").expect("write");
+        fs::write(root.join("d/e/b"), b"x").expect("write");
+        watcher.scan_now();
+        for _ in 0..3 {
+            fs::remove_dir_all(root.join("d")).expect("remove");
+            watcher.scan_now();
+            watcher.scan_now();
+            assert!(watcher.files.is_empty(), "{:?}", watcher.files);
+            fs::create_dir_all(root.join("d/e")).expect("mkdir");
+            fs::write(root.join("d/a"), b"x").expect("write");
+            fs::write(root.join("d/e/b"), b"x").expect("write");
+            watcher.scan_now();
+            watcher.scan_now();
+        }
+        assert_eq!(watcher.files.len(), 2, "{:?}", watcher.files);
+        assert_eq!(watcher.dir_order.len(), 3, "{:?}", watcher.dir_order);
+    }
+
+    #[test]
+    fn a_folder_renamed_only_in_case_is_watched_once() {
+        let (_dir, root, mut watcher) = watched("watch-case");
+        fs::create_dir(root.join("Src")).expect("mkdir");
+        fs::write(root.join("Src/a"), b"x").expect("write");
+        watcher.scan_now();
+        fs::rename(root.join("Src"), root.join("src")).expect("rename");
+        watcher.scan_now();
+        watcher.scan_now();
+        assert!(!watcher.dirs.contains_key(&root.join("Src")));
+        assert_eq!(watcher.files, [root.join("src/a")]);
+    }
+
+    /// A stat that fails once (a network mount, a delete-then-write save) does not end the
+    /// checks on a file.
+    #[test]
+    fn a_file_missing_for_one_check_is_still_checked() {
+        let (_dir, root, mut watcher) = watched("watch-blink");
+        let path = root.join("a.txt");
+        fs::write(&path, b"one").expect("write");
+        watcher.scan_now();
+        fs::rename(&path, root.join(".away")).expect("rename");
+        watcher.scan_files(&mut Vec::new());
+        fs::rename(root.join(".away"), &path).expect("rename back");
+        watcher.scan_files(&mut Vec::new());
+        fs::write(&path, b"much longer content").expect("rewrite");
+        let mut events = Vec::new();
+        watcher.scan_files(&mut events);
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == path && event.kind == WatchKind::Changed),
+            "{events:?}"
+        );
+    }
+
+    /// Coarse clocks, `cp -p` and `rsync -t` leave size and mtime as they were.
+    #[cfg(unix)]
+    #[test]
+    fn a_same_size_rewrite_with_the_old_mtime_is_reported() {
+        let (_dir, root, mut watcher) = watched("watch-mtime");
+        let path = root.join("a.txt");
+        fs::write(&path, b"aaaa").expect("write");
+        let written = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .expect("mtime");
+        watcher.scan_now();
+        // Change times advance in kernel ticks.
+        std::thread::sleep(Duration::from_millis(30));
+        fs::write(&path, b"bbbb").expect("rewrite");
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(written))
+            .expect("restore mtime");
+        let events = watcher.scan_now();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == path && event.kind == WatchKind::Changed),
+            "{events:?}"
+        );
+    }
+
+    /// A linked worktree's refs live in the shared git directory.
+    #[test]
+    fn a_change_to_the_shared_refs_of_a_linked_worktree_is_a_repository_change() {
+        let (_dir, root, _) = watched("watch-refs");
+        let (common, tree) = (root.join("main/.git"), root.join("tree"));
+        let own = common.join("worktrees/tree");
+        fs::create_dir_all(&own).expect("mkdir");
+        fs::create_dir_all(&tree).expect("mkdir");
+        fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).expect("link");
+        fs::write(own.join("commondir"), "../..\n").expect("commondir");
+        fs::write(own.join("HEAD"), "ref: refs/heads/a\n").expect("head");
+        let mut watcher = PollWatcher::new(tree);
+        watcher.scan_now();
+        for file in ["packed-refs", "reftable/tables.list"] {
+            let path = common.join(file);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(&path, "0000 refs/heads/a\n").expect("write");
+            let events = watcher.scan_now();
+            assert!(
+                events.iter().any(|event| event.kind == WatchKind::Repo),
+                "{file}: {events:?}"
+            );
+        }
+    }
+
     #[test]
     fn force_rescan_reports_changes_made_between_ticks() {
         let dir = lumen_core::testutil::TestDir::new("watch-rescan");
@@ -743,6 +1074,81 @@ mod tests {
         assert!(
             total >= FILE_BUDGET + 50,
             "events drained across ticks: {total}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod hot_tests {
+    use super::*;
+
+    /// A shown file is checked on every tick, so its edit does not wait for the round-robin.
+    #[test]
+    fn a_shown_file_is_reported_on_the_first_tick_of_a_large_workspace() {
+        let dir = lumen_core::testutil::TestDir::new("watch-hot");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        for index in 0..(FILE_BUDGET * 3) {
+            fs::write(root.join(format!("f{index:05}")), b"").expect("write");
+        }
+        let mut watcher = PollWatcher::new(root.clone());
+        let _ = watcher.scan_now();
+        let last = root.join(format!("f{:05}", FILE_BUDGET * 3 - 1));
+        fs::write(&last, b"edited").expect("edit");
+        // Without the hint the round-robin needs three ticks to reach it.
+        watcher.set_hot(Vec::new(), vec![last.clone()]);
+        let events = watcher.scan_now();
+        assert_eq!(
+            events.iter().filter(|event| event.path == last).count(),
+            1,
+            "{events:?}"
+        );
+        let mut later = Vec::new();
+        for _ in 0..4 {
+            later.extend(watcher.scan_now());
+        }
+        assert!(later.iter().all(|event| event.path != last), "{later:?}");
+    }
+
+    #[test]
+    fn a_shown_folder_reports_new_files_on_the_first_tick() {
+        let dir = lumen_core::testutil::TestDir::new("watch-hot-dir");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        for index in 0..(DIR_BUDGET * 3) {
+            fs::create_dir(root.join(format!("d{index:04}"))).expect("mkdir");
+        }
+        let mut watcher = PollWatcher::new(root.clone());
+        let _ = watcher.scan_now();
+        let shown = root.join(format!("d{:04}", DIR_BUDGET * 3 - 1));
+        fs::write(shown.join("new.txt"), b"x").expect("write");
+        watcher.set_hot(vec![shown.clone()], Vec::new());
+        let events = watcher.scan_now();
+        assert!(
+            events.iter().any(
+                |event| event.path == shown.join("new.txt") && event.kind == WatchKind::Created
+            ),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_change_of_repository_state_alone_is_reported() {
+        let dir = lumen_core::testutil::TestDir::new("watch-repo");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let git = root.join("real-git-dir");
+        fs::create_dir_all(git.join("logs")).expect("git dir");
+        fs::write(git.join("HEAD"), b"ref: refs/heads/a\n").expect("head");
+        // A linked worktree: `.git` is a file naming the real directory.
+        let work = root.join("work");
+        fs::create_dir(&work).expect("work");
+        fs::write(work.join(".git"), b"gitdir: ../real-git-dir\n").expect("link");
+        let mut watcher = PollWatcher::new(work);
+        let _ = watcher.scan_now();
+        assert!(watcher.scan_now().is_empty());
+        fs::write(git.join("index"), b"staged").expect("index");
+        let events = watcher.scan_now();
+        assert!(
+            events.iter().any(|event| event.kind == WatchKind::Repo),
+            "{events:?}"
         );
     }
 }

@@ -153,7 +153,7 @@ pub(super) fn list_detail(state: &State, bot: &Bot) -> String {
     )
 }
 
-fn connector_status_text(status: &ConnectorStatus, configured: bool) -> String {
+fn connector_status_text(status: &ConnectorStatus, configured: bool, elsewhere: bool) -> String {
     match status {
         ConnectorStatus::Connected(who) => {
             tr_args("bots.status.connected", &[("name", Arg::Str(who))])
@@ -163,40 +163,46 @@ fn connector_status_text(status: &ConnectorStatus, configured: bool) -> String {
             tr_args("bots.status.retrying", &[("reason", Arg::Str(why))])
         }
         ConnectorStatus::Failed(why) => why.clone(),
+        ConnectorStatus::Stopped if configured && elsewhere => {
+            tr("ui_polish.bots.running_elsewhere")
+        }
         ConnectorStatus::Stopped if configured => tr("Not running"),
         ConnectorStatus::Stopped => tr("Not set up"),
     }
 }
 
-fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let field_w = if cols.stacked {
-        (cols.content_w
-            - 8.0
-            - action_button_width("Set avatar")
-            - action_button_width("Remove avatar")
-            - 12.0)
-            .max(120.0)
-    } else {
-        280.0
-    };
-    let mut rows = bots_home::overview_rows(state, bot, cols, kp);
-    // Identity.
-    rows.push(settings_group_marker_desc(
-        "Bot",
-        "Name, home folder and whether it listens.",
-    ));
-    rows.push(settings_action_row(
+/// The current picture and a button that opens the choices: most visits never change it.
+fn avatar_row(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> El {
+    let preview =
+        crate::view::widgets::blob::blob_avatar_with(&bot.id, &bot.avatar, &bot.name, 28.0);
+    let open = state.settings_disclosed("bot-avatar");
+    let change = action_button(
+        state,
+        kp,
+        "bots.photo.change",
+        "ui_polish.bots.change",
+        |s| {
+            s.settings_toggle_disclosure("bot-avatar");
+        },
+    )
+    .access(lumen_framework::AccessInfo::default().with_expanded(open));
+    settings_action_row(
         cols,
-        "Name",
-        "Press Enter to save. A taken name gets a number.",
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::BotName,
-            "Bot name",
-            field_w,
-        )],
-    ));
+        "Avatar",
+        "Upload an image up to 2 MB (PNG, JPEG, GIF or WebP). Empty uses the letter tile.",
+        vec![preview, change],
+    )
+}
+
+/// Choose a picture: an image file, or one of the bundled characters.
+fn avatar_picker_rows(
+    state: &State,
+    bot: &Bot,
+    cols: SettingsCols,
+    kp: &str,
+    field_w: f32,
+) -> Vec<El> {
+    let mut rows = Vec::new();
     let mut avatar_controls = vec![
         text_field(
             state,
@@ -243,8 +249,8 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     rows.push(settings_action_row(
         cols,
-        "Avatar",
-        "Upload an image up to 2 MB (PNG, JPEG, GIF or WebP). Empty uses the letter tile.",
+        "ui_polish.bots.picture_file",
+        "",
         avatar_controls,
     ));
     // Bundled blob characters: 50 pictures in an 8-column grid, deterministic per bot id.
@@ -314,6 +320,42 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
         &crate::view::i18n::tr("korean.bots.pick_a_blob_character_each_bot_starts_with_one_c"),
         vec![grid],
     ));
+    rows
+}
+
+fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let field_w = if cols.stacked {
+        (cols.content_w
+            - 8.0
+            - action_button_width("Set avatar")
+            - action_button_width("Remove avatar")
+            - 12.0)
+            .max(120.0)
+    } else {
+        280.0
+    };
+    let mut rows = bots_home::overview_rows(state, bot, cols, kp);
+    // Identity.
+    rows.push(settings_group_marker_desc(
+        "Bot",
+        "Name, home folder and whether it listens.",
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Name",
+        "Press Enter to save. A taken name gets a number.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotName,
+            "Bot name",
+            field_w,
+        )],
+    ));
+    rows.push(avatar_row(state, bot, cols, kp));
+    if state.settings_disclosed("bot-avatar") {
+        rows.extend(avatar_picker_rows(state, bot, cols, kp, field_w));
+    }
     rows.push(settings_switch_row(
         state,
         cols,
@@ -709,7 +751,7 @@ fn connector_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_
     for kind in ConnectorKind::ALL {
         let config = bot.connector(kind);
         let status = state.bots_connector_status(&bot.id, kind);
-        let text = connector_status_text(&status, config.is_some());
+        let text = connector_status_text(&status, config.is_some(), state.bots_hosted_elsewhere());
         let open = state.bots_connector_open() == Some(kind);
         let mut controls = Vec::new();
         if config.is_some() {

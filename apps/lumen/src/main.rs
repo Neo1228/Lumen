@@ -268,6 +268,7 @@ fn main() {
     };
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
+    lumen_core::jobs::set_completion_waker(lumen_framework::wake);
     lumen_framework::run(app_spec());
 }
 
@@ -325,6 +326,8 @@ fn app_spec() -> AppSpec<State> {
         })
         .on_pointer_up(State::handle_pointer_up)
         .on_context(State::handle_context)
+        .on_keyboard_context(State::handle_keyboard_context)
+        .queued_key(State::take_queued_key)
         .on_file_drop_at(State::os_file_dropped)
         .on_file_hover(State::os_file_hover)
         .on_focus_change(State::on_focus_key)

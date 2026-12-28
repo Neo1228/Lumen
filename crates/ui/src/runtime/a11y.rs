@@ -33,7 +33,7 @@ impl<S: 'static> Runtime<S> {
                 hit.focusable,
                 self.focus_key.as_deref() == hit.key.as_deref()
                     && hit.key.is_some()
-                    && hit.layer == self.active_layer
+                    && hit.takes_input(self.active_layer)
             );
         }
         out

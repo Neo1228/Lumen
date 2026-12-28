@@ -13,8 +13,7 @@ pub(crate) const DEVICE_COOKIE: &str = "lumen_device";
 const MAX_TOKEN_BYTES: usize = 256;
 /// Longest base64 `Authorization: Basic` credential accepted, in bytes.
 const MAX_BASIC_B64_BYTES: usize = 1024;
-/// 30 days.
-const COOKIE_MAX_AGE_SECS: u64 = 2_592_000;
+const COOKIE_MAX_AGE_SECS: u64 = super::store::DEVICE_LIFETIME_SECS;
 
 /// Attributes every device cookie carries. `HttpOnly`: page scripts never see the token.
 /// `SameSite=Strict`: the browser sends it only from this site's own pages, so no cross-site

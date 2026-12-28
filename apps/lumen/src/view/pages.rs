@@ -20,6 +20,8 @@ use crate::view::widgets::{
 };
 
 const PAGE_HEADER_H: f32 = 51.0;
+/// Gap between the page header's hairline and the first control of the page.
+pub(in crate::view) const PAGE_BODY_TOP: f32 = 16.0;
 
 /// The open page covering the centre card, if any.
 pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
@@ -46,14 +48,28 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Evidence => crate::view::evidence::evidence_body(state, content_w),
         PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
     };
-    // Bodies that open with a field or a tab need air under the header line.
-    let top = match kind {
-        PageKind::History | PageKind::Artifacts => 12.0,
-        _ => 0.0,
-    };
+    // Every page starts its first control `PAGE_BODY_TOP` under the header hairline. Some bodies
+    // open with a row that already centres its control lower, so only the rest is added here.
+    let top = PAGE_BODY_TOP
+        - match kind {
+            PageKind::Dashboard => 12.0,
+            PageKind::Stats | PageKind::Evidence => 6.0,
+            PageKind::Artifacts => 5.0,
+            PageKind::Skills => 3.0,
+            PageKind::History => 2.0,
+            _ => 0.0,
+        };
     let total_h = (content_h + top).max(body_h);
     state.report_page_extent(total_h, body_h);
     let max_scroll = (total_h - body_h).max(0.0);
+    // A keyboard move to a row outside the viewport scrolls just far enough to show it.
+    if let Some(key) = state.take_page_reveal()
+        && let Some((_, y, _, h)) = crate::view::field::key_rect(&body, &key)
+    {
+        let (above, below) = (top + y - 8.0, top + y + h + 8.0 - body_h);
+        let current = state.page_scroll().clamp(0.0, max_scroll);
+        state.report_page_scroll(current.max(below).min(above).clamp(0.0, max_scroll));
+    }
     let offset = state.page_scroll().clamp(0.0, max_scroll);
     if kind == PageKind::Mobile
         && let Some((x, y, w, h)) =
@@ -191,7 +207,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
-            let share = tr("settings_a.skills.share_action");
+            let new = tr("ui_polish.skills.new");
+            let new_w = (crate::view::text::text_width_px(&new, FS_SMALL, true) + 56.0).ceil();
             el.child(
                 crate::view::widgets::controls::icon_button(
                     state,
@@ -212,23 +229,6 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                 .border(divider(), 1.0),
             )
             .child(
-                crate::view::widgets::press::Pressable::new("page.skills.share", share.clone())
-                    .build(
-                        row()
-                            .size(Size::Fixed(122.0), Size::Fixed(32.0))
-                            .radius(RADIUS_MD)
-                            .border(divider(), 1.0)
-                            .center()
-                            .gap(6.0)
-                            .child(El::icon(icons::svg(AppIcon::Link), ICON_MD, fg_text()))
-                            .child(fixed_label_medium(&share, FS_SMALL, fg_text(), 17.0)),
-                        |s: &mut State| {
-                            let _ = s.skills_share_current();
-                        },
-                    )
-                    .hover_wash(state),
-            )
-            .child(
                 crate::view::widgets::controls::icon_button(
                     state,
                     IconButtonSpec::new(
@@ -246,35 +246,34 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                 )
                 .border(divider(), 1.0),
             )
+            // One primary: New skill, New command and Install from link live in its menu.
             .child(
-                crate::view::widgets::press::Pressable::new(
-                    "page.skills.install",
-                    tr("settings_a.skills.install_link"),
-                )
-                .rest(t().primary)
-                .build(
-                    row()
-                        .size(Size::Fixed(150.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .center()
-                        .gap(6.0)
-                        .child(El::icon(
-                            icons::svg(AppIcon::Plus),
-                            ICON_MD,
-                            t().primary_foreground,
-                        ))
-                        .child(fixed_label_medium(
-                            &tr("settings_a.skills.install_link"),
-                            FS_SMALL,
-                            t().primary_foreground,
-                            17.0,
-                        )),
-                    |s: &mut State| s.skills_install_open(),
-                )
-                .hover_wash(state),
+                crate::view::widgets::press::Pressable::new("page.skills.new", new.clone())
+                    .rest(t().primary)
+                    .build(
+                        row()
+                            .size(Size::Fixed(new_w), Size::Fixed(32.0))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .gap(6.0)
+                            .child(El::icon(
+                                icons::svg(AppIcon::Plus),
+                                ICON_MD,
+                                t().primary_foreground,
+                            ))
+                            .child(fixed_label_medium(
+                                &new,
+                                FS_SMALL,
+                                t().primary_foreground,
+                                17.0,
+                            )),
+                        |s: &mut State| s.open_row_menu("page.skills.new"),
+                    )
+                    .access(lumen_framework::AccessInfo::default().with_menu_popup())
+                    .hover_wash(state),
             )
         })
-        .then_if(kind != PageKind::Skills, |el| el.child(close))
+        .child(close)
 }
 
 /// Small pill button used by the page toolbars.

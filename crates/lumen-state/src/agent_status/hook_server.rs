@@ -2,8 +2,9 @@
 //!
 //! Binds `127.0.0.1` only (port 0 or the previous port when free), requires the per-launch token
 //! in `X-Lumen-Agent-Hook-Token` (constant-time compare), caps the request body at 1 MiB and
-//! answers `{}` so a command hook never blocks or fails because of Lumen. A thread with a
-//! non-blocking accept loop feeds a shared queue drained on the UI thread.
+//! answers `{}` so a command hook never blocks or fails because of Lumen. A thread blocked in
+//! `accept` feeds a shared queue drained on the UI thread; it wakes only for a connection, and
+//! stopping the server makes one.
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -28,8 +29,8 @@ const IO_TIMEOUT: Duration = Duration::from_millis(800);
 const REQUEST_DEADLINE: Duration = Duration::from_secs(3);
 /// Connections handled at once; further ones are closed at accept.
 const MAX_CONNECTIONS: usize = 16;
-/// Poll interval of the non-blocking accept loop.
-const ACCEPT_POLL: Duration = Duration::from_millis(10);
+/// Pause after a failed `accept` (out of file descriptors, say), so the loop does not spin.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(200);
 
 /// Persistent endpoint details, also written to `<data>/agent-hooks/endpoint.env`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,9 +95,6 @@ impl HookServer {
         let port = local_addr.port();
         let token = generate_token();
         let endpoint_path = write_endpoint_file(data_dir, port, &token, env_label)?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|err| err.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
         let queue = Arc::new(Mutex::new(Vec::new()));
         let thread_stop = Arc::clone(&stop);
@@ -146,10 +144,14 @@ impl HookServer {
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(join) = self.join.take() {
-            let _ = join.join();
+            // `accept` returns for this connection and the thread sees the flag. Should it fail,
+            // the thread is left to end at the next connection instead of hanging the caller.
+            if TcpStream::connect_timeout(&self.local_addr, IO_TIMEOUT).is_ok() {
+                let _ = join.join();
+            }
         }
         if let Ok(text) = std::fs::read_to_string(&self.endpoint.endpoint_path)
-            && text.contains(&format!("LUMEN_AGENT_HOOK_PORT={}", self.endpoint.port))
+            && names_port(&text, self.endpoint.port)
         {
             let _ = std::fs::remove_file(&self.endpoint.endpoint_path);
         }
@@ -206,8 +208,12 @@ fn accept_loop(
     token: &str,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
-    while !stop.load(Ordering::Acquire) {
-        match listener.accept() {
+    loop {
+        let accepted = listener.accept();
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        match accepted {
             Ok((stream, peer)) => {
                 if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                     active.fetch_sub(1, Ordering::SeqCst);
@@ -223,15 +229,7 @@ fn accept_loop(
                         handle_connection(stream, peer, &token, &queue);
                     });
             }
-            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL);
-            }
-            Err(_) => {
-                if stop.load(Ordering::Acquire) {
-                    break;
-                }
-                thread::sleep(ACCEPT_POLL);
-            }
+            Err(_) => thread::sleep(ACCEPT_BACKOFF),
         }
     }
 }
@@ -263,9 +261,6 @@ fn handle_connection(
     token: &str,
     queue: &Mutex<Vec<HookIngress>>,
 ) {
-    // macOS hands out accepted sockets with the listener's O_NONBLOCK; a request whose bytes
-    // arrive late would read WouldBlock and be dropped.
-    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     if !peer.ip().is_loopback() {
@@ -430,6 +425,12 @@ fn respond(stream: &mut TcpStream, status: u16, body: &str) {
     let _ = stream.flush();
 }
 
+/// Whether the endpoint file `text` names exactly `port`, not a longer one that starts with it.
+fn names_port(text: &str, port: u16) -> bool {
+    let line = format!("LUMEN_AGENT_HOOK_PORT={port}");
+    text.lines().any(|known| known.trim_end() == line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::scripts::endpoint_path;
@@ -457,6 +458,17 @@ mod tests {
             .and_then(|code| code.parse().ok())
             .unwrap_or(0);
         (status, response)
+    }
+
+    #[test]
+    fn stopping_wakes_the_blocked_listener_and_frees_its_port() {
+        let dir = tempdir("stop");
+        let mut server = HookServer::start(&dir, "test", None).expect("start");
+        let port = server.port();
+        // Returns only if the thread blocked in `accept` was woken.
+        server.stop();
+        assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+        assert!(!endpoint_path(&dir).exists());
     }
 
     #[test]
@@ -538,5 +550,12 @@ mod tests {
         let mut response = String::new();
         let _ = stream.read_to_string(&mut response);
         assert!(response.starts_with("HTTP/1.1 413"));
+    }
+
+    #[test]
+    fn a_longer_port_is_not_ours() {
+        let text = "LUMEN_AGENT_HOOK_PORT=49152\r\nLUMEN_AGENT_HOOK_TOKEN=x\n";
+        assert!(names_port(text, 49152));
+        assert!(!names_port(text, 4915));
     }
 }

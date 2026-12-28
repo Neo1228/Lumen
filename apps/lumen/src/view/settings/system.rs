@@ -13,8 +13,37 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_switch_row,
 };
-use crate::view::text::{fit_text, format_bytes};
-use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
+use crate::view::text::{fit_text, format_bytes, text_width_px};
+use crate::view::theme::{FS_BODY, FS_LABEL, RADIUS_MD, dim, fg_body, green, yellow};
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+
+/// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
+/// competes with the row's own title, and its name says which permission it opens.
+fn permission_link(
+    state: &State,
+    kp: &str,
+    id: &str,
+    name: &str,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let label = format!("{} \u{203a}", tr("ui_polish.privacy.open"));
+    let width = (text_width_px(&label, FS_BODY, true) + 24.0).ceil();
+    let key = format!("{kp}settings.{id}");
+    let spec = ButtonSpec::new(&key, &label)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Md32)
+        .height(32.0)
+        .width(width)
+        .font(FS_BODY)
+        .radius(RADIUS_MD);
+    Button::new(spec)
+        .on_press(press)
+        .build(state)
+        .label(tr_args(
+            "ui_polish.privacy.open_aria",
+            &[("name", Arg::Str(name))],
+        ))
+}
 
 pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let privacy = state.settings_ui().privacy();
@@ -143,11 +172,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings.notification_permission",
                 &tr("settings_b.privacy.notifications_desc"),
-                vec![action_button(
+                vec![permission_link(
                     state,
                     kp,
                     "permission.notifications.open",
-                    "settings.open_system_settings",
+                    &tr("settings.notification_permission"),
                     |s: &mut State| s.open_os_privacy(false),
                 )],
             ),
@@ -170,11 +199,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             cols,
             "settings_a.privacy.microphone",
             &tr("settings_a.privacy.microphone_desc"),
-            vec![action_button(
+            vec![permission_link(
                 state,
                 kp,
                 "permission.mic.open",
-                "settings.open_system_settings",
+                &tr("settings_a.privacy.microphone"),
                 |s: &mut State| s.open_os_privacy(true),
             )],
         ));
@@ -184,11 +213,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             cols,
             "settings_a.privacy.camera",
             &tr("settings_a.privacy.camera_desc"),
-            vec![action_button(
+            vec![permission_link(
                 state,
                 kp,
                 "permission.camera.open",
-                "settings.open_system_settings",
+                &tr("settings_a.privacy.camera"),
                 |s: &mut State| s.open_os_privacy_pane("camera"),
             )],
         ));
@@ -224,11 +253,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 title,
                 &tr(desc),
-                vec![action_button(
+                vec![permission_link(
                     state,
                     kp,
                     &format!("permission.{pane}.open"),
-                    "settings.open_system_settings",
+                    &tr(title),
                     move |s: &mut State| s.open_os_privacy_pane(pane),
                 )],
             ),
@@ -268,11 +297,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 title,
                 &tr(desc),
-                vec![action_button(
+                vec![permission_link(
                     state,
                     kp,
                     id,
-                    "settings.open_system_settings",
+                    &tr(title),
                     move |s: &mut State| s.open_os_privacy_pane(pane),
                 )],
             ),

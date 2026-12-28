@@ -128,7 +128,22 @@ pub(super) fn decide(state: &mut State, request: &Value) -> Result<(), String> {
             None => ApprovalDecision::Deny,
         }
     };
-    state.decide_approval(approval, decision);
+    // The other side was sent everything that can be sent; what could not be is not allowed.
+    if decision.is_approved() && state.approval_cut_short(approval) {
+        return Err("this request cannot be shown in full: deny it".to_owned());
+    }
+    if decision.is_approved()
+        && request.get("without_viewing").and_then(Value::as_bool) != Some(true)
+    {
+        let unseen = state.approval_unseen(approval);
+        if !unseen.is_empty() {
+            return Err(format!(
+                "not shown: {}. Approve with `without_viewing`: true, or deny",
+                unseen.join(", ")
+            ));
+        }
+    }
+    state.decide_approval_from(approval, decision, "remote");
     Ok(())
 }
 
@@ -197,6 +212,21 @@ pub(super) fn list(dir: &Path) -> Value {
         }
     }
     json!({"turns": turns})
+}
+
+/// `restore`: put back, on this host, the files the chat's latest turn changed.
+pub(super) fn restore(state: &mut State, request: &Value) -> Result<Value, String> {
+    if let Some(wanted) = request.get("session").and_then(Value::as_str) {
+        let index = state
+            .sessions()
+            .iter()
+            .position(|session| session.id == wanted)
+            .ok_or_else(|| "no such chat on this host".to_owned())?;
+        state.select_session(index);
+    }
+    let done = state.undo_latest_turn_files()?;
+    state.tick();
+    Ok(json!({"messages": [{"role": "system", "text": done}]}))
 }
 
 /// What the streaming message looked like when it was last sent.
@@ -317,9 +347,11 @@ impl Turn {
         self.control_read = complete.len();
     }
 
-    /// Send what the streaming message and the approval queue gained.
-    fn forward(&mut self, state: &State, out: &mut Output<'_>) {
-        let mut events = Vec::new();
+    /// Send what was spent and changed, and what the streaming message and the approval queue
+    /// gained.
+    fn forward(&mut self, state: &mut State, out: &mut Output<'_>) {
+        // For the client's own stats, spend pause and ledger: counts, never file contents.
+        let mut events = state.take_turn_records();
         // A failed turn writes the provider's error into the message; the response carries it.
         let streaming = state.turn_failure().is_none();
         if streaming
@@ -384,7 +416,8 @@ impl Turn {
                     "tool": approval.tool,
                     "detail": approval.detail,
                     "subagent": extra.context.subagent.as_ref().map(|who| &who.label),
-                    "preview": approval.preview,
+                    // Whole, so that the other side shows every part before it may allow.
+                    "preview": approval.diff(),
                     "questions": (!questions.is_empty()).then_some(questions),
                     "plan": plan,
                     "step": state.approval_step(approval.id),
@@ -478,6 +511,14 @@ impl Follow {
         let alive = is_alive(&self.beat);
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
         let skip = usize::try_from(self.next).unwrap_or(usize::MAX);
+        // A request the log already closes was answered or gave up: following the turn again
+        // must not ask for it once more.
+        let closed: BTreeSet<u64> = text
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|event| event.get("event").and_then(Value::as_str) == Some("approval_closed"))
+            .filter_map(|event| event.get("approval").and_then(Value::as_u64))
+            .collect();
         for line in text
             .split_inclusive('\n')
             .filter(|line| line.ends_with('\n'))
@@ -493,6 +534,14 @@ impl Follow {
                     .map(Value::take)
                     .unwrap_or_default()));
             }
+            if event.get("event").and_then(Value::as_str) == Some("approval")
+                && event
+                    .get("approval")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|id| closed.contains(&id))
+            {
+                continue;
+            }
             if let Value::Object(fields) = &mut event {
                 fields.insert("id".to_owned(), self.id.clone());
             }
@@ -503,5 +552,139 @@ impl Follow {
         } else {
             Some(Err("the turn stopped without finishing".to_owned()))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumen_core::testutil::TestDir;
+    use lumen_provider::{ChatEvent, FileChange, FileContent};
+
+    use super::*;
+
+    #[test]
+    fn a_host_turn_reports_what_it_spent_and_changed_and_can_put_it_back() {
+        let dir = TestDir::with_prefix("lumen-stdio", "records");
+        let workspace = dir.join("project");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("a.txt"), "before\n").unwrap();
+        let workspace = lumen_core::paths::canonicalize(&workspace).unwrap();
+        let mut state = State::headless_with_data_dir(dir.join("data"));
+        state.set_external_polling(false);
+        state.set_headless_workspace(workspace.clone());
+        let target = workspace.join("a.txt");
+        assert!(state.add_fake_model("fake", "edits", move |_, emit| {
+            std::fs::write(&target, "after\n").unwrap();
+            emit(ChatEvent::FileChange(FileChange {
+                path: "a.txt".into(),
+                before: FileContent::Bytes(b"before\n".to_vec()),
+                after: FileContent::Bytes(b"after\n".to_vec()),
+                added: 1,
+                removed: 1,
+                executable: false,
+            }));
+            emit(ChatEvent::Usage {
+                input_tokens: 12,
+                output_tokens: 3,
+                cached_input_tokens: 0,
+                cost_usd: 0.5,
+            });
+            emit(ChatEvent::Done {
+                text: "edited".into(),
+            });
+        }));
+        state.select_model("fake", "edits");
+        assert!(state.send_prompt_text("edit it"));
+        let mut sent = Vec::new();
+        let mut out = Output {
+            writer: Box::new(&mut sent),
+            gone: false,
+        };
+        let mut turn = Turn::start(
+            &turn_dir(&dir.join("data")),
+            &state,
+            json!(1),
+            true,
+            &mut out,
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while turn.pump(&mut state, &mut out).is_none() {
+            assert!(Instant::now() < deadline, "the turn did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(out);
+        let events: Vec<Value> = String::from_utf8(sent)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let of = |name: &str| {
+            events
+                .iter()
+                .find(|event| event["event"] == name)
+                .unwrap_or_else(|| panic!("no {name} event in {events:?}"))
+        };
+        assert_eq!(of("usage")["input_tokens"], 12);
+        assert_eq!(of("usage")["model"], "edits");
+        assert_eq!(of("usage")["cost_usd"], 0.5);
+        assert_eq!(of("file_change")["path"], "a.txt");
+        assert_eq!(of("file_change")["added"], 1);
+        assert!(!of("file_change").to_string().contains("after"), "no bytes");
+
+        restore(&mut state, &json!({})).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(workspace.join("a.txt")).unwrap(),
+            "before\n"
+        );
+    }
+
+    #[test]
+    fn following_a_turn_again_does_not_repeat_an_answered_request() {
+        let dir = TestDir::with_prefix("lumen-stdio", "replay");
+        std::fs::write(
+            dir.join("ab.jsonl"),
+            concat!(
+                "{\"event\":\"approval\",\"approval\":1}\n",
+                "{\"event\":\"approval_closed\",\"approval\":1}\n",
+                "{\"event\":\"approval\",\"approval\":2}\n",
+                "{\"event\":\"done\",\"response\":{}}\n",
+            ),
+        )
+        .unwrap();
+        let mut follow = Follow::open(&dir, "ab", 0, json!(7)).unwrap();
+        let mut sent = Vec::new();
+        let mut out = Output {
+            writer: Box::new(&mut sent),
+            gone: false,
+        };
+        assert!(follow.pump(&mut out).is_some());
+        drop(out);
+        let asked: Vec<u64> = String::from_utf8(sent)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|event| event["event"] == "approval")
+            .filter_map(|event| event["approval"].as_u64())
+            .collect();
+        assert_eq!(asked, [2]);
+    }
+}
+
+#[cfg(test)]
+mod unseen_tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_yes_to_unviewed_content_says_so() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-stdio", "unseen");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(state.apply_scene("approval-binary"));
+        let id = state.pending_approvals()[0].id;
+        let mut request = json!({ "op": "approve", "approval": id });
+        let why = decide(&mut state, &request).expect_err("refused");
+        assert!(why.contains("lumen-mark.png"), "{why}");
+        assert_eq!(state.pending_approvals().len(), 1);
+        request["without_viewing"] = true.into();
+        decide(&mut state, &request).expect("named");
     }
 }

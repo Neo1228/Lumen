@@ -7,7 +7,14 @@
 /// Tools that do the same thing under different names in Lumen and in agent CLIs. A rule naming
 /// any one of them covers the whole group.
 const GROUPS: [&[&str]; 4] = [
-    &["run_command", "bash", "shell", "execute", "powershell"],
+    &[
+        "run_command",
+        "bash",
+        "shell",
+        "execute",
+        "powershell",
+        "monitor",
+    ],
     &[
         "write_file",
         "replace_in_file",

@@ -89,6 +89,30 @@ fn a_spend_limit_stops_new_runs_and_an_unknown_price_is_not_zero() {
 }
 
 #[test]
+fn follow_up_turns_replay_the_chat_and_are_all_paid_for() {
+    let dir = TestDir::with_prefix("lumen-bench", "followups").canonical();
+    let tasks = |followups: &str| {
+        parse_tasks(&format!(
+            r#"[{{"id":"chat","prompt":"say it",{followups}
+                "checks":[{{"reply_contains":"done"}}],"fake":[{{"say":"done"}},{{"say":"done"}},{{"say":"done"}}]}}]"#
+        ))
+        .expect("tasks")
+    };
+    let measured = |tasks: &[Task]| {
+        let base = serve_fake(tasks.to_vec()).expect("fake model");
+        let mut options = options(&dir, base);
+        options.arms.truncate(1);
+        options.repeats = 1;
+        options.caches = vec![Cache::Cold];
+        run(&options, tasks, &mut |_| {}).expect("runs")
+    };
+    let one = measured(&tasks(""));
+    let three = measured(&tasks(r#""followups":["again","and again"],"#));
+    assert!(three.iter().all(|run| run.success), "{three:?}");
+    assert!(three[0].input_tokens > 3 * one[0].input_tokens, "{three:?}");
+}
+
+#[test]
 fn a_command_is_refused_unless_it_was_allowed() {
     let dir = TestDir::with_prefix("lumen-bench", "deny").canonical();
     let tasks = parse_tasks(

@@ -4,6 +4,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
@@ -121,6 +122,12 @@ pub struct MobileUi {
     mdns_error: Option<String>,
     /// App-level Mobile page flow: 0 intro, 1 pair.
     page_step: u8,
+    /// Held while this process's server is up: only it may turn Tailscale Serve off.
+    owner: Option<File>,
+    /// When the device list and the certificate were last looked at.
+    watched: Option<Instant>,
+    /// The failed certificate renewal the user was already told about.
+    cert_failure: Option<Vec<u8>>,
     /// Set for the running desktop app: turn the companion back on at the first tick.
     restore_pending: bool,
     /// A Tailscale probe on a worker thread.
@@ -154,6 +161,9 @@ impl Default for MobileUi {
             mdns_tool: None,
             mdns_error: None,
             page_step: 0,
+            owner: None,
+            watched: None,
+            cert_failure: None,
             restore_pending: false,
             tailscale_rx: None,
             tailscale_job: None,
@@ -447,7 +457,10 @@ impl State {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        if !choice.running || self.settings_ui.mobile.server.is_some() {
+        if !choice.running
+            || self.settings_ui.mobile.server.is_some()
+            || companion_owned_elsewhere(&self.data_dir)
+        {
             return;
         }
         // The probe runs the Tailscale CLI; keep it off this thread.
@@ -524,6 +537,9 @@ impl State {
         };
         match start_for_tailnet(config, logins) {
             Ok(server) => {
+                if self.settings_ui.mobile.owner.is_none() {
+                    self.settings_ui.mobile.owner = companion_lock(&self.data_dir).ok();
+                }
                 let mobile = &mut self.settings_ui.mobile;
                 mobile.server = Some(server);
                 mobile.started = Some(self.store.clock.now());
@@ -542,8 +558,15 @@ impl State {
             Err(err) => {
                 self.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
                 if serving {
-                    self.stop_tailscale_serve();
+                    // A port that is taken has a listener: Serve is someone's way to it.
+                    let port = self.settings_ui.mobile.port;
+                    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                        self.stop_tailscale_serve();
+                    } else {
+                        self.settings_ui.mobile.tailscale_serving = false;
+                    }
                 }
+                self.settings_ui.mobile.owner = None;
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.companion_did_not_start_err",
                     &[(
@@ -566,12 +589,15 @@ impl State {
         if self.settings_ui.mobile.tailscale_serving {
             self.stop_tailscale_serve();
         }
+        self.settings_ui.mobile.owner = None;
         self.mobile_remember(false);
     }
 
-    /// Turn off `tailscale serve` if this app turned it on.
+    /// Turn off `tailscale serve`, unless another process's companion is behind it.
     fn stop_tailscale_serve(&mut self) {
-        if let Some(bin) = self.tailscale_bin() {
+        let theirs =
+            self.settings_ui.mobile.owner.is_none() && companion_owned_elsewhere(&self.data_dir);
+        if !theirs && let Some(bin) = self.tailscale_bin() {
             let _ = tailscale::serve_off(&bin, self.settings_ui.mobile.port);
         }
         self.settings_ui.mobile.tailscale_serving = false;
@@ -612,6 +638,7 @@ impl State {
             // Nobody waits any more (the companion was stopped): take the serve down again.
             if tx.send((task, status, outcome)).is_err()
                 && served
+                && !companion_owned_elsewhere(&data_dir)
                 && let Some(bin) = bin
             {
                 let _ = tailscale::serve_off(&bin, port);
@@ -761,7 +788,20 @@ impl State {
             Some(server) => server.paired_devices(),
             None => list_paired_devices(&self.data_dir),
         };
+        let evicted = if self.settings_ui.mobile.server.is_some() {
+            signed_out(
+                &self.settings_ui.mobile.devices,
+                &devices,
+                lumen_core::timeutil::now_secs(),
+            )
+        } else {
+            Vec::new()
+        };
         self.settings_ui.mobile.devices = devices;
+        for name in evicted {
+            let body = crate::i18n::tr_with("state_fix.phone.signed_out", &[("name", &name)]);
+            self.mobile_notice(StatusMessage::info(body.clone()), &body);
+        }
         if self.settings_ui.mobile.tailscale.is_none() {
             self.mobile_tailscale_probe();
         }
@@ -857,16 +897,17 @@ impl State {
             }
         }
         let now = self.store.clock.now();
-        let mobile = &self.settings_ui.mobile;
-        if mobile.server.is_none() {
+        if self.settings_ui.mobile.server.is_none() {
             return false;
         }
+        let watched = self.mobile_watch(now);
+        let mobile = &self.settings_ui.mobile;
         let state = (
             mobile.code().is_some(),
             mobile.minutes_left(now).unwrap_or(0),
         );
         if state == mobile.shown {
-            return false;
+            return watched;
         }
         let was_open = mobile.shown.0;
         self.settings_ui.mobile.shown = state;
@@ -876,6 +917,76 @@ impl State {
         }
         true
     }
+
+    /// While this process serves phones: tell the user about a phone signed out to make room
+    /// and about a certificate that could not be renewed. True when something was said.
+    fn mobile_watch(&mut self, now: Instant) -> bool {
+        let due = self
+            .settings_ui
+            .mobile
+            .watched
+            .is_none_or(|at| now.saturating_duration_since(at) >= WATCH_EVERY);
+        if !due || self.scene_fixed {
+            return false;
+        }
+        self.settings_ui.mobile.watched = Some(now);
+        let status = self.status.clone();
+        self.mobile_refresh_devices();
+        // The companion writes this file while a renewal keeps failing (`renewal-failed`).
+        let failure = std::fs::read(tailscale::cert_dir(&self.data_dir).join(CERT_FAILED_FILE))
+            .ok()
+            .filter(|_| self.settings_ui.mobile.tailscale_cert);
+        if failure != self.settings_ui.mobile.cert_failure {
+            let failed = failure.is_some();
+            self.settings_ui.mobile.cert_failure = failure;
+            if failed {
+                let body = crate::i18n::tr("state_fix.cert.renewal_failed");
+                self.mobile_notice(StatusMessage::error(body.clone()), &body);
+            }
+        }
+        self.status != status
+    }
+
+    /// Say `body` in the window and, unless notifications are off or quiet, on the desktop.
+    fn mobile_notice(&mut self, status: StatusMessage, body: &str) {
+        if self.notifications && !self.settings_ui.prefs.dnd && !self.quiet_hours_active() {
+            crate::os::notify_desktop(&crate::i18n::tr("state_fix.phone.title"), body);
+        }
+        self.status = status;
+    }
+}
+
+/// The lock of the process whose companion server is up, in the data directory.
+const OWNER_LOCK: &str = "companion-owner.lock";
+/// Written by the companion beside the certificate it could not renew.
+const CERT_FAILED_FILE: &str = "renewal-failed";
+/// How often a serving process looks for signed-out phones and a failed renewal.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// A phone sign-in ends this long after pairing (the companion's device lifetime).
+const DEVICE_LIFETIME_SECS: u64 = 30 * 86_400;
+
+fn companion_lock(data_dir: &std::path::Path) -> std::io::Result<File> {
+    lumen_common::fslock::lock_file(&data_dir.join(OWNER_LOCK), std::time::Duration::ZERO)
+}
+
+/// Another holder has the companion lock. Only meaningful while this process does not.
+fn companion_owned_elsewhere(data_dir: &std::path::Path) -> bool {
+    companion_lock(data_dir).is_err_and(|err| err.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+/// Phones signed out to make room for a new one: a device appeared and others, still within
+/// their sign-in, disappeared. Revoking removes without adding, so it is not one of these.
+fn signed_out(before: &[PairedDevice], after: &[PairedDevice], now: u64) -> Vec<String> {
+    let known = |list: &[PairedDevice], id: &str| list.iter().any(|device| device.id == id);
+    if after.iter().all(|device| known(before, &device.id)) {
+        return Vec::new();
+    }
+    before
+        .iter()
+        .filter(|device| !known(after, &device.id))
+        .filter(|device| now.saturating_sub(device.created_unix) < DEVICE_LIFETIME_SECS)
+        .map(|device| device.name.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -1175,5 +1286,81 @@ esac"#,
         assert!(state.status().to_string().contains("127.0.0.1:3000"));
         let calls = std::fs::read_to_string(dir.join("tailscale.calls")).unwrap_or_default();
         assert!(!calls.contains("serve --bg"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_mobile_window_leaves_serve_alone() {
+        let dir = TestDir::with_prefix("lumen-mobile-ts", "second");
+        let mut first = hermetic(&dir);
+        first.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
+        first.settings_ui.mobile.port = free_port();
+        let port = first.settings_ui.mobile.port;
+        first.mobile_tailscale_serve();
+        settle(&mut first);
+        assert!(first.settings_ui().mobile().tailscale_serving());
+
+        // A second window restores, and then tries to serve the same port itself.
+        let mut second = hermetic(&dir);
+        second.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
+        second.settings_ui.mobile.port = port;
+        second.mobile_restore();
+        settle(&mut second);
+        assert!(!second.settings_ui().mobile().running());
+        second.mobile_tailscale_serve();
+        settle(&mut second);
+        assert!(!second.settings_ui().mobile().running());
+        assert!(!second.settings_ui().mobile().tailscale_serving());
+        second.mobile_stop();
+        drop(second);
+
+        let calls = std::fs::read_to_string(dir.join("tailscale.calls")).unwrap_or_default();
+        assert!(!calls.contains("off"), "{calls}");
+        assert!(pair_as(port, "owner@mail.test").contains("200"));
+        first.mobile_stop();
+        let calls = std::fs::read_to_string(dir.join("tailscale.calls")).unwrap_or_default();
+        assert!(calls.contains("serve --https=443 off"), "{calls}");
+    }
+
+    #[test]
+    fn a_mobile_sign_out_to_make_room_is_told_apart_from_a_revoke() {
+        let device = |id: &str, created_unix| PairedDevice {
+            id: id.to_owned(),
+            name: format!("Phone {id}"),
+            token_hash: String::new(),
+            created_unix,
+            last_seen_unix: created_unix,
+        };
+        let now = 100 * 86_400;
+        let before = [device("a", now - 60), device("old", 1)];
+        let paired = [device("b", now)];
+        assert_eq!(signed_out(&before, &paired, now), ["Phone a"]);
+        // A revoke removes without adding.
+        assert!(signed_out(&before, &before[1..], now).is_empty());
+    }
+
+    #[test]
+    fn a_serving_mobile_companion_reports_a_failed_renewal_once() {
+        let dir = TestDir::with_prefix("lumen-mobile", "renewal");
+        let mut state = hermetic(&dir);
+        state.mobile_start(false);
+        assert!(state.settings_ui().mobile().running());
+        // A certificate pair fetched with `tailscale cert`, and the companion's failure mark.
+        let certs = tailscale::cert_dir(&state.data_dir);
+        std::fs::create_dir_all(&certs).expect("certs");
+        for name in ["cert.pem", "key.pem", CERT_FAILED_FILE] {
+            std::fs::write(certs.join(name), "7").expect("file");
+        }
+        state.settings_ui.mobile.tailscale_cert = true;
+        state.settings_ui.mobile.watched = None;
+        let now = Instant::now();
+        assert!(state.mobile_watch(now));
+        assert_eq!(
+            state.status().to_string(),
+            crate::i18n::tr("state_fix.cert.renewal_failed")
+        );
+        state.status = StatusMessage::ready();
+        assert!(!state.mobile_watch(now + WATCH_EVERY), "said once");
+        state.mobile_stop();
     }
 }

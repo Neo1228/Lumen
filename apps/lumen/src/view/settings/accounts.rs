@@ -14,9 +14,17 @@ use crate::view::settings::rows::{
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::FS_BODY;
 use crate::view::theme::{FS_LABEL, FS_SMALL, dim, fg_body, green};
+use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
 
 const ROW_H: f32 = 48.0;
+
+/// The one column "Use" and "Active" share: as wide as the longer of the two words.
+fn use_slot_w() -> f32 {
+    crate::view::settings::fields::status_word_width("settings.active")
+        .max(crate::view::settings::fields::status_word_width("settings.use") + 16.0)
+        .max(48.0)
+}
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -26,8 +34,6 @@ fn now_secs() -> u64 {
 
 fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow) -> El {
     let id_use = profile.id.clone();
-    let id_edit = profile.id.clone();
-    let id_remove = profile.id.clone();
     let detail = tr_args(
         "settings.provider_host_keys_plural_one_key_other_keys_model",
         &[
@@ -38,20 +44,16 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         ],
     );
     let name = profile.name.clone();
-    let mut trailing = vec![if profile.active {
-        status_word("settings.active", green(), 48.0)
-    } else {
-        status_word("", dim(), 48.0)
-    }];
+    let mut trailing = Vec::new();
     if profile.active {
-        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
+        trailing.push(status_word("settings.active", green(), use_slot_w()));
     } else {
         trailing.push(
             small_button(
                 state,
                 &tr("settings.use"),
                 &format!("{kp}settings.account.use.{}", profile.id),
-                44.0,
+                use_slot_w(),
             )
             .label(tr_args(
                 "settings.use_account_profile_name",
@@ -60,37 +62,12 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             .on_press(move |s: &mut State| s.accounts_select(&id_use)),
         );
     }
-    trailing.push(
-        small_button(
-            state,
-            &tr("settings.edit"),
-            &format!("{kp}settings.account.edit.{}", profile.id),
-            44.0,
-        )
-        .label(tr_args(
-            "settings.edit_account_profile_name",
-            &[("name", Arg::Str(&profile.name))],
-        ))
-        .on_press(move |s: &mut State| s.accounts_edit_profile(&id_edit)),
-    );
-    let remove = remove_label(
+    // Edit and Remove are in the row's ⋯ menu; the columns line up down the list.
+    trailing.push(row_overflow(
         state,
-        &crate::state::Confirm::AccountRemove(profile.id.clone()),
-    );
-    let remove_w = fitted_button_w(&remove, 58.0);
-    trailing.push(
-        small_button(
-            state,
-            &remove,
-            &format!("{kp}settings.account.remove.{}", profile.id),
-            remove_w,
-        )
-        .label(tr_args(
-            "settings.remove_account_profile_name",
-            &[("name", Arg::Str(&profile.name))],
-        ))
-        .on_press(move |s: &mut State| s.accounts_remove(&id_remove)),
-    );
+        &format!("{kp}settings.account.more.{}", profile.id),
+        &profile.name,
+    ));
     list_entry_row(
         cols.content_w,
         ROW_H,
@@ -111,15 +88,6 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         },
         trailing,
     )
-}
-
-/// Remove reads "Press again to confirm" once armed: it deletes keys or a sign-in folder.
-fn remove_label(state: &State, confirm: &crate::state::Confirm) -> String {
-    if state.settings_ui().confirm_armed(confirm) {
-        tr("settings.press_again_to_confirm")
-    } else {
-        tr("settings.remove")
-    }
 }
 
 /// Width of a small button that fits its translated label.
@@ -150,21 +118,19 @@ fn cli_account_row(
     };
     let name = account.name.clone();
     let cli = kind.id();
-    let mut trailing = vec![if account.active {
-        status_word("settings.active", green(), 48.0)
-    } else {
-        status_word("", dim(), 48.0)
-    }];
+    let mut trailing = Vec::new();
     if account.active {
-        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
-    } else if account.signed_in {
+        trailing.push(status_word("settings.active", green(), use_slot_w()));
+    } else if !account.signed_in {
+        trailing.push(row().size(Size::Fixed(use_slot_w()), Size::Fixed(24.0)));
+    } else {
         let id = account.id.clone();
         trailing.push(
             small_button(
                 state,
                 &tr("settings.use"),
                 &format!("{kp}settings.cli.{cli}.use.{}", account.id),
-                44.0,
+                use_slot_w(),
             )
             .label(tr_args(
                 "settings.use_account_profile_name",
@@ -193,25 +159,11 @@ fn cli_account_row(
             }),
         );
     }
-    let id = account.id.clone();
-    let remove = remove_label(
+    trailing.push(row_overflow(
         state,
-        &crate::state::Confirm::CliAccountRemove(format!("{cli}/{}", account.id)),
-    );
-    let remove_w = fitted_button_w(&remove, 58.0);
-    trailing.push(
-        small_button(
-            state,
-            &remove,
-            &format!("{kp}settings.cli.{cli}.remove.{}", account.id),
-            remove_w,
-        )
-        .label(tr_args(
-            "settings.remove_account_profile_name",
-            &[("name", Arg::Str(&account.name))],
-        ))
-        .on_press(move |s: &mut State| s.cli_account_remove(kind, &id)),
-    );
+        &format!("{kp}settings.cli.{cli}.more.{}", account.id),
+        &account.name,
+    ));
     cli_entry_row(cols, name, detail, trailing)
 }
 
@@ -272,20 +224,16 @@ fn cli_section(state: &State, kp: &str, cols: SettingsCols, kind: CliKind) -> Ve
         ),
     )];
     let default_active = state.cli_accounts_default_active(kind);
-    let mut trailing = vec![if default_active {
-        status_word("settings.active", green(), 48.0)
-    } else {
-        status_word("", dim(), 48.0)
-    }];
+    let mut trailing = Vec::new();
     if default_active {
-        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
+        trailing.push(status_word("settings.active", green(), use_slot_w()));
     } else {
         trailing.push(
             small_button(
                 state,
                 &tr("settings.use"),
                 &format!("{kp}settings.cli.{cli}.use.default"),
-                44.0,
+                use_slot_w(),
             )
             .label(tr_args(
                 "settings.use_account_profile_name",
@@ -297,6 +245,7 @@ fn cli_section(state: &State, kp: &str, cols: SettingsCols, kind: CliKind) -> Ve
             .on_press(move |s: &mut State| s.cli_account_select(kind, None)),
         );
     }
+    trailing.push(row().size(Size::Fixed(OVERFLOW_W), Size::Fixed(24.0)));
     out.push(cli_entry_row(
         cols,
         tr("settings_a.accounts.cli_default_name"),
@@ -373,29 +322,11 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
         &[("active", Arg::Str(&active))],
     );
-    // Cycling needs a second profile; the model itself is chosen in the Defaults group.
     out.push(anchored(
         state,
         kp,
         "accounts",
-        if all_count > 1 {
-            settings_action_row(
-                cols,
-                "settings.provider_accounts",
-                &active_note,
-                vec![action_button(
-                    state,
-                    kp,
-                    "account.next",
-                    "settings.next_profile",
-                    |s| {
-                        s.accounts_cycle_profile();
-                    },
-                )],
-            )
-        } else {
-            settings_info_row("settings.provider_accounts", active_note)
-        },
+        settings_info_row("settings.provider_accounts", active_note),
     ));
     for row in &shown_rows {
         out.push(profile_row(state, kp, cols, row));
@@ -430,18 +361,19 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             cols,
             "settings_a.accounts.more_title",
             "settings_a.accounts.more_desc",
-            vec![action_button(
-                state,
-                kp,
-                "account.more.add",
-                "settings.new_profile",
-                |s| {
-                    s.accounts_form_clear();
-                    s.settings_focus_field(SettingsField::AccountName);
-                },
-            )],
+            vec![form_opener(state, kp)],
         ),
     ));
+    if form_open(state) {
+        out.extend(form_rows(state, kp, cols));
+    }
+    out.extend(footer_rows(state));
+    out
+}
+
+/// The profile form, shown while a profile is added or edited.
+fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
+    let mut out = Vec::new();
     let field_w = 214.0_f32.min((cols.content_w - 24.0).max(120.0));
     let editing = state
         .accounts_editing()
@@ -581,11 +513,20 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             action_button(state, kp, "account.save", "settings.save_profile", |s| {
                 s.accounts_save_form();
             }),
-            action_button(state, kp, "account.clear", "settings.new_blank", |s| {
+            action_button(state, kp, "account.clear", "settings.cancel", |s| {
                 s.accounts_form_clear();
+                if s.settings_disclosed("account-form") {
+                    s.settings_toggle_disclosure("account-form");
+                }
             }),
         ],
     ));
+    out
+}
+
+/// Where the profiles are stored and what the provider last said about limits.
+fn footer_rows(state: &State) -> Vec<El> {
+    let mut out = Vec::new();
     let path = state.accounts_path_note();
     out.push(settings_info_row(
         "settings.profile_file",
@@ -619,4 +560,31 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
     };
     out.push(settings_info_row("settings.rate_limit_quota", limit_text));
     out
+}
+
+/// The "New profile" button. While the form is closed it also answers a search for the form.
+fn form_opener(state: &State, kp: &str) -> El {
+    let button = action_button(state, kp, "account.more.add", "settings.new_profile", |s| {
+        s.accounts_form_clear();
+        s.settings_disclose("account-form");
+        s.settings_focus_field(SettingsField::AccountName);
+    });
+    if form_open(state) {
+        return button;
+    }
+    let width = crate::view::settings::fields::action_button_width("settings.new_profile");
+    anchored(
+        state,
+        kp,
+        "accounts-form",
+        row()
+            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .align(Align::Center)
+            .child(button),
+    )
+}
+
+/// Whether the profile form shows: a profile is being edited or a new one was asked for.
+fn form_open(state: &State) -> bool {
+    state.accounts_editing().is_some() || state.settings_disclosed("account-form")
 }

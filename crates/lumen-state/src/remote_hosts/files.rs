@@ -136,8 +136,7 @@ impl State {
         };
         let key = HostKey::of(&host);
         let folder = mirror_folder(&host.label, &key, &workspace);
-        let entry_key = format!("{folder}/{path}");
-        let local = self.remote_mirror_base().join(&folder).join(relative);
+        let (entry_key, local) = self.mirror_slot(&folder, path, &relative);
         // Unsaved typing keeps the version it started from: reading the host's copy again would
         // let the next save overwrite what changed there.
         let typing = self
@@ -229,6 +228,32 @@ impl State {
                 Err(err) => state.status = StatusMessage::error(err),
             },
         );
+    }
+
+    /// The store key and local copy of host file `path` in `folder`. A hash of the exact path
+    /// is part of both: macOS and Windows ignore letter case, so `Makefile` and `makefile` of
+    /// one host would otherwise share one copy and a save would write the wrong one.
+    fn mirror_slot(&self, folder: &str, path: &str, relative: &Path) -> (String, PathBuf) {
+        let base = self.remote_mirror_base();
+        // A copy from before the hash that still holds edits the host never got stays in use.
+        let old = format!("{folder}/{path}");
+        let old_local = base.join(folder).join(relative);
+        let unsent = self.remote_store().files.get(&old).is_some_and(|entry| {
+            entry.path == path
+                && (entry.pending && old_local.is_file()
+                    || self.editor.as_ref().is_some_and(|editor| {
+                        editor.dirty && Path::new(&editor.path) == old_local.as_path()
+                    }))
+        });
+        if unsent {
+            return (old, old_local);
+        }
+        let digest = lumen_common::hash::sha256_hex(path.as_bytes());
+        let short = &digest[..8];
+        (
+            format!("{folder}/{short}/{path}"),
+            base.join(folder).join(short).join(relative),
+        )
     }
 
     /// Put the caret on a 1-based line and column of the open editor.

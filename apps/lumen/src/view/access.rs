@@ -12,6 +12,7 @@ use std::cell::{Cell, RefCell};
 use lumen_framework::{Announce, FocusRequest, Rect};
 use lumen_provider::HarnessMode;
 
+use crate::state::attention_list::AttentionOwner;
 use crate::state::i18n::Arg;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
@@ -36,6 +37,69 @@ struct Seen {
     /// Character count at the last streamed announcement (0 before the first).
     stream_announced: usize,
     approvals: Vec<u64>,
+    /// Bot and worker requests already announced.
+    outside: Vec<u64>,
+}
+
+/// Most characters of a request's detail that are spoken: a summary, not the body, which can run
+/// to hundreds of kilobytes.
+const SPOKEN_SUMMARY_CHARS: usize = 120;
+/// Most characters of a title or an owner name that are spoken.
+const SPOKEN_NAME_CHARS: usize = 60;
+
+/// The first `max` characters of the first line of `text`, ending in `…` when more follows.
+fn spoken_part(text: &str, max: usize) -> String {
+    let text = text.trim_start();
+    let mut part: String = text.chars().take_while(|c| *c != '\n').take(max).collect();
+    let cut = part.len() < text.trim_end().len();
+    part.truncate(part.trim_end().len());
+    if cut {
+        part.push('…');
+    }
+    lumen_core::visible::reveal(&part).into_owned()
+}
+
+/// Who asks, in the words of the attention card.
+fn spoken_owner(state: &State, owner: &AttentionOwner) -> String {
+    let named = |id: &str, who: &str| {
+        tr_args(
+            id,
+            &[("who", Arg::Str(&spoken_part(who, SPOKEN_NAME_CHARS)))],
+        )
+    };
+    match owner {
+        AttentionOwner::Bot { conversation } => named("surfaces.attention.bot", conversation),
+        AttentionOwner::Worker { task, .. } => named("surfaces.attention.worker", task),
+        AttentionOwner::Agent(id) => {
+            tr_args("surfaces.owner.agent", &[("id", Arg::Str(&id.to_string()))])
+        }
+        AttentionOwner::Chat { session } => session
+            .as_deref()
+            .and_then(|id| state.sessions().iter().find(|known| known.id == id))
+            .map_or_else(
+                || tr("surfaces.owner.some_chat"),
+                |known| named("surfaces.owner.chat", &known.title),
+            ),
+    }
+}
+
+/// The sentence that announces a waiting request: its title, who asks and a short summary.
+fn approval_needed(owner: Option<String>, tool: &str, detail: &str) -> Announce {
+    let mut spoken = spoken_part(tool, SPOKEN_NAME_CHARS);
+    // Only punctuation joins the parts: each one is already in the user's language or is data.
+    if let Some(owner) = owner {
+        spoken.push_str(" · ");
+        spoken.push_str(&owner);
+    }
+    let summary = spoken_part(detail, SPOKEN_SUMMARY_CHARS);
+    if !summary.is_empty() {
+        spoken.push_str(": ");
+        spoken.push_str(&summary);
+    }
+    Announce::new(
+        tr_args("access.approval_needed", &[("detail", Arg::Str(&spoken))]),
+        true,
+    )
 }
 
 /// A key or chord reached the app.
@@ -265,22 +329,41 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
         if !first {
             for pending in pending_approvals {
                 if !seen.approvals.contains(&pending.id) {
-                    let detail = if pending.detail.trim().is_empty() {
-                        pending.tool.clone()
-                    } else {
-                        format!("{}: {}", pending.tool, pending.detail)
-                    };
-                    out.push(Announce::new(
-                        tr_args(
-                            "access.approval_needed",
-                            &[("detail", Arg::Str(&lumen_core::visible::reveal(&detail)))],
-                        ),
-                        true,
-                    ));
+                    let owner = state
+                        .attention()
+                        .iter()
+                        .find(|item| {
+                            item.id == pending.id
+                                && matches!(item.owner, AttentionOwner::Chat { .. })
+                        })
+                        .map(|item| spoken_owner(state, &item.owner));
+                    out.push(approval_needed(owner, &pending.tool, &pending.detail));
                 }
             }
         }
         seen.approvals = approvals;
+
+        // Bots and orchestration workers ask outside any chat, so no tab has to be open.
+        let outside: Vec<_> = state
+            .attention()
+            .into_iter()
+            .filter(|item| {
+                matches!(
+                    item.owner,
+                    AttentionOwner::Bot { .. } | AttentionOwner::Worker { .. }
+                )
+            })
+            .collect();
+        if !first {
+            for item in outside
+                .iter()
+                .filter(|item| !seen.outside.contains(&item.id))
+            {
+                let owner = spoken_owner(state, &item.owner);
+                out.push(approval_needed(Some(owner), &item.tool, &item.detail));
+            }
+        }
+        seen.outside = outside.iter().map(|item| item.id).collect();
 
         let streaming = state.streaming();
         let last_text = || {

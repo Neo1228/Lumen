@@ -157,7 +157,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "review restore turn files",
     ),
     entry(
-        P::Agent,
+        P::Voice,
         "dictation-fillers",
         "Remove filler words",
         "um uh er speech cleanup",

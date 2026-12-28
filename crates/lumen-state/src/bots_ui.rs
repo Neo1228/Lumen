@@ -20,6 +20,7 @@ use lumen_bots::{AccessRequest, BotEvent, BotManager, BotStore, HostDeps, Hub, P
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+use crate::bots_host::{Restarts, ServiceLease, Stamp, keep_run_marks, request_restart, stamp};
 use crate::settings::{Confirm, SettingsField, SettingsPane};
 
 mod activity;
@@ -97,6 +98,12 @@ pub(crate) struct BotsUi {
     store: BotStore,
     secrets: Arc<KeychainSecretStore>,
     manager: BotManager,
+    /// Declared after `manager`: hosts stop before the lock is released.
+    lease: ServiceLease,
+    data_dir: PathBuf,
+    /// `bots.json`, `prefs.json`, `rooms.json` and `automations.json` as last read.
+    disk: [Stamp; 4],
+    restarts: Restarts,
     hub: Arc<Hub>,
     pub(crate) bots: Vec<Bot>,
     pub(crate) prefs: BotPrefs,
@@ -181,17 +188,20 @@ impl BotsUi {
             imessage_sender: None,
         };
         let prefs_path = root.join("prefs.json");
-        let prefs = std::fs::read_to_string(&prefs_path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        // Stamped before the reads: a write in between is read again on the next tick.
+        let disk = disk_stamps(data_dir);
+        let prefs = read_prefs(&prefs_path).unwrap_or_default();
         let bots = store.load();
         let room_store = RoomStore::new(root.clone());
         let rooms = room_store.load();
-        let mut ui = Self {
+        Self {
             store,
             secrets,
             manager: BotManager::new(deps),
+            lease: ServiceLease::new(data_dir),
+            data_dir: data_dir.to_path_buf(),
+            disk,
+            restarts: Restarts::default(),
             hub,
             bots,
             prefs,
@@ -224,14 +234,86 @@ impl BotsUi {
             notify_marks: std::collections::HashMap::new(),
             prefs_path,
             save_error: None,
-        };
-        ui.sync();
-        ui
+        }
     }
 
+    /// Only the process holding the lease runs hosts: every call that starts one comes here.
     fn sync(&mut self) {
         let effective = apply_rooms(&self.bots, &self.rooms);
-        self.manager.sync(&effective, self.prefs.enabled);
+        self.manager
+            .sync(&effective, self.prefs.enabled && self.lease.held());
+    }
+
+    /// Say whether this process may run connectors and schedules, and start them when it is
+    /// the one that gets to.
+    pub(crate) fn set_background(&mut self, wanted: bool) {
+        self.lease.set_wanted(wanted);
+        if wanted {
+            self.take_over();
+        } else {
+            self.sync();
+        }
+    }
+
+    /// Become the running process when no other one is. True when that happened now.
+    fn take_over(&mut self) -> bool {
+        let waited = self.lease.elsewhere();
+        if !self.lease.acquire() {
+            return false;
+        }
+        // The last holder may have run schedules and saved since this process read them.
+        self.disk = Default::default();
+        self.refresh_from_disk();
+        self.restarts.take(&self.data_dir);
+        self.sync();
+        waited
+    }
+
+    pub(crate) const fn runs_services(&self) -> bool {
+        self.lease.held()
+    }
+
+    /// Read what other processes changed. True when `automations.json` changed.
+    fn refresh_from_disk(&mut self) -> bool {
+        if self.scene {
+            return false;
+        }
+        let now = disk_stamps(&self.data_dir);
+        let [list, prefs, rooms, automations] = std::array::from_fn(|i| now[i] != self.disk[i]);
+        self.disk = now;
+        if list {
+            let mut next = self.store.load();
+            keep_run_marks(&self.bots, &mut next);
+            self.bots = next;
+        }
+        if prefs && let Some(saved) = read_prefs(&self.prefs_path) {
+            self.prefs = saved;
+        }
+        if rooms {
+            self.rooms = self.room_store.load();
+        }
+        let restart = if self.lease.held() {
+            self.restarts.take(&self.data_dir)
+        } else {
+            Default::default()
+        };
+        for id in &restart {
+            self.manager.restart(id);
+        }
+        if list || prefs || rooms || !restart.is_empty() {
+            self.sync();
+        }
+        automations
+    }
+
+    /// Restart one bot's host after its tokens changed, here or in the process that runs it.
+    fn restart_host(&mut self, bot_id: &str) {
+        self.manager.restart(bot_id);
+        if self.lease.elsewhere()
+            && let Err(err) = request_restart(&self.data_dir, bot_id)
+        {
+            self.save_error = Some(crate::error_text::localize(&err.to_string()));
+        }
     }
 
     /// The combined system prompt and folder of the bot whose home chat is `session_id`.
@@ -281,22 +363,29 @@ impl BotsUi {
                 saved = true;
             }
         }
-        for event in lumen_bots::webhooks::take_inbox(self.store.root()) {
-            let Some(bot) = self.bots.iter().find(|bot| bot.id == event.bot_id).cloned() else {
+        for claim in lumen_bots::webhooks::claim_inbox(self.store.root()) {
+            let event = &claim.event;
+            let Some(bot) = self
+                .bots
+                .iter()
+                .find(|bot| bot.id == event.bot_id)
+                .filter(|bot| {
+                    bot.webhooks.iter().any(|hook| {
+                        hook.id == event.hook_id && lumen_bots::webhooks::accepts(hook, event)
+                    })
+                })
+                .cloned()
+            else {
+                // Nothing to run for it, now or later.
+                claim.finish();
                 continue;
             };
-            let Some(hook) = bot.webhooks.iter().find(|hook| hook.id == event.hook_id) else {
-                continue;
-            };
-            if !lumen_bots::webhooks::accepts(hook, &event) {
-                continue;
-            }
             self.hub.note(
                 &bot.id,
                 lumen_bots::EventKind::Webhook,
                 format!("{} {}", event.provider.title(), event.event),
             );
-            self.manager.run_webhook(&bot, &event);
+            self.manager.run_webhook(&bot, claim);
         }
         if self.prefs.enabled
             && self.prefs.cleanup_finished
@@ -314,6 +403,19 @@ impl BotsUi {
     }
 }
 
+fn read_prefs(path: &std::path::Path) -> Option<BotPrefs> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn disk_stamps(data_dir: &std::path::Path) -> [Stamp; 4] {
+    [
+        stamp(&data_dir.join("bots").join(lumen_bots::store::LIST_FILE)),
+        stamp(&data_dir.join("bots/prefs.json")),
+        stamp(&data_dir.join("bots").join(lumen_bots::rooms::ROOMS_FILE)),
+        stamp(&data_dir.join("automations.json")),
+    ]
+}
+
 /// The look prompt used when the owner leaves it empty.
 fn default_look_prompt() -> String {
     "Look around the workspace and home folder. Note what changed since yesterday, what is stale or blocked, and what needs attention.".to_owned()
@@ -329,6 +431,17 @@ fn split_list(text: &str) -> Vec<String> {
 
 impl State {
     // ---- reading -------------------------------------------------------------------------
+
+    /// Whether this process has a live host for `bot_id`.
+    #[cfg(test)]
+    pub(crate) fn bots_host_running(&self, bot_id: &str) -> bool {
+        self.bots.manager.is_running(bot_id)
+    }
+
+    /// Another Lumen process on this data directory runs the bot connectors and schedules.
+    pub fn bots_hosted_elsewhere(&self) -> bool {
+        self.bots.lease.elsewhere()
+    }
 
     /// Whether bots are turned on.
     pub fn bots_enabled(&self) -> bool {
@@ -360,7 +473,11 @@ impl State {
             .iter()
             .map(|bot| {
                 let activity = self.bot_activity(bot);
-                let running = self.bots.manager.is_running(&bot.id);
+                let running = self.bots.manager.is_running(&bot.id)
+                    || (self.bots.lease.elsewhere()
+                        && self.bots.prefs.enabled
+                        && !bot.paused
+                        && bot.connectors.iter().any(|c| c.enabled));
                 BotRow {
                     preview: activity.preview,
                     last_at: activity.last_at,
@@ -1876,7 +1993,7 @@ impl State {
             config.allowed_chats = chats;
             config.allowed_users = users;
         });
-        self.bots.manager.restart(&bot_id);
+        self.bots.restart_host(&bot_id);
         self.bots.sync();
     }
 
@@ -1930,7 +2047,7 @@ impl State {
         }
         self.bots.hub.resolve_access(&bot_id, kind, &user);
         self.bots.save_bots();
-        self.bots.manager.restart(&bot_id);
+        self.bots.restart_host(&bot_id);
         self.bots.sync();
     }
 
@@ -2244,23 +2361,31 @@ impl State {
             self.report_save::<(), _>(Err(reason));
             return true;
         }
-        if self.bots.bots.is_empty() {
-            return false;
-        }
         if self.bots.last_poll.is_some_and(|at| at.elapsed() < POLL) {
             return false;
         }
         self.bots.last_poll = Some(Instant::now());
+        if self.bots.take_over() {
+            // Automations due before this minute already ran in the process that left.
+            self.external.automation_cursor_minute = lumen_core::timeutil::now_secs() / 60;
+        }
+        if self.bots.refresh_from_disk() {
+            self.automations = lumen_workspace::automations::load(&self.data_dir);
+        }
+        if self.bots.bots.is_empty() {
+            return false;
+        }
         self.bots.refresh_logs();
         if !self.bots.scene {
             self.bots_baseline_seen();
         }
         let now = lumen_core::timeutil::now_secs();
         let mut dirty = false;
-        if self.bots.prefs.enabled && self.bots.manager.tick(&mut self.bots.bots, now) {
+        let runs = self.bots.prefs.enabled && self.bots.runs_services();
+        if runs && self.bots.manager.tick(&mut self.bots.bots, now) {
             dirty = true;
         }
-        if self.bots.prefs.enabled && self.bots.service_due(now) {
+        if runs && self.bots.service_due(now) {
             dirty = true;
         }
         if dirty {

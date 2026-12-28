@@ -66,6 +66,8 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Sharing => icons::svg(AppIcon::Share),
         SettingsPane::Usage => icons::svg(AppIcon::History),
         SettingsPane::Agent => icons::svg(AppIcon::Bot),
+        SettingsPane::Voice => crate::view::composer_chrome::MIC,
+        SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),
         SettingsPane::Accounts => icons::svg(AppIcon::UserRound),
         SettingsPane::Bots => icons::svg(AppIcon::Sparkles),
         SettingsPane::Projects => icons::svg(AppIcon::Folder),
@@ -96,6 +98,10 @@ fn panes_in(group: SettingsGroup, shortcuts: bool) -> Vec<SettingsPane> {
         .filter(|pane| pane.group() == group && (shortcuts || *pane != SettingsPane::Shortcuts))
         .collect()
 }
+
+/// Height and bands of the fade at the foot of a list that scrolls on.
+const NAV_FADE_H: f32 = 24.0;
+const NAV_FADE_STEPS: u32 = 6;
 
 fn nav_item(
     state: &State,
@@ -659,6 +665,21 @@ pub(in crate::view) fn settings_sidebar(
         .size(Size::Fixed(width), Size::Fixed(view_h))
         .clip()
         .child(list);
+    // More rows below the fold: the list fades out instead of being cut by the status bar, which
+    // gave no sign that it scrolls while the scrollbar is hidden at rest.
+    if total_h - view_h - offset > 1.0 {
+        let base = t().worktree_sidebar;
+        for step in 0..NAV_FADE_STEPS {
+            let alpha = (255 * (step + 1) / NAV_FADE_STEPS).min(255) as u8;
+            let h = NAV_FADE_H / NAV_FADE_STEPS as f32;
+            viewport = viewport.child(
+                row()
+                    .size(Size::Fixed(width - 1.0), Size::Fixed(h))
+                    .fill(wash(base, alpha))
+                    .absolute(0.0, view_h - NAV_FADE_H + step as f32 * h),
+            );
+        }
+    }
     // The reference scrollbar stays hidden at rest: it shows while the pointer is over the list.
     let over_nav = state.input().hovered.is_some_and(|key| {
         key.starts_with(&format!("{key_prefix}settings.nav."))

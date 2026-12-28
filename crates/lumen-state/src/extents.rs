@@ -35,6 +35,17 @@ pub(crate) struct ScrollExtents {
     viewer: RefCell<Option<(String, f32, f32)>>,
     dialog: Cell<Option<(f32, f32)>>,
     dialog_scroll: Cell<f32>,
+    /// `(content, visible)` height of a context menu taller than the window.
+    menu: Cell<Option<(f32, f32)>>,
+    menu_scroll: Cell<f32>,
+}
+
+impl ScrollExtents {
+    /// A menu opens at its top.
+    pub(crate) fn reset_menu(&self) {
+        self.menu.set(None);
+        self.menu_scroll.set(0.0);
+    }
 }
 
 impl ScrollExtents {
@@ -144,6 +155,45 @@ impl State {
             .clamp(0.0, (content_h - view_h).max(0.0));
         self.extents.dialog_scroll.set(offset);
         offset
+    }
+
+    /// The view reports a context menu taller than its room and the `(top, bottom)` of the
+    /// keyboard's row in it. Returns how far the menu is scrolled: that row stays in view.
+    pub fn report_menu_extent(
+        &self,
+        content_h: f32,
+        view_h: f32,
+        active: Option<(f32, f32)>,
+    ) -> f32 {
+        if !valid(content_h, view_h) {
+            return 0.0;
+        }
+        let max = (content_h - view_h).max(0.0);
+        self.extents
+            .menu
+            .set((max > 0.0).then_some((content_h, view_h)));
+        let mut offset = self.extents.menu_scroll.get();
+        if let Some((top, bottom)) = active {
+            offset = offset.min(top).max(bottom - view_h);
+        }
+        let offset = offset.clamp(0.0, max);
+        self.extents.menu_scroll.set(offset);
+        offset
+    }
+
+    /// Wheel with a tall context menu open. Returns whether it took the wheel.
+    pub(crate) fn scroll_menu(&mut self, delta: f32) -> bool {
+        let Some((content_h, view_h)) = self.extents.menu.get() else {
+            return false;
+        };
+        if self.context_menu.is_none() {
+            return false;
+        }
+        let offset = (self.extents.menu_scroll.get() - delta).clamp(0.0, content_h - view_h);
+        self.extents.menu_scroll.set(offset);
+        // The keyboard's row no longer holds the view where it was.
+        self.menu.levels = crate::menu_nav::MenuLevels::default();
+        true
     }
 
     /// Wheel over an open dialog whose body overflows. Returns whether it took the wheel.

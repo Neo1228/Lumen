@@ -4,15 +4,15 @@ use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
 use crate::state::{ApprovalMode, Connection, ConnectionStatus, FieldBox, OnboardingStep};
 use crate::theme_tokens::fg_u8;
-use crate::view::dialog_scroll::{Fitted, fit_panel};
+use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, RADIUS_CHIP,
-    RADIUS_MD, RADIUS_SM, RADIUS_XXS, SCRIM_ALPHA, dim, divider, edges, fg_body, fg_text, green,
-    muted, red, yellow,
+    RADIUS_MD, RADIUS_SM, RADIUS_XXS, SCRIM_ALPHA, control_border, dim, divider, edges, fg_body,
+    fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
@@ -20,6 +20,9 @@ use crate::view::widgets::{
 };
 
 const PANEL_PAD: f32 = 24.0;
+/// Room the step keeps free for the scroll bar (and the focus ring beside it) when a short window
+/// makes it scroll.
+const SCROLL_GUTTER: f32 = 12.0;
 /// Side padding inside a provider tile.
 const TILE_PAD_X: f32 = 12.0;
 const BODY_H: f32 = 421.0;
@@ -112,6 +115,11 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     };
     let panel_h = BODY_H + extra;
     let inner_w = panel_w - 2.0 * PANEL_PAD;
+    let body_w = if panel_h > height - 2.0 * DIALOG_MARGIN {
+        inner_w - SCROLL_GUTTER
+    } else {
+        inner_w
+    };
     let title = tr("onboarding.welcome.title");
     let panel = dialog_surface("onboarding.dialog")
         .role("dialog")
@@ -121,7 +129,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(progress_row(step, inner_w))
         .child(title_block(step, inner_w))
-        .child(step_body(state, step, inner_w, extra))
+        .child(step_body(state, step, body_w, extra))
         .child(spacer())
         .child(footer_block(state, step, inner_w));
     // Progress and title stay above the buttons; the step itself scrolls in a short window.
@@ -142,7 +150,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
             FieldBox {
                 x: left + 1.0 + PANEL_PAD + 1.0 + 10.0,
                 y: field_y,
-                w: (inner_w - 24.0).max(40.0),
+                w: (body_w - 24.0).max(40.0),
                 h: 18.0,
                 font: FS_BODY,
             },
@@ -619,7 +627,8 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 row()
                     .role("text")
                     .size(Size::Fixed(width), Size::Fixed(36.0))
-                    .border(t().ring, 1.0)
+                    // The focus ring marks focus; at rest this is a field like any other.
+                    .border(control_border(), 1.0)
                     .radius(RADIUS_MD)
                     .padding(Edges::xy(10.0, 0.0))
                     .gap(2.0)

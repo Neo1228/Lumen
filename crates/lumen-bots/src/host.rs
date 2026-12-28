@@ -9,18 +9,22 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::backlog::{self, Waiting};
 use crate::chatlog;
 use crate::claims::ClaimCheck;
 use crate::connector::{
-    ConnectorEnv, ConnectorHandle, ConnectorStatus, Inbound, Poster, StatusCell, Streamer,
-    split_message,
+    ConnectorEnv, ConnectorHandle, ConnectorStatus, Delivery, Inbound, Poster, StatusCell,
+    Streamer, split_message,
 };
 use crate::engine::{Command, Decision, Gate};
 use crate::home;
 use crate::hub::{AccessRequest, EventKind, Hub};
 use crate::model::{Bot, ConnectorConfig, ConnectorKind};
 use crate::owner_approval::{APPROVAL_TIMEOUT, PendingApprovals, Reply};
-use crate::runner::{AgentRunner, BotApproval, RunRequest, load_system, resolve_cwd};
+use crate::runner::{
+    AgentRunner, BotApproval, RunRequest, forget_restore_points, load_system, recording,
+    resolve_cwd,
+};
 use crate::secrets::SecretStore;
 use crate::store::BotStore;
 
@@ -50,7 +54,7 @@ impl std::fmt::Debug for HostDeps {
 
 struct Run {
     cancel: Arc<AtomicBool>,
-    queue: VecDeque<Inbound>,
+    queue: VecDeque<Waiting>,
     started: Instant,
     /// The current message's reply is going out, so a follow-up is not waiting on anything.
     answered: bool,
@@ -92,7 +96,7 @@ impl BotHost {
     /// Start every enabled connector of `bot` and the dispatcher.
     #[must_use]
     pub fn start(bot: &Bot, deps: &HostDeps) -> Self {
-        let (tx, rx) = mpsc::channel::<Inbound>();
+        let (tx, rx) = mpsc::channel::<Delivery>();
         let mut connectors = Vec::new();
         let mut posters: HashMap<ConnectorKind, Arc<dyn Poster>> = HashMap::new();
         let mut configs = HashMap::new();
@@ -142,6 +146,7 @@ impl BotHost {
             let worker = shared.clone();
             std::thread::spawn(move || post_outbox(&worker, &receive));
         }
+        resume_queued(&shared);
         let worker = shared.clone();
         let dispatcher = std::thread::spawn(move || dispatch(&worker, &rx));
         Self {
@@ -240,7 +245,7 @@ impl Drop for BotHost {
     }
 }
 
-fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Inbound>) {
+fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Delivery>) {
     let mut reported = false;
     while !shared.stop.load(Ordering::SeqCst) {
         if !reported
@@ -257,7 +262,12 @@ fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Inbound>) {
                 .note(&shared.bot.id, EventKind::Connected, "connected");
         }
         match rx.recv_timeout(Duration::from_millis(200)) {
-            Ok(message) => handle(shared, message),
+            // What a stopping host drops stays unconfirmed, so its service sends it again.
+            Ok(delivery) => {
+                if !shared.stop.load(Ordering::SeqCst) && handle(shared, delivery.message.clone()) {
+                    delivery.accept();
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -365,14 +375,15 @@ fn allow_claimed_user(shared: &Shared, inbound: &Inbound) {
     }
 }
 
-fn handle(shared: &Arc<Shared>, inbound: Inbound) {
+/// Act on one message. `false` when the host could not take it, which leaves it unconfirmed.
+fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
     let Some(config) = shared
         .configs
         .lock()
         .ok()
         .and_then(|configs| configs.get(&inbound.kind).cloned())
     else {
-        return;
+        return true;
     };
     // A Telegram pairing code claims a token-connected bot before the allow-list gate.
     if inbound.kind == ConnectorKind::Telegram && !config.allows(&inbound.chat, &inbound.user) {
@@ -393,7 +404,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                     &inbound,
                     "Paired. You are now this bot's owner and can talk to it here.",
                 );
-                return;
+                return true;
             }
             ClaimCheck::Wrong => {
                 post_later(
@@ -401,7 +412,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                     &inbound,
                     "That pairing code is not right. Check the code in Lumen and try again.",
                 );
-                return;
+                return true;
             }
             ClaimCheck::Locked => {
                 post_later(
@@ -409,7 +420,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                     &inbound,
                     "Too many wrong pairing codes. Try again in an hour.",
                 );
-                return;
+                return true;
             }
             ClaimCheck::NotAGuess => {}
         }
@@ -421,16 +432,16 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
             .answer(&inbound.conversation(), &inbound.user, &inbound.text)
             == Reply::Resolved
         {
-            return;
+            return true;
         }
         // Slack delivers unmentioned channel messages for answers only.
         if inbound.kind == ConnectorKind::Slack {
-            return;
+            return true;
         }
     }
     let decision = match shared.gate.lock() {
         Ok(mut gate) => gate.decide(&config, &inbound, Instant::now()),
-        Err(_) => return,
+        Err(_) => return false,
     };
     let hub = &shared.deps.hub;
     let bot_id = shared.bot.id.as_str();
@@ -482,7 +493,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                 .approvals
                 .answer(&inbound.conversation(), &inbound.user, &inbound.text)
             {
-                Reply::NoRequest => start_or_queue(shared, inbound),
+                Reply::NoRequest => return start_or_queue(shared, inbound),
                 Reply::Resolved => {}
                 Reply::Reminder => post_later(
                     shared,
@@ -492,6 +503,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
             }
         }
     }
+    true
 }
 
 fn run_command(shared: &Arc<Shared>, inbound: &Inbound, command: Command) {
@@ -511,15 +523,18 @@ fn run_command(shared: &Arc<Shared>, inbound: &Inbound, command: Command) {
                 &shared.deps.store.home_dir(&shared.bot),
                 &key,
             ));
+            forget_restore_points(&shared.deps.store, &shared.bot, &key);
             say("Started a fresh conversation.".to_owned());
         }
         Command::Stop => {
             let stopped = shared.runs.lock().is_ok_and(|mut runs| {
-                runs.get_mut(&key).is_some_and(|run| {
+                let found = runs.get_mut(&key).is_some_and(|run| {
                     run.cancel.store(true, Ordering::SeqCst);
                     run.queue.clear();
                     true
-                })
+                });
+                store_queued(shared, &runs);
+                found
             });
             say(if stopped {
                 "Stopping."
@@ -578,11 +593,15 @@ fn status_text(shared: &Shared, key: &str) -> String {
     )
 }
 
-fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
+fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) -> bool {
     let key = inbound.conversation();
     let Ok(mut runs) = shared.runs.lock() else {
-        return;
+        return false;
     };
+    // Checked under the lock `drop` cancels with: a stopping host starts and queues nothing.
+    if shared.stop.load(Ordering::SeqCst) {
+        return false;
+    }
     if let Some(run) = runs.get_mut(&key) {
         if run.queue.len() >= MAX_QUEUE {
             drop(runs);
@@ -592,9 +611,13 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
                 "I am busy and too many messages are waiting. Try again soon, or send /stop.",
             );
         } else {
-            run.queue.push_back(inbound.clone());
+            run.queue.push_back(Waiting {
+                message: inbound.clone(),
+                at: lumen_core::timeutil::now_secs(),
+            });
             let ahead = run.queue.len();
             let quiet = run.answered && ahead == 1;
+            store_queued(shared, &runs);
             drop(runs);
             if !quiet {
                 post_later(
@@ -604,11 +627,19 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
                 );
             }
         }
-        return;
+        return true;
     }
+    let cancel = new_run(&mut runs, key.clone());
+    drop(runs);
+    spawn_worker(shared, key, cancel, inbound);
+    true
+}
+
+/// Mark the conversation `key` busy and return the run's cancel flag.
+fn new_run(runs: &mut HashMap<String, Run>, key: String) -> Arc<AtomicBool> {
     let cancel = Arc::new(AtomicBool::new(false));
     runs.insert(
-        key.clone(),
+        key,
         Run {
             cancel: cancel.clone(),
             queue: VecDeque::new(),
@@ -616,7 +647,80 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
             answered: false,
         },
     );
+    cancel
+}
+
+/// Store what waits behind the runs. Called with `runs` locked: once the host stops it writes
+/// nothing more, because its successor owns the file.
+fn store_queued(shared: &Shared, runs: &HashMap<String, Run>) {
+    if shared.stop.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(dir) = &shared.deps.state_dir else {
+        return;
+    };
+    let waiting: Vec<&Waiting> = runs.values().flat_map(|run| &run.queue).collect();
+    if let Err(err) = backlog::save(&backlog::path(dir, &shared.bot.id), &waiting) {
+        shared.deps.hub.note(
+            &shared.bot.id,
+            EventKind::Error,
+            format!("cannot store the waiting messages: {err}"),
+        );
+    }
+}
+
+/// Run what an earlier host of this bot took but did not start.
+fn resume_queued(shared: &Arc<Shared>) {
+    let Some(dir) = &shared.deps.state_dir else {
+        return;
+    };
+    let waiting = backlog::load(&backlog::path(dir, &shared.bot.id));
+    if waiting.is_empty() {
+        return;
+    }
+    let oldest = lumen_core::timeutil::now_secs().saturating_sub(backlog::MAX_AGE_SECS);
+    let configs = shared
+        .configs
+        .lock()
+        .map(|configs| configs.clone())
+        .unwrap_or_default();
+    let mut first = Vec::new();
+    let Ok(mut runs) = shared.runs.lock() else {
+        return;
+    };
+    for item in waiting {
+        // The owner may have removed the sender or the connector since.
+        let allowed = configs
+            .get(&item.message.kind)
+            .is_some_and(|config| config.allows(&item.message.chat, &item.message.user));
+        if !allowed || item.at < oldest {
+            shared.deps.hub.note(
+                &shared.bot.id,
+                EventKind::Declined,
+                format!(
+                    "a waiting {} message from {} was dropped: too old or no longer allowed",
+                    item.message.kind.title(),
+                    item.message.user
+                ),
+            );
+            continue;
+        }
+        let key = item.message.conversation();
+        if let Some(run) = runs.get_mut(&key) {
+            run.queue.push_back(item);
+        } else {
+            let cancel = new_run(&mut runs, key.clone());
+            first.push((key, cancel, item.message));
+        }
+    }
+    store_queued(shared, &runs);
     drop(runs);
+    for (key, cancel, message) in first {
+        spawn_worker(shared, key, cancel, message);
+    }
+}
+
+fn spawn_worker(shared: &Arc<Shared>, key: String, cancel: Arc<AtomicBool>, inbound: Inbound) {
     let worker = shared.clone();
     std::thread::spawn(move || {
         let _guard = RunGuard {
@@ -632,21 +736,22 @@ fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
             }
             execute(&worker, &key, &cancel, &message);
             next = worker.runs.lock().ok().and_then(|mut runs| {
+                // What still waits on a stopping host stays stored for the next one.
+                if worker.stop.load(Ordering::SeqCst) {
+                    runs.remove(&key);
+                    return None;
+                }
                 let queued = runs.get_mut(&key).and_then(|run| {
                     run.answered = false;
                     run.queue.pop_front()
                 });
                 if queued.is_none() {
                     runs.remove(&key);
+                } else {
+                    store_queued(&worker, &runs);
                 }
-                queued
+                queued.map(|waiting| waiting.message)
             });
-            if worker.stop.load(Ordering::SeqCst) {
-                if let Ok(mut runs) = worker.runs.lock() {
-                    runs.remove(&key);
-                }
-                return;
-            }
         }
     });
 }
@@ -698,6 +803,7 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
         cwd,
         cancel: cancel.clone(),
         approval: Some(owner_approval(shared, key, cancel, inbound)),
+        record: recording(&shared.deps.store, bot, key),
     };
     let mut streamer = Streamer::new(inbound.kind.message_limit(), STREAM_FLUSH);
     let mut streamed = false;

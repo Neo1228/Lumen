@@ -8,6 +8,7 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 #![warn(clippy::print_stdout)]
 
+mod backlog;
 mod chatlog;
 pub use chatlog::{ConversationSummary, one_line, summary as conversation_summary};
 pub mod claims;
@@ -51,8 +52,14 @@ pub use model::{
     Bot, BotAgent, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind, LookAround,
     PrWatch, SeenPr, WebhookConfig, WebhookProvider,
 };
+pub use owner_approval::{
+    Answered, OpenApproval, Resolution, answer_open_approval, open_approvals,
+};
 pub use prwatch::{PrEvent, PrEventKind};
 pub use rooms::{GroupRoom, RoomStore};
-pub use runner::{AgentRunner, ProviderRunner, RunRequest};
+pub use runner::{
+    AgentRunner, InstructionComposer, ProviderRunner, RunRequest, recording,
+    set_instruction_composer,
+};
 pub use secrets::{FileSecretStore, MemorySecretStore, SecretStore};
 pub use store::BotStore;

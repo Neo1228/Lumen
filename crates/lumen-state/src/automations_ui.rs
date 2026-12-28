@@ -537,18 +537,56 @@ impl State {
         }
     }
 
-    /// Cycle the time zone through the host's zone, [`AUTOMATION_ZONES`] and the one the
-    /// schedule was opened with (the UI's chevron row).
-    pub fn automation_editor_cycle_timezone(&mut self, delta: i32) {
+    /// The time zones the editor offers: the host's, [`AUTOMATION_ZONES`] and the one the
+    /// schedule was opened with.
+    #[must_use]
+    pub fn automation_zone_options(&self) -> Vec<String> {
+        let mut zones: Vec<String> = lumen_workspace::automations::local_zone_name()
+            .into_iter()
+            .filter(|zone| !AUTOMATION_ZONES.contains(&zone.as_str()))
+            .collect();
+        zones.extend(AUTOMATION_ZONES.iter().map(|zone| (*zone).to_owned()));
+        if let Some(draft) = self.pages.automations.editor.as_ref()
+            && !zones.contains(&draft.opened_zone)
+        {
+            zones.push(draft.opened_zone.clone());
+        }
+        zones
+    }
+
+    /// The draft's time zone (empty without an open editor).
+    #[must_use]
+    pub fn automation_editor_timezone(&self) -> String {
+        self.pages
+            .automations
+            .editor
+            .as_ref()
+            .map(|draft| draft.timezone.clone())
+            .unwrap_or_default()
+    }
+
+    /// The draft's agent id (empty: Lumen chat).
+    #[must_use]
+    pub fn automation_editor_agent(&self) -> String {
+        self.pages
+            .automations
+            .editor
+            .as_ref()
+            .map(|draft| draft.agent.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn automation_editor_set_agent(&mut self, agent: &str) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
-            let mut zones: Vec<String> = lumen_workspace::automations::local_zone_name()
-                .into_iter()
-                .filter(|zone| !AUTOMATION_ZONES.contains(&zone.as_str()))
-                .collect();
-            zones.extend(AUTOMATION_ZONES.iter().map(|zone| (*zone).to_owned()));
-            if !zones.contains(&draft.opened_zone) {
-                zones.push(draft.opened_zone.clone());
-            }
+            draft.agent = agent.to_owned();
+            draft.error = None;
+        }
+    }
+
+    /// Step the time zone through [`Self::automation_zone_options`].
+    pub fn automation_editor_cycle_timezone(&mut self, delta: i32) {
+        let zones = self.automation_zone_options();
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
             let current = zones
                 .iter()
                 .position(|zone| *zone == draft.timezone)

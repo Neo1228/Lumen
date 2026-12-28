@@ -45,6 +45,8 @@ impl State {
         let queued = self.take_queued(&session.id);
         if !batch {
             self.evidence_purge_deleted();
+            // The delete this one replaces can no longer be undone.
+            self.purge_deleted_chats(true);
         }
         self.evidence_trash(&session.id);
         match self.deleted_sessions.as_mut() {
@@ -116,6 +118,16 @@ impl State {
         self.status = StatusMessage::success(tr("session.undo.restored"));
         self.save();
         true
+    }
+
+    /// End the undo of the latest delete and hand over the chats it was keeping.
+    pub(crate) fn give_up_deleted(&mut self) -> Vec<Session> {
+        self.deleted_sessions
+            .take()
+            .into_iter()
+            .flat_map(|kept| kept.removed)
+            .map(|(_, session)| session)
+            .collect()
     }
 
     /// Sessions that can still be brought back.

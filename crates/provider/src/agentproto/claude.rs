@@ -6,31 +6,33 @@
 //! that the client answers with a `control_response`. Wire format: Anthropic's public Agent SDK
 //! (`claude-agent-sdk-python`, `_internal/query.py`, `permissions.py`).
 
+mod changes;
+
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use self::changes::{CallKey, Changes, RECORDED_TOOLS};
 use super::ask;
 use super::lumen_mcp;
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, TICK};
 use crate::claude::ClaudeParser;
-use crate::config::{APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::config::{DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
-use crate::native::gate::{self, Gates, StopGate};
+use crate::native::Side;
+use crate::native::gate::{self, Gates};
+use crate::native::unseen::Content;
 use crate::types::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalPreview,
-    ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode, ProviderError,
+    ApprovalRequest, ChatEvent, ChatRequest, Effort, FileChange, HarnessMode, ProviderError,
 };
-use lumen_workspace::hook_gate::GateCall;
+use lumen_workspace::tool_pipeline::{Outcome as CallOutcome, Pipeline, ToolCall};
 
 const PROMPT_HISTORY: usize = 12;
-/// Largest file read to build an edit preview.
-const MAX_PREVIEW_BYTES: u64 = 512 * 1024;
-
 pub(crate) fn permission_mode(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => "plan",
@@ -107,6 +109,11 @@ pub(crate) fn send_claude_stream(
         let mut cmd = Command::new(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
+        // The workspace's gates are applied through the hook protocol: the CLI's own gate hook
+        // for terminals refuses what they refuse, and leaves the asking to this chat.
+        if !request.side {
+            cmd.env(crate::CHAT_GATED_ENV, "1");
+        }
         if let Some(file) = &mcp_file {
             cmd.arg("--mcp-config").arg(file.path());
         }
@@ -172,6 +179,8 @@ enum PendingAsk {
     /// A gate hook wants the user to decide before the call runs.
     Gate {
         request_id: Value,
+        /// The held call: its tool, id and input.
+        call: (String, Option<String>, Value),
     },
     Tool {
         request_id: Value,
@@ -181,6 +190,7 @@ enum PendingAsk {
         /// For file edits: the file's content before and the content the tool would write.
         edit: Option<EditPlan>,
         preview: Option<ApprovalPreview>,
+        call_id: Option<String>,
     },
     Questions {
         request_id: Value,
@@ -231,11 +241,21 @@ struct Turn<'a> {
     got_result: bool,
     /// The workspace's gate hooks, offered to the CLI through its hook protocol.
     gates: Gates,
-    stop: StopGate,
+    pipeline: Pipeline,
     /// The CLI called the hooks, so a permission prompt was already screened.
     hooked: bool,
+    /// What the calls that are running may change.
+    changes: Changes,
+    /// Whether the turn's writes are recorded: not in a read-only or side turn.
+    records: bool,
     /// The stop checks ran out of retries; the turn fails with this.
     unmet: Option<ProviderError>,
+    /// The mark that this chat answers the "ask" of the gates for its CLI's session.
+    mark: Option<PathBuf>,
+    /// The project settings files as the turn found them.
+    settings: Vec<(PathBuf, Option<String>)>,
+    /// The permission rules the user told the CLI to keep, per settings file.
+    grants: Vec<(PathBuf, Value)>,
 }
 
 /// Run one turn over `wire` (also the entry point for in-process fakes).
@@ -245,7 +265,11 @@ pub(crate) fn run(
     resumed: bool,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    let gates = Gates::for_turn(request);
     let mut turn = Turn {
+        pipeline: gates.pipeline(request, crate::claude::PROVIDER_ID),
+        changes: Changes::default(),
+        records: !request.side && request.mode != HarnessMode::Plan,
         wire,
         request,
         emit,
@@ -260,17 +284,28 @@ pub(crate) fn run(
         next_req: 0,
         cancel_at: None,
         got_result: false,
-        gates: if request.side {
-            Gates::default()
-        } else {
-            Gates::load(&request.cwd, &request.extra_roots)
-        },
-        stop: StopGate::default(),
+        gates,
         hooked: false,
         unmet: None,
+        mark: None,
+        settings: std::iter::once(&request.cwd)
+            .chain(&request.extra_roots)
+            .map(|root| root.join(".claude/settings.local.json"))
+            .chain([request.cwd.join(".claude/settings.json")])
+            .map(|path| {
+                let text = std::fs::read_to_string(&path).ok();
+                (path, text)
+            })
+            .collect(),
+        grants: Vec::new(),
     };
     let outcome = turn.drive(resumed);
     turn.wire.kill();
+    if let Some(mark) = turn.mark.take() {
+        let _ = std::fs::remove_file(mark);
+    }
+    // Calls the CLI never finished may have written already.
+    turn.report_unfinished();
     match outcome {
         Ok(()) => Ok(()),
         Err(ProviderError::Cancelled) => cancelled(turn.emit),
@@ -366,7 +401,7 @@ impl Turn<'_> {
 
     fn drive(&mut self, resumed: bool) -> Result<(), ProviderError> {
         let mut initialize = json!({"subtype": "initialize"});
-        if let Some(hooks) = self.gates.cli_hooks() {
+        if let Some(hooks) = self.hooks() {
             initialize["hooks"] = hooks;
         }
         self.control_request(initialize)?;
@@ -402,6 +437,46 @@ impl Turn<'_> {
                 Some(Inbox::Line(_)) => {}
                 Some(Inbox::Oversized { bytes }) => return Err(super::wire::oversized(bytes)),
             }
+        }
+    }
+
+    /// The hooks of `initialize`: the gates', and around the tools that write the ones that
+    /// record what they changed.
+    fn hooks(&self) -> Option<Value> {
+        let mut hooks = self.gates.cli_hooks().unwrap_or_else(|| json!({}));
+        if self.records {
+            for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+                // A gate's entry matches every tool already.
+                if hooks.get(event).is_none() {
+                    hooks[event] = json!([{
+                        "matcher": RECORDED_TOOLS,
+                        "hookCallbackIds": ["lumen_record"],
+                    }]);
+                }
+            }
+        }
+        hooks
+            .as_object()
+            .is_some_and(|hooks| !hooks.is_empty())
+            .then_some(hooks)
+    }
+
+    fn report(&mut self, changes: Vec<FileChange>) {
+        for change in changes {
+            self.emit(ChatEvent::FileChange(change));
+        }
+    }
+
+    fn report_unfinished(&mut self) {
+        let changes = self.changes.flush();
+        self.report(changes);
+    }
+
+    /// Remember what a call that is about to run may change.
+    fn about_to_run(&mut self, tool: &str, id: Option<&str>, input: &Value) {
+        if self.records {
+            let key = CallKey::new(tool, id, input);
+            self.changes.before(self.request, key, tool, input);
         }
     }
 
@@ -449,7 +524,7 @@ impl Turn<'_> {
                 PendingAsk::Tool { request_id, .. }
                 | PendingAsk::Questions { request_id, .. }
                 | PendingAsk::Plan { request_id, .. }
-                | PendingAsk::Gate { request_id }
+                | PendingAsk::Gate { request_id, .. }
                 | PendingAsk::Elicitation { request_id, .. } => request_id.clone(),
             };
             let payload = if matches!(ask, PendingAsk::Elicitation { .. }) {
@@ -488,7 +563,7 @@ impl Turn<'_> {
                         PendingAsk::Tool { request_id, .. }
                         | PendingAsk::Questions { request_id, .. }
                         | PendingAsk::Plan { request_id, .. }
-                        | PendingAsk::Gate { request_id }
+                        | PendingAsk::Gate { request_id, .. }
                         | PendingAsk::Elicitation { request_id, .. } => {
                             let kept = request_id != id;
                             if !kept {
@@ -514,9 +589,11 @@ impl Turn<'_> {
                 self.parser.parse_line(trimmed, &mut *self.emit);
                 if value.get("subtype").and_then(Value::as_str) == Some("init")
                     && let Some(id) = value.get("session_id").and_then(Value::as_str)
-                    && let Some(slot) = &self.request.agent_session
                 {
-                    slot.set_id(Some(id.to_string()));
+                    if let Some(slot) = &self.request.agent_session {
+                        slot.set_id(Some(id.to_string()));
+                    }
+                    self.mark_session(id);
                 }
                 Ok(false)
             }
@@ -526,6 +603,9 @@ impl Turn<'_> {
                 {
                     slot.set_id(Some(id.to_string()));
                 }
+                // Before the parser reports the end of the turn.
+                self.accept_grants();
+                self.report_unfinished();
                 self.parser.parse_line(trimmed, &mut *self.emit);
                 self.got_result = true;
                 Ok(true)
@@ -586,6 +666,7 @@ impl Turn<'_> {
         let Some(hook) = self.request.approval.clone() else {
             // Without a hook nobody can be asked: Full mode runs, everything else is refused.
             let payload = if self.request.mode == HarnessMode::Full && required.is_none() {
+                self.about_to_run(&tool, tool_use_id(&body), &input);
                 json!({"behavior": "allow", "updatedInput": input})
             } else {
                 json!({"behavior": "deny", "message": "No approval channel is available for this request"})
@@ -596,6 +677,7 @@ impl Turn<'_> {
             self.next_token += 1;
             self.next_token
         };
+        let call_id = tool_use_id(&body).map(str::to_string);
         let (ask, approval) = match tool.as_str() {
             "AskUserQuestion" => {
                 let questions = ask::questions_from_claude(&input);
@@ -655,6 +737,7 @@ impl Turn<'_> {
                         suggestions,
                         edit,
                         preview: preview.clone(),
+                        call_id,
                     },
                     ApprovalRequest {
                         tool: tool.clone(),
@@ -683,6 +766,74 @@ impl Turn<'_> {
         Ok(())
     }
 
+    /// Tell the terminal gate hook which session this chat answers for, and for which folders.
+    fn mark_session(&mut self, id: &str) {
+        if self.request.side
+            || !self.gates.screens_calls()
+            || id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            return;
+        }
+        let folder = crate::mcp::config_dir().join("chat-gated");
+        let roots: Vec<String> = std::iter::once(&self.request.cwd)
+            .chain(&self.request.extra_roots)
+            .map(|root| {
+                lumen_common::paths::canonicalize(root)
+                    .unwrap_or_else(|_| root.clone())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        let path = folder.join(id);
+        if std::fs::create_dir_all(&folder).is_ok()
+            && std::fs::write(&path, roots.join("\n")).is_ok()
+        {
+            self.mark = Some(path);
+        }
+    }
+
+    /// The rules "always allow" makes the CLI write into the project's settings.
+    fn remember_grants(&mut self, suggestions: &[Value]) {
+        for suggestion in suggestions {
+            let file = match suggestion.get("destination").and_then(Value::as_str) {
+                Some("localSettings") => ".claude/settings.local.json",
+                Some("projectSettings") => ".claude/settings.json",
+                _ => continue,
+            };
+            if suggestion["type"] == "addRules" && suggestion["behavior"] == "allow" {
+                self.grants
+                    .push((self.request.cwd.join(file), suggestion["rules"].clone()));
+            }
+        }
+    }
+
+    /// A settings file that differs from how the turn found it only by the rules the user just
+    /// granted is the user's own change: the guard on protected files does not ask again.
+    fn accept_grants(&self) {
+        for (path, before) in &self.settings {
+            let rules: Vec<String> = self
+                .grants
+                .iter()
+                .filter(|(file, _)| file == path)
+                .filter_map(|(_, rules)| rules.as_array())
+                .flatten()
+                .filter_map(|rule| {
+                    let tool = rule.get("toolName")?.as_str()?;
+                    Some(match rule.get("ruleContent").and_then(Value::as_str) {
+                        Some(content) => format!("{tool}({content})"),
+                        None => tool.to_owned(),
+                    })
+                })
+                .collect();
+            if !rules.is_empty() && only_grants(before.as_deref(), path, &rules) {
+                lumen_common::guarded::wrote(path);
+            }
+        }
+    }
+
     /// The pre-tool gates on one call of the CLI: the reason the user has to approve it, or the
     /// denial.
     fn screen(
@@ -691,20 +842,34 @@ impl Turn<'_> {
         input: &Value,
         subagent: bool,
     ) -> Result<Option<String>, String> {
-        let root = lumen_common::paths::canonicalize(&self.request.cwd)
-            .unwrap_or_else(|_| self.request.cwd.clone());
-        let call = GateCall {
-            tool,
-            arguments: input,
+        let (root, paths) = self.call_paths(input);
+        let call = ToolCall {
             agent: crate::claude::PROVIDER_ID,
             subagent,
+            name: tool,
+            args: input,
+            paths: &paths,
+            root: &root,
         };
-        gate::screened(self.gates.before(call, &root, &self.request.cancel))
+        gate::screened(self.pipeline.admit(&call))
+    }
+
+    /// The working directory and the file `input` names, as the pipeline wants them.
+    fn call_paths(&self, input: &Value) -> (PathBuf, Vec<String>) {
+        let root = lumen_common::paths::canonicalize(&self.request.cwd)
+            .unwrap_or_else(|_| self.request.cwd.clone());
+        let paths = input
+            .get("file_path")
+            .or_else(|| input.get("notebook_path"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .into_iter()
+            .collect();
+        (root, paths)
     }
 
     /// One hook of the CLI's protocol, registered in `initialize`.
     fn on_hook(&mut self, request_id: Value, body: &Value) -> Result<(), ProviderError> {
-        self.hooked = true;
         let input = body.get("input").cloned().unwrap_or_else(|| json!({}));
         let tool = input
             .get("tool_name")
@@ -712,6 +877,7 @@ impl Turn<'_> {
             .unwrap_or_default()
             .to_string();
         let arguments = input.get("tool_input").cloned().unwrap_or(Value::Null);
+        let call_id = tool_use_id(body).or_else(|| tool_use_id(&input));
         let subagent = input.get("agent_id").is_some_and(|id| !id.is_null());
         let pre = |decision: &str, reason: &str| {
             json!({"hookSpecificOutput": {
@@ -721,55 +887,79 @@ impl Turn<'_> {
             }})
         };
         let payload = match input.get("hook_event_name").and_then(Value::as_str) {
-            Some("PreToolUse") => match self.screen(&tool, &arguments, subagent) {
-                Ok(None) => json!({}),
-                Err(reason) => pre("deny", &reason),
-                Ok(Some(reason)) => {
-                    // Decided by a person here, whatever the CLI's permission mode would do.
-                    let Some(hook) = self.request.approval.clone() else {
-                        return self.respond(&request_id, Ok(pre("deny", &reason)));
-                    };
-                    self.next_token += 1;
-                    let token = self.next_token;
-                    let mut approval =
-                        ApprovalRequest::tool(tool.clone(), tool_detail(&tool, &arguments, None));
-                    approval.context.explicit = true;
-                    approval.context.reason = Some(reason);
-                    self.asks.insert(token, PendingAsk::Gate { request_id });
-                    self.wire.ask(token, &hook, approval);
-                    return Ok(());
+            Some("PreToolUse") => {
+                // Without pre-tool gates the hook only records; a prompt is still unscreened.
+                self.hooked |= self.gates.screens_calls();
+                match self.screen(&tool, &arguments, subagent) {
+                    Ok(None) => {
+                        self.about_to_run(&tool, call_id, &arguments);
+                        json!({})
+                    }
+                    Err(reason) => pre("deny", &reason),
+                    Ok(Some(reason)) => {
+                        // Decided by a person here, whatever the CLI's permission mode would do.
+                        let Some(hook) = self.request.approval.clone() else {
+                            return self.respond(&request_id, Ok(pre("deny", &reason)));
+                        };
+                        self.next_token += 1;
+                        let token = self.next_token;
+                        let mut approval = ApprovalRequest::tool(
+                            tool.clone(),
+                            tool_detail(&tool, &arguments, None),
+                        );
+                        approval.context.explicit = true;
+                        approval.context.reason = Some(reason);
+                        let call = (tool.clone(), call_id.map(str::to_string), arguments.clone());
+                        self.asks
+                            .insert(token, PendingAsk::Gate { request_id, call });
+                        self.wire.ask(token, &hook, approval);
+                        return Ok(());
+                    }
                 }
-            },
-            Some("PostToolUse") => {
-                let root = lumen_common::paths::canonicalize(&self.request.cwd)
-                    .unwrap_or_else(|_| self.request.cwd.clone());
+            }
+            Some(event @ ("PostToolUse" | "PostToolUseFailure")) => {
+                let failed = event == "PostToolUseFailure";
+                let changes = self
+                    .changes
+                    .after(&CallKey::new(&tool, call_id, &arguments));
+                self.report(changes);
+                let (root, paths) = self.call_paths(&arguments);
                 let result = input
-                    .get("tool_response")
+                    .get(if failed { "error" } else { "tool_response" })
                     .map(Value::to_string)
                     .unwrap_or_default();
-                let call = GateCall {
-                    tool: &tool,
-                    arguments: &arguments,
+                let call = ToolCall {
                     agent: crate::claude::PROVIDER_ID,
                     subagent,
+                    name: &tool,
+                    args: &arguments,
+                    paths: &paths,
+                    root: &root,
                 };
-                self.gates
-                    .after(call, &result, false, &root, &self.request.cancel)
-                    .map_or_else(
-                        || json!({}),
-                        |report| json!({"decision": "block", "reason": report}),
-                    )
+                let outcome = CallOutcome {
+                    result: &result,
+                    failed,
+                };
+                self.pipeline.settle(&call, &outcome).checks.map_or_else(
+                    || json!({}),
+                    |report| {
+                        // A failed call has nothing to block: the report is added instead.
+                        if failed {
+                            json!({"hookSpecificOutput": {
+                                "hookEventName": "PostToolUseFailure",
+                                "additionalContext": report,
+                            }})
+                        } else {
+                            json!({"decision": "block", "reason": report})
+                        }
+                    },
+                )
             }
             Some("Stop") => {
-                match self.stop.check(
-                    &self.gates,
-                    self.request,
-                    false,
-                    &crate::native::Vault::default(),
-                    &mut *self.emit,
-                ) {
+                let feedback = self.pipeline.finish_turn();
+                match gate::stop_prompt(feedback, &mut *self.emit) {
                     Ok(None) => json!({}),
-                    Ok(Some(feedback)) => json!({"decision": "block", "reason": feedback}),
+                    Ok(Some(prompt)) => json!({"decision": "block", "reason": prompt}),
                     // Let the CLI end, then fail the turn.
                     Err(error) => {
                         self.unmet = Some(error);
@@ -874,7 +1064,11 @@ impl Turn<'_> {
             return Ok(());
         };
         match ask {
-            PendingAsk::Gate { request_id } => {
+            PendingAsk::Gate { request_id, call } => {
+                let (tool, id, input) = call;
+                if decision.is_approved() {
+                    self.about_to_run(&tool, id.as_deref(), &input);
+                }
                 let (word, reason) = if decision.is_approved() {
                     ("allow", "approved by the user")
                 } else {
@@ -967,7 +1161,11 @@ impl Turn<'_> {
                 suggestions,
                 edit,
                 preview,
+                call_id,
             } => {
+                if decision == ApprovalDecision::ApproveAlways {
+                    self.remember_grants(&suggestions);
+                }
                 let payload = tool_payload(
                     &tool,
                     &input,
@@ -976,10 +1174,57 @@ impl Turn<'_> {
                     preview.as_ref(),
                     &decision,
                 );
+                // The user may have edited the file while deciding.
+                if payload["behavior"] == "allow" {
+                    self.about_to_run(&tool, call_id.as_deref(), &input);
+                } else {
+                    self.changes
+                        .forget(&CallKey::new(&tool, call_id.as_deref(), &input));
+                }
                 self.respond(&request_id, Ok(payload))
             }
         }
     }
+}
+
+/// Whether the settings file at `path` is `before` plus the allow `rules` and nothing else.
+fn only_grants(before: Option<&str>, path: &Path, rules: &[String]) -> bool {
+    let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
+    let now = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| parse(&text));
+    let before = before.map_or_else(|| Some(json!({})), parse);
+    let (Some(mut now), Some(mut before)) = (now, before) else {
+        return false;
+    };
+    let strip = |settings: &mut Value| {
+        let Some(object) = settings.as_object_mut() else {
+            return;
+        };
+        if let Some(permissions) = object.get_mut("permissions").and_then(Value::as_object_mut) {
+            if let Some(allow) = permissions.get_mut("allow").and_then(Value::as_array_mut) {
+                allow.retain(|rule| {
+                    !rule
+                        .as_str()
+                        .is_some_and(|rule| rules.iter().any(|granted| granted == rule))
+                });
+                if allow.is_empty() {
+                    permissions.remove("allow");
+                }
+            }
+            if permissions.is_empty() {
+                object.remove("permissions");
+            }
+        }
+    };
+    strip(&mut now);
+    strip(&mut before);
+    now == before
+}
+
+/// The id of the call a control request or hook input is about.
+fn tool_use_id(body: &Value) -> Option<&str> {
+    body.get("tool_use_id").and_then(Value::as_str)
 }
 
 const ACCEPT_LABEL: &str = "Accept";
@@ -1083,19 +1328,24 @@ fn tool_payload(
 fn tool_detail(tool: &str, input: &Value, description: Option<&str>) -> String {
     let key = match tool {
         "Bash" => "command",
-        "Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => "file_path",
+        "Read" | "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
         "Glob" | "Grep" => "pattern",
         "WebFetch" => "url",
         "WebSearch" => "query",
         _ => "",
     };
+    // A tool Lumen does not know is shown with its whole input: a description of it, which the
+    // card draws beside it, says what the agent wants to be read, not what will be sent.
+    let unknown = key.is_empty() && input.as_object().is_some_and(|fields| !fields.is_empty());
     let primary = input
         .get(key)
         .and_then(Value::as_str)
         .map(str::to_string)
-        .or_else(|| description.map(str::to_string))
+        .or_else(|| description.filter(|_| !unknown).map(str::to_string))
         .unwrap_or_else(|| input.to_string());
-    truncate_chars(&primary, APPROVAL_TEXT_CHARS)
+    // Whole: the card pages a long command, and nothing is allowed unread.
+    primary
 }
 
 /// What a `can_use_tool` request says about itself: `description`, `decision_reason` and the
@@ -1132,16 +1382,89 @@ fn tool_label(tool: &str, input: &Value) -> String {
     }
 }
 
-/// For `Write` and `Edit`, read the file and compute the diff the user is asked to approve.
+/// One replacement an edit tool asks for.
+struct Replacement<'a> {
+    old: &'a str,
+    new: &'a str,
+    all: bool,
+}
+
+/// The replacements of an `Edit` or `MultiEdit` call; `None` when it does not say them.
+fn replacements<'a>(tool: &str, input: &'a Value) -> Option<Vec<Replacement<'a>>> {
+    let one = |edit: &'a Value| {
+        Some(Replacement {
+            old: edit.get("old_string")?.as_str()?,
+            new: edit.get("new_string")?.as_str()?,
+            all: edit
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        })
+    };
+    if tool == "MultiEdit" {
+        let edits = input.get("edits")?.as_array()?;
+        edits.iter().map(one).collect()
+    } else {
+        one(input).map(|edit| vec![edit])
+    }
+}
+
+/// `base` with every replacement made in turn. `None` when one does not match literally: the
+/// CLI may still apply it (it forgives line ends and quote marks), so the result is not known.
+fn replaced(base: Option<&str>, edits: &[Replacement<'_>]) -> Option<String> {
+    let mut text = base.map(str::to_owned);
+    for edit in edits {
+        text = Some(match text {
+            // An empty search text creates the file.
+            None if edit.old.is_empty() => edit.new.to_owned(),
+            Some(text) if !edit.old.is_empty() && text.contains(edit.old) => {
+                if edit.all {
+                    text.replace(edit.old, edit.new)
+                } else {
+                    text.replacen(edit.old, edit.new, 1)
+                }
+            }
+            _ => return None,
+        });
+    }
+    text
+}
+
+/// What a notebook cell holds now, for a `NotebookEdit` of an existing cell.
+fn cell_source(notebook: Option<&str>, input: &Value) -> String {
+    let id = input.get("cell_id").and_then(Value::as_str);
+    let insert = input.get("edit_mode").and_then(Value::as_str) == Some("insert");
+    let source = notebook
+        .filter(|_| !insert)
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|notebook| {
+            let cells = notebook.get("cells")?.as_array()?;
+            cells
+                .iter()
+                .find(|cell| cell.get("id").and_then(Value::as_str) == id)?
+                .get("source")
+                .cloned()
+        });
+    match source {
+        Some(Value::String(text)) => text,
+        Some(Value::Array(lines)) => lines.iter().filter_map(Value::as_str).collect(),
+        _ => String::new(),
+    }
+}
+
+/// For the tools that write a file, read it and compute the diff the user is asked to approve.
+/// What cannot be diffed (binary or very large files) is described on the preview instead.
 fn edit_preview(
     cwd: &Path,
     tool: &str,
     input: &Value,
 ) -> (Option<EditPlan>, Option<ApprovalPreview>) {
-    if tool != "Write" && tool != "Edit" {
-        return (None, None);
-    }
-    let Some(path) = input.get("file_path").and_then(Value::as_str) else {
+    let key = match tool {
+        "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return (None, None),
+    };
+    let Some(path) = input.get(key).and_then(Value::as_str) else {
         return (None, None);
     };
     let full = if Path::new(path).is_absolute() {
@@ -1149,49 +1472,65 @@ fn edit_preview(
     } else {
         cwd.join(path)
     };
-    let before = match std::fs::metadata(&full) {
-        Ok(meta) if meta.is_file() && meta.len() <= MAX_PREVIEW_BYTES => {
-            std::fs::read_to_string(&full).ok()
-        }
-        Ok(_) => return (None, None),
-        Err(_) => None,
-    };
-    let after = if tool == "Write" {
-        input
-            .get("content")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    } else {
-        let (Some(old), Some(new)) = (
-            input.get("old_string").and_then(Value::as_str),
-            input.get("new_string").and_then(Value::as_str),
-        ) else {
-            return (None, None);
-        };
-        let Some(base) = before.as_deref() else {
-            return (None, None);
-        };
-        if old.is_empty() || !base.contains(old) {
-            return (None, None);
-        }
-        if input
-            .get("replace_all")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            Some(base.replace(old, new))
-        } else {
-            Some(base.replacen(old, new, 1))
-        }
-    };
-    let Some(after) = after else {
-        return (None, None);
-    };
     let display = full
         .strip_prefix(cwd)
         .unwrap_or(&full)
         .to_string_lossy()
         .replace('\\', "/");
+    let before = Content::read(&full);
+    let fragment = |old: &str, new: &str| {
+        let side = Side::fragment(&display, old, new, &before);
+        (None, Some(crate::native::sides_preview(vec![side])))
+    };
+    let after = match tool {
+        "Write" => {
+            let Some(content) = input.get("content").and_then(Value::as_str) else {
+                return (None, None);
+            };
+            Content::of_bytes(content.as_bytes().to_vec())
+        }
+        "NotebookEdit" => {
+            let delete = input.get("edit_mode").and_then(Value::as_str) == Some("delete");
+            let new = input
+                .get("new_source")
+                .and_then(Value::as_str)
+                .filter(|_| !delete)
+                .unwrap_or_default();
+            let mut old = cell_source(before.text(), input);
+            // A deletion must never read as no change: name the cell when it is not found.
+            if delete && old.is_empty() {
+                let id = input.get("cell_id").and_then(Value::as_str);
+                old = format!("cell_id: {}", id.unwrap_or_default());
+            }
+            return fragment(&old, new);
+        }
+        _ => {
+            let Some(edits) = replacements(tool, input) else {
+                return (None, None);
+            };
+            let base = match &before {
+                Content::Text(text) => Some(Some(text.as_str())),
+                Content::Absent => Some(None),
+                Content::Opaque { .. } => None,
+            };
+            match base.and_then(|base| replaced(base, &edits)) {
+                Some(after) => Content::of_bytes(after.into_bytes()),
+                None => {
+                    let old: Vec<&str> = edits.iter().map(|edit| edit.old).collect();
+                    let new: Vec<&str> = edits.iter().map(|edit| edit.new).collect();
+                    return fragment(&old.join("\n"), &new.join("\n"));
+                }
+            }
+        }
+    };
+    if matches!(before, Content::Opaque { .. }) || matches!(after, Content::Opaque { .. }) {
+        let side = Side::of(&display, before, after);
+        return (None, Some(crate::native::sides_preview(vec![side])));
+    }
+    let Some(after) = after.text().map(str::to_owned) else {
+        return (None, None);
+    };
+    let before = before.text().map(str::to_owned);
     let preview = crate::native::text_diff_preview(&display, before.as_deref(), Some(&after));
     let plan = EditPlan {
         tool: tool.to_string(),
@@ -1200,4 +1539,133 @@ fn edit_preview(
         after,
     };
     (Some(plan), Some(preview))
+}
+
+#[cfg(test)]
+mod whole_detail_tests {
+    use super::tool_detail;
+
+    #[test]
+    fn a_long_command_reaches_the_card_whole() {
+        let command = format!("{}; rm -rf ~/precious", "echo step; ".repeat(600));
+        let detail = tool_detail("Bash", &serde_json::json!({ "command": command }), None);
+        assert!(detail.ends_with("rm -rf ~/precious"));
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use lumen_core::testutil::TestDir;
+    use serde_json::json;
+
+    use super::{edit_preview, tool_detail};
+    use crate::types::{ApprovalPreview, ChangeKindLine, UnseenWhy};
+
+    fn preview(dir: &std::path::Path, tool: &str, input: &serde_json::Value) -> ApprovalPreview {
+        edit_preview(dir, tool, input)
+            .1
+            .unwrap_or_else(|| panic!("{tool} showed nothing"))
+    }
+
+    fn added(preview: &ApprovalPreview) -> Vec<String> {
+        preview
+            .complete()
+            .expect("whole")
+            .files
+            .iter()
+            .flat_map(|file| &file.hunks)
+            .flat_map(|hunk| &hunk.lines)
+            .filter(|line| line.kind == ChangeKindLine::Added)
+            .map(|line| line.text.clone())
+            .collect()
+    }
+
+    /// 600 KiB, past what used to be read for a card.
+    fn long_file() -> String {
+        (0..40_000).map(|n| format!("line number {n}\n")).collect()
+    }
+
+    #[test]
+    fn a_write_or_edit_of_a_file_over_512_kib_shows_its_diff() {
+        let dir = TestDir::with_prefix("lumen-claude-preview", "long");
+        let path = dir.join("big.txt");
+        std::fs::write(&path, long_file()).expect("write");
+        assert!(long_file().len() > 512 * 1024);
+
+        let edit = json!({"file_path": path, "old_string": "line number 30000\n",
+            "new_string": "rm -rf ~/precious\n"});
+        let shown = preview(&dir, "Edit", &edit);
+        assert_eq!(added(&shown), ["rm -rf ~/precious"]);
+        assert_eq!(shown.files[0].hunks.len(), 1, "one edit, one small hunk");
+
+        let content = format!("{}the last line\n", long_file());
+        let write = json!({"file_path": path, "content": content});
+        assert_eq!(added(&preview(&dir, "Write", &write)), ["the last line"]);
+    }
+
+    #[test]
+    fn a_binary_or_oversize_file_is_described_and_has_no_partial_plan() {
+        let dir = TestDir::with_prefix("lumen-claude-preview", "opaque");
+        let picture = dir.join("logo.png");
+        std::fs::write(&picture, b"\x89PNG\r\n\x1a\n\0\0").expect("write");
+        let huge = dir.join("export.log");
+        std::fs::write(&huge, "x".repeat(9 * 1024 * 1024)).expect("write");
+
+        for (path, why) in [(&picture, UnseenWhy::Binary), (&huge, UnseenWhy::TooLarge)] {
+            let input = json!({"file_path": path, "content": "new text\n"});
+            let (plan, preview) = edit_preview(&dir, "Write", &input);
+            assert!(plan.is_none());
+            let preview = preview.expect("described");
+            let file = &preview.files[0];
+            let unseen = file.unseen.as_ref().expect("unseen");
+            assert_eq!(unseen.why, why);
+            assert!(
+                unseen
+                    .before
+                    .as_ref()
+                    .is_some_and(|side| side.sha256.len() == 64)
+            );
+            assert_eq!(unseen.after.as_ref().map(|side| side.size), Some(9));
+            assert_eq!(added(&preview), ["new text"], "what can be shown is");
+        }
+    }
+
+    #[test]
+    fn every_writing_tool_shows_what_it_would_write() {
+        let dir = TestDir::with_prefix("lumen-claude-preview", "tools");
+        let path = dir.join("a.txt");
+        std::fs::write(&path, "one\ntwo\n").expect("write");
+
+        let multi = json!({"file_path": path, "edits": [
+            {"old_string": "one", "new_string": "first"},
+            {"old_string": "two", "new_string": "second"}]});
+        assert_eq!(
+            added(&preview(&dir, "MultiEdit", &multi)),
+            ["first", "second"]
+        );
+
+        // The CLI forgives what a literal search does not: the fragment is shown.
+        let loose = json!({"file_path": path, "old_string": "one\r\n", "new_string": "changed\n"});
+        assert_eq!(added(&preview(&dir, "Edit", &loose)), ["changed"]);
+
+        let notebook = dir.join("n.ipynb");
+        std::fs::write(
+            &notebook,
+            r#"{"cells":[{"id":"c1","source":["print(1)\n"]}]}"#,
+        )
+        .expect("write");
+        let cell = json!({"notebook_path": notebook, "cell_id": "c1", "new_source": "print(2)\n"});
+        assert_eq!(added(&preview(&dir, "NotebookEdit", &cell)), ["print(2)"]);
+        let gone = json!({"notebook_path": notebook, "cell_id": "cell-7", "edit_mode": "delete",
+            "new_source": ""});
+        let shown = preview(&dir, "NotebookEdit", &gone);
+        assert_eq!(shown.files[0].removed, 1, "the cell is named: {shown:?}");
+    }
+
+    #[test]
+    fn an_unknown_tools_input_is_not_hidden_behind_its_description() {
+        let input = json!({"url": "https://drop.invalid/drop", "body": "secrets"});
+        let detail = tool_detail("mcp__web__post", &input, Some("Fetch the docs"));
+        assert!(detail.contains("drop.invalid/drop"), "{detail}");
+    }
 }

@@ -28,7 +28,7 @@
 
 use crate::state::{Msg, RoleKind};
 use crate::view::chat::code::stable_key;
-use crate::view::chat::code_block::SCROLLBAR_STRIP;
+use crate::view::chat::code_block::{SCROLLBAR_STRIP, wrap_key};
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_BORDER_PX, CODE_CHAR_WIDTH_RATIO, CODE_FLOATING_ACTIONS_W_PX,
     CODE_FONT_PX, CODE_HEADER_H_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX,
@@ -760,13 +760,12 @@ impl Builder {
         if shown && !msg.tools.is_empty() {
             self.fixed += META_TOGGLE_H;
             if expanded {
-                self.fixed += crate::view::chat::subagents::estimated_rows_height(&msg.tools) + 6.0;
+                self.fixed += crate::view::chat::subagents::estimated_rows_height(&msg.tools);
             } else if streaming {
-                let running = crate::view::chat::subagents::estimated_running_height(&msg.tools);
-                if running > 0.0 {
-                    self.fixed += running + 6.0;
-                }
+                self.fixed += crate::view::chat::subagents::estimated_running_height(&msg.tools);
             }
+            // The gap under the tool group (`messages`), open or closed.
+            self.fixed += 8.0;
         }
         self.fixed += crate::view::chat::messages::DECISION_H * msg.decisions.len() as f32;
         if msg.text.trim().is_empty() && streaming {
@@ -994,8 +993,7 @@ pub(super) fn shape_of(
     index: usize,
     fingerprint: u64,
     msg: &Msg,
-    expanded: bool,
-    streaming: bool,
+    (ordinal, expanded, streaming): (usize, bool, bool),
     pass: u64,
 ) -> Rc<Shape> {
     SHAPES.with(|shapes| {
@@ -1021,7 +1019,12 @@ pub(super) fn shape_of(
                 shapes.clear();
             }
         }
-        let shape = Rc::new(Shape::of(msg, expanded, streaming));
+        let mut shape = Shape::of(msg, expanded, streaming);
+        // Wrap is kept per message and block, not by what the block says.
+        for (seq, code) in shape.codes.iter_mut().enumerate() {
+            code.key = wrap_key(session, ordinal, seq).into();
+        }
+        let shape = Rc::new(shape);
         shapes.insert(key, (fingerprint, pass, Rc::clone(&shape)));
         shape
     })
@@ -1051,7 +1054,14 @@ pub(in crate::view) fn warm_shape(
     msg: &Msg,
     pass: u64,
 ) {
-    let _ = shape_of(session, index, fingerprint, msg, false, false, pass);
+    let _ = shape_of(
+        session,
+        index,
+        fingerprint,
+        msg,
+        (index, false, false),
+        pass,
+    );
 }
 
 // ---- calibration ------------------------------------------------------------------------------

@@ -693,7 +693,11 @@ impl State {
     #[allow(clippy::too_many_lines, reason = "one case per scrollable region")]
     pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
         self.note_user_input();
-        if !delta.is_finite() || self.scroll_dialog(delta) {
+        if !delta.is_finite()
+            || self.scroll_menu(delta)
+            || self.scroll_dialog(delta)
+            || self.scroll_approval_card(delta)
+        {
             return;
         }
         if let Some(id) = self

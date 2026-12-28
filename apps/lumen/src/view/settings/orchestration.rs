@@ -345,29 +345,26 @@ fn step_row(
     description: String,
     field: OrchestrationNumber,
 ) -> El {
+    let step = |suffix: &str, sign: &str, icon: AppIcon, delta| {
+        crate::view::settings::general::zoom_button(
+            state,
+            &format!("{kp}settings.orch.{id}.{suffix}"),
+            format!("{} {sign}", tr(title)),
+            icons::svg(icon),
+            None,
+            true,
+            move |s: &mut State| {
+                s.orchestration_step(field, delta);
+            },
+        )
+    };
     settings_action_row(
         cols,
         tr(title).as_str(),
         description.as_str(),
         vec![
-            action_button(
-                state,
-                kp,
-                &format!("orch.{id}.down"),
-                "settings.orchestration_minus",
-                move |s| {
-                    s.orchestration_step(field, -1);
-                },
-            ),
-            action_button(
-                state,
-                kp,
-                &format!("orch.{id}.up"),
-                "settings.orchestration_plus",
-                move |s| {
-                    s.orchestration_step(field, 1);
-                },
-            ),
+            step("down", "−", AppIcon::Minus, -1),
+            step("up", "+", AppIcon::Plus, 1),
         ],
     )
 }
@@ -448,15 +445,31 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 tr("settings.orchestration_depth").as_str(),
                 tr("settings.orchestration_depth_desc").as_str(),
                 vec![
-                    action_button(state, kp, "orch.depth.down", "−", |s| {
-                        s.orchestration_step(OrchestrationNumber::Depth, -1);
-                        s.orchestration_sync_depth_field();
-                    }),
+                    crate::view::settings::general::zoom_button(
+                        state,
+                        &format!("{kp}settings.orch.depth.down"),
+                        format!("{} −", tr("settings.orchestration_depth")),
+                        icons::svg(AppIcon::Minus),
+                        None,
+                        true,
+                        |s: &mut State| {
+                            s.orchestration_step(OrchestrationNumber::Depth, -1);
+                            s.orchestration_sync_depth_field();
+                        },
+                    ),
                     depth_field,
-                    action_button(state, kp, "orch.depth.up", "+", |s| {
-                        s.orchestration_step(OrchestrationNumber::Depth, 1);
-                        s.orchestration_sync_depth_field();
-                    }),
+                    crate::view::settings::general::zoom_button(
+                        state,
+                        &format!("{kp}settings.orch.depth.up"),
+                        format!("{} +", tr("settings.orchestration_depth")),
+                        icons::svg(AppIcon::Plus),
+                        None,
+                        true,
+                        |s: &mut State| {
+                            s.orchestration_step(OrchestrationNumber::Depth, 1);
+                            s.orchestration_sync_depth_field();
+                        },
+                    ),
                 ],
             ),
         ),

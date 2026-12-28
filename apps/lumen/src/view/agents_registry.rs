@@ -244,17 +244,21 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         ),
         tr_args(
             "agents.changed.before",
-            &[("hash", Arg::Str(&change.old.sha256))],
+            &[("hash", Arg::Str(&short_hash(&change.old.sha256)))],
         ),
         tr_args(
             "agents.changed.now",
-            &[("hash", Arg::Str(&change.new.sha256))],
+            &[("hash", Arg::Str(&short_hash(&change.new.sha256)))],
         ),
     ];
+    // Screen readers still get both digests whole.
+    let digests = format!("{} {}", change.old.sha256, change.new.sha256);
     let why_h = why_lines.len() as f32 * 17.0;
     let facts_h = facts.len() as f32 * 18.0;
     let panel_h = 20.0 + 20.0 + 10.0 + why_h + 10.0 + facts_h + 14.0 + 30.0 + 20.0;
     let mut body = col()
+        .role("group")
+        .label(digests)
         .size(Size::Fixed(inner_w), Size::Fixed(why_h + 10.0 + facts_h))
         .gap(0.0);
     for text in &why_lines {
@@ -325,6 +329,18 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         |s: &mut State| s.dismiss_agent_change(),
     );
     Some(modal_overlay(width, height, scrim_el, panel))
+}
+
+/// The first and last eight characters of a digest: enough to see that it changed without two
+/// 64-character strings being the loudest thing in the question.
+fn short_hash(digest: &str) -> String {
+    let count = digest.chars().count();
+    if count <= 20 {
+        return digest.to_owned();
+    }
+    let head: String = digest.chars().take(8).collect();
+    let tail: String = digest.chars().skip(count - 8).collect();
+    format!("{head}…{tail}")
 }
 
 /// `text` broken into lines no wider than `width`, at spaces where there are any.

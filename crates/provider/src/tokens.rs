@@ -19,7 +19,7 @@ mod bpe;
 mod calibration;
 mod counter;
 mod remote;
-mod sha256;
+pub(crate) mod sha256;
 mod vocab;
 
 /// Write `bytes` to `path` and flush them to disk, so a later rename installs complete content.

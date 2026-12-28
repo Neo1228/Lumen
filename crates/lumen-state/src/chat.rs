@@ -21,10 +21,11 @@ use crate::chat_compact::{
     summary_request,
 };
 use crate::chat_context::{
-    base_system_prompt, build_context_for_model_with_images, compose_system_prompt,
-    estimate_messages_for_model, estimate_tokens_for_model, expand_mentions, is_context_marker,
-    marker_message,
+    ShakenRow, applies_shake, base_system_prompt, build_context_for_model_with_images,
+    compose_system_prompt, estimate_messages_for_model, estimate_tokens_for_model, expand_mentions,
+    is_context_marker, marker_message, shaken_rows,
 };
+use crate::chat_shake::ShakeMode;
 use crate::model::{Msg, NEW_SESSION_TITLE, RoleKind};
 use crate::plugins::plugin_mcp_servers;
 use crate::status::StatusMessage;
@@ -47,11 +48,24 @@ pub(super) const MARKDOWN_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// The source text and its parsed blocks.
 type CachedMarkdown = (String, Arc<Vec<Block>>);
 
+/// A text at least this long is parsed from its last settled block on when it grows.
+const MARKDOWN_STREAM_BYTES: usize = 4 * 1024;
+/// Growing texts followed at once.
+const MARKDOWN_STREAMS: usize = 4;
+
+/// The settled head of a long text and its blocks: whatever is appended cannot change them.
+#[derive(Default)]
+struct MarkdownStream {
+    head: String,
+    blocks: Vec<Block>,
+}
+
 /// Parsed markdown by content hash, with the bytes of source text it holds.
 #[derive(Default)]
 pub(super) struct MarkdownEntries {
     map: HashMap<(u64, usize), CachedMarkdown>,
     bytes: usize,
+    streams: Vec<MarkdownStream>,
 }
 
 impl MarkdownEntries {
@@ -75,11 +89,82 @@ impl MarkdownEntries {
         self.bytes = self.bytes.saturating_add(text.len());
     }
 
+    /// [`parse_blocks`] that reads a grown text only from the last settled block of the one it
+    /// grew from, so a streamed reply costs what it gained.
+    fn parse(&mut self, text: &str) -> Vec<Block> {
+        if text.len() < MARKDOWN_STREAM_BYTES {
+            return parse_blocks(text);
+        }
+        let known = self
+            .streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| text.starts_with(&stream.head))
+            .max_by_key(|(_, stream)| stream.head.len())
+            .map(|(at, _)| at);
+        let mut stream = known.map_or_else(MarkdownStream::default, |at| self.streams.remove(at));
+        let settled = stream.head.len();
+        let more = settled_bytes(&text[settled..]);
+        if more > 0 {
+            let piece = &text[settled..settled + more];
+            stream.blocks.extend(parse_blocks(piece));
+            stream.head.push_str(piece);
+        }
+        let mut blocks = stream.blocks.clone();
+        blocks.extend(parse_blocks(&text[stream.head.len()..]));
+        if !stream.head.is_empty() {
+            if self.streams.len() >= MARKDOWN_STREAMS {
+                self.streams.remove(0);
+            }
+            self.streams.push(stream);
+        }
+        blocks
+    }
+
     /// Bytes of source text currently cached.
     #[cfg(test)]
     pub(super) fn cached_bytes(&self) -> usize {
         self.bytes
     }
+}
+
+/// How much of `text` (which starts outside any fence) holds only finished blocks: up to the
+/// last complete blank line outside a fence. Every construct of [`parse_blocks`] ends there.
+fn settled_bytes(text: &str) -> usize {
+    let (mut fenced, mut at, mut settled) = (false, 0, 0);
+    for line in text.split_inclusive('\n') {
+        if !line.ends_with('\n') {
+            break;
+        }
+        at += line.len();
+        if fenced {
+            fenced = !line.trim_start().starts_with("```");
+        } else if line.starts_with("```") {
+            // A table would take such a line as a row instead: stop before guessing.
+            if line.contains('|') {
+                break;
+            }
+            fenced = true;
+        } else if line.trim().is_empty() {
+            settled = at;
+        }
+    }
+    settled
+}
+
+/// The cache's hash of a text, a word at a time (entries compare the text itself).
+fn text_key(text: &str) -> (u64, usize) {
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
+    let step =
+        |hash: u64, word: u64| (hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    let hash = words.iter().fold(1469598103934665603, |hash, word| {
+        step(hash, u64::from_le_bytes(*word))
+    });
+    let mut tail = [0u8; 8];
+    for (to, from) in tail.iter_mut().zip(rest) {
+        *to = *from;
+    }
+    (step(hash, u64::from_le_bytes(tail)), text.len())
 }
 
 #[derive(Clone, Debug)]
@@ -146,7 +231,28 @@ fn compact_before_turn(
         "",
         Arc::clone(&request.cancel),
     );
-    let summary = summarize_routed(providers, &summary_request, side_model, Some(&mut *emit));
+    // A summary's input is not the chat's prompt: it is reported as a side request, which also
+    // keeps it from calibrating the context meter.
+    let model = summary_request.model.clone();
+    let mut side = |event: ChatEvent| {
+        emit(match event {
+            ChatEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+            } => ChatEvent::RoutedUsage {
+                model: model.clone(),
+                purpose: lumen_provider::Purpose::Side,
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+            },
+            other => other,
+        });
+    };
+    let summary = summarize_routed(providers, &summary_request, side_model, Some(&mut side));
     let outcome = match summary {
         Ok(outcome) => outcome,
         Err(_) if request.cancel.load(std::sync::atomic::Ordering::SeqCst) => {
@@ -182,18 +288,37 @@ fn compact_before_turn(
     true
 }
 
+/// What a chat turn prepared on the UI thread for its worker.
+#[derive(Default)]
+struct TurnExtras {
+    /// The prompt with its attachments already read, as the transcript remembers it.
+    content: Option<String>,
+    /// Messages sent shaken: what they name by `shake:` id is stored before the request goes.
+    spills: Vec<ShakenRow>,
+}
+
 /// Run a prompt on a worker thread and return the stream of its events, which always ends with
 /// `Done` or `Error`; dropping the receiver ends the worker at its next event.
 /// `request.messages` holds the earlier conversation; the worker adds the system prompt and the
 /// prompt with its attachments before sending.
 pub(super) fn spawn_chat_turn(
     providers: Arc<ProviderRegistry>,
+    request: ChatRequest,
+    prep: TurnPrep,
+) -> mpsc::Receiver<ChatEvent> {
+    spawn_chat_turn_with(providers, request, prep, TurnExtras::default())
+}
+
+fn spawn_chat_turn_with(
+    providers: Arc<ProviderRegistry>,
     mut request: ChatRequest,
     prep: TurnPrep,
+    extras: TurnExtras,
 ) -> mpsc::Receiver<ChatEvent> {
     let language = crate::i18n::current();
     stream_events(move |emit| {
         crate::i18n::set_current(language);
+        store_shaken(&extras.spills, &mut request.messages);
         request.system = crate::skills::filter_disabled_skills(
             compose_system_prompt(&prep.base_system, &prep.cwd, &prep.pins),
             &prep.cwd,
@@ -212,7 +337,9 @@ pub(super) fn spawn_chat_turn(
         }
         request.messages.push(ChatMessage {
             role: Role::User,
-            content: expand_mentions(&prep.prompt, &prep.cwd),
+            content: extras
+                .content
+                .unwrap_or_else(|| expand_mentions(&prep.prompt, &prep.cwd)),
             images: prep.images,
         });
         let _ =
@@ -231,6 +358,38 @@ pub(crate) fn spawn_joined_turn(
         crate::i18n::set_current(language);
         let _ = providers.send(&request, emit);
     })
+}
+
+/// The prompt as sent: `@file` content is read once here and replayed on later turns.
+fn sent_prompt(raw: &str, cwd: &Path) -> String {
+    if raw.contains('@') {
+        expand_mentions(raw, cwd)
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// Where cut text is kept, inside the data folder.
+pub(crate) const SPILL_DIR: &str = "shake";
+
+/// Store what the request names, and once per run drop what nothing has used for a while. A
+/// message one of whose texts cannot be stored (disk full, read-only folder) goes whole: its
+/// stand-in would name text that is not there. Runs on a turn's worker thread.
+fn store_shaken(rows: &[ShakenRow], messages: &mut [ChatMessage]) {
+    crate::chat_purge::collect_old_spills();
+    for row in rows {
+        // Every text is tried, so the ones that can be written are.
+        let stored = row
+            .texts
+            .iter()
+            .filter(|text| lumen_provider::spill::put(text).is_some())
+            .count();
+        if stored < row.texts.len() {
+            for message in messages.iter_mut().filter(|m| m.content == row.sent) {
+                message.content.clone_from(&row.whole);
+            }
+        }
+    }
 }
 
 fn stream_events(
@@ -279,19 +438,13 @@ fn title_from_prompt(raw: &str) -> String {
 
 impl State {
     pub fn markdown_blocks(&self, text: &str) -> Arc<Vec<Block>> {
-        let mut hash: u64 = 1469598103934665603;
-        for byte in text.bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(1099511628211);
-        }
-        let key = (hash, text.len());
+        let key = text_key(text);
         if let Some(blocks) = self.markdown_cache.borrow().get(&key, text) {
             return blocks;
         }
-        let blocks = Arc::new(parse_blocks(text));
-        self.markdown_cache
-            .borrow_mut()
-            .insert(key, text, Arc::clone(&blocks));
+        let mut cache = self.markdown_cache.borrow_mut();
+        let blocks = Arc::new(cache.parse(text));
+        cache.insert(key, text, Arc::clone(&blocks));
         blocks
     }
 
@@ -316,6 +469,30 @@ impl State {
             })
     }
 
+    /// `(message index, signature)` of what is opened under the messages of chat `session_id`
+    /// (tool rows, full outputs, reasoning): their heights change with it.
+    #[must_use]
+    pub fn open_details_of(&self, session_id: &str) -> HashMap<usize, u64> {
+        let prefix = format!("{session_id}:");
+        let mut open: HashMap<usize, u64> = HashMap::new();
+        for key in &self.expanded_details {
+            let Some((_, rest)) = key.split_once(prefix.as_str()) else {
+                continue;
+            };
+            let digits = rest.len()
+                - rest
+                    .trim_start_matches(|ch: char| ch.is_ascii_digit())
+                    .len();
+            let Ok(index) = rest[..digits].parse::<usize>() else {
+                continue;
+            };
+            // Summed, so the order of a hash set does not show.
+            let signature = open.entry(index).or_default();
+            *signature = signature.wrapping_add(lumen_core::textutil::fnv1a64(key.as_bytes()));
+        }
+        open
+    }
+
     /// Resend the user prompt of the failed turn: drops the failed answer, keeps the prompt.
     pub fn retry_last_turn(&mut self) -> bool {
         if !self.can_retry_last_turn() {
@@ -335,6 +512,7 @@ impl State {
         };
         let raw = session.messages[prompt_at].text.clone();
         let removed = session.messages.split_off(prompt_at);
+        self.transcript_cut(prompt_at);
         if !self.start_chat(index, raw) {
             if let Some(session) = self.sessions.get_mut(index) {
                 // Nothing was sent: put the turn back as it was, plus the new error row.
@@ -344,6 +522,7 @@ impl State {
                 session.messages.extend(removed);
                 session.messages.extend(fresh);
             }
+            self.refresh_chat_find(false);
             return false;
         }
         true
@@ -588,6 +767,10 @@ impl State {
             return false;
         }
         let (provider, model) = (spec.provider.clone(), spec.id.clone());
+        let window = spec.context_window();
+        if self.refuse_retired(&provider, &model) {
+            return false;
+        }
         let (effort, mode) = (self.effort, self.mode);
         let bot_binding = self.bots.chat_binding_for(&id);
         let cwd = match &bot_binding {
@@ -598,26 +781,21 @@ impl State {
             Some((_, system)) => system.clone(),
             None => self.folder_system_prompt(&cwd, mode, phone),
         };
-        let model_budget = lumen_provider::input_budget(spec.context_window());
-        let memory_files = self.memory_files_in(&cwd);
-        let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
-        let memory_tokens: usize = memory_files
-            .iter()
-            .map(|file| estimate(&file.text))
-            .sum::<usize>()
-            .saturating_add(memory_files.len() * 12);
-        // Images and fixed sections have no text estimate; reserve a conservative allowance.
-        let image_tokens = images.len().saturating_mul(1_024);
-        let fixed_tokens = estimate(&base_system)
-            .saturating_add(memory_tokens)
-            .saturating_add(estimate(&raw))
-            .saturating_add(image_tokens)
-            .saturating_add(128);
-        let history_budget = model_budget.saturating_sub(fixed_tokens).max(256);
+        let content = sent_prompt(&raw, &cwd);
+        // Images have no text estimate; reserve a conservative allowance.
+        let sent = estimate_tokens_for_model(&provider, &model, &content)
+            .saturating_add(images.len().saturating_mul(1_024));
+        let fixed_tokens = self
+            .fixed_tokens(&provider, &model, mode, &cwd, &base_system)
+            .saturating_add(sent);
+        let history_budget = lumen_provider::input_budget(window)
+            .saturating_sub(fixed_tokens)
+            .max(256);
         let image_refs = self.persist_turn_images(&images);
+        let trimmed = self.shake_before_turn(session_index, history_budget, &provider, &model);
         let Some((history, placeholder_index, session_id, compaction)) = self.prepare_chat_turn(
             session_index,
-            &raw,
+            (&raw, &content),
             &image_refs,
             history_budget,
             &provider,
@@ -662,6 +840,7 @@ impl State {
             side: false,
         };
         self.hold_agent_turn(&session_id, &request, placeholder_index);
+        let extras = self.turn_extras(session_index, &request.provider, content);
         let prep = TurnPrep {
             models: self.turn_started(&session_id, &raw, &request.provider, &request.model),
             base_system,
@@ -672,13 +851,134 @@ impl State {
             pins: self.content_pins(),
             compaction,
         };
-        let rx = spawn_chat_turn(Arc::clone(&self.providers), request, prep);
+        let rx = spawn_chat_turn_with(Arc::clone(&self.providers), request, prep, extras);
         self.begin_chat_turn(
             &session_id,
             Run::new(Some(rx), cancel, cwd, placeholder_index),
             turn_id,
         );
+        self.note_trimmed(session_id, trimmed);
+        self.count_sent_prompt();
         true
+    }
+
+    /// Say so instead of sending to a model its vendor has retired: the API's own answer is a
+    /// bare "not found".
+    fn refuse_retired(&mut self, provider: &str, model: &str) -> bool {
+        let Some(retired) = lumen_provider::lifecycle::retired_model(provider, model) else {
+            return false;
+        };
+        self.push_assistant_error(crate::i18n::tr_with(
+            "shake.model_retired",
+            &[
+                ("model", &model),
+                ("date", &retired.date),
+                ("replacement", &retired.replacement),
+            ],
+        ));
+        true
+    }
+
+    /// Estimated tokens of what a request carries besides the history and the new prompt.
+    fn fixed_tokens(
+        &self,
+        provider: &str,
+        model: &str,
+        mode: HarnessMode,
+        cwd: &Path,
+        base_system: &str,
+    ) -> usize {
+        let estimate = |text: &str| estimate_tokens_for_model(provider, model, text);
+        let memory: usize = self
+            .memory_files_in(cwd)
+            .iter()
+            .map(|file| estimate(&file.text).saturating_add(12))
+            .sum();
+        estimate(base_system)
+            .saturating_add(memory)
+            .saturating_add(self.tool_cost_tokens(provider, model, mode, cwd))
+            .saturating_add(128)
+    }
+
+    /// Run the shake policy before a turn's history is built; the tokens it saved, when it did.
+    fn shake_before_turn(
+        &mut self,
+        session_index: usize,
+        history_budget: usize,
+        provider: &str,
+        model: &str,
+    ) -> Option<usize> {
+        lumen_provider::spill::set_root(&self.data_dir.join(SPILL_DIR));
+        let mode = ShakeMode::current();
+        self.auto_shake(session_index, history_budget, provider, model, mode)
+    }
+
+    fn turn_extras(&self, session_index: usize, provider: &str, content: String) -> TurnExtras {
+        let spills = self
+            .sessions
+            .get(session_index)
+            .filter(|_| applies_shake(provider))
+            .map(|session| shaken_rows(&session.messages))
+            .unwrap_or_default();
+        TurnExtras {
+            content: Some(content),
+            spills,
+        }
+    }
+
+    /// Say on the chat on screen that the policy trimmed it.
+    fn note_trimmed(&mut self, session_id: String, saved: Option<usize>) {
+        let Some(saved) = saved.filter(|_| self.session_on_screen(&session_id)) else {
+            return;
+        };
+        let tokens = crate::context_info::format_context_tokens(saved);
+        self.status = StatusMessage::info(crate::i18n::tr_with(
+            "shake.trimmed",
+            &[("tokens", &tokens)],
+        ));
+        self.turn.status_line = Some((session_id, self.status.clone()));
+    }
+
+    /// Estimated tokens of what the request carries besides the history: the tool definitions,
+    /// the MCP servers' definitions and the skills index.
+    pub(crate) fn tool_cost_tokens(
+        &self,
+        provider: &str,
+        model: &str,
+        mode: HarnessMode,
+        cwd: &Path,
+    ) -> usize {
+        let plan = mode == HarnessMode::Plan;
+        let builtin = lumen_provider::fixed_cost::tool_definition_tokens(provider, model, plan);
+        let skills = estimate_tokens_for_model(
+            provider,
+            model,
+            &crate::chat_context::skills_index_estimate(cwd),
+        );
+        // Only the loops Lumen runs send the servers' definitions, and none of them in Plan mode.
+        if builtin == 0 || plan {
+            return builtin.saturating_add(skills);
+        }
+        let files: Vec<PathBuf> = [
+            self.data_dir.join(lumen_core::paths::MCP_FILE),
+            cwd.join(lumen_core::paths::LUMEN_DIR)
+                .join(lumen_core::paths::MCP_FILE),
+            cwd.join(lumen_core::paths::MCP_FILE),
+        ]
+        .into_iter()
+        .filter(|path| path.is_file())
+        .collect();
+        let mut servers = plugin_mcp_servers(&self.plugins);
+        if !files.is_empty() {
+            servers.extend(lumen_provider::load_mcp_config_from_paths(&files).servers);
+        }
+        // What each server's definitions cost when they were last listed.
+        let mcp: usize = servers
+            .iter()
+            .filter_map(|config| lumen_provider::mcp_server_stats(&self.data_dir, cwd, config))
+            .map(|stats| stats.tokens)
+            .sum();
+        builtin.saturating_add(skills).saturating_add(mcp)
     }
 
     /// The memory files of a turn in `cwd`; the open workspace's are already loaded.
@@ -759,7 +1059,8 @@ impl State {
     fn prepare_chat_turn(
         &mut self,
         session_index: usize,
-        raw: &str,
+        // The prompt as typed and as sent.
+        (raw, content): (&str, &str),
         image_refs: &[crate::model::MsgImage],
         history_budget: usize,
         provider: &str,
@@ -767,19 +1068,26 @@ impl State {
     ) -> Option<(Vec<ChatMessage>, usize, String, Option<CompactionPlan>)> {
         let data_dir = self.data_dir.clone();
         let images_of = |msg: &Msg| crate::attachments::load_message_images(&data_dir, msg);
+        let checkpoints = &mut self.checkpoints;
         self.sessions.get_mut(session_index).map(|session| {
             if session.title == NEW_SESSION_TITLE {
                 session.title = title_from_prompt(raw);
             }
             // The note about what the window leaves out is redrawn every turn.
-            session.messages.retain(|msg| !is_context_marker(msg));
+            for at in (0..session.messages.len()).rev() {
+                if is_context_marker(&session.messages[at]) {
+                    session.messages.remove(at);
+                    checkpoints.move_rows(&session.id, at, false);
+                }
+            }
             let mut compaction: Option<CompactionPlan> = None;
             let estimated = estimate_messages_for_model(&session.messages, provider, model);
             if estimated > history_budget
-                && let Some(plan) = crate::chat_compact::auto_plan(
+                && let Some(plan) = crate::chat_compact::auto_plan_for(
                     &session.messages,
                     history_budget,
                     &|text: &str| estimate_tokens_for_model(provider, model, text),
+                    applies_shake(provider),
                 )
             {
                 // Replace the oldest turns with a pinned placeholder; the worker fills the
@@ -791,22 +1099,27 @@ impl State {
                     removed,
                     Msg::system(crate::chat_compact::pending_summary(replaced)),
                 );
+                checkpoints.move_rows(&session.id, removed, true);
                 compaction = Some(plan);
             }
+            // What a compaction of this turn summarizes goes in the summary the worker adds.
+            let from = compaction.as_ref().map_or(0, |plan| plan.cut + 1);
             let context = build_context_for_model_with_images(
-                &session.messages,
+                &session.messages[from..],
                 history_budget,
                 provider,
                 model,
                 &images_of,
             );
             if context.omitted > 0 {
-                let at = context.first_kept.min(session.messages.len());
+                let at = (from + context.first_kept).min(session.messages.len());
                 session.messages.insert(at, marker_message(context.omitted));
+                checkpoints.move_rows(&session.id, at, true);
             }
             let placeholder_index = session.messages.len() + 1;
             let mut user_msg = Msg::user(raw.to_owned()).at(now_secs());
             user_msg.images = image_refs.to_vec();
+            user_msg.attached = (content != raw).then(|| content.to_owned());
             session.messages.push(user_msg);
             session.messages.push(Msg::assistant("").at(now_secs()));
             session.updated = now_secs();
@@ -928,6 +1241,10 @@ impl State {
                         ChatEvent::FileChange(change) => {
                             self.checkpoint_record_change(&id, change);
                         }
+                        ChatEvent::Compacted { summary } => {
+                            self.apply_compacted(&id, summary);
+                            marked = true;
+                        }
                         ChatEvent::Done { .. } => finished = true,
                         _ => {}
                     }
@@ -954,9 +1271,12 @@ impl State {
                 }
                 marked = true;
             }
+            marked |= self.retire_pending_summaries(&id);
             self.checkpoint_commit_turn(&id);
         }
         self.checkpoints.commit_agents(|_| true);
+        // No delete can be taken back once the app is gone.
+        self.purge_deleted_chats(false);
         if marked {
             self.save();
         }
@@ -967,6 +1287,10 @@ impl State {
     pub(super) fn repair_interrupted_turns(&mut self, running: &BTreeSet<String>) -> bool {
         let mut changed = false;
         for session in &mut self.sessions {
+            // No compaction outlives the process that ran it, a held turn's included: it is
+            // done before the agent gets the prompt. Not a change to save by itself, so a
+            // second window that only looks does not overwrite a compaction still running.
+            crate::chat_compact::retire_pending(&mut session.messages);
             if !running.contains(&session.id)
                 && let [.., user, assistant] = session.messages.as_mut_slice()
                 && user.role == RoleKind::User
@@ -1217,5 +1541,62 @@ mod stream_tests {
         let events: Vec<ChatEvent> = rx.iter().collect();
         assert_eq!(events.len(), 2);
         assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
+    }
+}
+
+#[cfg(test)]
+mod markdown_stream_tests {
+    use super::*;
+
+    /// A reply made of every construct the parser knows, long enough to be followed.
+    fn reply() -> String {
+        let mut text = String::new();
+        for n in 0..60 {
+            text.push_str(&format!(
+                "## Step {n}\n\nThe timer is re-armed in `state.rs` for turn {n} and the words \
+                 wrap over a line.\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n> more\n\n\
+                 | a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn a() {{\n\n    b();\n}}\n```\n\r\n\
+                 ```\n\nstill code\n\n  ```\nafter the fence\n"
+            ));
+        }
+        text.push_str("\n\n```text\nan open fence\n\nwith a blank line");
+        text
+    }
+
+    #[test]
+    fn a_growing_text_parses_to_what_the_whole_text_parses_to() {
+        let text = reply();
+        assert!(text.len() > 3 * MARKDOWN_STREAM_BYTES);
+        let mut cache = MarkdownEntries::default();
+        let mut at = 0;
+        let mut step = 1;
+        while at < text.len() {
+            at = (at + step).min(text.len());
+            while !text.is_char_boundary(at) {
+                at += 1;
+            }
+            step = step % 97 + 13;
+            assert_eq!(
+                cache.parse(&text[..at]),
+                parse_blocks(&text[..at]),
+                "at {at}"
+            );
+        }
+        assert!(
+            cache
+                .streams
+                .iter()
+                .any(|stream| stream.head.len() > text.len() / 2),
+            "the head settles as the text grows"
+        );
+        // A text that only shares a start with a followed one is still read right.
+        let other = format!("{}\n\nanother ending\n", &text[..text.len() / 2]);
+        assert_eq!(cache.parse(&other), parse_blocks(&other));
+    }
+
+    #[test]
+    fn a_fence_line_a_table_could_swallow_is_never_settled_past() {
+        let text = "intro\n\n| a |\n|---|\n``` | row\n\ntail\n";
+        assert_eq!(settled_bytes(text), "intro\n\n".len());
     }
 }

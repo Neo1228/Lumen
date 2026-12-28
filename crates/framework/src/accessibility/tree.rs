@@ -501,13 +501,7 @@ fn fnv(key: &str) -> u64 {
 
 /// The topmost layer holding an interactive target: lower layers are hidden from assistive tech.
 pub(super) fn active_layer(scene: &Scene) -> u8 {
-    scene
-        .hits
-        .iter()
-        .filter(|hit| hit.press || hit.focusable)
-        .map(|hit| hit.layer)
-        .max()
-        .unwrap_or(0)
+    scene.input_layer()
 }
 
 /// Visible, de-duplicated hits in accessibility order.

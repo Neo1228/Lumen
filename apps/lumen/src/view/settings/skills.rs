@@ -1,10 +1,9 @@
 //! Skills pane: share skills with an unlisted link, and every skill and command found for
 //! this workspace, each switched on or off.
 
-use crate::icons::AppIcon;
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
-use crate::view::settings::how_to::{OpenButton, how_to_row};
+use crate::view::settings::how_to::how_to_row;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
@@ -14,28 +13,86 @@ use crate::view::settings::rows::{
 /// Most entries listed; the Skills page lists the rest.
 const LISTED: usize = 30;
 
+/// The permission for commands to publish skill links.
+pub(super) fn allow_publish_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    anchored(
+        state,
+        kp,
+        "share-allow",
+        settings_switch_row(
+            state,
+            cols,
+            "Allow agents and the Lumen CLI to publish skill links",
+            "Let commands publish named skills. Off by default because folders may contain scripts, settings or secrets.",
+            state.pane_prefs().share_allow_publish,
+            &format!("{kp}settings.share.allow_publish"),
+            State::set_share_allow_publish,
+        ),
+    )
+}
+
+/// The numbered steps of publishing a skill bundle.
+pub(super) fn share_how_to(card_w: f32) -> El {
+    how_to_row(
+        &[
+            (
+                "Select one or more skills",
+                "Open Skills, choose Share skills, and select the skills to bundle behind one link.",
+            ),
+            (
+                "Review and publish",
+                "Review included files, scripts, and executables before uploading the immutable bundle.",
+            ),
+            (
+                "Copy the unlisted link",
+                "Anyone with the link can inspect and install all or selected skills without signing in.",
+            ),
+            (
+                "Manage or revoke links",
+                "Revoking blocks future access. Skills already installed on another machine remain there.",
+            ),
+        ],
+        card_w,
+    )
+}
+
+/// The skills section: the Skills page, its sidebar button, installing from a link, and what
+/// was installed that way.
 pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let (enabled, total) = state.skills_count_enabled();
-    // Card inner width: the group card's padding and border come off the page column.
-    let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
-            "Unlisted skill links",
-            "Bundles are unlisted. Anyone with the link has access, so share it only with people you trust.",
+            "Installed from links",
+            "Skills installed from bundles, URLs or git, with their source and digest.",
         ),
         anchored(
             state,
             kp,
-            "share-allow",
-            settings_switch_row(
-                state,
+            "skills-open",
+            settings_action_row(
                 cols,
-                "Allow agents and the Lumen CLI to publish skill links",
-                "Let commands publish named skills. Off by default because folders may contain scripts, settings or secrets.",
-                prefs.share_allow_publish,
-                &format!("{kp}settings.share.allow_publish"),
-                State::set_share_allow_publish,
+                "Open skills",
+                &format!(
+                    "{enabled} / {total} · {}",
+                    tr("Create, edit and search them on the Skills page.")
+                ),
+                vec![action_button(state, kp, "skills.open", "Open", |s| {
+                    s.open_skills_page();
+                })],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "skills-import",
+            settings_action_row(
+                cols,
+                "Import skills from a link or bundle",
+                "Inspect files, scripts and executables before trusting and installing.",
+                vec![action_button(state, kp, "skills.import", "Import", |s| {
+                    s.skills_import_open("");
+                })],
             ),
         ),
         anchored(
@@ -52,68 +109,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 State::set_show_skills_button,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "skills-import",
-            settings_action_row(
-                cols,
-                "Import skills from a link or bundle",
-                "Inspect files, scripts and executables before trusting and installing.",
-                vec![action_button(state, kp, "skills.import", "Import", |s| {
-                    s.skills_import_open("");
-                })],
-            ),
-        ),
-        settings_group_marker_desc(
-            "How to share skills",
-            "Publish one skill or a bundle of skills behind one link.",
-        ),
-        how_to_row(
-            &[
-                (
-                    "Select one or more skills",
-                    "Open Skills, choose Share skills, and select the skills to bundle behind one link.",
-                ),
-                (
-                    "Review and publish",
-                    "Review included files, scripts, and executables before uploading the immutable bundle.",
-                ),
-                (
-                    "Copy the unlisted link",
-                    "Anyone with the link can inspect and install all or selected skills without signing in.",
-                ),
-                (
-                    "Manage or revoke links",
-                    "Revoking blocks future access. Skills already installed on another machine remain there.",
-                ),
-            ],
-            Some(OpenButton {
-                key: format!("{kp}settings.share.open_skills"),
-                title: "Open skills",
-                description: "Publish a bundle, install from a link, or manage installed and shared skills.",
-                icon: AppIcon::Brain,
-                on_press: State::open_skills_page,
-            }),
-            card_w,
-        ),
     ];
-    rows.push(anchored(
-        state,
-        kp,
-        "skills-open",
-        settings_action_row(
-            cols,
-            "Open skills",
-            &format!(
-                "{enabled} / {total} · {}",
-                tr("Create, edit and search them on the Skills page.")
-            ),
-            vec![action_button(state, kp, "skills.open", "Open", |s| {
-                s.open_skills_page();
-            })],
-        ),
-    ));
     let waiting = state.skills_held_count();
     if waiting > 0 {
         rows.push(anchored(
@@ -133,10 +129,6 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             ),
         ));
     }
-    rows.push(settings_group_marker_desc(
-        "Installed from links",
-        "Skills installed from bundles, URLs or git, with their source and digest.",
-    ));
     let provenance = state.sharing_provenance();
     if provenance.is_empty() {
         rows.push(anchored(

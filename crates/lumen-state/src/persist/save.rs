@@ -1,7 +1,8 @@
 //! The save pipeline: debounce, store write under the lock, companion mirror, delta log.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lumen_core::fsutil::ensure_private_dir;
@@ -15,6 +16,7 @@ use crate::types::FocusArea;
 
 use self::store::{PERSIST_VERSION, Store};
 use self::stream::{Blob, MainPayload, Splice};
+use super::companion::{self, CompanionShare};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
@@ -33,6 +35,13 @@ const SAVE_BACKOFF_MIN: Duration = Duration::from_secs(1);
 const SAVE_BACKOFF_MAX: Duration = Duration::from_secs(30);
 
 impl State {
+    /// The deleted chats `ids` can no longer come back: take their text out of the journal, the
+    /// one before it and every copy of the store, not only out of the next snapshot.
+    pub(crate) fn purge_from_disk(&mut self, ids: impl Iterator<Item = String>) {
+        self.store.purge_requested.extend(ids);
+        self.save();
+    }
+
     /// Ask for the state to be persisted.
     ///
     /// With a debounce (the desktop app) the write is deferred to the next tick after
@@ -143,9 +152,21 @@ impl State {
             return;
         }
         let now = self.store.clock.now();
-        let lock =
-            lumen_core::fsutil::FileLock::acquire(&parent.join(STORE_LOCK_FILE), Duration::ZERO);
+        let lock_path = parent.join(STORE_LOCK_FILE);
+        let lock = lumen_core::fsutil::FileLock::acquire(&lock_path, Duration::ZERO);
         if lock.is_none() {
+            // A lock file that cannot even be opened is a read-only folder, not another Lumen.
+            let openable = fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&lock_path);
+            if openable.is_err() {
+                self.store.save_requested = None;
+                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                    "korean.msg.the_data_folder_is_not_writable",
+                ));
+                return;
+            }
             let since = *self.store.lock_wait_since.get_or_insert(now);
             if self.store.clock.since(since) < self.store.lock_timeout {
                 // Another Lumen holds the store: look again soon instead of waiting here.
@@ -157,7 +178,7 @@ impl State {
         }
         self.store.lock_wait_since = None;
         self.store.save_requested = None;
-        self.save_locked(&parent, lock, true);
+        self.save_locked(lock, true);
     }
 
     /// Land what the writer finished: digests and stats on success, a visible failure (with a
@@ -177,6 +198,10 @@ impl State {
 
     fn finish_write(&mut self, done: writer::WriteDone) {
         use writer::WriteDone::{Failed, Stale, Written};
+        if !matches!(done, Written { .. }) {
+            let unfinished = std::mem::take(&mut self.store.purge_in_flight);
+            self.store.purge_requested.extend(unfinished);
+        }
         match done {
             Written {
                 main,
@@ -190,7 +215,14 @@ impl State {
                     let stats = &self.store.save_stats;
                     stats.main_writes.set(stats.main_writes.get() + 1);
                     stats.main_bytes.set(stats.main_bytes.get() + bytes);
+                    self.store
+                        .sessions_cache
+                        .borrow_mut()
+                        .release(KEEP_BLOB_BYTES);
                     wrote = true;
+                }
+                if journal.compacted.is_some() {
+                    self.store.purge_in_flight.clear();
                 }
                 if let Some(bytes) = journal.compacted {
                     self.store.journal_delta_bytes.set(journal.carried);
@@ -242,9 +274,7 @@ impl State {
             Failed(reason) => {
                 // The disk copy is still the older snapshot: forget cached changes so the retry
                 // encodes the whole difference against it.
-                self.store.sessions_cache.borrow_mut().clear();
-                self.store.journal_ready.set(false);
-                self.store.log_checkpoint_due.set(true);
+                self.forget_cached_changes();
                 self.store.save_backoff =
                     (self.store.save_backoff * 2).clamp(SAVE_BACKOFF_MIN, SAVE_BACKOFF_MAX);
                 self.store.save_requested = Some(self.store.clock.now());
@@ -276,7 +306,7 @@ impl State {
             self.store.lock_timeout,
         );
         self.ingest_external_sessions();
-        self.save_locked(&parent, store_lock, false);
+        self.save_locked(store_lock, false);
     }
 
     /// The persisted view of `self`, borrowing everything it can.
@@ -368,7 +398,6 @@ impl State {
     )]
     pub(super) fn save_locked(
         &mut self,
-        parent: &Path,
         lock: Option<lumen_core::fsutil::FileLock>,
         asynchronous: bool,
     ) {
@@ -407,9 +436,7 @@ impl State {
             .borrow_mut()
             .refresh(&self.sessions);
         let Some(refresh) = refreshed else {
-            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-            ));
+            self.refuse_save();
             return;
         };
         self.store
@@ -424,18 +451,19 @@ impl State {
         }
         .or_else(|| serde_json::to_string(&rest_store).ok());
         let Some(rest_json) = rest_json else {
-            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-            ));
+            self.refuse_save();
             return;
         };
         let digest = journal::snapshot_digest(&rest_json, refresh.list_fingerprint);
         let needs_journal = !self.store.journal_ready.get() || !self.store.log_path.exists();
-        if digest == self.store.saved_digest.get() && !needs_journal {
+        if digest == self.store.saved_digest.get()
+            && !needs_journal
+            && self.store.purge_requested.is_empty()
+        {
             // The phone mirror also carries what is not in the store (approvals, the outcome
             // of a phone's request).
             if !self.store.session_only_writer {
-                job.companion = self.encode_companion(parent);
+                job.companion = self.encode_companion();
             }
             if job.companion.is_some() {
                 self.submit_write(job, asynchronous);
@@ -454,9 +482,7 @@ impl State {
             )
         };
         let Some(delta) = delta else {
-            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-            ));
+            self.refuse_save();
             return;
         };
         let delta_bytes = delta.bytes();
@@ -469,42 +495,55 @@ impl State {
             .saturating_add(delta_bytes)
             >= COMPACT_DELTA_BYTES;
         let oversized = delta_bytes >= LOG_THROTTLE_BYTES as u64;
-        let compact =
-            self.store.log_checkpoint_due.get() || small || not_ready || delta_trigger || oversized;
+        let compact = self.store.log_checkpoint_due.get()
+            || !self.store.purge_requested.is_empty()
+            || small
+            || not_ready
+            || delta_trigger
+            || oversized;
         if compact {
-            let (blobs, _encoded) =
-                match self.store.sessions_cache.borrow_mut().blobs(&self.sessions) {
-                    Some(blobs) => blobs,
-                    None => {
-                        self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                            "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-                        ));
-                        return;
-                    }
-                };
+            let blobs = self.store.sessions_cache.borrow_mut().blobs(&self.sessions);
+            let Some((blobs, _encoded)) = blobs else {
+                self.refuse_save();
+                return;
+            };
             let Some(payload) = self.encode_main(blobs.clone(), &rest_json) else {
-                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                    "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-                ));
+                self.refuse_save();
                 return;
             };
             let Some(checkpoint) = journal::checkpoint_payload(&rest_json, blobs) else {
-                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                    "korean.msg.a_transcript_could_not_be_encoded_or_rea",
-                ));
+                self.refuse_save();
                 return;
             };
             job.main = Some((payload, digest));
+            self.store.purge_in_flight = std::mem::take(&mut self.store.purge_requested);
             job.compact = Some(writer::CompactJournal {
                 checkpoint,
                 keep_delta: true,
+                purge: self.store.purge_in_flight.clone(),
             });
         }
         job.delta = Some(delta);
         if !self.store.session_only_writer {
-            job.companion = self.encode_companion(parent);
+            job.companion = self.encode_companion();
         }
         self.submit_write(job, asynchronous);
+    }
+
+    /// A save that could not be encoded: nothing was written, so the cache must not count its
+    /// changes as seen, or no later journal line would carry them.
+    fn refuse_save(&mut self) {
+        self.forget_cached_changes();
+        self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+            "korean.msg.a_transcript_could_not_be_encoded_or_rea",
+        ));
+    }
+
+    /// The disk copy is older than the cache: encode the whole difference against it again.
+    fn forget_cached_changes(&mut self) {
+        self.store.sessions_cache.borrow_mut().clear();
+        self.store.journal_ready.set(false);
+        self.store.log_checkpoint_due.set(true);
     }
 
     /// Run one write here, or hand it to the writer thread.
@@ -548,33 +587,32 @@ impl State {
         Some(MainPayload::Stream { splice, blobs })
     }
 
-    /// `companion-state.json` when it changed: (path, text, digest).
-    fn encode_companion(&self, parent: &Path) -> Option<(PathBuf, String, u64)> {
+    /// The phone snapshot when it, or the set of other windows, changed.
+    fn encode_companion(&self) -> Option<(Arc<CompanionShare>, String, u64)> {
         let json = self.companion_json()?;
-        let digest = lumen_core::textutil::fnv1a64(json.as_bytes());
-        (digest != self.store.saved_companion_digest.get()).then(|| {
-            (
-                parent.join(lumen_core::paths::COMPANION_STATE_FILE),
-                json,
-                digest,
-            )
-        })
+        let share = &self.store.companion;
+        let digest = lumen_core::textutil::fnv1a64(json.as_bytes()) ^ share.peers_digest();
+        (digest != self.store.saved_companion_digest.get())
+            .then(|| (Arc::clone(share), json, digest))
     }
 
     /// `companion-state.json`: what the PWA and remote clients poll.
     pub(crate) fn companion_json(&self) -> Option<String> {
-        let approvals = self
-            .pending_approvals()
-            .into_iter()
+        let pending = self.pending_approvals();
+        let approvals = pending
+            .iter()
             .map(|item| {
-                let diff = item.preview.as_ref().and_then(phone_diff);
+                let diff = item.diff().and_then(phone_diff);
+                if diff.as_ref().is_some_and(|(_, cut)| *cut) {
+                    self.keep_whole_diff_for_phones(item);
+                }
                 let mut card = serde_json::json!({
                     "diff": diff.as_ref().map(|(text, _)| text),
                     "diff_truncated": diff.as_ref().is_some_and(|(_, cut)| *cut),
                     "id": item.id,
                     "tool": item.tool,
-                    "detail": item.detail,
-                    "session": self.approval_session(&item),
+                    "detail": crate::approval_reading::approval_shown_text(&item.detail),
+                    "session": self.approval_session(item),
                     "subagent": self.approval_subagent(item.id).map(|who| who.label),
                 });
                 let extra = self.approval_extra(item.id);
@@ -589,6 +627,10 @@ impl State {
                         card["kind"] = "step".into();
                         card["instructions"] = instructions.into();
                     }
+                    // The plan is what gets approved.
+                    lumen_provider::ApprovalKind::PlanReview { markdown } => {
+                        card["detail"] = markdown.into();
+                    }
                     _ => {
                         if extra.context.network {
                             card["needs_network"] = true.into();
@@ -598,9 +640,18 @@ impl State {
                         }
                     }
                 }
+                // Words no card shows whole are not approved from a phone either.
+                if item.preview.is_none() && self.approval_cut_short(item.id) {
+                    card["hidden"] = true.into();
+                }
+                let unseen = self.unseen_for_phone(item.id);
+                if !unseen.is_empty() {
+                    card["unseen"] = unseen.into();
+                }
                 card
             })
             .collect::<Vec<_>>();
+        self.retire_phone_diffs(&approvals);
         let companion = serde_json::json!({
             "workspace": self.cwd.to_string_lossy(),
             "workspaces": self.phone_workspaces(),
@@ -619,47 +670,26 @@ impl State {
                 "unread": session.unread,
                 "active": index == self.active_index(),
                 "updated": session.updated,
-                "messages": session.messages.len(),
+                // A transcript moved out of memory still counts its messages.
+                "messages": self.cold_message_count(&session.id).unwrap_or(0) + session.messages.len(),
                 "workspace": self.session_home(&session.id),
             })).collect::<Vec<_>>(),
             "approvals": approvals,
         });
-        serde_json::to_string_pretty(&companion).ok()
+        let (json, left_out) = companion::render(companion).ok()?;
+        for item in pending.iter().filter(|item| left_out.contains(&item.id)) {
+            self.keep_whole_diff_for_phones(item);
+        }
+        Some(json)
     }
 }
 
-/// Most bytes of an approval's diff sent to a phone.
+/// Most bytes of an approval's diff in the snapshot; a phone reads a larger one in parts.
 const PHONE_DIFF_BYTES: usize = 32 * 1024;
 
-/// An approval preview as unified diff text for the phone, and whether it was cut.
+/// An approval preview as unified diff text for the snapshot, and whether it was cut.
 fn phone_diff(preview: &lumen_provider::ApprovalPreview) -> Option<(String, bool)> {
-    use lumen_provider::ChangeKindLine;
-    let mut out = String::new();
-    let mut cut = preview.truncated;
-    'files: for file in &preview.files {
-        for hunk in &file.hunks {
-            // The file name sits on the hunk line, so several files stay apart.
-            let header = format!(
-                "@@ -{},{} +{},{} @@ {}\n",
-                hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count, file.path
-            );
-            out.push_str(&header);
-            for line in &hunk.lines {
-                if out.len() + line.text.len() > PHONE_DIFF_BYTES {
-                    cut = true;
-                    break 'files;
-                }
-                out.push(match line.kind {
-                    ChangeKindLine::Context => ' ',
-                    ChangeKindLine::Added => '+',
-                    ChangeKindLine::Removed => '-',
-                });
-                out.push_str(line.text.trim_end_matches(['\n', '\r']));
-                out.push('\n');
-            }
-        }
-    }
-    (!out.is_empty()).then_some((out, cut))
+    crate::approval_reading::diff_text(preview, PHONE_DIFF_BYTES)
 }
 
 #[cfg(test)]

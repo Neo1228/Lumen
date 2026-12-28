@@ -115,11 +115,79 @@ fn history_contents(request: &ChatRequest) -> Vec<Value> {
     out
 }
 
+/// The `thinkingConfig` of `effort` for `model`: a token budget for the 2.5 series, a level for
+/// Gemini 3 and later. A model this table does not know keeps its own default.
+fn thinking_config(model: &str, effort: Effort) -> Value {
+    let model = model.to_ascii_lowercase();
+    let mut config = json!({"includeThoughts": true});
+    if model.starts_with("gemini-2.5") {
+        // Documented ranges: Pro 128..=32768, Flash and Flash-Lite up to 24576. No budget of 0:
+        // since 2026-12-01 the Developer API routes these names to Gemini 3 models, which do not
+        // allow thinking to be turned off.
+        let pro = model.contains("-pro");
+        let lite = model.contains("flash-lite");
+        let budget: i64 = match effort {
+            Effort::Minimal if pro => 128,
+            // The smallest budget both Flash and Flash-Lite document.
+            Effort::Minimal => 512,
+            Effort::Low => 1_024,
+            // Dynamic: the model's own choice.
+            Effort::Medium => -1,
+            Effort::High if lite => 12_288,
+            Effort::High => 16_384,
+            _ if pro => 32_768,
+            _ => 24_576,
+        };
+        config["thinkingBudget"] = json!(budget);
+        return config;
+    }
+    if let Some(level) = thinking_level(&model, effort) {
+        config["thinkingLevel"] = json!(level);
+    }
+    config
+}
+
+fn thinking_level(model: &str, effort: Effort) -> Option<&'static str> {
+    // Lowest and highest level the model accepts.
+    let (minimal, xhigh) = if model.starts_with("gemini-helium") {
+        (true, true)
+    } else if model.starts_with("gemini-4-neon") || model.starts_with("gemini-4-hydrogen") {
+        (false, true)
+    } else if model.starts_with("gemini-3.6-flash")
+        || model.starts_with("gemini-3.5-flash-lite")
+        || model.starts_with("gemini-3.1-flash-lite")
+        || model.starts_with("gemini-3-flash")
+    {
+        (true, false)
+    } else if model.starts_with("gemini-4-carbon")
+        || model.starts_with("gemini-3.8-flash")
+        || model.starts_with("gemini-3.1-pro")
+    {
+        (false, false)
+    } else if model.starts_with("gemini-3-pro") {
+        // Only `low` and `high`.
+        return Some(match effort {
+            Effort::Minimal | Effort::Low => "low",
+            _ => "high",
+        });
+    } else {
+        return None;
+    };
+    Some(match effort {
+        Effort::Minimal if minimal => "minimal",
+        Effort::Minimal | Effort::Low => "low",
+        Effort::Medium => "medium",
+        Effort::High => "high",
+        _ if xhigh => "xhigh",
+        _ => "high",
+    })
+}
+
 /// Request body for one generateContent call.
 pub(crate) fn request_body(request: &ChatRequest, contents: &[Value], tools: &[Value]) -> Value {
     let mut body = json!({
         "contents": contents,
-        "generationConfig": {"thinkingConfig": {"includeThoughts": true}},
+        "generationConfig": {"thinkingConfig": thinking_config(&request.model, request.effort)},
     });
     let system = system_text(request);
     if !system.is_empty() {
@@ -198,6 +266,15 @@ fn run_turns(
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
         }
+        if used.over_budget(request, emit) {
+            return runtime.unmet_stop().map_or(
+                Ok(LoopEnd {
+                    status: None,
+                    text: last_text,
+                }),
+                Err,
+            );
+        }
         let tools = if request.side {
             Vec::new()
         } else {
@@ -241,7 +318,9 @@ fn run_turns(
         let mut response_parts: Vec<Value> = Vec::new();
         let mut images: Vec<Value> = Vec::new();
         for call in outcome.calls {
-            let result = runtime.execute(request, &call.id, &call.name, &call.args, emit);
+            // The wire names calls by position; a transcript row needs an id for the whole turn.
+            let row = format!("{turn}.{}", call.id);
+            let result = runtime.execute(request, &row, &call.name, &call.args, emit);
             let (text, image) = split_image_result(&result);
             response_parts.push(json!({
                 "functionResponse": {
@@ -320,7 +399,12 @@ fn stream_turn(
     emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
-        return Err(status_error(&mut resp, status));
+        let error = status_error(&mut resp, status);
+        return Err(crate::model_table::model_error(
+            error,
+            PROVIDER_ID,
+            &request.model,
+        ));
     }
     let is_stream = resp
         .headers()
@@ -391,9 +475,10 @@ fn absorb_chunk(
         if let Some(input) = usage.get("promptTokenCount").and_then(Value::as_u64) {
             outcome.input_tokens = outcome.input_tokens.max(input);
         }
-        if let Some(output) = usage.get("candidatesTokenCount").and_then(Value::as_u64) {
-            outcome.output_tokens = outcome.output_tokens.max(output);
-        }
+        // Thinking is billed as output but counted apart from the answer.
+        let count = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
+        let output = count("candidatesTokenCount").saturating_add(count("thoughtsTokenCount"));
+        outcome.output_tokens = outcome.output_tokens.max(output);
         if let Some(cached) = usage.get("cachedContentTokenCount").and_then(Value::as_u64) {
             outcome.cached_tokens = outcome.cached_tokens.max(cached);
         }
@@ -486,5 +571,82 @@ fn prune_tool_images(contents: &mut [Value]) {
     let drop = images_to_drop(images.len());
     for part in images.iter_mut().take(drop) {
         **part = json!({"text": "[older screenshot removed]"});
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap is a failed test")]
+mod effort_tests {
+    use super::*;
+
+    fn thinking(model: &str, effort: Effort) -> Value {
+        let request = ChatRequest {
+            model: model.into(),
+            effort,
+            ..ChatRequest::for_test()
+        };
+        request_body(&request, &[], &[])["generationConfig"]["thinkingConfig"].clone()
+    }
+
+    #[test]
+    fn effort_sets_the_budget_or_level_of_the_model_family() {
+        assert_eq!(
+            thinking("gemini-2.5-pro", Effort::Low)["thinkingBudget"],
+            json!(1_024)
+        );
+        assert_eq!(
+            thinking("gemini-2.5-pro", Effort::Minimal)["thinkingBudget"],
+            json!(128)
+        );
+        assert_eq!(
+            thinking("gemini-2.5-pro", Effort::Max)["thinkingBudget"],
+            json!(32_768)
+        );
+        assert_eq!(
+            thinking("gemini-2.5-flash", Effort::Minimal)["thinkingBudget"],
+            json!(512)
+        );
+        assert_eq!(
+            thinking("gemini-2.5-flash", Effort::Max)["thinkingBudget"],
+            json!(24_576)
+        );
+        assert_eq!(
+            thinking("gemini-3-pro-preview", Effort::Medium)["thinkingLevel"],
+            json!("high")
+        );
+        assert_eq!(
+            thinking("gemini-3.8-flash", Effort::Minimal)["thinkingLevel"],
+            json!("low")
+        );
+        assert_eq!(
+            thinking("gemini-helium", Effort::XHigh)["thinkingLevel"],
+            json!("xhigh")
+        );
+        assert_eq!(
+            thinking("gemini-4-carbon", Effort::Max)["thinkingLevel"],
+            json!("high")
+        );
+        assert_eq!(
+            thinking("something-else", Effort::Low),
+            json!({"includeThoughts": true})
+        );
+    }
+
+    #[test]
+    fn thought_tokens_are_part_of_the_output() {
+        let mut outcome = TurnOutcome {
+            text: String::new(),
+            calls: Vec::new(),
+            model_parts: Vec::new(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cached_tokens: 0,
+        };
+        for output in [3, 10] {
+            let chunk = json!({"usageMetadata": {"promptTokenCount": 7,
+                "candidatesTokenCount": output, "thoughtsTokenCount": 500}});
+            absorb_chunk(&chunk, &mut outcome, &mut |_| {}).unwrap();
+        }
+        assert_eq!(outcome.output_tokens, 510);
     }
 }

@@ -15,8 +15,8 @@ use super::net::{
     with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Media, Poster, StatusCell, backoff, set_status,
-    sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
+    set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
 
@@ -269,7 +269,7 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
 
 pub(super) fn spawn(
     env: ConnectorEnv,
-    inbox: Sender<Inbound>,
+    inbox: Sender<Delivery>,
     status: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> (Arc<dyn Poster>, JoinHandle<()>) {
@@ -299,7 +299,7 @@ fn run(
     base: &str,
     app_token: &str,
     bot_token: &str,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
 ) {
@@ -404,7 +404,7 @@ fn session(
     url: &str,
     bot_user: &str,
     identity: &str,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
     seen: &mut Vec<String>,
@@ -453,30 +453,30 @@ fn session(
                 let Some(envelope) = frame.get("envelope_id").and_then(Value::as_str) else {
                     continue;
                 };
-                if ws
-                    .send_text(&json!({"envelope_id": envelope}).to_string())
-                    .is_err()
-                {
-                    return End::Reconnect;
-                }
                 let payload = frame.get("payload").cloned().unwrap_or(Value::Null);
                 let event_id = payload
                     .get("event_id")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                if let Some(id) = event_id {
-                    if seen.contains(&id) {
-                        continue;
+                if !event_id.as_ref().is_some_and(|id| seen.contains(id)) {
+                    // The acknowledgement stops Slack resending, so the bot takes it first.
+                    if let Some(message) = parse_envelope(kind, &payload, bot_user)
+                        && !deliver(inbox, message)
+                    {
+                        return End::Stopped;
                     }
-                    seen.push(id);
-                    if seen.len() > SEEN_CAP {
-                        seen.remove(0);
+                    if let Some(id) = event_id {
+                        seen.push(id);
+                        if seen.len() > SEEN_CAP {
+                            seen.remove(0);
+                        }
                     }
                 }
-                if let Some(message) = parse_envelope(kind, &payload, bot_user)
-                    && inbox.send(message).is_err()
+                if ws
+                    .send_text(&json!({"envelope_id": envelope}).to_string())
+                    .is_err()
                 {
-                    return End::Stopped;
+                    return End::Reconnect;
                 }
             }
             _ => {}

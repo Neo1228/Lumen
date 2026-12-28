@@ -130,7 +130,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         P::Mobile,
         "mobile-pair",
         "Pair a phone",
-        "mobile pair qr code phone",
+        "mobile pair qr code phone pairing url connect scan camera",
     ),
     entry(
         P::Mobile,
@@ -211,7 +211,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "artifacts show button sidebar",
     ),
     entry(
-        P::Agent,
+        P::Orchestration,
         "orchestration-depth",
         "Worker nesting limit",
         "orchestration worker nesting depth limit",

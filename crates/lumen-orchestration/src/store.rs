@@ -10,7 +10,7 @@
 //! dropped on replay, so a crash mid-write never corrupts the run. All writes share one lock file
 //! per data directory: append + lock is enough for the CLI, the engine and the loopback API.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::OrchestrationError;
-use crate::model::{Event, OrchestrationConfig, Run, RunMeta, RunState, apply_event};
+use crate::model::{
+    Event, OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta, RunState,
+    TaskState, apply_event,
+};
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Size a run log is kept under: a write that would pass it compacts the log first.
@@ -29,6 +32,8 @@ const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest log still replayed, so one written before the cap was enforced can be compacted.
 const MAX_READ_BYTES: u64 = 8 * MAX_LOG_BYTES;
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+/// Answered permission requests a compacted log still tells of.
+const ANSWERED_KEPT: usize = 128;
 /// Replayed runs kept so a poll reads only what was appended.
 const CACHED_RUNS: usize = 32;
 /// Bytes before the read position checked again, to tell an appended log from a rewritten one.
@@ -81,6 +86,22 @@ pub struct RunSummary {
     pub updated_at: u64,
 }
 
+/// Held by whoever is blocked on a permission request. The operating system releases it when
+/// that process dies, which is how others tell that the request was abandoned.
+#[derive(Debug)]
+pub struct PermissionWaiter {
+    _lock: File,
+    path: PathBuf,
+}
+
+impl PermissionWaiter {
+    /// The asker stops waiting on purpose and may come back for the answer: the request stays
+    /// open.
+    pub fn give_up(self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 /// File-backed store rooted at `<data>/orchestration`.
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -128,6 +149,33 @@ impl Store {
 
     fn lock_path(&self) -> PathBuf {
         self.root.join(".lock")
+    }
+
+    fn waiter_path(&self, run_id: &str, id: &str) -> Result<PathBuf, OrchestrationError> {
+        let name = lumen_common::hash::sha256_hex(id.as_bytes());
+        Ok(self.run_dir(run_id)?.join(format!("waiting-{name}.lock")))
+    }
+
+    pub(crate) fn hold_permission_waiter(
+        &self,
+        run_id: &str,
+        id: &str,
+    ) -> Result<PermissionWaiter, OrchestrationError> {
+        let path = self.waiter_path(run_id, id)?;
+        let lock = lumen_common::fslock::lock_file(&path, LOCK_TIMEOUT).map_err(|err| {
+            OrchestrationError::io(format!("cannot lock {}", path.display()), err)
+        })?;
+        Ok(PermissionWaiter { _lock: lock, path })
+    }
+
+    /// The process that waited for this request died. A request nothing ever waited on (made
+    /// by hand or over MCP) has no mark and is not abandoned.
+    pub(crate) fn is_abandoned(&self, run_id: &str, id: &str) -> bool {
+        self.waiter_path(run_id, id)
+            .ok()
+            .and_then(|path| File::open(path).ok())
+            // Shared, so two readers never take each other for the waiter.
+            .is_some_and(|file| file.try_lock_shared().is_ok())
     }
 
     /// Run `work` while holding the store's cross-process write lock.
@@ -190,7 +238,8 @@ impl Store {
 
     /// Rewrite a run log as its header and one snapshot; returns the new size.
     fn compact(&self, run_id: &str) -> Result<u64, OrchestrationError> {
-        let run = self.load_run(run_id)?;
+        let mut run = self.load_run(run_id)?;
+        self.prune_permissions(&mut run);
         let text = encode(&[
             Event::RunCreated {
                 meta: run.meta.clone(),
@@ -303,11 +352,18 @@ impl Store {
                 "run '{run_id}' has no readable header record"
             )))
         };
+        // The run read longest ago makes room, so runs being written stay incremental.
         if cache.len() >= CACHED_RUNS
-            && let Some(other) = cache.keys().next().cloned()
+            && let Some(other) = cache
+                .iter()
+                .min_by_key(|(_, kept)| kept.used)
+                .map(|(path, _)| path.clone())
         {
             cache.remove(&other);
         }
+        static READS: AtomicU64 = AtomicU64::new(0);
+        let mut replayed = replayed;
+        replayed.used = READS.fetch_add(1, Ordering::Relaxed);
         cache.insert(path, replayed);
         result
     }
@@ -338,6 +394,82 @@ impl Store {
         }
         ids.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
         Ok(ids.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Permission requests still waiting for an answer, in any running run that changed in the
+    /// last day, oldest first. Cheap enough to poll: an unchanged log is not read again.
+    pub fn pending_permissions(&self) -> Vec<PermissionRequest> {
+        const RECENT: Duration = Duration::from_secs(24 * 60 * 60);
+        let Ok(entries) = fs::read_dir(self.runs_dir()) else {
+            return Vec::new();
+        };
+        let mut known = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waiting = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path().join("events.jsonl");
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            let stale = meta
+                .modified()
+                .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > RECENT));
+            if stale {
+                continue;
+            }
+            let stamp = Stamp::of(&meta);
+            if known.get(&path).is_none_or(|(seen, _)| *seen != stamp) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let listed = match self.inspect_run(&name, pending_in) {
+                    Ok(listed) => listed,
+                    // Unusable until it changes: not worth replaying on every poll.
+                    Err(OrchestrationError::Corrupt(_) | OrchestrationError::Full(_)) => Vec::new(),
+                    Err(_) => continue,
+                };
+                known.insert(path.clone(), (stamp, listed));
+            }
+            // Whether the asker lives is not in the log: asked on every poll.
+            waiting.extend(
+                known
+                    .get(&path)
+                    .into_iter()
+                    .flat_map(|(_, listed)| listed)
+                    .filter(|request| !self.is_abandoned(&request.run_id, &request.id))
+                    .cloned(),
+            );
+        }
+        waiting.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        waiting
+    }
+
+    /// Drop all but the newest answered or abandoned requests of `run`, so a long run's log
+    /// stays under its cap. The newest request stays: the next one is numbered after it.
+    fn prune_permissions(&self, run: &mut Run) {
+        let mut over: Vec<(u64, usize)> = run
+            .permissions
+            .iter()
+            .enumerate()
+            .filter(|(_, request)| {
+                request.status != PermissionStatus::Pending
+                    || self.is_abandoned(&request.run_id, &request.id)
+            })
+            .map(|(index, request)| (request.decided_at.unwrap_or(0), index))
+            .collect();
+        over.sort_unstable_by(|a, b| b.cmp(a));
+        let dropped: HashSet<usize> = over
+            .into_iter()
+            .skip(ANSWERED_KEPT)
+            .map(|(_, index)| index)
+            .collect();
+        let total = run.permissions.len();
+        let mut index = 0;
+        run.permissions.retain(|request| {
+            let keep = !dropped.contains(&index) || index + 1 == total;
+            index += 1;
+            if !keep && let Ok(path) = self.waiter_path(&request.run_id, &request.id) {
+                let _ = fs::remove_file(path);
+            }
+            keep
+        });
     }
 
     /// The newest run id, if any.
@@ -396,9 +528,26 @@ impl Store {
     }
 }
 
-fn ends_mid_line(file: &mut File) -> bool {
+pub(crate) fn ends_mid_line(file: &mut File) -> bool {
     let mut last = [0_u8];
     file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last != *b"\n"
+}
+
+/// The requests of a running run that wait for an answer.
+fn pending_in(run: &Run) -> Vec<PermissionRequest> {
+    if run.state != RunState::Running {
+        return Vec::new();
+    }
+    run.permissions
+        .iter()
+        .filter(|request| {
+            request.status == PermissionStatus::Pending
+                && !run.task(&request.task_id).is_some_and(|task| {
+                    matches!(task.state, TaskState::Cancelled | TaskState::Failed)
+                })
+        })
+        .cloned()
+        .collect()
 }
 
 /// Summary counters of a run.
@@ -501,13 +650,29 @@ struct Replay {
     tail: Vec<u8>,
     created: bool,
     run: Run,
+    /// When it was last read, in reads of this process.
+    used: u64,
 }
 
 static CACHE: LazyLock<Mutex<HashMap<PathBuf, Replay>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Each run log, as last seen, and what it then said was waiting. A poll replays no unchanged
+/// log, however many runs there are.
+type Pending = HashMap<PathBuf, (Stamp, Vec<PermissionRequest>)>;
+
+static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(test)]
+thread_local! {
+    /// Logs this thread replayed from the start.
+    static FULL_REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Replay {
     fn full(path: &Path, run_id: &str, stamp: Stamp) -> Result<Self, OrchestrationError> {
+        #[cfg(test)]
+        FULL_REPLAYS.with(|count| count.set(count.get() + 1));
         let bytes = fs::read(path).map_err(|err| {
             OrchestrationError::io(format!("cannot read {}", path.display()), err)
         })?;
@@ -516,6 +681,7 @@ impl Replay {
             offset: 0,
             tail: Vec::new(),
             created: false,
+            used: 0,
             run: Run::new(RunMeta {
                 id: run_id.to_owned(),
                 goal: String::new(),
@@ -569,5 +735,66 @@ impl Replay {
         let mut seen = std::mem::take(&mut self.tail);
         seen.extend_from_slice(&bytes[..complete]);
         self.tail = seen.split_off(seen.len().saturating_sub(TAIL_CHECK));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
+    use lumen_common::testutil::TestDir;
+
+    use super::*;
+
+    fn run_with_request(store: &Store, id: &str) {
+        let meta = RunMeta {
+            id: id.to_owned(),
+            goal: String::new(),
+            repo: None,
+            base_branch: None,
+            workspace: String::new(),
+            created_at: 1,
+            depth: 0,
+            config: OrchestrationConfig::default(),
+        };
+        store.create_run(&meta).expect("run");
+        ask(store, id, "p1");
+    }
+
+    fn ask(store: &Store, run: &str, id: &str) {
+        let request = PermissionRequest {
+            id: id.to_owned(),
+            run_id: run.to_owned(),
+            task_id: "t1".to_owned(),
+            action: "ls".to_owned(),
+            reason: String::new(),
+            status: PermissionStatus::Pending,
+            decided_by: None,
+            decision_reason: String::new(),
+            created_at: now_secs(),
+            decided_at: None,
+        };
+        store
+            .append_event(run, &Event::PermissionRequested { request })
+            .expect("append");
+    }
+
+    #[test]
+    fn a_poll_over_many_runs_replays_no_unchanged_log() {
+        let dir = TestDir::new("pending-many");
+        let store = Store::new(&dir);
+        // More than the replay cache holds.
+        for number in 0..CACHED_RUNS + 8 {
+            run_with_request(&store, &format!("run-{number}"));
+        }
+        assert_eq!(store.pending_permissions().len(), CACHED_RUNS + 8);
+        FULL_REPLAYS.set(0);
+        for _ in 0..3 {
+            assert_eq!(store.pending_permissions().len(), CACHED_RUNS + 8);
+        }
+        assert_eq!(FULL_REPLAYS.get(), 0, "an unchanged log was replayed");
+        ask(&store, "run-0", "p2");
+        assert_eq!(store.pending_permissions().len(), CACHED_RUNS + 9);
+        assert!(FULL_REPLAYS.get() <= 1, "{}", FULL_REPLAYS.get());
     }
 }

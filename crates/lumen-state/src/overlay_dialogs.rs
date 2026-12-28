@@ -46,6 +46,23 @@ pub enum ConfirmKind {
         key: String,
         label: String,
     },
+    /// Move the skill or command at `path` to the Trash.
+    RemoveSkill {
+        path: String,
+    },
+    /// Delete the MCP server `name` from the user's configuration.
+    RemoveMcpServer {
+        name: String,
+    },
+    /// Delete the provider profile `id` and its saved keys.
+    RemoveAccount {
+        id: String,
+    },
+    /// Forget a CLI sign-in and delete its folder.
+    RemoveCliAccount {
+        kind: crate::CliKind,
+        id: String,
+    },
     RenameSession {
         id: String,
     },
@@ -1273,6 +1290,14 @@ impl State {
         self.overlay_dialogs.confirm = None;
     }
 
+    /// Test hook: the open confirmation reports `error`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_confirm_error(&mut self, error: &str) {
+        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut() {
+            confirm.error = Some(error.to_owned());
+        }
+    }
+
     fn set_confirm_close_pinned_after_prompt(&mut self, on: bool) {
         self.settings_ui.prefs.confirm_close_pinned = on;
         self.save_prefs();
@@ -1315,6 +1340,16 @@ impl State {
                 if let Some(index) = self.session_position(&id) {
                     self.delete_session_now(index, false);
                 }
+            }
+            ConfirmKind::RemoveSkill { path } => {
+                if let Err(message) = self.skills_remove_path(&path) {
+                    self.status = StatusMessage::error(message);
+                }
+            }
+            ConfirmKind::RemoveMcpServer { name } => self.mcp_remove_confirmed(&name),
+            ConfirmKind::RemoveAccount { id } => self.accounts_remove_confirmed(&id),
+            ConfirmKind::RemoveCliAccount { kind, id } => {
+                self.cli_account_forget(kind, &id);
             }
             ConfirmKind::RenameSession { ref id } => {
                 let index = self.session_position(id);
@@ -1794,7 +1829,7 @@ fn trust_items(root: &std::path::Path, held: &TrustHeld) -> Vec<TrustItem> {
                         .find(|entry| entry.source == item.kind && entry.path == item.path)
                         .map(|entry| entry.text.as_str())
                 });
-            if let Some(note) = text.and_then(crate::hooks_trust::unsandboxed_note) {
+            if let Some(note) = text.and_then(crate::hooks_trust::review_note) {
                 item.preview = format!("{}\n\n{}", safe(&note), item.preview);
             }
         }

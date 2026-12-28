@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    EditorMenuAction, InspectorTab, MenuAction, ScmCommitOp, ScmRowOp, State, TabAction,
-    TerminalAction,
+    EditorMenuAction, InspectorTab, MenuAction, Pick, RowOp, ScmCommitOp, ScmRowOp, State,
+    TabAction, TerminalAction,
 };
 use crate::view::app_glyphs::open_in_glyph;
 
@@ -88,6 +88,7 @@ glyphs! {
     ARROW_LEFT => icons::svg(AppIcon::ArrowLeft),
     ARROW_RIGHT => icons::svg(AppIcon::ArrowRight),
     LIST_CHECKS => icons::svg(AppIcon::ListChecks),
+    BLANK => r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#,
     BOT => icons::svg(AppIcon::Bot),
     SIDEBAR => icons::svg(AppIcon::SidebarToggle),
     PANEL_RIGHT => icons::svg(AppIcon::PanelRight),
@@ -239,6 +240,26 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::CollapseFolder(_) => &COLLAPSE,
         MenuAction::RevealInFileManager(_) => &EXTERNAL,
         MenuAction::OpenWorkspace(_) => &FOLDER_OPEN,
+        MenuAction::OpenDashboardCard(_) => &FOLDER_OPEN,
+        MenuAction::Row(_, op) => match op {
+            RowOp::Open => &ARROW_UP_RIGHT,
+            RowOp::Fork => &FORK,
+            RowOp::Rename | RowOp::Edit => &PENCIL,
+            RowOp::Export | RowOp::Share => &EXTERNAL,
+            RowOp::CopyTitle => &COPY,
+            RowOp::Reveal => &FOLDER_OPEN,
+            RowOp::Toggle => &EYE,
+            RowOp::RunNow | RowOp::RunPrompt => &PLAY,
+            RowOp::Sleep => &BELL_OFF,
+            RowOp::Remove => &TRASH,
+        },
+        MenuAction::Pick(pick) => match pick {
+            Pick::NewSkill(_) => &FILE_PLUS,
+            Pick::InstallSkill => &EXTERNAL,
+            // A set of choices: the check mark says which one is on. The slot stays empty so
+            // the labels keep the menu's left edge without one glyph repeated down the list.
+            _ => &BLANK,
+        },
         MenuAction::OpenIn { .. } | MenuAction::OpenWorkspaceIn { .. } => &EXTERNAL,
         MenuAction::UndoFileOp | MenuAction::RewindToMessage(_) => &UNDO,
         MenuAction::RedoFileOp => &REDO,
@@ -348,7 +369,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::MarkAllInboxRead => &CHECKS,
         MenuAction::PluginTerminal { .. } => &TERMINAL,
         MenuAction::PluginCommand { .. } => &ARROW_UP_RIGHT,
-        MenuAction::Editor(action) => match action {
+        MenuAction::Editor(action) | MenuAction::TextField(action) => match action {
             EditorMenuAction::Cut => &TRASH,
             EditorMenuAction::Copy => &COPY,
             EditorMenuAction::Paste => &PASTE,

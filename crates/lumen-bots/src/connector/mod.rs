@@ -2,6 +2,8 @@
 //! Slack Socket Mode, the Discord Gateway and the Lark/Feishu long connection. A connector runs on its own thread, turns incoming
 //! messages into [`Inbound`] values on a channel, and posts replies through a [`Poster`].
 
+#[cfg(test)]
+mod delivery_tests;
 mod discord;
 mod imessage;
 mod lark;
@@ -12,11 +14,15 @@ mod slack;
 mod split;
 mod telegram;
 
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
 
 use crate::model::{ConnectorConfig, ConnectorKind};
 use crate::secrets::{SERVICE, SecretStore, account};
@@ -26,7 +32,7 @@ pub use net::{ConnectorError, validate_endpoint, validate_socket_url};
 pub use split::{Streamer, split_message};
 
 /// One attachment on an incoming message (photo, document, voice, audio, video).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Media {
     /// Provider kind (`photo`, `document`, `voice`, `audio`, `video`, `animation`, `video_note`).
     pub kind: String,
@@ -41,7 +47,7 @@ pub struct Media {
 }
 
 /// One message from a chat service, normalised.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inbound {
     pub kind: ConnectorKind,
     /// Chat, channel or conversation id.
@@ -70,6 +76,29 @@ impl Inbound {
             None => format!("{}-{}", self.kind.slug(), self.chat),
         }
     }
+}
+
+/// A message on its way from a connector to the bot. The connector confirms it to the service
+/// only after [`Delivery::accept`]; dropping it instead leaves it unconfirmed.
+#[derive(Debug)]
+pub struct Delivery {
+    pub message: Inbound,
+    receipt: mpsc::SyncSender<()>,
+}
+
+impl Delivery {
+    /// The bot has handled the message, or has stored it so a restart cannot lose it.
+    pub fn accept(self) {
+        let _ = self.receipt.send(());
+    }
+}
+
+/// Hand `message` to the bot and wait for its answer. `false` when it was not accepted: the
+/// connector must then stop without confirming it.
+pub(crate) fn deliver(inbox: &Sender<Delivery>, message: Inbound) -> bool {
+    let (receipt, accepted) = mpsc::sync_channel(1);
+    // Fails when the bot drops the delivery, which a stopping host does to everything queued.
+    inbox.send(Delivery { message, receipt }).is_ok() && accepted.recv().is_ok()
 }
 
 /// Where a connector stands.
@@ -112,6 +141,38 @@ pub trait Poster: Send + Sync + std::fmt::Debug {
     ) -> Result<(), ConnectorError>;
 }
 
+/// Exclusive hold on a connector's saved position (offset or cursor) across threads and
+/// processes. The operating system releases it on drop, exit or crash.
+#[derive(Debug)]
+pub(crate) struct PositionHold {
+    _lock: Option<File>,
+}
+
+/// Wait for the hold on `position`, looking at `stop` between bounded tries. `None` once the
+/// connector is stopped: it must then neither hand over nor save anything. A lock file that
+/// cannot be opened or locked at all does not silence the bot.
+pub(crate) fn hold_position(position: Option<&Path>, stop: &AtomicBool) -> Option<PositionHold> {
+    let path = position.map(|path| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".lock");
+        PathBuf::from(name)
+    });
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return None;
+        }
+        let lock = match &path {
+            Some(path) => match lumen_common::fslock::lock_file(path, STOP_SLICE) {
+                Ok(file) => Some(file),
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(_) => None,
+            },
+            None => None,
+        };
+        return (!stop.load(Ordering::SeqCst)).then_some(PositionHold { _lock: lock });
+    }
+}
+
 /// Shared status cell a connector thread updates.
 pub type StatusCell = Arc<Mutex<ConnectorStatus>>;
 
@@ -128,11 +189,11 @@ pub struct ConnectorEnv {
     pub config: ConnectorConfig,
     pub secrets: Arc<dyn SecretStore>,
     /// Folder for the connector's cursor (Telegram offset); `None` keeps it in memory.
-    pub state_dir: Option<std::path::PathBuf>,
+    pub state_dir: Option<PathBuf>,
     /// Long-poll length for Telegram; shortened by tests.
     pub poll_secs: u64,
     /// The helper that sends iMessages (`osascript`); `None` uses the system one.
-    pub sender: Option<std::path::PathBuf>,
+    pub sender: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for ConnectorEnv {
@@ -185,7 +246,7 @@ pub(crate) const STOP_SLICE: Duration = Duration::from_millis(200);
 impl ConnectorHandle {
     /// Start the connector of `env.config.kind`; incoming messages go to `inbox`.
     #[must_use]
-    pub fn start(env: ConnectorEnv, inbox: Sender<Inbound>) -> Self {
+    pub fn start(env: ConnectorEnv, inbox: Sender<Delivery>) -> Self {
         let kind = env.config.kind;
         let status: StatusCell = Arc::new(Mutex::new(ConnectorStatus::Connecting));
         let stop = Arc::new(AtomicBool::new(false));

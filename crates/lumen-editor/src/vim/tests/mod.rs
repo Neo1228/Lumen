@@ -2,5 +2,6 @@
 
 mod behaviour;
 mod corpus;
+mod fuzz;
 mod screen;
 mod support;

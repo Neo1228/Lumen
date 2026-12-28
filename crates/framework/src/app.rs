@@ -129,6 +129,12 @@ pub struct AppSpec<S: 'static> {
     /// Two-finger pinch/trackpad magnification: pointer position and magnification delta.
     pub on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     pub on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
+    /// The Menu key or Shift+F10: position and key of the focused element, and whether it takes
+    /// typed text. Without it the request goes to [`AppSpec::on_context`].
+    pub on_keyboard_context: Option<fn(&mut S, f32, f32, Option<String>, bool)>,
+    /// A key the app wants delivered to the focused element, asked for after each frame (an
+    /// edit-menu row: the menu has closed and focus is back on the field).
+    pub queued_key: Option<fn(&mut S) -> Option<KeyInput>>,
     pub on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
     /// Like [`AppSpec::on_file_drop`], with the window pointer position at the drop.
     pub on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
@@ -262,6 +268,8 @@ impl<S: 'static> AppSpec<S> {
             on_pointer_up: None,
             on_pinch: None,
             on_context: None,
+            on_keyboard_context: None,
+            queued_key: None,
             on_file_drop: None,
             on_file_drop_at: None,
             on_file_hover: None,
@@ -525,6 +533,21 @@ impl<S: 'static> AppSpec<S> {
     /// Callback for a context (secondary) click: position and the key of the element under it.
     pub const fn on_context(mut self, callback: fn(&mut S, f32, f32, Option<String>)) -> Self {
         self.on_context = Some(callback);
+        self
+    }
+
+    /// Callback for the keyboard route to a context menu, see [`AppSpec::on_keyboard_context`].
+    pub const fn on_keyboard_context(
+        mut self,
+        callback: fn(&mut S, f32, f32, Option<String>, bool),
+    ) -> Self {
+        self.on_keyboard_context = Some(callback);
+        self
+    }
+
+    /// Source of keys the app asks to deliver, see [`AppSpec::queued_key`].
+    pub const fn queued_key(mut self, callback: fn(&mut S) -> Option<KeyInput>) -> Self {
+        self.queued_key = Some(callback);
         self
     }
 

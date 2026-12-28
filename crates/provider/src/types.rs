@@ -326,6 +326,11 @@ pub enum ChatEvent {
     Tool(ToolActivity),
     /// A file tool call completed and changed a workspace file.
     FileChange(FileChange),
+    /// Prompt tokens of the next [`Self::Usage`] that were written to the provider's cache
+    /// (already included in its `input_tokens`, and priced into its cost).
+    CacheWrite {
+        tokens: u64,
+    },
     /// Rate-limit/retry/request-id headers from a provider HTTP response.
     ResponseHeaders(ResponseHeaders),
     /// A context compaction finished with `summary`; hosts that showed a pinned placeholder
@@ -580,6 +585,44 @@ pub struct PreviewFile {
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<PreviewHunk>,
+    /// Set when some of the file's content cannot be drawn: a binary file, or one too large.
+    /// The hunks then hold only what can be shown, and Allow needs a named acknowledgement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<Box<Unseen>>,
+}
+
+/// Why a file's content cannot be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UnseenWhy {
+    /// Bytes that are not text.
+    Binary,
+    /// Text too large to diff.
+    TooLarge,
+    /// The current content could not be read.
+    Unreadable,
+    /// The agent asked for approval without saying what it changes.
+    NotSent,
+}
+
+/// One side of a file that is not wholly drawn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnseenSide {
+    /// Bytes.
+    pub size: u64,
+    /// SHA-256 of the bytes in hex; empty when the file is too large to hash.
+    pub sha256: String,
+}
+
+/// What is known of a file whose content cannot be drawn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unseen {
+    pub why: UnseenWhy,
+    /// Media type, read from the first bytes.
+    pub media: String,
+    /// The file as it is now; `None` when it does not exist or could not be read.
+    pub before: Option<UnseenSide>,
+    /// The content the change would leave; `None` for a deletion or when the agent did not send it.
+    pub after: Option<UnseenSide>,
 }
 
 /// Structured diff shown in an approval card and used for per-file/per-hunk decisions.
@@ -588,7 +631,58 @@ pub struct ApprovalPreview {
     pub files: Vec<PreviewFile>,
     /// Preview lines were capped; apply still uses the full patch.
     pub truncated: bool,
+    /// Where the whole change comes from when `truncated`. Not sent over a wire.
+    #[serde(skip)]
+    pub full: FullDiff,
 }
+
+impl ApprovalPreview {
+    /// Every file and hunk of the change: this preview when nothing was cut, else the whole
+    /// change, built on the first call. `None` when the rest cannot be obtained.
+    #[must_use]
+    pub fn complete(&self) -> Option<&Self> {
+        if !self.truncated {
+            return Some(self);
+        }
+        std::sync::LazyLock::force(&**self.full.0.as_ref()?).as_ref()
+    }
+}
+
+/// The whole change behind a cut preview, built when someone asks for it. It is not part of the
+/// preview's value: two previews that differ only here are equal.
+#[derive(Clone, Default)]
+pub struct FullDiff(Option<Arc<FullSource>>);
+
+type FullSource = std::sync::LazyLock<
+    Option<ApprovalPreview>,
+    Box<dyn FnOnce() -> Option<ApprovalPreview> + Send>,
+>;
+
+impl FullDiff {
+    /// `build` returns the uncut preview, with the hunk ids of the cut one for the hunks both hold.
+    #[must_use]
+    pub fn new(build: impl FnOnce() -> Option<ApprovalPreview> + Send + 'static) -> Self {
+        Self(Some(Arc::new(std::sync::LazyLock::new(Box::new(build)))))
+    }
+}
+
+impl std::fmt::Debug for FullDiff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "FullDiff(available)"
+        } else {
+            "FullDiff(none)"
+        })
+    }
+}
+
+impl PartialEq for FullDiff {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for FullDiff {}
 
 /// One selectable answer of an [`AgentQuestion`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

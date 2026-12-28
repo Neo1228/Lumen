@@ -21,6 +21,9 @@ impl State {
     /// `dir.<path>`, tab keys (`tab.*`, `dock.<n>.tab.*`), message keys (`msg.hit.*`,
     /// `msg.act.*`), terminal and inbox keys, and the app menu for everything else.
     pub fn context_menu_entries(&self, key: &str) -> Vec<MenuEntry> {
+        if key.starts_with(crate::input::layers::TEXT_MENU) {
+            return text_menu_entries();
+        }
         if let Some(mut rows) = self.keyed_menu_entries(key) {
             rows.extend(self.plugin_context_rows(key));
             return rows;
@@ -28,11 +31,22 @@ impl State {
         app_menu()
     }
 
+    /// Whether element `key` has a menu of its own.
+    pub(super) fn has_keyed_menu(&self, key: &str) -> bool {
+        self.keyed_menu_entries(key).is_some()
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one scene fixture / exhaustive menu router and fixture data"
     )]
     fn keyed_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        if let Some(rows) = self.row_menu_entries(key) {
+            return Some(rows);
+        }
+        if let Some(rows) = self.pick_menu_entries(key) {
+            return Some(rows);
+        }
         if key == crate::browser::PAGE_MENU_KEY {
             return Some(self.page_menu_entries());
         }
@@ -460,20 +474,20 @@ impl State {
                 submenu: status,
                 ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
             },
+            entry(
+                &crate::i18n::tr("sidebar_home.menu.clear_selection"),
+                MenuAction::ClearSelection,
+            ),
             MenuEntry {
                 destructive: true,
-                ..entry(
+                ..after_separator(entry(
                     &crate::i18n::tr_args(
                         "sidebar_home.menu.delete_selected",
                         &[("n", crate::i18n::Arg::Usize(count))],
                     ),
                     MenuAction::RemoveSelection,
-                )
+                ))
             },
-            after_separator(entry(
-                &crate::i18n::tr("sidebar_home.menu.clear_selection"),
-                MenuAction::ClearSelection,
-            )),
         ]
     }
 
@@ -546,26 +560,7 @@ impl State {
                 },
                 MenuAction::ToggleWorkspaceMute(path.clone()),
             ),
-            MenuEntry {
-                destructive: true,
-                ..disabled_unless(
-                    entry("Delete", MenuAction::RemoveWorkspace(path.clone())),
-                    !hidden_reason,
-                )
-            },
         ]);
-        if !nested.is_empty() {
-            rows.push(MenuEntry {
-                destructive: true,
-                ..disabled_unless(
-                    entry(
-                        &crate::i18n::tr("sidebar_home.menu.delete_nested"),
-                        MenuAction::RemoveWorkspaceNested(path.clone()),
-                    ),
-                    !row.main && !row.locked,
-                )
-            });
-        }
         rows.extend([
             after_separator(entry(
                 "Edit Details…",
@@ -596,6 +591,26 @@ impl State {
                 ..entry("Parent & Children", MenuAction::OpenLineageSubmenu)
             },
         ]);
+        // Destructive rows last, set apart, so a slip of the pointer cannot reach them.
+        rows.push(MenuEntry {
+            destructive: true,
+            ..after_separator(disabled_unless(
+                entry("Delete", MenuAction::RemoveWorkspace(path.clone())),
+                !hidden_reason,
+            ))
+        });
+        if !nested.is_empty() {
+            rows.push(MenuEntry {
+                destructive: true,
+                ..disabled_unless(
+                    entry(
+                        &crate::i18n::tr("sidebar_home.menu.delete_nested"),
+                        MenuAction::RemoveWorkspaceNested(path.clone()),
+                    ),
+                    !row.main && !row.locked,
+                )
+            });
+        }
         Some(rows)
     }
 
@@ -1024,6 +1039,20 @@ pub(super) fn is_menu_free_chrome(key: &str) -> bool {
     key != "rail.more"
         && key != "rail.account"
         && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+}
+
+/// The edit menu of a text field.
+fn text_menu_entries() -> Vec<MenuEntry> {
+    use super::EditorMenuAction;
+    vec![
+        entry("Cut", MenuAction::TextField(EditorMenuAction::Cut)),
+        entry("Copy", MenuAction::TextField(EditorMenuAction::Copy)),
+        entry("Paste", MenuAction::TextField(EditorMenuAction::Paste)),
+        after_separator(entry(
+            "Select All",
+            MenuAction::TextField(EditorMenuAction::SelectAll),
+        )),
+    ]
 }
 
 /// Right-click menu of the file editor body: clipboard, formatting, find, definition and the

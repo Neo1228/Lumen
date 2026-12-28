@@ -88,6 +88,7 @@ fn accept_edits_allows_a_plain_edit_and_still_asks_for_a_command() {
         Some(ApprovalPreview {
             files: Vec::new(),
             truncated: false,
+            full: Default::default(),
         }),
         "Edit",
         "src/main.rs",

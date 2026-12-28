@@ -3,14 +3,16 @@
 
 use lumen_core::visible::reveal;
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
+use crate::view::approval::who_phrase;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, fg_text, green, muted, red, yellow,
+    FS_SMALL, FS_TINY, ICON_MD, RADIUS_LG, RADIUS_MD, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
@@ -123,6 +125,8 @@ struct Line {
     text: String,
     color: Color,
     state: Option<(String, Color)>,
+    /// Drawn before the text, so a verdict never rests on colour alone.
+    icon: Option<AppIcon>,
 }
 
 impl Line {
@@ -131,8 +135,72 @@ impl Line {
             text,
             color,
             state: None,
+            icon: None,
         }
     }
+}
+
+/// What the record says about a turn's claims and criteria, to read before anything else: a
+/// count of what is not backed (or that all is), then each claim under the sentence that made it.
+fn verdict_lines(turn: &[EvidenceRecord]) -> Vec<Line> {
+    let claims: Vec<&Claim> = turn
+        .iter()
+        .filter_map(|record| match &record.item {
+            EvidenceItem::Reply { claims, .. } => Some(claims),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let failed_criteria = turn
+        .iter()
+        .filter(|record| matches!(record.item, EvidenceItem::Criterion { passed: false, .. }))
+        .count();
+    let mut out = Vec::new();
+    let summary = |text: String, color, icon| Line {
+        icon: Some(icon),
+        ..Line::new(text, color)
+    };
+    if failed_criteria > 0 {
+        let text = tr_args(
+            "surfaces.evidence.criteria_failed",
+            &[("n", Arg::Usize(failed_criteria))],
+        );
+        out.push(summary(text, red(), AppIcon::TriangleAlert));
+    }
+    let unbacked = unbacked_of(&claims);
+    if unbacked > 0 {
+        let text = tr_args("surfaces.evidence.unbacked", &[("n", Arg::Usize(unbacked))]);
+        let color = if claims.iter().any(|claim| claim.verdict == Verdict::Failed) {
+            red()
+        } else {
+            yellow()
+        };
+        out.push(summary(text, color, AppIcon::TriangleAlert));
+    } else if !claims.is_empty() {
+        let text = tr("surfaces.evidence.backed");
+        out.push(summary(text, green(), AppIcon::Check));
+    }
+    let mut quoted = "";
+    for claim in claims {
+        // One sentence often makes several claims: quote it once, above them.
+        if claim.quote != quoted {
+            quoted = &claim.quote;
+            out.push(Line::new(reveal(quoted).into_owned(), muted()));
+        }
+        let (verdict, color) = verdict_text(claim.verdict);
+        out.push(Line::new(
+            format!("{} — {verdict}", claim_label(claim.kind)),
+            color,
+        ));
+    }
+    out
+}
+
+fn unbacked_of(claims: &[&Claim]) -> usize {
+    claims
+        .iter()
+        .filter(|claim| claim.verdict != Verdict::Proven)
+        .count()
 }
 
 fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
@@ -157,6 +225,7 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
                 command
             };
             let what = what.lines().next().unwrap_or_default();
+            let name = &crate::view::text::humanize_tool(name);
             if status == "denied" {
                 let denied = tr_args("chat_agents.evidence.denied", &[("tool", Arg::Str(name))]);
                 out.push(Line::new(format!("{denied}  {}", reveal(what)), red()));
@@ -183,37 +252,48 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
                 });
             }
             out.push(Line {
-                text: format!("{name}  {}", reveal(what)),
-                color: muted(),
                 state,
+                ..Line::new(format!("{name}  {}", reveal(what)), muted())
             });
         }
         EvidenceItem::File {
             path,
             added,
             removed,
+            during_turn,
         } => {
             let path = reveal(path);
             let text = tr_args("chat_agents.evidence.changed", &[("path", Arg::Str(&path))]);
             out.push(Line {
-                text,
-                color: muted(),
                 state: Some((format!("+{added} −{removed}"), muted())),
+                ..Line::new(text, muted())
             });
+            if *during_turn {
+                out.push(Line::new(tr("surfaces.evidence.during_turn"), yellow()));
+            }
         }
         EvidenceItem::Approval {
             tool,
             detail,
             allowed,
+            by,
         } => {
             let (id, color) = if *allowed {
                 ("chat_agents.evidence.allowed", muted())
             } else {
                 ("chat_agents.evidence.denied", red())
             };
-            let answer = tr_args(id, &[("tool", Arg::Str(tool))]);
+            let tool = crate::view::text::humanize_tool(tool);
+            let answer = tr_args(id, &[("tool", Arg::Str(&tool))]);
             let first = detail.lines().next().unwrap_or_default();
-            out.push(Line::new(format!("{answer}  {}", reveal(first)), color));
+            let who = (!by.is_empty()).then(|| {
+                let color = if by == "timeout" { yellow() } else { muted() };
+                (who_phrase(by), color)
+            });
+            out.push(Line {
+                state: who,
+                ..Line::new(format!("{answer}  {}", reveal(first)), color)
+            });
         }
         EvidenceItem::Usage {
             model,
@@ -258,9 +338,8 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
                 (tr("chat_agents.evidence.failed"), red())
             };
             out.push(Line {
-                text: line,
-                color: fg_text(),
                 state: Some(verdict),
+                ..Line::new(line, fg_text())
             });
             let how = if command.is_empty() {
                 tr(if by == "person" {
@@ -273,26 +352,14 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
             };
             out.push(Line::new(how, muted()));
         }
-        EvidenceItem::Reply { ok, claims, .. } => {
+        EvidenceItem::Reply { ok, .. } => {
+            // Its claims are [`verdict_lines`], above the record.
             let (id, color) = if *ok {
                 ("chat_agents.evidence.reply_ok", muted())
             } else {
                 ("chat_agents.evidence.reply_failed", red())
             };
             out.push(Line::new(tr(id), color));
-            let mut quoted = "";
-            for claim in claims {
-                // One sentence often makes several claims: quote it once, above them.
-                if claim.quote != quoted {
-                    quoted = &claim.quote;
-                    out.push(Line::new(reveal(quoted).into_owned(), muted()));
-                }
-                let (verdict, color) = verdict_text(claim.verdict);
-                out.push(Line::new(
-                    format!("{} — {verdict}", claim_label(claim.kind)),
-                    color,
-                ));
-            }
         }
     }
 }
@@ -324,15 +391,29 @@ fn line_row(line: &Line, width: f32) -> El {
     let state_w = line.state.as_ref().map_or(0.0, |(state, _)| {
         text_width_px(state, FS_SMALL, false).ceil() + 8.0
     });
-    let text = fit_text(&line.text, FS_SMALL, (width - state_w).max(60.0), false);
+    let icon_w = if line.icon.is_some() { 20.0 } else { 0.0 };
+    let text = fit_text(
+        &line.text,
+        FS_SMALL,
+        (width - state_w - icon_w).max(60.0),
+        false,
+    );
     let mut el = row()
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .align(Align::Center)
-        .child(
-            El::text(text, FS_SMALL, line.color)
-                .fit_content()
-                .height(Size::Fixed(16.0)),
+        .align(Align::Center);
+    if let Some(icon) = line.icon {
+        el = el.child(
+            row()
+                .size(Size::Fixed(icon_w), Size::Fixed(ROW_H))
+                .align(Align::Center)
+                .child(El::icon(icons::svg(icon), ICON_MD, line.color)),
         );
+    }
+    el = el.child(
+        El::text(text, FS_SMALL, line.color)
+            .fit_content()
+            .height(Size::Fixed(16.0)),
+    );
     if let Some((state, color)) = &line.state {
         el = el.child(spacer()).child(
             El::text(state.clone(), FS_SMALL, *color)
@@ -358,7 +439,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             _ => {}
         }
     }
-    let summary = tr_args(
+    let mut summary = tr_args(
         "chat_agents.evidence.summary",
         &[
             ("commands", Arg::Usize(commands)),
@@ -366,6 +447,20 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             ("cost", Arg::Str(&cost(spent))),
         ],
     );
+    let claims: Vec<&Claim> = records
+        .iter()
+        .filter_map(|record| match &record.item {
+            EvidenceItem::Reply { claims, .. } => Some(claims),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    // The verdict leads the page's summary too.
+    let unbacked = unbacked_of(&claims);
+    if unbacked > 0 {
+        let text = tr_args("surfaces.evidence.unbacked", &[("n", Arg::Usize(unbacked))]);
+        summary = format!("{text} · {summary}");
+    }
     let export = tr("chat_agents.evidence.export");
     let export_w = text_width_px(&export, FS_SMALL, false).ceil() + 28.0;
     let mut pills = vec![ToolPill::new(
@@ -437,6 +532,10 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             let cut = lines.len() - SHOWN_ROWS + 1;
             lines.drain(1..cut);
         }
+        // The verdict is never what gets cut.
+        let mut verdicts = verdict_lines(turn);
+        verdicts.append(&mut lines);
+        let lines = verdicts;
         drawn += lines.len();
         let header = turn
             .first()

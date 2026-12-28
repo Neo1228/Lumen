@@ -1,6 +1,16 @@
 //! The tool-approval card above the composer: kind of request, compact and full layouts, answer buttons.
 
+mod attention;
+mod reading;
+pub(in crate::view) use attention::who_phrase;
+use reading::{DiffRoom, DiffScreen, diff_screen};
+pub(in crate::view) use reading::{Excerpt, excerpt, show_all};
+
 use crate::icons::{self, AppIcon};
+use crate::state::approval_reading::{
+    APPROVAL_PREVIEW_FILES, APPROVAL_PREVIEW_LINES, DiffPart, approval_file_name, approval_rows,
+    approval_shown_text, approval_unseen_rows,
+};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
@@ -8,23 +18,27 @@ use crate::view::agent_cards::{
 };
 use crate::view::approval_context::{ContextBlock, context_block};
 use crate::view::approval_reply::{
-    Answer, Look, answer, answer_keyed, cancel_note, footer_height, reply_footer,
+    Answer, Look, answer, answer_keyed, answer_shortened, cancel_note, footer_height, reply_footer,
 };
+use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
+use crate::view::inspector::fit_path::fit_middle;
 use crate::view::prelude::*;
+use crate::view::queue_panel::{SHORT_WINDOW_H, queue_panel_height, turn_line_height};
 use crate::view::text::file_lang;
 use crate::view::text::{
-    fit_text, humanize_tool, mono_width, text_width_px, wrap_code_line, wrap_to_width,
+    fit_text, humanize_tool, mono_width, text_width_px, text_width_px_weight, wrap_to_width,
 };
 use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted, wash,
+    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted,
 };
+use crate::view::todo_panel::todo_panel_height;
 use crate::view::user_input_card;
-use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
-    sized_label, text_button, text_button_metrics,
+    ScrollThumb, TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold,
+    is_hovered, scroll_thumb, sized_label, text_button, text_button_metrics, thumb_len,
 };
 use lumen_framework::FontWeight;
 use lumen_provider::{
@@ -114,8 +128,36 @@ pub(super) fn approval_is_full(state: &State) -> bool {
     first_kind(state).is_some_and(ApprovalKind::is_full)
 }
 
-pub(super) fn approval_card_height(state: &State, chat_w: f32) -> f32 {
-    approval_metrics(state, chat_w).outer_h + foreign_height(state)
+/// Height of everything that waits above the composer of a chat pane `pane_h` tall; `0` when
+/// nothing does.
+pub(super) fn approval_card_height(state: &State, chat_w: f32, pane_h: f32) -> f32 {
+    approval_metrics(state, chat_w, card_room(state, chat_w, pane_h)).outer_h
+        + foreign_height(state)
+        + attention::height(state, chat_w)
+}
+
+/// What of a tall pane stays with the transcript above a card. A short window gives it all.
+const TRANSCRIPT_PEEK_H: f32 = 24.0;
+/// The least of a preview that stays in view when the rest scrolls.
+const PREVIEW_MIN_H: f32 = 46.0;
+/// Fewest rows of a part while the window has room for them.
+const PART_ROWS_MIN: f32 = 6.0;
+
+/// The height the card of the first request may take, its gutter included.
+fn card_room(state: &State, chat_w: f32, pane_h: f32) -> f32 {
+    let peek = if state.panels().viewport.1 < SHORT_WINDOW_H {
+        0.0
+    } else {
+        TRANSCRIPT_PEEK_H
+    };
+    pane_h
+        - peek
+        - composer_row_height(state, chat_w, pane_h)
+        - todo_panel_height(state)
+        - queue_panel_height(state)
+        - turn_line_height(state)
+        - foreign_height(state)
+        - attention::height(state, chat_w)
 }
 
 /// Rows that name other chats waiting for an answer, and the most of them shown.
@@ -173,73 +215,32 @@ fn foreign_row(state: &State, chat_w: f32, session: String, title: &str) -> El {
         .child(card)
 }
 
-/// `NativeChatApprovalCard` cancel button: a `size-6` ghost icon button at the end of the header
-/// that stops the turn that asked (quiet: `size-3.5` faint glyph; full: `size-4` muted glyph).
-pub(super) fn approval_cancel(state: &State, quiet: bool) -> El {
-    let key = "approval.cancel";
-    let hovered = is_hovered(state, key);
-    let fill = match (hovered, quiet) {
-        (false, _) => Color::TRANSPARENT,
-        (true, true) => {
-            let base = t().chat_foreground;
-            wash(base, 13)
-        }
-        (true, false) => t().accent,
-    };
-    let ink = match (hovered, quiet) {
-        (false, true) => dim(),
-        (false, false) => muted(),
-        (true, true) => fg_body(),
-        (true, false) => t().accent_foreground,
-    };
-    crate::view::widgets::controls::icon_button(
-        state,
-        IconButtonSpec::new(key, &tr("chat.approval.cancel"), icons::svg(AppIcon::Close))
-            .icon_size(if quiet { 14.0 } else { 16.0 })
-            .ink(ink)
-            .fill(fill)
-            .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
-        |s: &mut State| s.stop(),
+/// Width of the labelled "Stop run" control at the end of a card header.
+pub(super) fn stop_run_width() -> f32 {
+    let label = tr("ui_polish.stop_run");
+    // Square icon, its gap and the 12px side padding of `ButtonSpec`.
+    (text_width_px_weight(&label, FS_SMALL, FontWeight::Medium) + 1.0 + 24.0 + 18.0).ceil()
+}
+
+/// The control that stops the turn that asked. It is labelled and carries the stop square: an
+/// unlabelled `×` read as "dismiss this card" and one stray click ended the whole run.
+pub(super) fn approval_cancel(state: &State) -> El {
+    let label = tr("ui_polish.stop_run");
+    crate::view::widgets::controls::Button::new(
+        ButtonSpec::new("approval.cancel", &label)
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Sm24)
+            .icon(AppIcon::Stop)
+            .width(stop_run_width()),
     )
+    .on_press(|s: &mut State| s.stop())
+    .build(state)
 }
 
 pub(super) fn shield_icon(color: Color, size: f32) -> El {
     El::icon(icons::svg(AppIcon::ShieldQuestion), size, color)
 }
 
-/// Wrap `detail` for the quiet card's monospace request (`whitespace-pre-wrap break-words`,
-/// `line-clamp-3`): hard wraps at the column count that fits, the last kept line ends in an ellipsis
-/// when more would follow.
-pub(super) fn approval_detail_lines(
-    detail: &str,
-    size: f32,
-    width: f32,
-    max_lines: usize,
-) -> Vec<String> {
-    let cell = mono_width("0", size).max(1.0);
-    let columns = ((width / cell).floor() as usize).max(8);
-    let mut lines: Vec<String> = Vec::new();
-    // What is about to run: hidden characters are shown.
-    for line in lumen_core::visible::reveal(detail).lines() {
-        lines.extend(wrap_code_line(line, columns));
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    if lines.len() > max_lines {
-        lines.truncate(max_lines);
-        if let Some(last) = lines.last_mut() {
-            let keep: String = last.chars().take(columns.saturating_sub(1)).collect();
-            *last = format!("{keep}…");
-        }
-    }
-    lines
-}
-
-/// Preview rows shown in one approval card before the rest is folded.
-const PREVIEW_MAX_LINES: usize = 14;
-/// Preview files shown in one approval card.
-const PREVIEW_MAX_FILES: usize = 4;
 const PREVIEW_FILE_H: f32 = 28.0;
 const PREVIEW_NOTE_H: f32 = 18.0;
 
@@ -262,21 +263,112 @@ enum PreviewItem<'a> {
         digits: usize,
         lang: &'a str,
     },
+    /// A row of a file path that its own line cannot hold.
+    Path(&'a str),
+    /// A row of what is known of a file that cannot be drawn.
+    Fact(String),
+    /// The row that opens such a file, as it is now.
+    Open {
+        index: usize,
+        path: &'a str,
+    },
     Note(String),
 }
 
-fn preview_items<'a>(preview: &'a ApprovalPreview, split: bool) -> Vec<PreviewItem<'a>> {
+const PREVIEW_OPEN_H: f32 = 28.0;
+
+/// The rows that stand for the content of `file` no card draws, for a card `inner_w` wide.
+/// Empty for a file shown whole.
+fn unseen_items(index: usize, file: &PreviewFile, inner_w: f32) -> Vec<PreviewItem<'_>> {
+    let cells = ((inner_w - 12.0) / mono_width("0", FS_SMALL).max(1.0)).floor();
+    let mut items: Vec<PreviewItem<'_>> = approval_unseen_rows(file)
+        .iter()
+        .flat_map(|text| approval_rows(text, cells.max(8.0) as usize))
+        .map(|(_, row)| PreviewItem::Fact(row))
+        .collect();
+    if file
+        .unseen
+        .as_ref()
+        .is_some_and(|unseen| unseen.before.is_some())
+    {
+        items.push(PreviewItem::Open {
+            index,
+            path: &file.path,
+        });
+    }
+    items
+}
+
+/// The rows of one part of a diff being read: its file, its hunk and that many of the lines.
+fn part_items<'a>(
+    preview: &'a ApprovalPreview,
+    part: &'a DiffPart,
+    inner_w: f32,
+) -> Vec<PreviewItem<'a>> {
+    let Some(file) = preview.files.get(part.file) else {
+        return Vec::new();
+    };
+    // A single file's spelled-out path stands in for its row on the part that shows it.
+    let path_is_row = preview.files.len() == 1 && file.unseen.is_none() && !part.path.is_empty();
     let mut items = Vec::new();
-    let mut lines_left = PREVIEW_MAX_LINES;
+    if !path_is_row {
+        items.push(PreviewItem::File {
+            index: part.file,
+            file,
+        });
+    }
+    items.extend(part.path.iter().map(|row| PreviewItem::Path(row)));
+    items.extend(unseen_items(part.file, file, inner_w));
+    if let Some(hunk) = part.hunk.and_then(|number| file.hunks.get(number)) {
+        items.push(PreviewItem::Hunk { hunk });
+        let digits = diff_preview::hunk_digits(hunk);
+        let lang = file_lang(&file.path);
+        items.extend(
+            part.lines
+                .iter()
+                .map(|line| PreviewItem::Inline { line, digits, lang }),
+        );
+    }
+    items
+}
+
+/// The diff rows the card draws: the part being read, else the short form.
+fn shown_items<'a>(
+    preview: &'a ApprovalPreview,
+    split: bool,
+    screen: Option<&'a DiffScreen>,
+    inner_w: f32,
+) -> Vec<PreviewItem<'a>> {
+    match screen.and_then(|screen| screen.parts.get(screen.part?)) {
+        Some(part) => part_items(preview, part, inner_w),
+        // A card with no screen folds nothing away, so the usual bound is never reached.
+        None => preview_items(
+            preview,
+            split,
+            screen.map_or(APPROVAL_PREVIEW_LINES, |screen| screen.glance),
+            inner_w,
+        ),
+    }
+}
+
+fn preview_items<'a>(
+    preview: &'a ApprovalPreview,
+    split: bool,
+    lines: usize,
+    inner_w: f32,
+) -> Vec<PreviewItem<'a>> {
+    let mut items = Vec::new();
+    let mut lines_left = lines;
     let mut files_shown = 0usize;
     let mut clipped = false;
     for (index, file) in preview.files.iter().enumerate() {
-        if files_shown >= PREVIEW_MAX_FILES || lines_left == 0 {
+        if files_shown >= APPROVAL_PREVIEW_FILES || lines_left == 0 {
             clipped = true;
             break;
         }
         files_shown += 1;
         items.push(PreviewItem::File { index, file });
+        items.extend(unseen_items(index, file, inner_w));
         let lang = file_lang(&file.path);
         for hunk in &file.hunks {
             if lines_left == 0 {
@@ -332,7 +424,7 @@ fn preview_items<'a>(preview: &'a ApprovalPreview, split: bool) -> Vec<PreviewIt
         items.push(PreviewItem::Note(tr("chat.approval.lines_hidden")));
     }
     if preview.truncated {
-        items.push(PreviewItem::Note(tr("chat.approval.preview_truncated")));
+        items.push(PreviewItem::Note(tr("surfaces.approval.cut_short")));
     }
     items
 }
@@ -344,7 +436,8 @@ fn preview_items_h(items: &[PreviewItem<'_>]) -> f32 {
             PreviewItem::File { .. } => PREVIEW_FILE_H,
             PreviewItem::Hunk { .. } => diff_preview::PREVIEW_HUNK_H,
             PreviewItem::Inline { .. } | PreviewItem::Split { .. } => diff_preview::PREVIEW_LINE_H,
-            PreviewItem::Note(_) => PREVIEW_NOTE_H,
+            PreviewItem::Path(_) | PreviewItem::Fact(_) | PreviewItem::Note(_) => PREVIEW_NOTE_H,
+            PreviewItem::Open { .. } => PREVIEW_OPEN_H,
         })
         .sum()
 }
@@ -361,7 +454,10 @@ fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<String> {
             "chat.approval.kind_stats",
             &[
                 ("kind", Arg::Str(&kind)),
-                ("path", Arg::Str(&lumen_core::visible::reveal(&file.path))),
+                (
+                    "path",
+                    Arg::Str(&lumen_core::visible::reveal(&approval_file_name(file))),
+                ),
                 (
                     "added",
                     Arg::Usize(usize::try_from(file.added).unwrap_or(0)),
@@ -372,6 +468,7 @@ fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<String> {
                 ),
             ],
         ));
+        out.extend(approval_unseen_rows(file));
     }
     if preview.files.len() > 3 {
         out.push(tr_args(
@@ -400,15 +497,24 @@ pub(super) struct ApprovalMetrics {
     pub(super) card_h: f32,
     pub(super) outer_h: f32,
     pub(super) detail: Vec<String>,
+    /// The request's words as the card draws them; `None` for a card with its own layout.
+    pub(super) request: Option<Excerpt>,
+    /// The diff of a card that folds it.
+    diff: Option<DiffScreen>,
+    /// Height the preview of a change has; more of it scrolls.
+    preview_view: f32,
 }
 
-pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
+pub(super) fn approval_metrics(state: &State, chat_w: f32, room: f32) -> ApprovalMetrics {
     let pending = state.visible_approvals();
     let Some(item) = pending.first() else {
         return ApprovalMetrics {
             card_h: 0.0,
             outer_h: 0.0,
             detail: Vec::new(),
+            request: None,
+            diff: None,
+            preview_view: 0.0,
         };
     };
     match agent_card_kind(state, item.id) {
@@ -418,6 +524,9 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
                 card_h: m.card_h,
                 outer_h: 8.0 + m.card_h + 4.0,
                 detail: m.announce,
+                request: None,
+                diff: None,
+                preview_view: 0.0,
             };
         }
         Some(AgentCardKind::UserInput) => {
@@ -427,6 +536,9 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
                 card_h,
                 outer_h: 8.0 + card_h + 4.0,
                 detail,
+                request: None,
+                diff: None,
+                preview_view: 0.0,
             };
         }
         Some(AgentCardKind::Plan(markdown)) => {
@@ -440,6 +552,9 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
                 card_h: m.card_h,
                 outer_h: 8.0 + m.card_h + 4.0,
                 detail: m.announce,
+                request: None,
+                diff: None,
+                preview_view: 0.0,
             };
         }
         None => {}
@@ -447,77 +562,112 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
     let full = approval_is_full(state);
     let extra = pending.len() > 1;
     let kind = kind_of(state, item.id, &item.tool, &item.detail);
-    let footer_h = footer_height(
-        !full,
-        chat_w - 2.0,
-        &footer_spec(state, item.id, kind, item.preview.as_ref()).widths(),
-    );
     let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
     let ctx = context_block(state, item.id, ctx_width.max(80.0), !full);
-    if let Some(preview) = &item.preview {
+    let footer_of = || {
+        footer_height(
+            !full,
+            chat_w - 2.0,
+            &footer_spec(state, item.id, kind, item.diff()).widths(),
+        )
+    };
+    if let Some(preview) = item.diff() {
         let split = state.approval_layout_split(item.id);
-        let items = preview_items(preview, split);
-        let preview_h = preview_items_h(&items);
-        // border + pt 8 + header 24 + gap + diff + [context] + [more waiting] + gap + mt 2 + footer.
-        let card_h = 2.0
+        let inner_w = inner_width(chat_w);
+        // border + pt 8 + header 24 + gap + [context] + [more waiting] + gap + mt 2, and the
+        // footer: what the card and its gutter take around the preview.
+        let around = 2.0
             + 8.0
             + 24.0
             + 6.0
-            + preview_h
             + ctx.height()
             + if extra { 6.0 + 20.0 } else { 0.0 }
             + 6.0
-            + 2.0
-            + footer_h;
+            + 2.0;
+        let preview_room = room - 8.0 - 4.0 - around - footer_of();
+        let rows = part_rows(
+            state,
+            ctx.height() + foreign_height(state) + attention::height(state, chat_w),
+            preview_room,
+        );
+        // Two rows stand for the headers of the further hunks the short form names.
+        let glance = APPROVAL_PREVIEW_LINES.min(rows.saturating_sub(2).max(2));
+        // Before the footer is built: it keeps Allow off while something is not shown.
+        let hides_lines = preview.files.iter().any(|file| !file.hunks.is_empty())
+            && preview_items_h(&preview_items(preview, split, glance, inner_w)) > preview_room;
+        let cut = hides_lines || preview_is_cut(preview, split, inner_w, glance);
+        state.note_approval_cut(state.approval_diff_key(item.id, preview).0, cut);
+        let footer_h = footer_of();
+        let screen = preview_screen(state, item.id, preview, inner_w, glance, rows);
+        let natural = preview_height(preview, split, screen.as_ref(), inner_w);
+        let preview_room = room - 8.0 - 4.0 - around - footer_h;
+        let preview_view = natural.min(preview_room.max(PREVIEW_MIN_H));
+        let card_h = around + preview_view + footer_h;
         let mut detail = preview_announce(preview, split);
         detail.extend(ctx.announce());
         return ApprovalMetrics {
             card_h,
             outer_h: 8.0 + card_h + 4.0,
             detail,
+            request: None,
+            diff: screen,
+            preview_view,
         };
     }
-    let (card_h, detail) = if full {
+    let footer_h = footer_of();
+    let (card_h, detail, request) = if full {
         let width = (chat_w - 34.0).max(80.0);
-        let request = lumen_core::visible::reveal(&item.detail);
-        let request = wrap_to_width(&request, FS_BODY, width, false);
-        let lines = request.len().clamp(1, 3);
+        let prose = lumen_core::visible::reveal(approval_shown_text(&item.detail));
+        let prose = wrap_to_width(&prose, FS_BODY, width, false);
+        // Prose as long as three lines is drawn as such; anything longer is read in mono.
+        let request = (prose.len() > 3)
+            .then(|| excerpt(state, approval_shown_text(&item.detail), FS_SMALL, width));
+        let request_h = request
+            .as_ref()
+            .map_or(prose.len().max(1) as f32 * 20.0, Excerpt::height);
         // border + py-3 + header 24 + gap 8 + context + request + gap 8 + "Tool" line 20 + gap 12 + footer.
         let card_h = 2.0
             + 12.0
             + 24.0
             + 8.0
             + ctx.height()
-            + lines as f32 * 20.0
+            + request_h
             + if names_tool(&item.tool) { 28.0 } else { 0.0 }
             + if extra { 28.0 } else { 0.0 }
             + 12.0
             + footer_h;
         let mut detail = ctx.announce();
-        detail.extend(request.into_iter().take(3));
-        (card_h, detail)
+        detail.extend(
+            request
+                .as_ref()
+                .map_or(prose, |excerpt| excerpt.rows.clone()),
+        );
+        (card_h, detail, request)
     } else {
         let width = ctx_width.max(80.0);
-        let request = approval_detail_lines(&item.detail, 12.0, width, 3);
+        let request = excerpt(state, approval_shown_text(&item.detail), 12.0, width);
         // border + pt 6 + header 24 + gap 6 + context + request + [more waiting] + gap 6 + mt 2 + footer.
         let card_h = 2.0
             + 6.0
             + 24.0
             + 6.0
             + ctx.height()
-            + request.len() as f32 * 16.0
+            + request.height()
             + if extra { 26.0 } else { 0.0 }
             + 6.0
             + 2.0
             + footer_h;
         let mut detail = ctx.announce();
-        detail.extend(request);
-        (card_h, detail)
+        detail.extend(request.rows.iter().cloned());
+        (card_h, detail, Some(request))
     };
     ApprovalMetrics {
         card_h,
         outer_h: 8.0 + card_h + 4.0,
         detail,
+        request,
+        diff: None,
+        preview_view: 0.0,
     }
 }
 
@@ -574,6 +724,9 @@ pub(super) fn footer_spec(
         &[("agent", Arg::Str(&agent))],
     );
     let typed = !state.approval_reply(id).trim().is_empty();
+    // Off while part is unread, and briefly after this request replaced another in the dock.
+    let unread = state.approval_unread(id) || !state.approval_armed(id);
+    let allow_look = |look: Look| if unread { Look::Blocked } else { look };
     let mut answers = Vec::new();
     if typed {
         answers.push(cancel_note(
@@ -621,6 +774,7 @@ pub(super) fn footer_spec(
             )
             .on_press(move |s: &mut State| s.deny_with_draft(id)),
         );
+        let unseen = state.approval_unseen(id);
         if let Some(label) = state
             .approval_extra(id)
             .always_label
@@ -632,33 +786,41 @@ pub(super) fn footer_spec(
                     state,
                     format!("approval.always.{id}"),
                     &label,
-                    Look::Plain,
+                    allow_look(Look::Plain),
                     quiet,
                     false,
                 )
-                .on_press(move |s: &mut State| {
+                .press_if(!unread, move |s: &mut State| {
                     s.decide_approval(id, ApprovalDecision::ApproveAlways)
                 }),
             );
         }
-        answers.push(
-            answer_keyed(
-                state,
-                format!("approval.approve.{id}"),
-                &allow_label,
-                Look::Primary,
-                quiet,
-                plan,
-                &chord("approval.approve"),
-            )
-            .on_press(move |s: &mut State| {
-                if has_preview {
-                    s.approve_selected_approval(id);
-                } else {
-                    s.decide_approval(id, ApprovalDecision::Approve);
-                }
-            }),
-        );
+        if unseen.is_empty() {
+            answers.push(
+                answer_keyed(
+                    state,
+                    format!("approval.approve.{id}"),
+                    &allow_label,
+                    allow_look(Look::Primary),
+                    quiet,
+                    plan,
+                    &if unread {
+                        String::new()
+                    } else {
+                        chord("approval.approve")
+                    },
+                )
+                .press_if(!unread, move |s: &mut State| {
+                    if has_preview {
+                        s.approve_selected_approval(id);
+                    } else {
+                        s.decide_approval(id, ApprovalDecision::Approve);
+                    }
+                }),
+            );
+        } else {
+            answers.push(unseen_answer(state, id, &unseen, quiet));
+        }
     }
     FooterSpec {
         answers,
@@ -666,15 +828,57 @@ pub(super) fn footer_spec(
     }
 }
 
-pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
+/// The answer that allows a change some of which cannot be shown. It takes the place of Allow,
+/// has no shortcut and names what goes unseen.
+fn unseen_answer(state: &State, id: u64, unseen: &[String], quiet: bool) -> Answer {
+    // The button's name keeps the whole file name; a long one is cut in its middle on screen,
+    // so that its extension stays readable.
+    let said = |name: &str| {
+        tr_args(
+            "surfaces.approval.approve_unseen",
+            &[("name", Arg::Str(name))],
+        )
+    };
+    let (label, shown) = match unseen {
+        [path] => {
+            let name = lumen_core::visible::reveal(path.rsplit('/').next().unwrap_or(path));
+            let room = 360.0 - text_width_px(&said(""), FS_BODY, true);
+            let short = fit_middle(&name, FS_BODY, room.max(80.0), true);
+            (said(&name), said(&short))
+        }
+        many => {
+            let label = tr_args(
+                "surfaces.approval.approve_unseen_many",
+                &[("n", Arg::Usize(many.len()))],
+            );
+            (label.clone(), label)
+        }
+    };
+    let blocked = state.approval_words_unread(id) || !state.approval_armed(id);
+    answer_shortened(
+        state,
+        format!("approval.unseen.{id}"),
+        (&label, &shown),
+        if blocked { Look::Blocked } else { Look::Plain },
+        quiet,
+    )
+    .press_if(!blocked, move |s: &mut State| s.approve_without_viewing(id))
+}
+
+pub(super) fn approval_row(state: &State, chat_w: f32, height: f32, pane_h: f32) -> El {
     let foreign = state.foreign_approval_chats();
-    if foreign.is_empty() {
-        return own_approval_row(state, chat_w, height);
+    let others_h = attention::height(state, chat_w);
+    let room = card_room(state, chat_w, pane_h);
+    if foreign.is_empty() && others_h == 0.0 {
+        return own_approval_row(state, chat_w, height, room);
     }
-    let own_h = (height - foreign_height(state)).max(0.0);
+    let own_h = (height - foreign_height(state) - others_h).max(0.0);
     let mut stack = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
+    for el in attention::rows(state, chat_w) {
+        stack = stack.child(el);
+    }
     if !state.visible_approvals().is_empty() {
-        stack = stack.child(own_approval_row(state, chat_w, own_h));
+        stack = stack.child(own_approval_row(state, chat_w, own_h, room));
     }
     for (session, title) in foreign.into_iter().take(FOREIGN_ROWS_MAX) {
         stack = stack.child(foreign_row(state, chat_w, session, &title));
@@ -682,14 +886,15 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     stack
 }
 
-fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
+fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
     let pending = state.visible_approvals();
     let Some(item) = pending.first() else {
         return row().size(Size::Grow(1.0), Size::Fixed(height));
     };
     let id = item.id;
+    state.place_answers("dock", id);
     let full = approval_is_full(state);
-    let metrics = approval_metrics(state, chat_w);
+    let metrics = approval_metrics(state, chat_w, room);
     let extra = if pending.len() > 1 {
         tr_args(
             "chat.approval.more_waiting",
@@ -705,14 +910,23 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
         (chat_w * 0.5).max(80.0),
         false,
     );
-    // A patch is a thing to apply, so its question does not read "Allow Apply patch?".
-    let title = if kind == ApprovalKind::Tool && item.tool == "apply_patch" {
-        tr("chat.approval.apply_patch_title")
-    } else {
-        kind.title(&tool_name)
+    // The common tools get a whole question of their own: splicing a title-cased label into
+    // "Allow {tool}?" read as a broken sentence.
+    let question = match (kind, item.tool.as_str()) {
+        (ApprovalKind::Tool, "apply_patch") => Some("chat.approval.apply_patch_title"),
+        (ApprovalKind::Tool, "run_command") => Some("ui_polish.approval.run_command_title"),
+        (ApprovalKind::Tool, "replace_in_file") => Some("ui_polish.approval.edit_file_title"),
+        (ApprovalKind::Tool, "write_file") => Some("ui_polish.approval.write_file_title"),
+        _ => None,
     };
-    let title_text = fit_text(&title, FS_BODY, (chat_w - 80.0).max(80.0), true);
-    let spec = footer_spec(state, id, kind, item.preview.as_ref());
+    let title = question.map_or_else(|| kind.title(&tool_name), tr);
+    let title_text = fit_text(
+        &title,
+        FS_BODY,
+        (chat_w - 56.0 - stop_run_width()).max(80.0),
+        true,
+    );
+    let spec = footer_spec(state, id, kind, item.diff());
     let footer = reply_footer(
         state,
         id,
@@ -751,25 +965,20 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
     let card = if let Some(agent_kind) = agent_card_kind(state, id) {
         match agent_kind {
             AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
-            AgentCardKind::UserInput => user_input_card::card(
-                card,
-                state,
-                chat_w,
-                id,
-                &extra,
-                approval_cancel(state, false),
-            ),
+            AgentCardKind::UserInput => {
+                user_input_card::card(card, state, chat_w, id, &extra, approval_cancel(state))
+            }
             AgentCardKind::Plan(markdown) => plan_card(
                 card,
                 state,
                 chat_w,
                 &markdown,
                 &title_text,
-                approval_cancel(state, false),
+                approval_cancel(state),
                 footer,
             ),
         }
-    } else if let Some(preview) = &item.preview {
+    } else if let Some(preview) = item.diff() {
         approval_card_preview(
             card,
             state,
@@ -781,29 +990,33 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32) -> El {
                 extra: &extra,
                 ctx,
                 footer,
-                cancel: approval_cancel(state, true),
+                cancel: approval_cancel(state),
+                screen: metrics.diff.as_ref(),
+                view_h: metrics.preview_view,
             },
         )
     } else if full {
         approval_card_full(
             card,
+            state,
             &metrics,
             &item.tool,
             &title_text,
             &extra,
             ctx,
             footer,
-            approval_cancel(state, false),
+            approval_cancel(state),
         )
     } else {
         approval_card_compact(
             card,
+            state,
             &metrics,
             &title_text,
             &extra,
             ctx,
             footer,
-            approval_cancel(state, true),
+            approval_cancel(state),
         )
     };
     // `px-3 pt-2 pb-1 sm:px-4` gutter: the card's border meets the composer's at every width.
@@ -821,6 +1034,177 @@ struct PreviewCard<'a> {
     ctx: ContextBlock,
     footer: El,
     cancel: El,
+    screen: Option<&'a DiffScreen>,
+    /// Height the preview has.
+    view_h: f32,
+}
+
+/// Width of the rows inside a preview card: the card border and its 9px padding on each side.
+fn inner_width(chat_w: f32) -> f32 {
+    (chat_w - 20.0).max(160.0)
+}
+
+/// Rows of diff that keep the card's hunk, controls and footer inside the window; `around` is
+/// the height of what shares the dock with it and `preview_room` what the preview may take.
+/// A short window gives up the transcript before it goes under [`PART_ROWS_MIN`] rows.
+fn part_rows(state: &State, around: f32, preview_room: f32) -> usize {
+    // Window chrome, the transcript's floor and the working line, then the card without its rows.
+    const TAKEN: f32 = 332.0;
+    let line = diff_preview::PREVIEW_LINE_H;
+    let comfortable = ((state.panels().viewport.1 - TAKEN - around) / line).floor();
+    // The file row, the hunk header and the part controls frame the lines of a part.
+    let frame = PREVIEW_FILE_H + diff_preview::PREVIEW_HUNK_H + reading::NAV_H;
+    let fit = ((preview_room - frame) / line).floor().max(2.0);
+    let rows = comfortable.max(fit.min(PART_ROWS_MIN)).min(fit);
+    (rows as usize).min(state.approval_rows_at_once())
+}
+
+/// The paging of a diff the card folds, `glance` lines in the short form and `rows` in a part.
+fn preview_screen(
+    state: &State,
+    id: u64,
+    preview: &ApprovalPreview,
+    inner_w: f32,
+    glance: usize,
+    rows: usize,
+) -> Option<DiffScreen> {
+    let code_w = mono_width("0", 12.0).max(1.0);
+    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    let cells = |hunk: &PreviewHunk| {
+        let budget = inline_budget(inner_w, micro_w, diff_preview::hunk_digits(hunk));
+        ((budget / code_w).floor() as usize).max(8)
+    };
+    // A part of a file that cannot be drawn whole keeps room for what is said about it.
+    let said = preview
+        .files
+        .iter()
+        .map(|file| unseen_items(0, file, inner_w).len())
+        .max()
+        .unwrap_or(0);
+    let rows = rows.saturating_sub(said).max(2);
+    let buttons = preview.files.len() > 1;
+    let path_w = path_width(inner_w, buttons);
+    let path_cells = (path_w / mono_width("0", FS_SMALL).max(1.0)).floor() as usize;
+    let room = DiffRoom {
+        glance,
+        rows,
+        width: inner_w as usize,
+        cells: &cells,
+        path_cells,
+    };
+    diff_screen(state, id, preview, &room)
+}
+
+/// Width of the code cell of an inline diff row whose line numbers take `digits`.
+fn inline_budget(inner_w: f32, micro_w: f32, digits: usize) -> f32 {
+    let gutter = (micro_w * digits as f32 + 12.0).ceil();
+    (inner_w - gutter * 2.0 - 14.0 - 6.0).max(20.0)
+}
+
+fn preview_height(
+    preview: &ApprovalPreview,
+    split: bool,
+    screen: Option<&DiffScreen>,
+    inner_w: f32,
+) -> f32 {
+    preview_items_h(&shown_items(preview, split, screen, inner_w))
+        + screen.map_or(0.0, |screen| screen.nav.height())
+}
+
+/// Width left for a file's path in its row, after its status, counts and file buttons.
+fn path_width(inner_w: f32, has_file_buttons: bool) -> f32 {
+    let compact_file = inner_w < 360.0;
+    let (deny_w, allow_w) = file_button_widths();
+    let buttons_sum = if has_file_buttons {
+        deny_w + allow_w
+    } else {
+        0.0
+    };
+    let child_count: f32 =
+        1.0 + if compact_file { 0.0 } else { 2.0 } + if has_file_buttons { 2.0 } else { 0.0 };
+    let gaps_w = (child_count - 1.0).max(0.0) * 6.0;
+    let fixed_w = if compact_file {
+        0.0
+    } else {
+        48.0 + diff_preview::PREVIEW_COUNTS_W
+    } + buttons_sum;
+    (inner_w - 10.0 - gaps_w - fixed_w).max(0.0)
+}
+
+/// One width per button column, so the file and hunk rows line up on both edges.
+fn file_button_widths() -> (f32, f32) {
+    let column = |file_key: &str, hunk_key: &str| {
+        crate::view::widgets::column_width(&[&tr(file_key), &tr(hunk_key)], mini_label_width)
+    };
+    (
+        column("chat.approval.deny_file", "chat.approval.skip"),
+        column("chat.approval.allow_file", "shell_ux.approval.allow_hunk"),
+    )
+}
+
+/// With one file the footer already answers for it; a second pair would only repeat those
+/// buttons.
+fn has_file_buttons(preview: &ApprovalPreview, file: &PreviewFile) -> bool {
+    !preview.truncated && file.unseen.is_none() && !file.hunks.is_empty() && preview.files.len() > 1
+}
+
+/// Whether the card draws less than all of the diff: a row or a path shortened at this width,
+/// or lines a short window leaves out.
+fn preview_is_cut(preview: &ApprovalPreview, split: bool, inner_w: f32, glance: usize) -> bool {
+    let code_w = mono_width("0", 12.0).max(1.0);
+    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    // A short window draws fewer lines than the usual bound.
+    let lines: usize = preview
+        .files
+        .iter()
+        .flat_map(|file| &file.hunks)
+        .map(|hunk| hunk.lines.len())
+        .sum();
+    lines > glance
+        || preview_items(preview, split, glance, inner_w)
+            .iter()
+            .any(|item| match item {
+                PreviewItem::File { file, .. } => {
+                    mono_width(&file.path, FS_SMALL)
+                        > path_width(inner_w, has_file_buttons(preview, file))
+                }
+                PreviewItem::Inline { line, digits, .. } => {
+                    line_is_cut(&line.text, inline_budget(inner_w, micro_w, *digits), code_w)
+                }
+                PreviewItem::Split {
+                    left,
+                    right,
+                    digits,
+                    ..
+                } => {
+                    let gutter = (micro_w * *digits as f32 + 12.0).ceil();
+                    let half_w = ((inner_w - 1.0) / 2.0).floor();
+                    let budget = (half_w - gutter - 10.0).max(20.0);
+                    [left, right]
+                        .into_iter()
+                        .flatten()
+                        .any(|line| line_is_cut(&line.text, budget, code_w))
+                }
+                PreviewItem::Hunk { .. }
+                | PreviewItem::Path(_)
+                | PreviewItem::Fact(_)
+                | PreviewItem::Open { .. }
+                | PreviewItem::Note(_) => false,
+            })
+}
+
+/// Whether `text` overruns a code cell of `budget` px: hidden characters shown, tabs four wide,
+/// wide characters two.
+fn line_is_cut(text: &str, budget: f32, char_w: f32) -> bool {
+    let columns: usize = lumen_core::visible::reveal(text.trim_end_matches(['\n', '\r']))
+        .chars()
+        .map(|c| match c {
+            '\t' => 4,
+            c if c.is_ascii() => 1,
+            _ => 2,
+        })
+        .sum();
+    columns > ((budget / char_w).floor().max(1.0)) as usize
 }
 
 /// Approval card for a file-editing tool: real diff rows in inline or split layout, with
@@ -839,13 +1223,20 @@ fn approval_card_preview(
         ctx,
         footer,
         cancel,
+        screen,
+        view_h,
     } = parts;
     let split = state.approval_layout_split(id);
+    let reading = screen.is_some_and(|screen| screen.part.is_some());
     // Card border 1 + the 9px padding of the preview card, on each side: tinted rows sit at an
     // even 10px inset.
-    let inner_w = (chat_w - 20.0).max(160.0);
-    let items = preview_items(preview, split);
-    let preview_h = preview_items_h(&items);
+    let inner_w = inner_width(chat_w);
+    let items = shown_items(preview, split, screen, inner_w);
+    let items_h = preview_items_h(&items);
+    // The part controls stay put under the rows; the rows scroll when they do not fit.
+    let nav_h = screen.map_or(0.0, |screen| screen.nav.height());
+    let rows_view = (view_h - nav_h).max(0.0).min(items_h);
+    let scrolled = state.report_approval_body(id, items_h, rows_view);
     let layout_key = format!("approval.layout.{id}");
     let layout_label = if split {
         tr("chat.approval.inline")
@@ -861,7 +1252,12 @@ fn approval_card_preview(
         is_hovered(state, &layout_key),
     )
     .on_press(move |s: &mut State| s.toggle_approval_layout(id));
-    let header_title = fit_text(title_text, FS_BODY, (inner_w - 90.0).max(80.0), true);
+    let header_title = fit_text(
+        title_text,
+        FS_BODY,
+        (inner_w - 66.0 - stop_run_width()).max(80.0),
+        true,
+    );
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Center)
@@ -883,22 +1279,25 @@ fn approval_card_preview(
             )
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(layout_button)
+        // A diff being read part by part is laid out inline; with no hunk there is no layout.
+        .child(
+            if reading || preview.files.iter().all(|file| file.hunks.is_empty()) {
+                row()
+            } else {
+                layout_button
+            },
+        )
         .child(cancel);
     let mut body = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
-        .gap(0.0)
-        .clip();
-    let editable = !preview.truncated;
-    // One width per button column, so the file and hunk rows line up on both edges.
-    let column_w = |file_key: &str, hunk_key: &str| {
-        crate::view::widgets::column_width(&[&tr(file_key), &tr(hunk_key)], mini_label_width)
-    };
-    let deny_w = column_w("chat.approval.deny_file", "chat.approval.skip");
-    let allow_w = column_w("chat.approval.allow_file", "shell_ux.approval.allow_hunk");
+        .size(Size::Fixed(inner_w), Size::Fixed(items_h))
+        .gap(0.0);
+    let mut editable = !preview.truncated;
+    let (deny_w, allow_w) = file_button_widths();
     for entry in items {
         match entry {
             PreviewItem::File { index, file } => {
+                // What is not all shown is allowed or denied whole.
+                editable = !preview.truncated && file.unseen.is_none();
                 let hunk_ids: Vec<String> = file.hunks.iter().map(|hunk| hunk.id.clone()).collect();
                 let all_denied = !hunk_ids.is_empty()
                     && hunk_ids
@@ -912,28 +1311,17 @@ fn approval_card_preview(
                     ChangeKind::Modified => "modified",
                     ChangeKind::Deleted => "deleted",
                 };
-                let counts = format!("+{} −{}", file.added, file.removed);
-                // Path budget: what the status, counts and file buttons leave of the row; a long
-                // path keeps its tail (the file name) and the full path stays in the tooltip.
-                let compact_file = inner_w < 360.0;
-                // With one file the footer already answers for it; a second pair would only
-                // repeat those buttons.
-                let has_file_buttons = editable && !hunk_ids.is_empty() && preview.files.len() > 1;
-                let buttons_sum = if has_file_buttons {
-                    deny_w + allow_w
+                // Lines of content that is not drawn are not counted.
+                let counts = if file.unseen.is_some() {
+                    String::new()
                 } else {
-                    0.0
+                    format!("+{} −{}", file.added, file.removed)
                 };
-                let child_count: f32 = 1.0
-                    + if compact_file { 0.0 } else { 2.0 }
-                    + if has_file_buttons { 2.0 } else { 0.0 };
-                let gaps_w = (child_count - 1.0).max(0.0) * 6.0;
-                let fixed_w = if compact_file {
-                    0.0
-                } else {
-                    48.0 + diff_preview::PREVIEW_COUNTS_W
-                } + buttons_sum;
-                let path_w = (inner_w - 10.0 - gaps_w - fixed_w).max(0.0);
+                // A long path keeps its tail (the file name); the full path stays in the
+                // tooltip and in the text read through before allowing.
+                let compact_file = inner_w < 360.0;
+                let has_file_buttons = has_file_buttons(preview, file);
+                let path_w = path_width(inner_w, has_file_buttons);
                 let mut file_row = row()
                     .key(format!("approval.path.{id}.{index}"))
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
@@ -943,7 +1331,11 @@ fn approval_card_preview(
                     .align(Align::Center)
                     .child(
                         El::text(
-                            crate::view::text::fit_mono_left(&file.path, FS_SMALL, path_w),
+                            crate::view::text::fit_mono_left(
+                                &approval_file_name(file),
+                                FS_SMALL,
+                                path_w,
+                            ),
                             FS_SMALL,
                             fg_text(),
                         )
@@ -1079,6 +1471,40 @@ fn approval_card_preview(
             } => {
                 body = body.child(diff_preview::split_row(left, right, inner_w, lang, digits));
             }
+            PreviewItem::Path(path) => {
+                body = body.child(
+                    El::mono(path.to_owned(), FS_SMALL, fg_text())
+                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                );
+            }
+            PreviewItem::Fact(text) => {
+                body = body.child(
+                    El::mono(text, FS_SMALL, fg_text())
+                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                );
+            }
+            PreviewItem::Open { index, path } => {
+                let label = tr("surfaces.approval.unseen_open");
+                let path = path.to_owned();
+                body = body.child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_OPEN_H))
+                        .padding(edges(6.0, 0.0, 0.0, 0.0))
+                        .align(Align::Center)
+                        .child(
+                            crate::view::widgets::controls::Button::new(
+                                ButtonSpec::new(&format!("approval.open.{id}.{index}"), &label)
+                                    .variant(ButtonVariant::Outline)
+                                    .size(ButtonSize::Sm24)
+                                    .width((text_width_px(&label, FS_SMALL, true) + 24.0).ceil()),
+                            )
+                            .on_press(move |s: &mut State| s.open_unseen_file(id, &path))
+                            .build(state),
+                        ),
+                );
+            }
             PreviewItem::Note(text) => {
                 body = body.child(
                     El::text(
@@ -1090,6 +1516,36 @@ fn approval_card_preview(
                     .padding(edges(6.0, 0.0, 0.0, 0.0)),
                 );
             }
+        }
+    }
+    let mut viewport = col()
+        .key(format!("approval.preview.{id}"))
+        .size(Size::Fixed(inner_w), Size::Fixed(rows_view))
+        .clip()
+        .child(body.absolute(0.0, -scrolled));
+    if items_h > rows_view {
+        let thumb_h = thumb_len(rows_view, rows_view, items_h);
+        let thumb_y = (rows_view - thumb_h) * (scrolled / (items_h - rows_view));
+        viewport = viewport.child(scroll_thumb(
+            ScrollThumb::Sleek,
+            inner_w - 6.0,
+            0.0,
+            rows_view,
+            thumb_h,
+            thumb_y,
+        ));
+    }
+    let preview_h = rows_view + nav_h;
+    let mut body = col()
+        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
+        .gap(0.0)
+        .child(viewport);
+    if let Some(screen) = screen {
+        for el in screen
+            .nav
+            .elements(state, FS_SMALL, t().chat_code_foreground, 6.0)
+        {
+            body = body.child(el);
         }
     }
     let body_h =
@@ -1132,6 +1588,7 @@ fn names_tool(tool: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn approval_card_full(
     card: El,
+    state: &State,
     metrics: &ApprovalMetrics,
     tool: &str,
     title_text: &str,
@@ -1156,6 +1613,10 @@ fn approval_card_full(
     let ctx_h = ctx.height();
     let ctx_n = ctx.announce().len();
     let detail_lines = metrics.detail.len().saturating_sub(ctx_n);
+    let request_h = metrics
+        .request
+        .as_ref()
+        .map_or(detail_lines as f32 * 20.0, Excerpt::height);
     let mut top = col()
         .size(
             Size::Grow(1.0),
@@ -1163,7 +1624,7 @@ fn approval_card_full(
                 12.0 + 24.0
                     + 8.0
                     + ctx_h
-                    + detail_lines as f32 * 20.0
+                    + request_h
                     + if names_tool(tool) { 28.0 } else { 0.0 }
                     + if extra.is_empty() { 0.0 } else { 28.0 },
             ),
@@ -1176,8 +1637,14 @@ fn approval_card_full(
         top = top.child(el);
     }
     top = top.child(blank(8.0));
-    for line in metrics.detail.iter().skip(ctx_n) {
-        top = top.child(fixed_label(line, FS_BODY, muted(), 20.0));
+    if let Some(request) = &metrics.request {
+        for el in request.elements(state, FS_SMALL, muted(), 0.0) {
+            top = top.child(el);
+        }
+    } else {
+        for line in metrics.detail.iter().skip(ctx_n) {
+            top = top.child(fixed_label(line, FS_BODY, muted(), 20.0));
+        }
     }
     if names_tool(tool) {
         let tool_label = tr("chat.approval.tool_prefix");
@@ -1204,8 +1671,10 @@ fn approval_card_full(
 
 /// Compact approval (a tool call's prompt): one-line title, context rows, the monospace request and
 /// the reply footer (`gap-1.5 px-2.5 pt-1.5`, footer `-mx-2.5 -mb-2 mt-0.5`).
+#[allow(clippy::too_many_arguments)]
 fn approval_card_compact(
     card: El,
+    state: &State,
     metrics: &ApprovalMetrics,
     title_text: &str,
     extra: &str,
@@ -1234,17 +1703,12 @@ fn approval_card_compact(
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel);
     let ctx_h = ctx.height();
-    let ctx_lines_n = ctx.announce().len();
-    let request_lines = metrics.detail.len().saturating_sub(ctx_lines_n);
+    let request_h = metrics.request.as_ref().map_or(0.0, Excerpt::height);
     let mut top = col()
         .size(
             Size::Grow(1.0),
             Size::Fixed(
-                6.0 + 24.0
-                    + ctx_h
-                    + 6.0
-                    + request_lines as f32 * 16.0
-                    + if extra.is_empty() { 0.0 } else { 26.0 },
+                6.0 + 24.0 + ctx_h + 6.0 + request_h + if extra.is_empty() { 0.0 } else { 26.0 },
             ),
         )
         .padding(edges(10.0, 6.0, 10.0, 0.0))
@@ -1254,20 +1718,14 @@ fn approval_card_compact(
         top = top.child(el);
     }
     let mut request = col()
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(6.0 + request_lines as f32 * 16.0),
-        )
+        .size(Size::Grow(1.0), Size::Fixed(6.0 + request_h))
         .padding(edges(20.0, 6.0, 0.0, 0.0))
         .gap(0.0)
         .clip();
-    for line in metrics.detail.iter().skip(ctx_lines_n) {
-        request = request.child(
-            El::mono(line.clone(), FS_SMALL, t().chat_code_foreground).size(
-                Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
-                Size::Fixed(16.0),
-            ),
-        );
+    if let Some(excerpt) = &metrics.request {
+        for el in excerpt.elements(state, FS_SMALL, t().chat_code_foreground, 0.0) {
+            request = request.child(el);
+        }
     }
     top = top.child(request);
     if !extra.is_empty() {

@@ -119,7 +119,7 @@ fn managed_controls_look_locked() {
     let mut runtime = Runtime::new(state, view, TALL, Env::default());
     runtime.frame(0.0);
     assert!(disabled(&runtime, "settings.mcp.toggle.files"));
-    assert!(!disabled(&runtime, "settings.mcp.edit.files"));
+    assert!(!disabled(&runtime, "settings.mcp.more.files"));
     runtime.state_mut().show_settings_pane(SettingsPane::Remote);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     runtime.frame(16.0);

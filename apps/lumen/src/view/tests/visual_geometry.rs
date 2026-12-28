@@ -182,6 +182,8 @@ fn assert_column(text: &str, part: &str) {
     let rects: Vec<_> = text
         .lines()
         .filter(|line| line.contains("key=") && line.contains(part))
+        // A switch draws a keyed track and thumb inside its button; the button is the column.
+        .filter(|line| !line.contains(".track ") && !line.contains(".thumb "))
         .map(rect_of)
         .collect();
     assert!(
@@ -206,7 +208,7 @@ fn buttons_stacked_over_rows_share_a_column_when_their_labels_differ() {
         ),
         (
             "settings-mcp",
-            &["settings.mcp.edit.", "settings.mcp.toggle."][..],
+            &["settings.mcp.more.", "settings.mcp.toggle."][..],
         ),
         ("forge-pr-files", &[".resolve "][..]),
     ] {

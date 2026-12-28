@@ -868,22 +868,17 @@ pub(super) fn workspace_details_overlay(
             16.0,
         );
     }
-    let footer_top = if notes_open {
+    let mut footer_top = if notes_open {
         notes_top + 149.25
     } else {
         notes_top + 32.0
     };
     if let Some(error) = &confirm.error {
+        // Read whole: the footer moves down by the lines past the first.
+        let (el, h) = wrapped_lines(error, FS_SMALL, red(), inner_w, 16.0);
         flow.at(footer_top - 24.0);
-        flow.add(
-            fixed_label(
-                &fit_text(error, FS_SMALL, inner_w, false),
-                FS_SMALL,
-                red(),
-                16.0,
-            ),
-            16.0,
-        );
+        flow.add(el, h);
+        footer_top += h - 16.0;
     }
     flow.at(footer_top);
     flow.add(

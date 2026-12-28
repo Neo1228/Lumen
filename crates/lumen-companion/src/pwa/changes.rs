@@ -40,6 +40,21 @@ pub(crate) struct Changes {
     pub truncated: bool,
 }
 
+impl Changes {
+    /// Leave out every file under `dir`: a repository that holds Lumen's data folder must not
+    /// show the phone the restore copies kept there.
+    pub(crate) fn hide(&mut self, dir: &Path) {
+        let canonical = |path: &Path| {
+            lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
+        let (top, dir) = (canonical(&self.top), canonical(dir));
+        self.files.retain(|file| {
+            let under = |name: &str| top.join(name).starts_with(&dir);
+            !under(&file.path) && !file.old_path.as_deref().is_some_and(under)
+        });
+    }
+}
+
 /// The diff of one changed file.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct FileDiff {
@@ -337,6 +352,33 @@ mod tests {
         assert!(env.blocked && env.diff.is_empty(), "{env:?}");
         let code = file_diff(&changes, "main.rs")?.ok_or("no code diff")?;
         assert!(!code.blocked && !code.diff.contains(&key), "{code:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn restore_copies_in_a_repository_are_not_listed_or_shown() -> Result<(), String> {
+        let dir = crate::test_dir::TestDir::new("changes-restore")?;
+        let kept = dir.join("data").join("restore").join("bot-a").join("1-0");
+        std::fs::create_dir_all(&kept).map_err(|e| e.to_string())?;
+        std::fs::write(kept.join("0.before"), "old bytes").map_err(|e| e.to_string())?;
+        let file = |path: &str| ChangedFile {
+            path: path.to_owned(),
+            old_path: None,
+            status: "untracked",
+            added: None,
+            removed: None,
+        };
+        let mut changes = Changes {
+            top: dir.to_path_buf(),
+            files: vec![file("data/restore/bot-a/1-0/0.before"), file("main.rs")],
+            truncated: false,
+        };
+        changes.hide(&dir.join("data").join("restore"));
+        assert_eq!(changes.files, [file("main.rs")]);
+        assert_eq!(
+            file_diff(&changes, "data/restore/bot-a/1-0/0.before")?,
+            None
+        );
         Ok(())
     }
 

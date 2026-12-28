@@ -1,13 +1,18 @@
 //! Keeping the panel's picture of the repository current: a silent read on a worker thread when
-//! the panel shows, after every change command and every few seconds while it stays visible.
+//! the panel shows, after every change command, when the file watcher observes a change and when
+//! the window regains focus. A slow fallback covers what the watcher cannot see; an unfocused
+//! window reads nothing on its own.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
 
 use super::read::{ScmReadError, ScmReadRequest, list_refs, read_repository};
-use super::{REFRESH_EVERY, RefreshJob, RefsJob, ScmLoad, ScmState};
+use super::{EVENT_GAP, REFRESH_EVERY, REFRESH_FALLBACK, RefreshJob, RefsJob, ScmLoad, ScmState};
 use crate::State;
+
+/// Longest the idle fallback waits, however slow the repository reads.
+const MAX_IDLE_GAP: Duration = Duration::from_secs(5 * 60);
 
 impl State {
     /// True while a repository read or refs read the panel started is still running.
@@ -19,12 +24,35 @@ impl State {
         self.panel_has_inspector_focus()
     }
 
+    /// The work tree or the repository changed: the panel's picture is out of date.
+    pub(crate) fn scm_mark_stale(&mut self) {
+        self.scm.stale = true;
+    }
+
+    /// Whether the panel should read on its own now.
+    fn scm_read_due(&self) -> bool {
+        let Some(at) = self.scm.last_read else {
+            return true;
+        };
+        let took = self.scm.read_took;
+        // A slow repository is read less often: at most a fifth of the time after changes, a
+        // tenth while idle.
+        let gap = if self.scm.stale {
+            EVENT_GAP.max(took.saturating_mul(5).min(REFRESH_FALLBACK))
+        } else {
+            // Capped, in case the machine slept while the read ran.
+            REFRESH_FALLBACK.max(took.saturating_mul(10).min(MAX_IDLE_GAP))
+        };
+        at.elapsed() >= gap
+    }
+
     /// Read the repository now unless a read is fresh enough: the panel was just shown.
     pub fn scm_refresh(&mut self) {
-        let stale = self
-            .scm
-            .last_read
-            .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
+        let stale = self.scm.stale
+            || self
+                .scm
+                .last_read
+                .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
         if stale || self.scm.cwd != self.cwd {
             self.scm_refresh_now();
         }
@@ -56,9 +84,14 @@ impl State {
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
             cwd,
-            job: Job::spawn(crate::i18n::inherit(move || read_repository(&request))),
+            job: Job::spawn(crate::i18n::inherit(move || {
+                let started = Instant::now();
+                let read = read_repository(&request);
+                (read, started.elapsed())
+            })),
         });
         self.scm.last_read = Some(Instant::now());
+        self.scm.stale = false;
     }
 
     /// A different workspace is open: the old repository's facts do not apply.
@@ -115,7 +148,8 @@ impl State {
                     ));
                     changed = true;
                 }
-                JobPoll::Done(result) => {
+                JobPoll::Done((result, took)) => {
+                    self.scm.read_took = took;
                     if running.cwd == self.cwd {
                         changed |= self.scm_apply_read(result);
                     }
@@ -138,13 +172,11 @@ impl State {
                 }
             }
         }
-        if self.scm_visible()
+        if focused
+            && self.scm_visible()
             && self.scm.refresh.is_none()
             && !self.scm.ops.running
-            && self
-                .scm
-                .last_read
-                .is_none_or(|at| at.elapsed() >= REFRESH_EVERY)
+            && self.scm_read_due()
         {
             self.scm_refresh_now();
         }

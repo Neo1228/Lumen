@@ -429,6 +429,10 @@ impl State {
     /// Before a freshly opened file becomes the active buffer: reuse a preview tab or stash the
     /// current buffer in its tab and add a new active slot. Called from the file-open path.
     pub(crate) fn begin_opened_tab(&mut self) {
+        // A file read anew starts at the same revision as before: the caches keyed on it must
+        // not answer for the old text.
+        self.tools.fold_cache.borrow_mut().forget();
+        self.tools.outline.forget();
         let preview_enabled = self.settings_ui.prefs.preview_tabs;
         let preview_intent =
             std::mem::take(&mut self.tools.tabs.pending_preview_intent) && preview_enabled;

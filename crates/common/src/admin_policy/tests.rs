@@ -113,6 +113,25 @@ fn denied_tools_cover_aliases_and_wildcards() {
 }
 
 #[test]
+fn a_denied_shell_covers_every_tool_that_runs_commands() {
+    let policy = policy(r#"{"version":1,"deniedTools":["run_command"]}"#);
+    for refused in [
+        "run_command",
+        "Bash",
+        "PowerShell",
+        "Monitor",
+        "shell",
+        "execute",
+    ] {
+        assert!(policy.check_tool(refused, None).is_err(), "{refused}");
+    }
+    let flags = policy.claude_flags().join(" ");
+    for tool in ["Bash", "PowerShell", "Monitor"] {
+        assert!(flags.contains(tool), "{tool} missing from {flags}");
+    }
+}
+
+#[test]
 fn providers_and_base_urls_are_matched_exactly() {
     let policy = policy(
         r#"{"version":1,"providers":["claude-cli","acp-*"],

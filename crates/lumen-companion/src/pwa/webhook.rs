@@ -12,6 +12,9 @@ use super::store::fsio::open_private_append;
 const SECRET_SERVICE: &str = "lumen.bots";
 /// Inbox file under the bots directory.
 const INBOX_FILE: &str = "webhook-inbox.jsonl";
+/// Lock shared with the app's intake (matches `lumen-bots`).
+const INBOX_LOCK: &str = "webhook-inbox.jsonl.lock";
+const INBOX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Most payload bytes accepted or stored per delivery.
 const PAYLOAD_CAP: usize = 24_000;
 /// Most webhook entries read from one bot record.
@@ -283,6 +286,9 @@ pub(crate) fn handle(
     let dir = bots_dir(inner);
     std::fs::create_dir_all(&dir)
         .map_err(|err| HttpError::internal(format!("webhook dir: {err}")))?;
+    // The app takes this lock to move the inbox away: no line lands in a file already read.
+    let _lock = lumen_common::fslock::lock_file(&dir.join(INBOX_LOCK), INBOX_WAIT)
+        .map_err(|err| HttpError::internal(format!("webhook inbox lock: {err}")))?;
     let path = dir.join(INBOX_FILE);
     let mut file = open_private_append(&path)
         .map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
@@ -376,6 +382,58 @@ mod tests {
             .count();
         assert_eq!(count, 1);
         Ok(())
+    }
+
+    #[test]
+    fn an_append_racing_the_intake_read_is_neither_lost_nor_torn() -> Result<(), String> {
+        const POSTS: usize = 200;
+        let (dir, inner) = setup("webhook-intake-race")?;
+        let body = r#"{"action":"opened"}"#;
+        let sig = lumen_share::sigv4::hmac_sha256_hex(b"gh-secret", body.as_bytes());
+        let req = post(
+            body,
+            Headers::default().with(Header::XHubSignature256, &format!("sha256={sig}")),
+        );
+        let bots = dir.join("bots");
+        let inbox = bots.join(INBOX_FILE);
+        let lock = || {
+            lumen_common::fslock::lock_file(&bots.join(INBOX_LOCK), INBOX_WAIT)
+                .map_err(|e| e.to_string())
+        };
+        std::thread::scope(|scope| {
+            // While intake holds the lock nothing is appended.
+            let held = lock()?;
+            let first = scope.spawn(|| handle(&inner, "bot_1", "hook_1", &req).is_ok());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!inbox.exists(), "the append waits for intake");
+            drop(held);
+            assert_eq!(first.join().ok(), Some(true));
+
+            let writer =
+                scope.spawn(|| (1..POSTS).all(|_| handle(&inner, "bot_1", "hook_1", &req).is_ok()));
+            let mut read = 0;
+            loop {
+                let done = writer.is_finished();
+                {
+                    let _held = lock()?;
+                    let batch = bots.join("batch");
+                    if std::fs::rename(&inbox, &batch).is_ok() {
+                        let text = std::fs::read_to_string(&batch).map_err(|e| e.to_string())?;
+                        for line in text.lines() {
+                            serde_json::from_str::<Value>(line).map_err(|e| e.to_string())?;
+                            read += 1;
+                        }
+                    }
+                }
+                if done {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(writer.join().ok(), Some(true));
+            assert_eq!(read, POSTS);
+            Ok(())
+        })
     }
 
     #[test]

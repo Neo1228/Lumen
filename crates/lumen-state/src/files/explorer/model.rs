@@ -137,6 +137,14 @@ pub(crate) struct ExplorerState {
     pub(crate) git_job: Option<(std::path::PathBuf, Job<GitRead>)>,
     /// A change arrived while the read ran: one more read follows it.
     pub(crate) git_dirty: bool,
+    /// An observed change arrived while the read ran: one more read follows it after a rest.
+    pub(crate) git_churn: bool,
+    /// When the running read started.
+    pub(crate) git_started: Option<Instant>,
+    /// The folder last read and the earliest time an observed change may read it again.
+    pub(crate) git_rest: Option<(std::path::PathBuf, Instant)>,
+    /// A read put off until the rest is over.
+    pub(crate) git_due: Option<Instant>,
     pub(crate) suppress_activate: bool,
     pub(crate) press: Option<FilePress>,
     pub(crate) drag: Option<FileDrag>,

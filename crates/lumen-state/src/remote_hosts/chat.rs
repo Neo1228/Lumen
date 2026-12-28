@@ -14,10 +14,11 @@ use lumen_core::session::{Msg, ToolStatus};
 use lumen_core::timeutil::now_secs;
 use lumen_provider::{
     AgentQuestion, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent,
-    ImageAttachment, ToolActivity,
+    FileChange, FileContent, ImageAttachment, ToolActivity, routing::Purpose,
 };
 use serde_json::{Value, json};
 
+use super::rejoin::{Answers, Asks, Joining};
 use super::store::{HostKey, RemoteChat, RemoteModel};
 use super::upload;
 use super::{RemoteConnect, RemoteLink, RemoteStatus};
@@ -26,6 +27,8 @@ use crate::approvals::Owner;
 use crate::status::StatusMessage;
 use crate::turn_machine::Run;
 
+/// The composer line that asks the host to put the latest turn's files back.
+const RESTORE_LINE: &str = "/rewind files";
 /// Events queued between the worker and `tick`.
 const EVENT_QUEUE: usize = 256;
 /// A host's agent is an external one: its questions and plans reach the user in every
@@ -43,6 +46,19 @@ pub(crate) struct LiveMeta {
     pub remote_session: Option<String>,
     /// The turn ended, or the host says it is gone.
     pub done: bool,
+    /// Spend and file records seen in this turn, and how many of them were files.
+    records: usize,
+    changed: usize,
+    /// Files the host changed that the UI thread has not recorded yet.
+    files: Vec<FileChange>,
+    /// A followed turn is about to repeat its reply: the worker waits here until the partial
+    /// one on screen is cleared.
+    replay: Option<mpsc::SyncSender<()>>,
+    replayed: bool,
+    /// The link dropped and the turn still runs on the host.
+    lost: bool,
+    /// Answers the host did not confirm before the link dropped.
+    answers: Answers,
 }
 
 /// A remote turn that has a worker.
@@ -95,7 +111,10 @@ fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-fn decision_request(approval: u64, decision: &ApprovalDecision) -> (&'static str, Value) {
+pub(super) fn decision_request(
+    approval: u64,
+    decision: &ApprovalDecision,
+) -> (&'static str, Value) {
     match decision {
         ApprovalDecision::Approve => ("approve", json!({"approval": approval})),
         ApprovalDecision::Answers(answers) => {
@@ -118,10 +137,24 @@ impl RemoteLink {
     /// Send `op` (`prompt` with `stream`, or `attach`) and forward what the host streams until
     /// its response.
     pub fn drive_turn(&mut self, op: &str, params: Value, hooks: &mut TurnHooks<'_>) -> TurnEnd {
+        self.drive_asking(op, params, hooks, &mut Asks::new(None, Answers::new()))
+    }
+
+    /// [`Self::drive_turn`] with the approvals kept by the caller, who may follow the turn on
+    /// another connection.
+    fn drive_asking(
+        &mut self,
+        op: &str,
+        params: Value,
+        hooks: &mut TurnHooks<'_>,
+        asks: &mut Asks,
+    ) -> TurnEnd {
         let mut events = 0;
         let Ok(id) = self.send(op, params) else {
             return TurnEnd::Lost { events };
         };
+        // The host takes these once it has attached.
+        asks.resend(self);
         let mut stopped_at: Option<Instant> = None;
         let mut thought = String::new();
         let mut streamed = false;
@@ -139,6 +172,7 @@ impl RemoteLink {
                     Some(_) => {}
                 }
             }
+            asks.collect(self, hooks.cancel);
             let line = match self.lines.recv_timeout(POLL) {
                 Ok(line) => line,
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -168,6 +202,18 @@ impl RemoteLink {
                 "started" => {
                     (hooks.started)(text_of(&message, "turn"), text_of(&message, "session"))
                 }
+                // Always "routed": the host's model is named, and its prompt size says nothing
+                // about the context of the chat here.
+                "usage" => (hooks.emit)(usage_of(&message)),
+                // Paths and counts only: the files are on the host.
+                "file_change" => (hooks.emit)(ChatEvent::FileChange(FileChange {
+                    path: text_of(&message, "path").to_owned(),
+                    before: FileContent::Unknown,
+                    after: FileContent::Unknown,
+                    added: u32::try_from(count_of(&message, "added")).unwrap_or(u32::MAX),
+                    removed: u32::try_from(count_of(&message, "removed")).unwrap_or(u32::MAX),
+                    executable: false,
+                })),
                 "thought" => thought.push_str(text_of(&message, "text")),
                 "delta" => {
                     flush_thought(&mut thought, hooks);
@@ -216,11 +262,11 @@ impl RemoteLink {
                         .get("always_label")
                         .and_then(Value::as_str)
                         .map(str::to_owned);
-                    let decision = (hooks.approve)(request);
-                    // Stop answers the card with a denial; the `stop` request above ends the turn.
-                    if !hooks.cancel.load(Ordering::SeqCst) {
-                        let (op, body) = decision_request(approval, &decision);
-                        let _ = self.send(op, body);
+                    asks.ask(self, approval, request, hooks.approve, hooks.cancel);
+                }
+                "approval_closed" => {
+                    if let Some(approval) = message.get("approval").and_then(Value::as_u64) {
+                        asks.close(approval);
                     }
                 }
                 _ => {}
@@ -281,12 +327,40 @@ const CHAT_COMMANDS: &[&str] = &[
     "/jump",
 ];
 
+fn count_of(message: &Value, key: &str) -> u64 {
+    message.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn usage_of(message: &Value) -> ChatEvent {
+    ChatEvent::RoutedUsage {
+        model: text_of(message, "model").to_owned(),
+        purpose: if text_of(message, "purpose") == "explore" {
+            Purpose::Explore
+        } else {
+            Purpose::Side
+        },
+        input_tokens: count_of(message, "input_tokens"),
+        output_tokens: count_of(message, "output_tokens"),
+        cached_input_tokens: count_of(message, "cached_input_tokens"),
+        cost_usd: message
+            .get("cost_usd")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+    }
+}
+
 /// Everything a turn's worker needs.
 struct TurnJob {
+    /// Records of a followed turn that were already taken in.
+    skip: usize,
     connect: RemoteConnect,
     workspace: String,
     /// `Some` to follow this turn instead of sending `text`.
     attach: Option<String>,
+    /// The connection to follow it on, opened before the turn showed as running.
+    link: Option<RemoteLink>,
+    /// Answers an earlier connection could not confirm.
+    answers: Answers,
     text: String,
     images: Vec<ImageAttachment>,
     /// Plan, build or full, as selected here.
@@ -304,12 +378,20 @@ impl TurnJob {
     fn run(mut self, emit: &mut dyn FnMut(ChatEvent)) -> ChatEvent {
         let host = self.connect.host.clone();
         let workspace = self.attach.is_none().then(|| self.workspace.clone());
-        let mut link = match self.connect.open(workspace.as_deref()) {
+        let opened = match self.link.take() {
+            Some(link) => Ok(link),
+            None => self.connect.open(workspace.as_deref()),
+        };
+        let mut link = match opened {
             Ok(link) => link,
             Err(err) => return ChatEvent::Error(err.into()),
         };
         let (op, params) = match &self.attach {
             Some(turn) => ("attach", json!({"turn": turn, "from": 0})),
+            // The files are on the host, so the host puts them back.
+            None if self.text.trim() == RESTORE_LINE => {
+                ("restore", json!({"session": self.remote_session}))
+            }
             None => {
                 let mut text = std::mem::take(&mut self.text);
                 for image in std::mem::take(&mut self.images) {
@@ -342,7 +424,11 @@ impl TurnJob {
                 ("prompt", params)
             }
         };
-        let mut end = self.drive(&mut link, op, params, emit);
+        let mut asks = Asks::new(
+            Some(Arc::clone(&self.approve)),
+            std::mem::take(&mut self.answers),
+        );
+        let mut end = self.drive(&mut link, op, params, emit, &mut asks);
         // One quiet reconnect: the turn outlives the connection that started it.
         if let TurnEnd::Lost { events } = end {
             let turn = lock(&self.meta).turn.clone();
@@ -350,9 +436,16 @@ impl TurnJob {
                 && let Ok(mut again) = self.connect.open(None)
             {
                 let params = json!({"turn": turn, "from": events});
-                end = self.drive(&mut again, "attach", params, emit);
+                end = self.drive(&mut again, "attach", params, emit, &mut asks);
                 link = again;
             }
+        }
+        // Cards still up are taken down; a turn followed again asks once more.
+        let unconfirmed = asks.finish();
+        if matches!(end, TurnEnd::Lost { .. } | TurnEnd::Detached) {
+            let mut meta = lock(&self.meta);
+            meta.answers = unconfirmed;
+            meta.lost = matches!(end, TurnEnd::Lost { .. });
         }
         let lost =
             |key: &str| ChatEvent::Error(crate::i18n::tr_with(key, &[("host", &host)]).into());
@@ -384,24 +477,77 @@ impl TurnJob {
         op: &str,
         params: Value,
         emit: &mut dyn FnMut(ChatEvent),
+        asks: &mut Asks,
     ) -> TurnEnd {
         let meta = Arc::clone(&self.meta);
+        let seen = Arc::clone(&self.meta);
+        let skip = self.skip;
         let approve = Arc::clone(&self.approve);
-        link.drive_turn(
+        link.drive_asking(
             op,
             params,
             &mut TurnHooks {
                 approve: &move |request| approve(request),
                 cancel: &self.cancel,
                 detach: &self.detach,
-                emit,
+                emit: &mut |event| match event {
+                    // Never the local turn's file event: that would checkpoint this folder.
+                    ChatEvent::FileChange(change) => {
+                        let mut meta = lock(&seen);
+                        meta.records += 1;
+                        meta.changed += 1;
+                        if meta.records > skip {
+                            meta.files.push(change);
+                        }
+                    }
+                    ChatEvent::RoutedUsage { .. } => {
+                        let fresh = {
+                            let mut meta = lock(&seen);
+                            meta.records += 1;
+                            meta.records > skip
+                        };
+                        if fresh {
+                            emit(event);
+                        }
+                    }
+                    other => {
+                        if self.attach.is_some()
+                            && matches!(
+                                other,
+                                ChatEvent::Delta(_) | ChatEvent::Thought(_) | ChatEvent::Tool(_)
+                            )
+                        {
+                            self.clear_before_replay();
+                        }
+                        emit(other);
+                    }
+                },
                 started: &mut |turn, session| {
                     let mut meta = lock(&meta);
                     meta.turn = Some(turn.to_owned());
                     meta.remote_session = Some(session.to_owned());
                 },
             },
+            asks,
         )
+    }
+
+    /// Before the first replayed piece of a followed turn, have the old partial reply cleared.
+    /// Not earlier: a turn that cannot be reached keeps what it showed.
+    fn clear_before_replay(&self) {
+        let (done, cleared) = mpsc::sync_channel(1);
+        {
+            let mut meta = lock(&self.meta);
+            if std::mem::replace(&mut meta.replayed, true) {
+                return;
+            }
+            meta.replay = Some(done);
+        }
+        while let Err(RecvTimeoutError::Timeout) = cleared.recv_timeout(POLL) {
+            if self.cancel.load(Ordering::SeqCst) || self.detach.load(Ordering::SeqCst) {
+                return;
+            }
+        }
     }
 }
 
@@ -454,6 +600,7 @@ impl State {
                     workspace,
                     remote_session: None,
                     turn: None,
+                    recorded: 0,
                 },
             );
         });
@@ -530,23 +677,39 @@ impl State {
         chat: RemoteChat,
         text: String,
         images: Vec<ImageAttachment>,
-        attach: Option<String>,
+        attach: Option<(String, RemoteLink)>,
     ) {
+        let (attach, link) = attach.map_or((None, None), |(turn, link)| (Some(turn), Some(link)));
+        let answers = attach
+            .as_ref()
+            .and_then(|turn| self.settings_ui.remote.turns.answers.remove(turn))
+            .unwrap_or_default();
         let cancel = Arc::new(AtomicBool::new(false));
         let detach = Arc::new(AtomicBool::new(false));
         let meta = Arc::new(Mutex::new(LiveMeta {
             turn: attach.clone(),
             remote_session: chat.remote_session.clone(),
-            done: false,
+            ..LiveMeta::default()
         }));
+        let skip = if attach.is_some() { chat.recorded } else { 0 };
+        if attach.is_none() && chat.recorded > 0 {
+            self.edit_remote_store(|store| {
+                if let Some(chat) = store.chats.get_mut(&session) {
+                    chat.recorded = 0;
+                }
+            });
+        }
         let turn_id = self.turn.next_id();
         let approve: ApprovalHook = self
             .approval_hook_for(Owner::Turn(turn_id), HOST_AGENT)
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
         let job = TurnJob {
+            skip,
             connect,
             workspace: chat.workspace.clone(),
             attach,
+            link,
+            answers,
             text,
             images,
             mode: self.mode.as_str(),
@@ -579,34 +742,142 @@ impl State {
     /// Record what running turns learned, and follow turns left running on a connected host.
     pub(crate) fn poll_remote_turns(&mut self) -> bool {
         let mut updates = Vec::new();
+        let mut files = Vec::new();
+        let mut offers = Vec::new();
+        let mut replays = Vec::new();
+        let mut lost = Vec::new();
+        let mut ended = Vec::new();
         self.settings_ui.remote.live.retain(|live| {
             // The worker dropped its handle: it sent its last event.
             let finished = Arc::strong_count(&live.meta) == 1;
-            let meta = lock(&live.meta);
+            let mut meta = lock(&live.meta);
+            if let Some(done) = meta.replay.take() {
+                replays.push((live.session.clone(), done));
+            }
+            if finished && let Some(turn) = &meta.turn {
+                if meta.done {
+                    ended.push(turn.clone());
+                } else {
+                    lost.push((turn.clone(), meta.lost, std::mem::take(&mut meta.answers)));
+                }
+            }
             let turn = (!meta.done).then(|| meta.turn.clone()).flatten();
-            updates.push((live.session.clone(), turn, meta.remote_session.clone()));
+            updates.push((
+                live.session.clone(),
+                turn,
+                meta.remote_session.clone(),
+                meta.records,
+            ));
+            files.extend(
+                std::mem::take(&mut meta.files)
+                    .into_iter()
+                    .map(|change| (live.session.clone(), change)),
+            );
+            if finished && meta.done && meta.changed > 0 {
+                offers.push((live.session.clone(), meta.changed));
+            }
             !finished
         });
-        for (session, turn, remote_session) in updates {
-            let changed = self
-                .remote_chat(&session)
-                .is_some_and(|chat| chat.turn != turn || chat.remote_session != remote_session);
+        for turn in ended {
+            self.settings_ui.remote.turns.forget(&turn);
+        }
+        for (turn, dropped, answers) in lost {
+            if !answers.is_empty() {
+                let memory = &mut self.settings_ui.remote.turns;
+                memory.answers.insert(turn.clone(), answers);
+            }
+            if dropped {
+                self.settings_ui.remote.followed.remove(&turn);
+                self.settings_ui.remote.turns.later(&turn);
+            }
+        }
+        for (session, done) in replays {
+            if let Some((index, message)) = self.turn_slot(&session)
+                && let Some(msg) = self
+                    .sessions
+                    .get_mut(index)
+                    .and_then(|item| item.messages.get_mut(message))
+            {
+                *msg = Msg::assistant("").at(msg.timestamp);
+            }
+            let _ = done.send(());
+        }
+        for (session, mut change) in files {
+            // A file on the host must not read as one on this computer.
+            if let Some(chat) = self.remote_chat(&session) {
+                change.path = format!("{}:{}", chat.label, change.path);
+            }
+            self.evidence_file(&session, &change);
+        }
+        for (session, turn, remote_session, records) in updates {
+            let changed = self.remote_chat(&session).is_some_and(|chat| {
+                chat.turn != turn
+                    || chat.remote_session != remote_session
+                    || chat.recorded < records
+            });
             if changed {
                 self.edit_remote_store(|store| {
                     if let Some(chat) = store.chats.get_mut(&session) {
                         chat.turn = turn;
                         chat.remote_session = remote_session;
+                        chat.recorded = chat.recorded.max(records);
                     }
                 });
             }
         }
+        for (session, count) in offers {
+            self.offer_remote_restore(&session, count);
+        }
         self.remote_reattach()
+    }
+
+    /// Put the files of the chat on screen back to what they held before its latest turn that
+    /// changed any: what the computer showing a remote chat asks its host for. The conversation
+    /// stays, and the current files are backed up as for any restore.
+    ///
+    /// # Errors
+    /// No turn changed files, or they can no longer be put back; the message says why.
+    pub fn undo_latest_turn_files(&mut self) -> Result<String, String> {
+        self.checkpoint_commit_stopping();
+        let session = self.active_session_id();
+        let message = self
+            .checkpoint_turns()
+            .last()
+            .map(|turn| turn.message_index)
+            .ok_or_else(|| crate::i18n::tr("state.msg.no_checkpoint_for_that_turn"))?;
+        self.checkpoints.request_message_rewind(&session, message)?;
+        if self.confirm_file_rewind() {
+            Ok(self.status().to_string())
+        } else {
+            Err(self.status().to_string())
+        }
+    }
+
+    /// Say that the host changed files and how to put them back there.
+    fn offer_remote_restore(&mut self, session: &str, count: usize) {
+        let Some(label) = self.remote_chat(session).map(|chat| chat.label.clone()) else {
+            return;
+        };
+        let text = crate::i18n::tr_args(
+            "surfaces.remote.changed_files",
+            &[
+                ("host", crate::i18n::Arg::Str(&label)),
+                ("n", crate::i18n::Arg::Usize(count)),
+            ],
+        );
+        if let Some(chat) = self.sessions.iter_mut().find(|item| item.id == session) {
+            chat.messages.push(Msg::system(text).at(now_secs()));
+            self.save();
+        }
     }
 
     /// Follow one turn a connected host still runs, when no local turn is in the way.
     fn remote_reattach(&mut self) -> bool {
         if self.context.compacting {
             return false;
+        }
+        if self.settings_ui.remote.turns.joining.is_some() {
+            return self.remote_join();
         }
         let found = self
             .remote_store()
@@ -621,49 +892,100 @@ impl State {
                 let ready = connected
                     && self.turn_admission(session, None).is_ok()
                     && !self.settings_ui.remote.followed.contains(turn)
+                    && self.settings_ui.remote.turns.due(turn)
                     && !self
                         .settings_ui
                         .remote
                         .live
                         .iter()
                         .any(|live| live.session == *session);
-                ready.then(|| (session.clone(), chat.clone(), turn.clone(), index))
+                ready.then(|| (session.clone(), turn.clone(), index))
             });
-        let Some((session_id, chat, turn, host)) = found else {
+        let Some((session_id, turn, host)) = found else {
             return false;
         };
-        // Once per connection: a host that cannot answer is not asked again every tick.
+        // One try at a time; a failed one is repeated later (see `TurnMemory::later`).
         self.settings_ui.remote.followed.insert(turn.clone());
-        let Some(session_index) = self.sessions.iter().position(|item| item.id == session_id)
-        else {
+        if !self.sessions.iter().any(|item| item.id == session_id) {
             self.edit_remote_store(|store| {
                 store.chats.remove(&session_id);
             });
             return false;
-        };
+        }
         let Some(connect) = self.remote_connect_for(host) else {
             return false;
         };
-        let Some(session) = self.sessions.get_mut(session_index) else {
+        let (sender, link) = mpsc::sync_channel(1);
+        let language = crate::i18n::current();
+        std::thread::spawn(crate::i18n::inherit(move || {
+            crate::i18n::set_current(language);
+            let _ = sender.send(connect.open(None));
+        }));
+        self.settings_ui.remote.turns.joining = Some(Joining {
+            turn,
+            session: session_id,
+            link,
+        });
+        false
+    }
+
+    /// Once the link to a turn is open, show the turn as running and replay it. The partial
+    /// reply on screen stays until the replay reaches it.
+    fn remote_join(&mut self) -> bool {
+        let Some(joining) = self.settings_ui.remote.turns.joining.take() else {
             return false;
         };
-        // The replay starts from the beginning of the turn, so the partial answer is redrawn.
-        match session.messages.last_mut() {
-            Some(last) if last.role == lumen_core::session::RoleKind::Assistant => {
-                let timestamp = last.timestamp;
-                *last = Msg::assistant("").at(timestamp);
+        let link = match joining.link.try_recv() {
+            Ok(link) => link,
+            Err(mpsc::TryRecvError::Empty) => {
+                self.settings_ui.remote.turns.joining = Some(joining);
+                return false;
             }
-            _ => session.messages.push(Msg::assistant("").at(now_secs())),
+            Err(mpsc::TryRecvError::Disconnected) => Err(String::new()),
+        };
+        let Joining { turn, session, .. } = joining;
+        let Ok(link) = link else {
+            self.settings_ui.remote.followed.remove(&turn);
+            self.settings_ui.remote.turns.later(&turn);
+            return false;
+        };
+        let chat = self
+            .remote_chat(&session)
+            .filter(|chat| chat.turn.as_ref() == Some(&turn))
+            .cloned();
+        let index = self.sessions.iter().position(|item| item.id == session);
+        let connect = chat
+            .as_ref()
+            .and_then(|chat| self.remote_host_index(&chat.host))
+            .and_then(|host| self.remote_connect_for(host));
+        let (Some(chat), Some(index), Some(connect), true) = (
+            chat,
+            index,
+            connect,
+            self.turn_admission(&session, None).is_ok(),
+        ) else {
+            self.settings_ui.remote.followed.remove(&turn);
+            return false;
+        };
+        let Some(item) = self.sessions.get_mut(index) else {
+            return false;
+        };
+        if item
+            .messages
+            .last()
+            .is_none_or(|last| last.role != lumen_core::session::RoleKind::Assistant)
+        {
+            item.messages.push(Msg::assistant("").at(now_secs()));
         }
-        let message = session.messages.len() - 1;
+        let message = item.messages.len() - 1;
         self.run_remote_turn(
-            session_id,
+            session,
             message,
             connect,
             chat,
             String::new(),
             Vec::new(),
-            Some(turn),
+            Some((turn, link)),
         );
         true
     }
@@ -694,6 +1016,11 @@ impl State {
             return true;
         }
         let command = raw.split_whitespace().next().unwrap_or("");
+        if raw.split_whitespace().eq(RESTORE_LINE.split_whitespace()) {
+            let index = self.active_index();
+            self.try_host_turn(index, RESTORE_LINE, &[]);
+            return true;
+        }
         if command != "/diff"
             && command != "/git"
             && crate::slash::is_built_in(command)

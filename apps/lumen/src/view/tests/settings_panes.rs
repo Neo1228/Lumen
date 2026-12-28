@@ -137,16 +137,26 @@ fn mcp_form_adds_a_server_through_the_page() {
         !has_key(&runtime, "settings.field.mcp-name"),
         "the form closed"
     );
-    assert!(has_key(&runtime, "settings.mcp.edit.files"));
+    assert!(has_key(&runtime, "settings.mcp.more.files"));
     click(&mut runtime, "settings.mcp.toggle.files");
-    assert!(runtime.tree_text().contains("\"disabled\""));
-    click(&mut runtime, "settings.mcp.remove.files");
     assert!(
-        has_key(&runtime, "settings.mcp.edit.files"),
-        "first press only arms"
+        runtime
+            .state()
+            .settings_ui()
+            .mcp()
+            .entries()
+            .iter()
+            .any(|entry| !entry.enabled),
+        "the switch turns the server off"
     );
-    click(&mut runtime, "settings.mcp.remove.files");
-    assert!(!has_key(&runtime, "settings.mcp.edit.files"));
+    click(&mut runtime, "settings.mcp.more.files");
+    menu_click(&mut runtime, "Remove");
+    assert!(
+        has_key(&runtime, "settings.mcp.more.files"),
+        "removing asks first"
+    );
+    click(&mut runtime, "confirm.accept");
+    assert!(!has_key(&runtime, "settings.mcp.more.files"));
 }
 
 #[test]

@@ -99,10 +99,10 @@ impl State {
     /// Plain text of message `index` of the active session (what selection offsets count in).
     pub fn message_plain_text(&self, index: usize) -> Option<String> {
         let msg = self.active_session()?.messages.get(index)?;
-        Some(if msg.role == RoleKind::Assistant {
-            plain_message(&self.markdown_blocks(&msg.text)).0
-        } else {
-            msg.text.clone()
+        Some(match msg.role {
+            RoleKind::Assistant => plain_message(&self.markdown_blocks(&msg.text)).0,
+            RoleKind::User => lumen_core::session::prompt_plain(&msg.text),
+            RoleKind::System => msg.text.clone(),
         })
     }
 
@@ -299,6 +299,13 @@ impl State {
 
     pub fn clear_chat_selection(&mut self) {
         self.selection.current = None;
+    }
+
+    /// Whether the transcript selection covers any of message `from` or a later one.
+    pub(crate) fn selection_reaches(&self, from: usize) -> bool {
+        self.selection.current.as_ref().is_some_and(|selection| {
+            selection.doc.is_none() && selection.anchor.max(selection.head).msg >= from
+        })
     }
 
     /// Select the whole transcript of the active session.

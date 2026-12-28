@@ -18,10 +18,55 @@ const STATE_FILE: &str = lumen_core::paths::COMPANION_STATE_FILE;
 pub(crate) fn state_body(data_dir: &Path) -> Option<Vec<u8>> {
     let bytes = read_capped(&data_dir.join(STATE_FILE), MAX_STATE_BYTES)?;
     let mut value: Value = serde_json::from_slice(&bytes).ok()?;
+    super::attention::merge(data_dir, &mut value);
+    mark_answered(data_dir, &mut value);
     redact_approvals(&mut value);
+    offer_content(data_dir, &mut value);
     enrich(data_dir, &mut value);
+    warn_of_certificate(data_dir, &mut value);
     serde_json::to_vec(&value).ok()
 }
+
+/// The ids of every request the computer says it waits on, or `None` when it has said nothing
+/// (no readable snapshot).
+pub(crate) fn waiting_ids(data_dir: &Path) -> Option<Vec<u64>> {
+    // Exactly what the phones are shown.
+    let value: Value = serde_json::from_slice(&state_body(data_dir)?).ok()?;
+    Some(
+        value
+            .get("approvals")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|approval| approval.get("id")?.as_u64())
+            .collect(),
+    )
+}
+
+/// Take answered requests off the pending list and say how the recent ones ended, so every
+/// phone shows the same outcome as soon as one surface answered.
+fn mark_answered(data_dir: &Path, state: &mut Value) {
+    let (recent, answered) = super::approvals::recent_answers(data_dir);
+    let Some(state) = state.as_object_mut() else {
+        return;
+    };
+    if let Some(approvals) = state.get_mut("approvals").and_then(Value::as_array_mut) {
+        approvals.retain(|approval| {
+            approval
+                .get("id")
+                .and_then(Value::as_u64)
+                .is_none_or(|id| !answered.contains(&id))
+        });
+    }
+    if !recent.is_empty()
+        && let Ok(recent) = serde_json::to_value(recent)
+    {
+        state.insert("resolved".to_owned(), recent);
+    }
+}
+
+/// Longest request text a card can be read through, as on the computer.
+const DETAIL_BYTES: usize = 256 * 1024;
 
 /// Mask credentials in what a pending tool call would do, and show its hidden and
 /// direction-changing characters as the desktop does. A call on a credential file shows its
@@ -39,11 +84,20 @@ fn redact_approvals(state: &mut Value) {
                 .to_owned()
         };
         let (mut detail, diff) = (text("detail"), text("diff"));
+        // A bot's or worker's words too long to show whole, as the computer's own card judges.
+        if detail.len() > DETAIL_BYTES {
+            detail.truncate(detail.floor_char_boundary(DETAIL_BYTES));
+            approval.insert("hidden".to_owned(), Value::from(true));
+        }
         let first = detail.lines().next().unwrap_or_default();
         let key_material = [&detail, &diff]
             .iter()
             .any(|part| part.contains("PRIVATE KEY-----"));
         let blocked = key_material || crate::pwa::api::names_secret_file(first);
+        // Something the computer shows and the phone does not: no approval from here.
+        if blocked && (detail.lines().nth(1).is_some() || !diff.is_empty()) {
+            approval.insert("hidden".to_owned(), Value::from(true));
+        }
         if blocked {
             detail = first.to_owned();
         }
@@ -53,7 +107,7 @@ fn redact_approvals(state: &mut Value) {
             *tool = reveal(tool).into_owned();
         }
         // Model-written words shown beside the field or the steps.
-        for key in ["reason", "instructions"] {
+        for key in ["reason", "instructions", "title"] {
             if let Some(Value::String(words)) = approval.get_mut(key) {
                 *words = reveal_prose(&lumen_share::redact_text(words, None).0).into_owned();
             }
@@ -70,6 +124,52 @@ fn redact_approvals(state: &mut Value) {
             approval.insert("diff".to_owned(), Value::from(reveal(&diff)));
         }
     }
+}
+
+/// The whole diff of request `id` as a phone may read it: credentials masked and hidden
+/// characters shown. `None` when none is kept, or it holds a private key.
+pub(crate) fn readable_content(data_dir: &Path, id: u64) -> Option<String> {
+    let text = super::content::approval_content(data_dir, id)?;
+    if text.contains("PRIVATE KEY-----") {
+        return None;
+    }
+    Some(reveal(&lumen_share::redact_text(&text, None).0).into_owned())
+}
+
+/// Mark each request whose diff was cut with whether the rest can be read from here.
+fn offer_content(data_dir: &Path, state: &mut Value) {
+    let Some(approvals) = state.get_mut("approvals").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for approval in approvals.iter_mut().filter_map(Value::as_object_mut) {
+        if approval.get("diff_truncated").and_then(Value::as_bool) != Some(true)
+            || approval.contains_key("hidden")
+        {
+            continue;
+        }
+        let kept = approval
+            .get("id")
+            .and_then(Value::as_u64)
+            .is_some_and(|id| readable_content(data_dir, id).is_some());
+        let key = if kept { "content" } else { "hidden" };
+        approval.insert(key.to_owned(), Value::from(true));
+    }
+}
+
+/// With a `tailscale cert` certificate, say when it expires if it could not be renewed; `null`
+/// clears what a phone already shows.
+fn warn_of_certificate(data_dir: &Path, state: &mut Value) {
+    if !crate::tailscale::has_cert(data_dir) {
+        return;
+    }
+    let Some(state) = state.as_object_mut() else {
+        return;
+    };
+    let warning = crate::pwa::tailscale_cert::failed_renewal(data_dir).map_or(
+        Value::Null,
+        |expires| serde_json::json!({ "expires": expires }),
+    );
+    state.insert("cert_warning".to_owned(), warning);
 }
 
 /// Longest last-message preview put on a session row, in characters.
@@ -293,6 +393,29 @@ mod tests {
         assert_eq!(value["model"], "m1");
         assert_eq!(value["sessions"][0]["preview"], "Done I updated notes.");
         assert_eq!(value["sessions"][0]["branch"], "fix/a");
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn an_answered_request_leaves_the_list_and_says_how_it_ended() -> Result<(), String> {
+        let dir = scratch("answered")?;
+        std::fs::write(
+            dir.join(STATE_FILE),
+            r#"{"approvals":[{"id":7,"tool":"a","detail":"b"},{"id":8,"tool":"a","detail":"b"}]}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            super::super::approvals::claim_approval(&dir, 7, true, "local"),
+            None
+        );
+        let body = state_body(&dir).ok_or("no body")?;
+        let value: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        assert_eq!(value["approvals"].as_array().map(Vec::len), Some(1));
+        assert_eq!(value["approvals"][0]["id"], 8);
+        assert_eq!(value["resolved"][0]["id"], 7);
+        assert_eq!(value["resolved"][0]["allowed"], true);
+        assert_eq!(value["resolved"][0]["by"], "local");
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

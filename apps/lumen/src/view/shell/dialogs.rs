@@ -30,8 +30,7 @@ use crate::view::widgets::{
     hairline, is_hovered, spacer, switch_control,
 };
 
-pub(super) const DIALOG_PAD: f32 = 24.0;
-pub(super) const DIALOG_GAP: f32 = 16.0;
+pub(super) use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD};
 pub(super) const FIELD_H: f32 = 36.0;
 pub(super) const LABEL_H: f32 = 16.0;
 pub(super) const BUTTON_H: f32 = 32.0;
@@ -1053,43 +1052,63 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                 16.0,
             ))
     };
+    use crate::state::{QuickAction, QuickScope};
+    let workspace = view.scope != QuickScope::Global;
+    let agent = view.action == QuickAction::AgentPrompt;
+    let half = (inner - 6.0) / 2.0;
+    let scope_global = tr("quick.scope_global");
+    let scope_workspace = tr("quick.scope_workspace");
+    let kind_command = tr("quick.action_command");
+    let kind_agent = tr("quick.action_agent");
+    let scopes = [
+        (scope_global.as_str(), "global", !workspace, false),
+        (scope_workspace.as_str(), "workspace", workspace, true),
+    ];
+    let kinds = [
+        (kind_command.as_str(), "command", !agent, false),
+        (kind_agent.as_str(), "agent", agent, true),
+    ];
+    let segments_h = crate::view::widgets::segment_group_height(&scopes, half, true).max(
+        crate::view::widgets::segment_group_height(&kinds, half, true),
+    );
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(segments_h))
             .gap(6.0)
             .align(Align::Center)
-            .child(
-                option_button(
-                    "quick.scope",
-                    {
-                        let scope = if view.scope == crate::state::QuickScope::Global {
-                            tr("quick.scope_global")
-                        } else {
-                            tr("quick.scope_workspace")
-                        };
-                        tr_args("quick.scope_value", &[("scope", Arg::Str(&scope))])
-                    },
-                    view.focus == QuickField::Label,
-                    false,
-                )
-                .hover_wash(state)
-                .on_press(|s: &mut State| s.quick_manage_toggle_scope()),
-            )
-            .child(
-                option_button(
-                    "quick.action",
-                    if view.action == crate::state::QuickAction::AgentPrompt {
-                        tr("quick.action_agent")
-                    } else {
-                        tr("quick.action_command")
-                    },
-                    view.focus == QuickField::Label,
-                    false,
-                )
-                .hover_wash(state)
-                .on_press(|s: &mut State| s.quick_manage_toggle_action()),
-            ),
-        26.0,
+            .child(crate::view::widgets::segment_group(
+                state,
+                &tr("ui_polish.quick_scope"),
+                &scopes,
+                half,
+                "quick.scope.",
+                true,
+                |s: &mut State, workspace| {
+                    let now = s
+                        .quick_manage_view()
+                        .is_some_and(|v| v.scope != QuickScope::Global);
+                    if now != workspace {
+                        s.quick_manage_toggle_scope();
+                    }
+                },
+            ))
+            .child(crate::view::widgets::segment_group(
+                state,
+                &tr("ui_polish.quick_type"),
+                &kinds,
+                half,
+                "quick.action.",
+                true,
+                |s: &mut State, agent| {
+                    let now = s
+                        .quick_manage_view()
+                        .is_some_and(|v| v.action == QuickAction::AgentPrompt);
+                    if now != agent {
+                        s.quick_manage_toggle_action();
+                    }
+                },
+            )),
+        segments_h,
     ));
     blocks.push((
         row()
@@ -1110,36 +1129,21 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                 .hover_wash(state)
                 .on_press(|s: &mut State| s.quick_manage_toggle_new_tab()),
             )
-            .then_if(
-                view.action == crate::state::QuickAction::AgentPrompt,
-                |row_el| {
-                    let agent = if view.agent.is_empty() {
-                        tr("quick.agent_default")
-                    } else {
-                        view.agent.clone()
-                    };
-                    row_el.child(
-                        option_button(
-                            "quick.agent",
-                            tr_args("quick.agent_value", &[("agent", Arg::Str(&agent))]),
-                            view.focus == QuickField::Label,
-                            false,
-                        )
-                        .hover_wash(state)
-                        .on_press(|s: &mut State| {
-                            s.quick_manage_set_agent(
-                                if s.quick_manage_view().is_some_and(|view| {
-                                    view.agent.is_empty() || view.agent == "claude"
-                                }) {
-                                    "codex"
-                                } else {
-                                    ""
-                                },
-                            );
-                        }),
-                    )
-                },
-            ),
+            .then_if(view.action == QuickAction::AgentPrompt, |row_el| {
+                let agent = if view.agent.is_empty() {
+                    tr("quick.agent_default")
+                } else {
+                    view.agent.clone()
+                };
+                let label = tr_args("quick.agent_value", &[("agent", Arg::Str(&agent))]);
+                row_el.child(crate::view::settings::select::menu_button(
+                    state,
+                    "quick.agent",
+                    &label,
+                    &label,
+                    half,
+                ))
+            }),
         26.0,
     ));
     blocks.push((

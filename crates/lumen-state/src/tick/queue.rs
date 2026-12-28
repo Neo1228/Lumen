@@ -10,7 +10,14 @@ use crate::status::StatusMessage;
 
 impl State {
     pub(super) fn poll_cli_queue(&mut self) -> bool {
-        let requests = lumen_companion::cli_queue::take_all(&self.data_dir);
+        // A phone's Stop is for the process that runs that chat; the others leave it queued.
+        let requests =
+            lumen_companion::cli_queue::take_where(&self.data_dir, |request| match request {
+                CliRequest::StopTurn { session } => {
+                    self.turn.busy_in(session) || (self.session_on_screen(session) && self.busy())
+                }
+                _ => true,
+            });
         let mut changed = false;
         for request in requests {
             changed = true;

@@ -103,7 +103,7 @@ impl CompanionServer {
 
     /// Pairing URL encoded in the QR code; carries the pinned leaf fingerprint over HTTPS.
     pub fn pair_qr_url(&self) -> String {
-        match self.inner.tls.fingerprint.as_deref() {
+        match self.inner.tls.fingerprint() {
             Some(fingerprint) if self.inner.tls.mode == TlsMode::Https => {
                 format!("{}?fp={fingerprint}", self.pair_url())
             }
@@ -128,7 +128,7 @@ impl CompanionServer {
 
     /// Lowercase SHA-256 hex of the leaf certificate in built-in HTTPS mode.
     pub fn tls_fingerprint(&self) -> Option<&str> {
-        self.inner.tls.fingerprint.as_deref()
+        self.inner.tls.fingerprint()
     }
 
     /// URL of the local CA certificate (`/tls/ca.pem`) when built-in HTTPS runs.
@@ -140,9 +140,9 @@ impl CompanionServer {
             .map(|_| format!("{}://{}/tls/ca.pem", self.scheme(), self.pair_host()))
     }
 
-    /// Devices paired with this server, newest state (Settings lists them).
+    /// Devices signed in to this server, newest state (Settings lists them).
     pub fn paired_devices(&self) -> Vec<super::types::PairedDevice> {
-        self.inner.devices.snapshot()
+        self.inner.devices.live(lumen_core::timeutil::now_secs())
     }
 
     /// Revoke device `id`; `Ok(false)` when it is not paired.
@@ -153,12 +153,17 @@ impl CompanionServer {
     /// True while the pairing code can still be used: unused and not past its lifetime.
     pub fn pairing_available(&self) -> bool {
         lock(&self.inner.pairing).is_some()
-            && lock(&self.inner.pairing_issued).elapsed() < super::auth::pairing::PAIRING_TTL
+            && !super::auth::pairing::code_expired(
+                *lock(&self.inner.pairing_issued),
+                *lock(&self.inner.pairing_issued_wall),
+            )
     }
 
     pub fn stop(&self) {
         self.inner.stop.store(true, Ordering::Release);
         lock(&self.inner.running).take();
+        // Ends the certificate renewal thread.
+        lock(&self.inner.renewal).take();
         let handle = lock(&self.inner.join).take();
         if let Some(handle) = handle {
             // The accept thread blocks in `accept`; a loopback connect wakes it
@@ -173,10 +178,10 @@ impl CompanionServer {
     pub fn pair_device_for_tests(&self, name: &str) -> Result<String, String> {
         use super::store::AddError;
         let (token, device) = super::auth::token::issue_device(name);
-        self.inner.devices.add(device).map_err(|err| match err {
-            AddError::Full => "device limit reached".to_owned(),
-            AddError::Persist(message) => message,
-        })?;
+        self.inner
+            .devices
+            .add(device)
+            .map_err(|AddError::Persist(message)| message)?;
         Ok(token)
     }
 
@@ -242,6 +247,10 @@ pub fn start_for_tailnet(
     };
     *lock(&server.inner.running) =
         super::store::invite::mark_running(&server.inner.config.data_dir, &server.pair_url());
+    if let Some(files) = &server.inner.tls.files {
+        *lock(&server.inner.renewal) =
+            super::tailscale_cert::watch(files, crate::tailscale::find_bin);
+    }
     Ok(server)
 }
 

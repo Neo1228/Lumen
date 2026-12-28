@@ -644,7 +644,8 @@ impl State {
             return false;
         }
         self.external.last_automation_check = now;
-        if self.automation_job.is_some() {
+        // One process per data directory runs automations; the others only show them.
+        if self.automation_job.is_some() || !self.runs_background_services() {
             return false;
         }
         let now_minute = now / 60;

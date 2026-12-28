@@ -310,7 +310,6 @@ pub(crate) struct NotifyState {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) sent_pushes: Vec<(String, Option<String>)>,
     /// Local UTC offset captured at start for the quiet-hours schedule.
-    offset_minutes: i32,
     /// Tests pin the wall-clock minutes since midnight here.
     minutes_override: Option<u16>,
     last_delivery: Option<LastDelivery>,
@@ -351,7 +350,6 @@ impl NotifyState {
             held_pushes: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
             sent_pushes: Vec::new(),
-            offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
             #[cfg(target_os = "macos")]
@@ -410,9 +408,14 @@ struct HeldPush {
     session: Option<String>,
 }
 
-/// Minutes east of UTC on this machine, read once.
+/// Minutes east of UTC on this machine now.
 pub(crate) fn local_utc_offset_minutes() -> i32 {
-    os::local_offset_minutes()
+    local_utc_offset_minutes_at(i64::try_from(now_secs()).unwrap_or(i64::MAX))
+}
+
+/// Minutes east of UTC the clock of this machine shows at `unix` (DST depends on the date).
+pub(crate) fn local_utc_offset_minutes_at(unix: i64) -> i32 {
+    os::local_offset_minutes_at(unix)
 }
 
 /// Whether `minutes` since midnight falls inside the quiet window `start..end`.
@@ -494,7 +497,7 @@ impl State {
             return minutes % 1440;
         }
         let utc_minutes = (now_secs() / 60) as i64;
-        (utc_minutes + i64::from(self.notify.offset_minutes)).rem_euclid(1440) as u16
+        (utc_minutes + i64::from(local_utc_offset_minutes())).rem_euclid(1440) as u16
     }
 
     /// Whether the scheduled quiet hours are active right now.
@@ -1023,6 +1026,19 @@ impl State {
         let Some(index) = self.notify.toasts.iter().position(|toast| toast.id == id) else {
             return false;
         };
+        // A toast shows one shortened line: only a request it shows whole is allowed from it.
+        if let Some(approval_id) = self.notify.toasts[index].approval_id
+            && !self.approval_fits_a_notice(approval_id)
+        {
+            return self.open_toast(id);
+        }
+        // The card stays: a click that may have been aimed at another toast answers nothing.
+        if let Some(approval_id) = self.notify.toasts[index].approval_id
+            && !self.approval_armed(approval_id)
+        {
+            self.ask_to_look_again();
+            return false;
+        }
         let toast = self.notify.toasts.remove(index);
         if let Some(approval_id) = toast.approval_id {
             self.decide_approval(approval_id, ApprovalDecision::Approve);
@@ -1140,7 +1156,7 @@ impl State {
             "state.msg.approval_needed_tool",
             &[(
                 "tool",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(pending.tool))),
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&tool_display_name(&pending.tool))),
             )],
         );
         let body = shorten(&pending.detail, 120);
@@ -1373,6 +1389,35 @@ fn describe_last_delivery(last: &LastDelivery) -> String {
         "suppressed".to_owned()
     };
     format!("{} · {outcome}", last.kind)
+}
+
+/// The name a person reads for a tool id (`run_command` → "Run command"), as the approval card
+/// shows it. Unknown ids read as their words.
+fn tool_display_name(name: &str) -> String {
+    let id = format!("tool.name.{name}");
+    let known = crate::i18n::tr(&id);
+    if known != id {
+        return known.to_string();
+    }
+    let words = name.replace(['_', '-'], " ");
+    let mut chars = words.trim().chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => name.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tool_name_tests {
+    #[test]
+    fn notifications_name_tools_in_words_not_ids() {
+        assert_eq!(super::tool_display_name("my_own_tool"), "My own tool");
+        assert_ne!(super::tool_display_name("run_command"), "run_command");
+        assert_ne!(
+            super::tool_display_name("replace_in_file"),
+            "replace_in_file"
+        );
+    }
 }
 
 #[cfg(test)]

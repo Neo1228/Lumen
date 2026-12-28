@@ -11,11 +11,13 @@ use lumen_state::view_jobs::LoadCache;
 use crate::markdown::Block;
 use crate::state::i18n::Arg;
 use crate::view::chat::blocks::build_markdown_items;
+use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_body, muted, red};
-use crate::view::widgets::small_button;
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use crate::view::widgets::{is_hovered, small_button};
 
 const PAD: f32 = 20.0;
 const TOOLBAR_H: f32 = 32.0;
@@ -91,7 +93,7 @@ fn code(state: &State, language: &str, source: &str, width: f32) -> Vec<(f32, El
         lang: language.to_owned(),
         source: source.to_owned(),
     }];
-    build_markdown_items(state, &blocks, width, BODY_SIZE, fg_body())
+    quiet_headers(|| build_markdown_items(state, &blocks, width, BODY_SIZE, fg_body()))
 }
 
 fn output_items(state: &State, output: &Output, width: f32) -> Vec<(f32, El)> {
@@ -150,29 +152,45 @@ fn head(state: &State, index: usize, cell: &Cell, running: bool, width: f32) -> 
         CellKind::Markdown => tr("editor_files.notebook.markdown"),
         CellKind::Raw => tr("editor_files.notebook.raw"),
     };
+    let cell_key = format!("notebook.cell.{index}");
+    let run_key = format!("notebook.run.{index}");
+    let edit_key = format!("notebook.edit.{index}");
+    // Run is the cell's one standing control. Edit shows while the pointer or the keyboard is
+    // on this header; it keeps its place in the Tab order and for screen readers meanwhile.
+    let reveal = [&cell_key, &run_key, &edit_key]
+        .iter()
+        .any(|key| is_hovered(state, key))
+        || state
+            .keyboard_focused_key()
+            .is_some_and(|key| key == run_key || key == edit_key);
     let mut buttons = Vec::new();
+    let edit_label = tr("editor_files.notebook.edit");
+    let edit_w = (text_width_px(&edit_label, FS_SMALL, true).ceil() + 18.0).max(48.0);
+    let mut edit = ButtonSpec::new(&edit_key, &edit_label)
+        .variant(ButtonVariant::Text)
+        .size(ButtonSize::Sm24)
+        .width(edit_w);
+    if !reveal {
+        edit = edit.ink(Color::TRANSPARENT);
+    }
+    buttons.push((
+        Button::new(edit)
+            .on_press(move |s: &mut State| s.notebook_edit_cell(index))
+            .build(state),
+        edit_w,
+    ));
+    // Run comes last: the standing control ends on the cell's right edge, not beside the gap
+    // Edit keeps while it is not shown.
     if cell.kind == CellKind::Code {
-        let (el, w) = button(
-            state,
-            &tr("editor_files.notebook.run"),
-            &format!("notebook.run.{index}"),
-        );
+        let (el, w) = button(state, &tr("editor_files.notebook.run"), &run_key);
         buttons.push((
             el.on_press(move |s: &mut State| s.notebook_run(Some(index))),
             w,
         ));
     }
-    let (el, w) = button(
-        state,
-        &tr("editor_files.notebook.edit"),
-        &format!("notebook.edit.{index}"),
-    );
-    buttons.push((
-        el.on_press(move |s: &mut State| s.notebook_edit_cell(index)),
-        w,
-    ));
     let taken: f32 = buttons.iter().map(|(_, w)| w + 4.0).sum();
     let mut out = row()
+        .key(cell_key)
         .size(Size::Fixed(width), Size::Fixed(HEAD_H))
         .gap(4.0)
         .align(Align::Center)

@@ -92,7 +92,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `ipc rotate` | — | — | Replace the master control token |
 | `workspaces` | — | --json | List workspaces of the running app |
 | `approvals` | — | --json | List tool requests waiting for approval |
-| `approvals approve` | — | --json <id> | Approve one pending tool request |
+| `approvals approve` | — | --json --without-viewing <id> | Approve one pending tool request |
 | `approvals deny` | — | --json <id> | Deny one pending tool request |
 | `open` | — | --json <path>... | Open files or folders in the running app |
 | `window list` | — | --json | List open Lumen windows |
@@ -106,6 +106,8 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `open-url` | — | --url URL --json <url> | Open an http(s) URL in the running app's browser |
 | `quit` | — | --json | Ask the running app to quit |
 | `mcp serve` | — | --caps LIST | Serve Lumen to other agents as an MCP server on stdio |
+| `hook gate` | — | --agent ID --data-dir DIR | Apply the workspace's gate hooks to an agent CLI's tool call |
+| `hook everywhere` | — | --data-dir DIR <on\|off> | Apply the gate hooks to agent CLIs outside Lumen's terminals too |
 | `update check` | — | --channel stable\|beta --url URL --json | Check for a newer Lumen release |
 | `update keygen` | — | --out DIR | Create a release-signing key pair |
 | `update sign` | — | --key FILE --comment TEXT <file> | Sign a release file (writes <file>.minisig) |
@@ -986,12 +988,15 @@ lumen approvals [--json]
 ### `approvals approve`
 
 ```text
-lumen approvals approve [--json] <id>
+lumen approvals approve [--json] [--without-viewing] <id>
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--json` | `-` | Machine-readable output on stdout |
+| `--without-viewing` | `-` | Also allow the files listed as not shown (binary or too large) |
+
+A request is approved only after `lumen approvals` printed it. A file whose content cannot be shown (binary, or over 8 MiB) is listed with its type, size and SHA-256, and approving it takes `--without-viewing`.
 
 ### `approvals deny`
 
@@ -1123,6 +1128,27 @@ lumen mcp serve [--caps LIST]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--caps` | `LIST` | Capabilities to expose as tools (default: read) |
+
+### `hook gate`
+
+```text
+lumen hook gate --agent ID [--data-dir DIR]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--agent` | `ID` | Agent CLI whose hook payload is on stdin |
+| `--data-dir` | `DIR` | Lumen data directory |
+
+### `hook everywhere`
+
+```text
+lumen hook everywhere <on|off> [--data-dir DIR]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--data-dir` | `DIR` | Lumen data directory |
 
 ### `update check`
 
@@ -2585,6 +2611,17 @@ lumen agent status [--json]
 ```
 
 `hooks on` writes the hook script and adds the managed entry to each of the 23 agent CLI configs under the home directory (explicit user action, the CLI equivalent of the settings consent dialog). `hooks off` removes only Lumen's entries and restores untouched configs byte-for-byte. `hooks status` prints one row per agent (`installed`, `partial`, `not_installed` or `error`) with config path and event counts. `agent status` prints the persisted last-status rows (`pane key`, state, agent type and detail); `--json` emits the same data as JSON.
+
+## Agent CLI gate hooks
+
+```text
+lumen hook gate --agent <claude|gemini|droid|qwen-code|kimi|copilot> [--data-dir DIR]
+lumen hook everywhere <on|off> [--data-dir DIR]
+```
+
+`hook gate` is what an agent CLI's pre-tool hook runs. It reads the CLI's hook payload from stdin (at most 8 MiB), applies the workspace's trusted `.lumen/hooks.json` gates and the administrator's tool rules, and prints the verdict in that CLI's own format. It reads from disk, so the app need not run. Only the six agents above have a hook that can block a call; any other id is an error. A payload that cannot be read is refused when gates or rules apply. `gemini` and `kimi` cannot ask a person from a hook, so a gate that asks refuses the call and says why. When a Lumen chat already gates the CLI, the hook still denies but leaves asking to the chat, so a call is not asked about twice.
+
+Gates apply in Lumen's terminal panes. `hook everywhere on` also applies them to these CLIs started anywhere else; `off` removes that.
 
 ## Orchestration
 

@@ -131,6 +131,21 @@ pub(super) fn file_key(path: &Path) -> String {
     }
 }
 
+/// Every file a patch call writes, as the patch names it. The preview shows only the first
+/// ones; rules and protected files have to see all of them.
+pub(super) fn written_files(root: &Path, name: &str, args: &Value) -> Vec<String> {
+    let Some(preview) = preview_for_call(root, HarnessMode::Full, name, args)
+        .ok()
+        .flatten()
+    else {
+        return Vec::new();
+    };
+    if preview.truncated {
+        return super::patch::planned_paths(root, args);
+    }
+    preview.files.into_iter().map(|file| file.path).collect()
+}
+
 /// The files a call is about to change, as far as its arguments tell.
 pub(super) fn targets(root: &Path, name: &str, args: &Value) -> Vec<String> {
     let resolve = |path: &str| {
@@ -143,17 +158,10 @@ pub(super) fn targets(root: &Path, name: &str, args: &Value) -> Vec<String> {
             .and_then(resolve)
             .into_iter()
             .collect(),
-        "apply_patch" | "edit" => preview_for_call(root, HarnessMode::Full, name, args)
-            .ok()
-            .flatten()
-            .map(|preview| {
-                preview
-                    .files
-                    .iter()
-                    .filter_map(|file| resolve(&file.path))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        "apply_patch" | "edit" => written_files(root, name, args)
+            .iter()
+            .filter_map(|path| resolve(path))
+            .collect(),
         _ => Vec::new(),
     }
 }

@@ -21,6 +21,7 @@ mod secret_inbox;
 mod server;
 mod share;
 mod store;
+mod tailscale_cert;
 mod tls;
 mod types;
 mod webhook;
@@ -31,13 +32,19 @@ mod tests;
 pub use push::push_notify;
 pub use secret_inbox::{offer_secrets, take_secrets};
 pub use server::{CompanionServer, start, start_for_tailnet};
-pub use store::take_approvals;
+pub use store::{
+    Answer, AttentionCard, AttentionPublisher, approval_answer, claim_approval, publish_attention,
+    release_approval, settle_approval, take_approvals, take_approvals_where, waiting_approvals,
+};
+pub use store::{
+    MAX_CONTENT_BYTES, has_approval_content, publish_approval_content, retire_approval_content,
+};
 pub use tls::TlsMode;
 pub use types::{CompanionAction, CompanionConfig, PairedDevice};
 
 /// Devices paired under `data_dir`, read from the store without starting a server.
 pub fn list_paired_devices(data_dir: &std::path::Path) -> Vec<PairedDevice> {
-    store::Devices::load(data_dir).snapshot()
+    store::Devices::load(data_dir).live(lumen_core::timeutil::now_secs())
 }
 
 /// Issue a fresh one-time pairing code to the server running under `data_dir` (any process), valid

@@ -1,6 +1,7 @@
 use super::error::ToolError;
 use crate::config::truncate_chars;
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
+use crate::model_table::{ModelPricing, model_info};
 use crate::native::approval::{
     asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
     request_approval, requires_approval,
@@ -10,17 +11,19 @@ use crate::native::context::{
 };
 use crate::native::defs::{approval_detail, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
-use crate::native::gate::{self, Gates, StopGate};
+use crate::native::gate::{self, Gates};
 use crate::native::roots::{absolute_changes, absolute_preview, label_output, root_for_call};
 use crate::native::stream;
 use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
 use crate::native::tool_json::parse_tool_arguments;
+use crate::openai_compat::cost_with_cache_write;
 use crate::registry::{
     FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter,
 };
 use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity};
 use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;
+use lumen_workspace::tool_pipeline::{Outcome, Pipeline, ToolCall};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -59,21 +62,43 @@ struct Totals {
     /// Report every response as it arrives (a subagent, which may be stopped before it ends)
     /// instead of one sum at the end.
     live: bool,
+    /// Table price of the model, used when a response wrote the prompt cache and the server
+    /// reported no cost of its own.
+    pricing: ModelPricing,
 }
 
 impl Totals {
     fn add(&mut self, usage: &Value, emit: &mut dyn FnMut(ChatEvent)) {
         let numbers = usage_numbers(usage);
+        let written = usage
+            .pointer("/prompt_tokens_details/cache_write_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if written > 0 {
+            emit(ChatEvent::CacheWrite { tokens: written });
+        }
+        // Every step is priced the same way: the server's own cost, else the table price with
+        // the write rate. Pricing only the steps that wrote the cache would leave the others at
+        // zero while the nonzero total stops the registry from pricing them.
+        let cost = if numbers.cost_usd > 0.0 || written > 0 || !self.pricing.is_priced() {
+            cost_with_cache_write(self.pricing, &numbers, usage)
+        } else {
+            self.pricing.cost_usd(
+                numbers.input_tokens,
+                numbers.cached_input_tokens,
+                numbers.output_tokens,
+            )
+        };
         self.input += numbers.input_tokens;
         self.output += numbers.output_tokens;
         self.cached += numbers.cached_input_tokens;
-        self.cost += numbers.cost_usd;
+        self.cost += cost;
         if self.live {
             emit(ChatEvent::Usage {
                 input_tokens: numbers.input_tokens,
                 output_tokens: numbers.output_tokens,
                 cached_input_tokens: numbers.cached_input_tokens,
-                cost_usd: numbers.cost_usd,
+                cost_usd: cost,
             });
         }
     }
@@ -210,8 +235,31 @@ struct StepContext<'a> {
     depth: usize,
     /// Set in a subagent: how it shares the workspace and the provider with its siblings.
     sibling: Option<&'a Sibling>,
-    /// The turn's gate hooks and protected files.
+    /// The turn's gates, which its subagents keep.
     gates: &'a std::sync::Arc<Gates>,
+    /// The tool pipeline of this request: gates, protected files, masking and stop checks.
+    pipeline: Pipeline,
+}
+
+impl StepContext<'_> {
+    /// A call as the pipeline sees it. `patched` are the files a patch writes
+    /// ([`gate::patched_files`]); other tools name their file in their arguments.
+    fn tool_call<'c>(
+        &self,
+        name: &'c str,
+        args: &'c Value,
+        patched: &'c [String],
+        root: &'c std::path::Path,
+    ) -> ToolCall<'c> {
+        ToolCall {
+            agent: gate::BUILTIN_AGENT,
+            subagent: self.sibling.is_some(),
+            name,
+            args,
+            paths: patched,
+            root,
+        }
+    }
 }
 
 /// Tools that only read, need no approval and do not depend on each other.
@@ -380,7 +428,7 @@ fn run_call(
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
         return true;
     }
-    if let Err(detail) = super::approval::admin_check(name, &args) {
+    if let Some(detail) = Pipeline::forbidden(name, &args) {
         emit(ChatEvent::Tool(ToolActivity {
             id: row_id.to_owned(),
             parent: String::new(),
@@ -409,16 +457,11 @@ fn run_call(
             return true;
         }
     };
-    let subagent = ctx.sibling.is_some();
-    let verdict = ctx
-        .gates
-        .before(gate::call(name, &args, subagent), root, &request.cancel);
-    // What a hook prints may quote a file a command wrote the secret into.
-    let secrets = super::user_input::current();
-    let required = match gate::screened(verdict) {
-        Ok(required) => required.map(|reason| secrets.scrub(reason)),
+    let patched = gate::patched_files(ctx.gates, root, name, &args);
+    let tool = ctx.tool_call(name, &args, &patched, root);
+    let required = match gate::screened(ctx.pipeline.admit(&tool)) {
+        Ok(required) => required,
         Err(detail) => {
-            let detail = secrets.scrub(detail);
             emit(ChatEvent::Tool(ToolActivity {
                 id: row_id.to_owned(),
                 parent: String::new(),
@@ -506,8 +549,6 @@ fn run_call(
             result: String::new(),
         }));
     }
-    // Only a call that can change something can touch the protected files.
-    let watches = requires_approval(name, &args);
     let mut undone = None;
     let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
         // Siblings take turns here too: one must not watch the files while another writes them.
@@ -515,17 +556,14 @@ fn run_call(
         if matches!(turn, Some(None)) {
             ("stopped before the tool ran".to_string(), ToolStatus::Error)
         } else {
-            let watch = watches.then(|| ctx.gates.watch());
+            let watched = ctx.pipeline.watch(&tool);
             let answer = match super::cancel::scope(&request.cancel, || {
                 mcp.call_tool_reporting(name, &args, &mut |line| emit(ChatEvent::Status(line)))
             }) {
                 Ok(text) => (text, ToolStatus::Done),
                 Err(err) => (err.to_string(), ToolStatus::Error),
             };
-            undone = watch.and_then(|watch| {
-                let vault = super::user_input::current();
-                watch.settle(name, None, request.approval.as_ref(), &vault)
-            });
+            undone = watched.settle(&[]);
             answer
         }
     } else if super::user_input::is_user_input(name) {
@@ -546,10 +584,7 @@ fn run_call(
         if let Some(message) = refusal {
             (message, ToolStatus::Error)
         } else {
-            let watch = watches.then(|| ctx.gates.watch());
-            let targets = watches
-                .then(|| gate::file_tool_targets(root, name, &args))
-                .flatten();
+            let watched = ctx.pipeline.watch(&tool);
             let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
                 super::cancel::scope(&request.cancel, || {
                     let (outcome, changes) =
@@ -557,11 +592,8 @@ fn run_call(
                     (labelled(ctx.root, root, name, outcome), changes)
                 })
             });
-            undone = watch.and_then(|watch| {
-                let written = gate::written(targets, root, &changes);
-                let vault = super::user_input::current();
-                watch.settle(name, written.as_deref(), request.approval.as_ref(), &vault)
-            });
+            let changed: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
+            undone = watched.settle(&changed);
             if let Some(reverted) = &undone {
                 changes.retain(|change| {
                     !reverted
@@ -597,16 +629,14 @@ fn run_call(
     }
     let (shown, image) = super::agent_tools::split_image_result(&result);
     let mut shown_result = shown.to_owned();
+    let outcome = Outcome {
+        result: shown,
+        failed: status == ToolStatus::Error,
+    };
     if status != ToolStatus::Denied
-        && let Some(report) = ctx.gates.after(
-            gate::call(name, &args, subagent),
-            shown,
-            status == ToolStatus::Error,
-            root,
-            &request.cancel,
-        )
+        && let Some(report) = ctx.pipeline.settle(&tool, &outcome).checks
     {
-        shown_result = format!("{shown_result}\n{}", vault.scrub(report));
+        shown_result = format!("{shown_result}\n{report}");
     }
     emit(ChatEvent::Tool(ToolActivity {
         id: row_id.to_owned(),
@@ -750,6 +780,7 @@ pub(super) fn send_native_depth(
 
     let mut totals = Totals {
         live: sibling.is_some(),
+        pricing: model_info(&request.provider, &request.model).pricing,
         ..Totals::default()
     };
     // One vault per turn, shared with its subagents and overwritten when the turn ends.
@@ -807,14 +838,15 @@ fn run_steps(
     } else {
         crate::mcp::McpManager::none()
     };
-    let ctx = StepContext {
+    let vault = super::user_input::current();
+    let mut ctx = StepContext {
         request,
         root,
         depth,
         sibling,
         gates,
+        pipeline: gate::builtin_pipeline(gates, request, sibling.is_some(), &vault),
     };
-    let mut stop = StopGate::default();
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
     let mut last_content = String::new();
     let mut streamed_text = false;
@@ -838,7 +870,7 @@ fn run_steps(
                 status: ToolStatus::Done,
                 result: String::new(),
             }));
-            return stop.unmet().map_or(Ok(last_content), Err);
+            return gate::unmet_stop(&ctx.pipeline).map_or(Ok(last_content), Err);
         }
         let tools = if request.side {
             Value::Array(Vec::new())
@@ -968,8 +1000,7 @@ fn run_steps(
         if tool_calls.is_empty() || request.side {
             // Siblings take turns: a check must not run over another subagent's half-done edit.
             let turn_held = sibling.map(Sibling::take_turn);
-            let vault = super::user_input::current();
-            let feedback = stop.check(gates, request, sibling.is_some(), &vault, emit)?;
+            let feedback = gate::finish_turn(&mut ctx.pipeline, request, emit)?;
             drop(turn_held);
             let Some(feedback) = feedback else {
                 return Ok(content);
@@ -1059,7 +1090,7 @@ fn run_steps(
     }
 
     // Running out of turns must not pass for finishing while a check still fails.
-    if let Some(error) = stop.unmet() {
+    if let Some(error) = gate::unmet_stop(&ctx.pipeline) {
         return Err(error);
     }
     if last_content.is_empty() {
@@ -1077,12 +1108,12 @@ fn run_steps(
 /// Gate a `task` call: the delegation itself may be denied or need the user.
 fn screen_task(ctx: &StepContext<'_>, args: Value) -> Result<Value, String> {
     let request = ctx.request;
-    super::approval::admin_check("task", &args)?;
-    let call = gate::call("task", &args, false);
-    let secrets = super::user_input::current();
-    let required = gate::screened(ctx.gates.before(call, ctx.root, &request.cancel))
-        .map_err(|detail| secrets.scrub(detail))?
-        .map(|reason| secrets.scrub(reason));
+    // Only the main agent delegates, so this is its call.
+    let required =
+        gate::screened(
+            ctx.pipeline
+                .admit(&ctx.tool_call("task", &args, &[], ctx.root)),
+        )?;
     if required.is_some() {
         let detail = approval_detail("task", &args);
         request_approval(
@@ -1124,6 +1155,92 @@ fn note_repeat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_response_that_wrote_the_prompt_cache_is_priced_with_the_write_rate() {
+        let mut totals = Totals {
+            live: true,
+            pricing: ModelPricing::new(2.0, 0.2, 12.0).with_cache_write(2.5),
+            ..Totals::default()
+        };
+        let mut events = Vec::new();
+        let written = json!({
+            "prompt_tokens": 1_000_000,
+            "completion_tokens": 0,
+            "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 1_000_000}
+        });
+        totals.add(&written, &mut |event| events.push(event));
+        // A million input tokens at 2.0 plus the write premium of 0.5 per million.
+        assert!((totals.cost - 2.5).abs() < 1e-9, "cost {}", totals.cost);
+        assert!(matches!(
+            events.first(),
+            Some(ChatEvent::CacheWrite { tokens: 1_000_000 })
+        ));
+        assert!(
+            matches!(events.get(1), Some(ChatEvent::Usage { cost_usd, .. }) if (cost_usd - 2.5).abs() < 1e-9)
+        );
+
+        // Without a cache write a priced model is billed at the table rate: 1,000 input tokens
+        // at 2.0 and 10 output tokens at 12.0 per million.
+        let mut plain = Totals {
+            pricing: ModelPricing::new(2.0, 0.2, 12.0).with_cache_write(2.5),
+            ..Totals::default()
+        };
+        let mut none = Vec::new();
+        plain.add(
+            &json!({"prompt_tokens": 1_000, "completion_tokens": 10}),
+            &mut |event| none.push(event),
+        );
+        assert!((plain.cost - 0.00212).abs() < 1e-12, "cost {}", plain.cost);
+        assert!(
+            none.is_empty(),
+            "a non-live total emits nothing per response"
+        );
+
+        // An unpriced model still leaves pricing to the registry.
+        let mut unpriced = Totals::default();
+        unpriced.add(
+            &json!({"prompt_tokens": 1_000, "completion_tokens": 10}),
+            &mut |event| none.push(event),
+        );
+        assert_eq!(unpriced.cost, 0.0);
+    }
+
+    #[test]
+    fn a_total_prices_the_steps_that_wrote_nothing() {
+        // Step one writes the prompt cache, step two reads it back. The server reports no cost,
+        // so the loop must price both steps, not only the one that wrote the cache: a nonzero
+        // total stops the registry from pricing the rest itself.
+        let pricing = ModelPricing::new(2.0, 0.2, 12.0).with_cache_write(2.5);
+        let mut totals = Totals {
+            pricing,
+            ..Totals::default()
+        };
+        let mut sink = |_: ChatEvent| {};
+        totals.add(
+            &json!({
+                "prompt_tokens": 1_000_000,
+                "completion_tokens": 0,
+                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 1_000_000}
+            }),
+            &mut sink,
+        );
+        totals.add(
+            &json!({
+                "prompt_tokens": 1_000_000,
+                "completion_tokens": 100_000,
+                "prompt_tokens_details": {"cached_tokens": 1_000_000}
+            }),
+            &mut sink,
+        );
+        // 2.5 for the write step; 0.2 cached input plus 1.2 output for the read step.
+        let expected = 2.5 + 0.2 + 1.2;
+        assert!(
+            (totals.cost - expected).abs() < 1e-9,
+            "cost {}",
+            totals.cost
+        );
+    }
 
     #[test]
     fn tool_screenshots_move_to_a_user_message_and_old_ones_are_dropped() {

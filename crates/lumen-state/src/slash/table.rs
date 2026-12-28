@@ -45,6 +45,11 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/fork"], "/fork [title]", State::slash_fork),
     slash(&["/side", "/btw"], "/side <question>", State::slash_side),
     slash(&["/compact"], "/compact [focus]", State::slash_compact),
+    slash(
+        &["/shake"],
+        "/shake [tools|images|blocks|preview|undo]",
+        State::slash_shake,
+    ),
     slash(&["/goal"], "/goal [objective|clear]", State::slash_goal),
     slash(&["/plan"], "/plan [off]", State::slash_plan),
     slash(&["/tree"], "/tree", |s, _| {

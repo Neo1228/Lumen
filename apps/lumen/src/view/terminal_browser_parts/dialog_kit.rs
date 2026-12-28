@@ -5,19 +5,16 @@
 use crate::state::State;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_MD, FS_TINY};
+use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red, wash,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red,
 };
-use crate::view::widgets::{
-    dialog_surface, drop_shadow, fixed_label_medium, is_hovered, modal_overlay, scrim,
+use crate::view::widgets::controls::{
+    ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, footer_button,
 };
+use crate::view::widgets::{dialog_surface, drop_shadow, modal_overlay, scrim};
 
-/// `p-6` of the dialog surface.
-pub(in crate::view) const PAD: f32 = 24.0;
-/// `gap-4` between blocks.
-pub(in crate::view) const GAP: f32 = 16.0;
+pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
 /// Height of a field block: 16px label, 2px gap, 30px input.
 pub(in crate::view) const FIELD_BLOCK_H: f32 = 48.0;
 /// Button height (`h-8`).
@@ -54,24 +51,24 @@ pub(in crate::view) fn surface(key: &str) -> El {
     dialog_surface(key).padding(Edges::all(PAD)).gap(GAP)
 }
 
-/// Title (`text-sm`, semibold) and description (`text-xs`, muted, up to three lines).
+/// Title and description (muted, up to three lines) in the shared dialog spec.
 pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -> (El, f32) {
-    let shown = fit_text(title, 14.0, inner, true);
+    let shown = fit_text(title, DIALOG_TITLE_PX, inner, true);
     let rows = if description.is_empty() {
         0
     } else {
-        lines(description, FS_SMALL, inner, 3)
+        lines(description, FS_BODY, inner, 3)
     };
     let mut block = col().gap(4.0).child(
-        El::text(shown, FS_MD, fg_text())
+        El::text(shown, DIALOG_TITLE_PX, fg_text())
             .semibold()
-            .size(Size::Fixed(inner), Size::Fixed(20.0)),
+            .size(Size::Fixed(inner), Size::Fixed(DIALOG_TITLE_LINE)),
     );
-    let mut height = 20.0;
+    let mut height = DIALOG_TITLE_LINE;
     if rows > 0 {
         // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
-        let line_h = (FS_SMALL * 1.35).ceil();
-        block = block.child(wrapped(description, FS_SMALL, muted(), inner, line_h, rows));
+        let line_h = (FS_BODY * 1.35).ceil();
+        block = block.child(wrapped(description, FS_BODY, muted(), inner, line_h, rows));
         height += 4.0 + line_h * rows as f32;
     }
     (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
@@ -121,7 +118,8 @@ pub(in crate::view) fn error_block(message: &str, inner: f32) -> (El, f32) {
     (wrapped(message, 11.0, red(), inner, 16.0, rows), height)
 }
 
-/// A `size="sm"` button: primary (filled) or outline.
+/// A dialog button: primary (filled) or outline, from the shared
+/// [`DialogButton`](crate::view::widgets::controls::DialogButton).
 pub(in crate::view) fn button(
     state: &State,
     key: &str,
@@ -130,67 +128,22 @@ pub(in crate::view) fn button(
     enabled: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, key) && enabled;
-    let colors = if primary {
-        let fill = if hovered {
-            over(wash(t().primary, 230), t().background)
-        } else {
-            t().primary
-        };
-        (fill, t().primary_foreground, Color::TRANSPARENT)
+    let variant = if primary {
+        ButtonVariant::Primary
     } else {
-        let fill = if hovered {
-            t().accent
-        } else {
-            over(wash(t().input, 77), t().background)
-        };
-        (fill, fg_text(), over(t().border, fill))
+        ButtonVariant::Outline
     };
-    sized_button(key, label, colors, enabled, press)
+    footer_button(state, key, label, variant, enabled, press)
 }
 
-/// A `size="sm"` button that destroys something: filled in the destructive colour.
+/// A button that destroys something: the shared destructive fill.
 pub(in crate::view) fn danger_button(
     state: &State,
     key: &str,
     label: &str,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let fill = if is_hovered(state, key) {
-        over(wash(t().destructive, 230), t().background)
-    } else {
-        t().destructive
-    };
-    let colors = (fill, t().destructive_foreground, Color::TRANSPARENT);
-    sized_button(key, label, colors, true, press)
-}
-
-fn sized_button(
-    key: &str,
-    label: &str,
-    (fill, text, border): (Color, Color, Color),
-    enabled: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    let width = (text_width_px(label, FS_SMALL, true) + 26.0).ceil();
-    let alpha = if enabled { 255 } else { 128 };
-    let faded = |c: Color| wash(c, (u16::from(c.a) * alpha / 255) as u8);
-    let mut button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .radius(RADIUS_MD)
-        .fill(faded(fill))
-        .border(faded(border), 1.0)
-        .center()
-        .child(fixed_label_medium(label, FS_SMALL, faded(text), 16.0));
-    if enabled {
-        button = button.on_press(press);
-    } else {
-        button = button
-            .focusable(false)
-            .access(lumen_framework::AccessInfo::default().with_disabled(true));
-    }
-    button
+    footer_button(state, key, label, ButtonVariant::Danger, true, press)
 }
 
 /// Right-aligned button row.

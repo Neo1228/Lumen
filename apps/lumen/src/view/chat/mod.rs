@@ -17,15 +17,20 @@ pub(super) mod table;
 pub(super) mod tool_card;
 pub(super) mod tools;
 pub(super) mod tooltip;
+pub(super) mod window;
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{Msg, RoleKind, Session};
 use crate::theme_tokens::fg_u8;
+use crate::view::chat::blocks::InChat;
+use crate::view::chat::code_block::Owner;
 use crate::view::chat::layout::{ScrollSource, TranscriptLayout};
 use crate::view::chat::messages::{
-    assistant_actions_item, assistant_items, user_actions_item, user_item,
+    ASSISTANT_ACTIONS_H, USER_ACTIONS_H, assistant_actions_item, assistant_items,
+    user_actions_item, user_item,
 };
+use crate::view::chat::window::{Column, Items, Span, hash_str};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
@@ -341,7 +346,8 @@ fn nav_focus_fill() -> Color {
     wash(accent, 27)
 }
 
-/// Every item of message `index`, top to bottom, as `(height, element)`.
+/// Every item of message `index`, top to bottom, as `(height, element)`. Items outside `span`
+/// (message coordinates) keep their height and are not built.
 pub(in crate::view) fn message_items(
     state: &State,
     session: &Session,
@@ -349,15 +355,30 @@ pub(in crate::view) fn message_items(
     chat_w: f32,
     index: usize,
     ctx: &MessageCtx,
-) -> Vec<(f32, El)> {
+    span: Span,
+) -> Items {
     let Some(msg) = session.messages.get(index) else {
-        return Vec::new();
+        return Items::default();
     };
     let streaming = state.streaming() == Some((session_index, index));
     let actions = message_has_actions(msg, streaming, ctx);
     let mark = select::mark();
-    let mut items =
-        message_items_inner(state, session, chat_w, index, msg, streaming, actions, ctx);
+    let active = state
+        .chat_find_active()
+        .filter(|(at, _)| *at == index && session_index == state.active_index())
+        .map(|(_, offset)| offset);
+    let mut items = message_items_inner(
+        state,
+        (session, session_index),
+        chat_w,
+        index,
+        msg,
+        streaming,
+        actions,
+        ctx,
+        active,
+        span,
+    );
     if select::enabled() {
         let lines = select::finish_message(mark, index);
         let find_spans = if session_index == state.active_index() {
@@ -365,36 +386,31 @@ pub(in crate::view) fn message_items(
         } else {
             Vec::new()
         };
-        for (n, (height, element)) in items.iter_mut().enumerate() {
+        items.map_built(|n, _, height, mut element| {
             let selection = select::item_highlights(state, &lines, n);
             let found = select::find_highlights(&lines, n, &find_spans);
-            if selection.is_empty() && found.is_empty() {
-                continue;
-            }
-            let mut inner = std::mem::replace(element, row());
             if !selection.is_empty() {
-                inner = select::with_highlights(inner, chat_w, *height, &selection);
+                element = select::with_selection(element, chat_w, height, &selection);
             }
             if !found.is_empty() {
                 let layers: Vec<(select::Highlight, Color)> = found
                     .into_iter()
                     .map(|(highlight, active)| (highlight, select::find_fill(active)))
                     .collect();
-                inner = select::with_highlights_above(inner, chat_w, *height, &layers);
+                element = select::with_highlights_above(element, chat_w, height, &layers);
             }
-            *element = inner;
-        }
+            element
+        });
         select::stash(lines);
     }
     if session_index == state.active_index() && state.chat_focused_message() == Some(index) {
         let fill = nav_focus_fill();
-        for (height, element) in items.iter_mut() {
-            let inner = std::mem::replace(element, row());
-            *element = row()
-                .size(Size::Fixed(chat_w), Size::Fixed(*height))
+        items.map_built(|_, _, height, element| {
+            row()
+                .size(Size::Fixed(chat_w), Size::Fixed(height))
                 .fill(fill)
-                .child(inner);
-        }
+                .child(element)
+        });
     }
     items
 }
@@ -405,73 +421,100 @@ pub(in crate::view) fn message_items(
 )]
 fn message_items_inner(
     state: &State,
-    session: &Session,
+    (session, session_index): (&Session, usize),
     chat_w: f32,
     index: usize,
     msg: &Msg,
     streaming: bool,
     actions: bool,
     ctx: &MessageCtx,
-) -> Vec<(f32, El)> {
+    active_find: Option<usize>,
+    span: Span,
+) -> Items {
     match msg.role {
         RoleKind::User => {
             let fold_key = format!("user-message:{}:{index}", session.id);
-            let (height, element) = user_item(state, msg, chat_w, actions, &fold_key);
-            let mut items = vec![(
-                height,
+            let (height, element) = user_item(
+                state,
+                msg,
+                chat_w,
+                actions,
+                &fold_key,
+                active_find.is_some(),
+                span,
+            );
+            let mut items = Column::new(span);
+            items.push(height, |_| {
                 row()
                     .key(format!("msg.hit.{index}.{}.user", session.id))
                     .role("listitem")
                     .label(tr("chat.user_message"))
                     .size(Size::Fixed(chat_w), Size::Fixed(height))
-                    .child(element),
-            )];
+                    .child(element)
+            });
             if actions {
-                items.push(user_actions_item(state, &session.id, index, msg, chat_w));
+                items.push(USER_ACTIONS_H, |_| {
+                    user_actions_item(state, &session.id, index, msg, chat_w).1
+                });
             }
-            items
+            items.finish()
         }
         RoleKind::Assistant => {
             let blocks = state.markdown_blocks(&msg.text);
-            let mut message_items =
-                assistant_items(state, &session.id, index, msg, streaming, chat_w, &blocks);
+            let mut reply = assistant_items(
+                state,
+                &session.id,
+                index,
+                msg,
+                streaming,
+                chat_w,
+                &blocks,
+                InChat {
+                    owner: Some(Owner::new(
+                        hash_str(0, &session.id),
+                        session_index,
+                        Owner::ordinal(session.messages.get(..index).unwrap_or_default()),
+                    )),
+                    focus: active_find,
+                    ..InChat::default()
+                },
+                span,
+            );
             // The trailing 22px spacer closes the message: the action row and the changed-files
             // rollup go before it.
-            let spacer_item = message_items.pop();
+            let spacer_item = reply.pop();
+            let mut items = Column::new(span);
+            items.append(reply);
             if actions {
-                message_items.push(assistant_actions_item(
-                    state,
-                    &session.id,
-                    index,
-                    msg,
-                    ctx.latest_assistant == Some(index),
-                ));
+                items.push(ASSISTANT_ACTIONS_H, |_| {
+                    let latest = ctx.latest_assistant == Some(index);
+                    assistant_actions_item(state, &session.id, index, msg, latest).1
+                });
             }
             if state.turn_diffs_shown() {
-                message_items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
+                items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
             }
-            message_items.extend(spacer_item);
+            items.append(spacer_item);
+            let mut items = items.finish();
             if actions {
                 // The hover group is the whole message: each item reports it.
-                message_items = message_items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(n, (height, element))| {
-                        (
-                            height,
-                            row()
-                                .key(format!("msg.hit.{index}.{}.{n}", session.id))
-                                .role("listitem")
-                                .label(tr("chat.assistant_message"))
-                                .size(Size::Fixed(chat_w), Size::Fixed(height))
-                                .child(element),
-                        )
-                    })
-                    .collect();
+                items.map_built(|n, _, height, element| {
+                    row()
+                        .key(format!("msg.hit.{index}.{}.{n}", session.id))
+                        .role("listitem")
+                        .label(tr("chat.assistant_message"))
+                        .size(Size::Fixed(chat_w), Size::Fixed(height))
+                        .child(element)
+                });
             }
-            message_items
+            items
         }
-        RoleKind::System => vec![system_item(msg, chat_w)],
+        RoleKind::System => {
+            let (height, element) = system_item(msg, chat_w);
+            let mut items = Items::default();
+            items.add(height, element);
+            items
+        }
     }
 }
 
@@ -487,14 +530,18 @@ pub(super) fn build_items(
     let ctx = message_ctx(state, session, session_index);
     let mut items = Vec::new();
     for index in 0..session.messages.len() {
-        items.extend(message_items(
-            state,
-            session,
-            session_index,
-            chat_w,
-            index,
-            &ctx,
-        ));
+        items.extend(
+            message_items(
+                state,
+                session,
+                session_index,
+                chat_w,
+                index,
+                &ctx,
+                Span::ALL,
+            )
+            .into_pairs(),
+        );
     }
     items.extend(tail_items(state, session, chat_w));
     items
@@ -596,14 +643,14 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
 }
 
 pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
-    let lines = wrap_to_width(&msg.text, FS_LABEL, chat_w - 28.0, false);
+    let lines = blocks::wrapped_plain(&msg.text, FS_LABEL, chat_w - 28.0);
     let h = lines.len() as f32 * 20.0 + 16.0;
     let mut col_el = col()
         .size(Size::Grow(1.0), Size::Fixed(h))
         .padding(Edges::xy(8.0, 8.0))
         .gap(0.0);
-    for line in lines {
-        col_el = col_el.child(El::text(line, FS_LABEL, muted()).height(Size::Fixed(20.0)));
+    for line in lines.iter() {
+        col_el = col_el.child(El::text(line.clone(), FS_LABEL, muted()).height(Size::Fixed(20.0)));
     }
     (h, col_el)
 }

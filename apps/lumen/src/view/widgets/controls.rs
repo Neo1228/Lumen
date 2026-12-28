@@ -55,6 +55,14 @@ impl ButtonSize {
     }
 }
 
+/// The one dialog spec: every modal uses this padding, block gap and title box. Body text is
+/// `FS_BODY` and the footer is a right-aligned row of [`DialogButton`]s: Cancel (`Outline`), then
+/// the confirming action (`Primary`, or `Danger` when it destroys something).
+pub(in crate::view) const DIALOG_PAD: f32 = 24.0;
+pub(in crate::view) const DIALOG_GAP: f32 = 16.0;
+pub(in crate::view) const DIALOG_TITLE_PX: f32 = crate::view::theme::FS_XL;
+pub(in crate::view) const DIALOG_TITLE_LINE: f32 = 24.0;
+
 /// What pressing the button means for accessibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(dead_code, reason = "reference variant set, adopted per call site")]
@@ -217,13 +225,19 @@ impl<'a> Button<'a> {
         let font = spec.font.unwrap_or_else(|| spec.size.font());
         let radius = spec.radius.unwrap_or(RADIUS_MD);
         let (default_fill, default_ink, default_border) = variant_colors(spec.variant, hovered);
-        let fill = spec.fill_override.unwrap_or(default_fill);
+        let mut fill = spec.fill_override.unwrap_or(default_fill);
         let mut ink = spec.ink_override.unwrap_or(default_ink);
         let mut border = spec.border_override.unwrap_or(default_border);
         if spec.invalid {
             border = t().destructive;
         }
         if !enabled {
+            // The whole control fades (`disabled:opacity-50`): a full-strength primary fill under
+            // faded ink still read as pressable.
+            let fade =
+                |c: Color| Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * DISABLED_ALPHA) as u8);
+            fill = fade(fill);
+            border = fade(border);
             ink = Color::rgba(
                 ink.r,
                 ink.g,
@@ -231,15 +245,23 @@ impl<'a> Button<'a> {
                 (f32::from(ink.a) * DISABLED_ALPHA) as u8,
             );
         }
-        let shown = fit_text_weight(spec.label, font, 600.0, lumen_framework::FontWeight::Medium);
-        let text_w =
-            text_width_px_weight(spec.label, font, lumen_framework::FontWeight::Medium) + 1.0;
         let icon_w = if spec.icon.is_some() || spec.busy {
-            18.0
+            20.0
         } else {
             0.0
         };
         let hint_w = if spec.hint.is_some() { 26.0 } else { 0.0 };
+        // A fixed width narrower than its label ellipsizes it instead of spilling.
+        let budget = spec
+            .width
+            .map_or(600.0, |w| (w - 8.0 - icon_w - hint_w).max(8.0));
+        let shown = fit_text_weight(
+            spec.label,
+            font,
+            budget,
+            lumen_framework::FontWeight::Medium,
+        );
+        let text_w = text_width_px_weight(&shown, font, lumen_framework::FontWeight::Medium) + 1.0;
         let width = spec
             .width
             .unwrap_or_else(|| (text_w + 24.0 + icon_w + hint_w).max(48.0).ceil());
@@ -260,8 +282,9 @@ impl<'a> Button<'a> {
             ButtonSemantics::Selected => access = access.with_selected(spec.active),
             ButtonSemantics::Action => {}
         }
-        let pad_x = if spec.width.is_some() && width < text_w + 24.0 {
-            ((width - text_w) / 2.0).max(0.0)
+        let content_w = text_w + icon_w + hint_w;
+        let pad_x = if width < content_w + 24.0 {
+            (((width - content_w) / 4.0).floor() * 2.0).max(0.0)
         } else {
             12.0
         };
@@ -271,6 +294,7 @@ impl<'a> Button<'a> {
             .focusable(enabled)
             .size(Size::Fixed(width), Size::Fixed(height))
             .fill(fill)
+            .fade_fill()
             .border(border, 1.0)
             .radius(radius)
             .padding(Edges::xy(pad_x, 0.0))
@@ -604,6 +628,26 @@ pub(in crate::view) fn icon_button(
     el
 }
 
+/// Side of a row's "⋯" button: the 24px minimum target plus a margin of error.
+pub(in crate::view) const OVERFLOW_W: f32 = 28.0;
+
+/// A list row's "⋯" button: opens the row's menu (`State::context_menu_entries` for `key`),
+/// which a right-click on the row and the Menu key or Shift+F10 open as well.
+pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El {
+    let label = crate::view::i18n::tr_args(
+        "ui_polish.row_more",
+        &[("name", crate::state::i18n::Arg::Str(name))],
+    );
+    let spec = IconButtonSpec::new(key, &label, icons::svg(AppIcon::Ellipsis))
+        .size(OVERFLOW_W)
+        .icon_size(16.0)
+        .ink(fg_text())
+        .radius(RADIUS_MD);
+    let menu_key = key.to_owned();
+    icon_button(state, spec, move |s: &mut State| s.open_row_menu(&menu_key))
+        .access(lumen_framework::AccessInfo::default().with_menu_popup())
+}
+
 /// A dialog footer button: shared `Button` with the reference `snap4` width and 32px height.
 pub(in crate::view) struct DialogButton<'a> {
     key: &'a str,
@@ -633,6 +677,11 @@ impl<'a> DialogButton<'a> {
         self
     }
 
+    pub(in crate::view) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     pub(in crate::view) fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
         self
@@ -655,6 +704,9 @@ impl<'a> DialogButton<'a> {
             .font(self.font)
             .enabled(self.enabled)
             .radius(RADIUS_MD);
+        if self.variant == ButtonVariant::Ghost {
+            spec = spec.ink(muted());
+        }
         // The focus ring replaces the variant's own border.
         if self.focused {
             spec = spec.border(t().ring);
@@ -667,7 +719,7 @@ impl<'a> DialogButton<'a> {
     }
 }
 
-/// The 32px `sm` action of a dialog or card footer, sized to its label.
+/// The 32px `sm` action of a dialog or card footer: [`DialogButton`] with its enabled state.
 pub(in crate::view) fn footer_button(
     state: &State,
     key: &str,
@@ -676,20 +728,10 @@ pub(in crate::view) fn footer_button(
     enabled: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    // Measured with the weight `Button` paints.
-    let width = text_width_px_weight(label, FS_SMALL, lumen_framework::FontWeight::Medium) + 1.0;
-    let mut spec = ButtonSpec::new(key, label)
-        .variant(variant)
-        .size(ButtonSize::Md32)
-        .height(32.0)
-        .font(FS_SMALL)
-        .width((width + 24.0).ceil())
+    DialogButton::new(key, label, variant)
         .enabled(enabled)
-        .radius(RADIUS_MD);
-    if variant == ButtonVariant::Ghost {
-        spec = spec.ink(muted());
-    }
-    Button::new(spec).on_press(press).build(state)
+        .on_press(press)
+        .build(state)
 }
 
 /// A right-aligned dialog footer row with the shared 32px action height.

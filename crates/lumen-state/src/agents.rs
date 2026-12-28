@@ -166,9 +166,10 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = format!("{} {target:.36} · {}", tool.name, tool.status);
             false
         }
-        ChatEvent::FileChange(_) | ChatEvent::Compacted { .. } | ChatEvent::ResponseHeaders(_) => {
-            false
-        }
+        ChatEvent::FileChange(_)
+        | ChatEvent::CacheWrite { .. }
+        | ChatEvent::Compacted { .. }
+        | ChatEvent::ResponseHeaders(_) => false,
         ChatEvent::Usage {
             input_tokens,
             output_tokens,
@@ -343,6 +344,7 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.providers);
         let approval = self.approval_hook(crate::approvals::Owner::Agent(id));
+        let approval = self.with_saved_rules(approval, &provider, &cwd);
         let request = ChatRequest {
             provider,
             model,

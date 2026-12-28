@@ -4,7 +4,6 @@
 //! The browser's push service only ever sees ciphertext. Subscriptions live in
 //! `push-subscriptions.json` and are sent to only while their device stays paired.
 
-use std::io::Write as _;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -20,6 +19,9 @@ use super::store::{Devices, MAX_STATE_BYTES, lock};
 
 const SUBSCRIPTIONS_FILE: &str = "push-subscriptions.json";
 const KEY_FILE: &str = "push-vapid.p8";
+/// Serialises making the key across processes.
+const KEY_LOCK_FILE: &str = "push-vapid.lock";
+const KEY_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Hosts of the browser vendors' push services; nothing else is ever contacted.
 const PUSH_HOSTS: &[&str] = &[
     "fcm.googleapis.com",
@@ -123,31 +125,41 @@ pub(crate) fn unsubscribe(data_dir: &Path, device: &str) -> Result<(), String> {
     update(data_dir, |list| list.retain(|known| known.device != device))
 }
 
-/// The VAPID key pair of this data directory, created on first use.
+/// The key at `path`; `None` when there is none, or what is there is not a key (a kill or a
+/// full disk left part of one).
+fn read_key(path: &Path, rng: &SystemRandom) -> Result<Option<EcdsaKeyPair>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            Ok(EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &bytes, rng).ok())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        // Unreadable is not damaged: replacing it would throw a good key away.
+        Err(err) => Err(format!("push key: {err}")),
+    }
+}
+
+/// The VAPID key pair of this data directory, made on first use and again when damaged.
 fn vapid_key(data_dir: &Path, rng: &SystemRandom) -> Result<EcdsaKeyPair, String> {
     let path = data_dir.join(KEY_FILE);
-    if !path.exists() {
-        let document =
-            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, rng).map_err(crypto)?;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        match options.open(&path) {
-            Ok(mut file) => file
-                .write_all(document.as_ref())
-                .map_err(|err| format!("push key: {err}"))?,
-            // Another process created it first: use theirs.
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(err) => return Err(format!("push key: {err}")),
-        }
+    if let Some(key) = read_key(&path, rng)? {
+        return Ok(key);
     }
-    let bytes = read_capped(&path, 4096).ok_or("push key: unreadable")?;
-    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &bytes, rng)
-        .map_err(|err| format!("push key: {err}"))
+    let _lock = lumen_common::fslock::lock_file(&data_dir.join(KEY_LOCK_FILE), KEY_LOCK_TIMEOUT)
+        .map_err(|err| format!("push key: {err}"))?;
+    // Another process may have made it while this one waited.
+    if let Some(key) = read_key(&path, rng)? {
+        return Ok(key);
+    }
+    // The push services refuse subscriptions made for a lost key; each page subscribes again
+    // when it opens. Dropped first, so a stop in between does all of this again.
+    if !load(data_dir).is_empty() {
+        update(data_dir, Vec::clear)?;
+    }
+    let document =
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, rng).map_err(crypto)?;
+    // Written beside and renamed over: never half there.
+    write_private_atomic(&path, document.as_ref())?;
+    read_key(&path, rng)?.ok_or_else(|| "push key: unreadable".to_owned())
 }
 
 /// The `applicationServerKey` a browser subscribes with.
@@ -313,7 +325,8 @@ pub fn push_notify(
     if targets.is_empty() {
         return Ok(0);
     }
-    let paired = Devices::load(data_dir).snapshot();
+    // An expired sign-in gets no more notices.
+    let paired = Devices::load(data_dir).live(lumen_core::timeutil::now_secs());
     targets.retain(|target| paired.iter().any(|device| device.id == target.device));
     let rng = SystemRandom::new();
     let key = vapid_key(data_dir, &rng)?;
@@ -358,7 +371,7 @@ pub fn push_notify(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read as _;
+    use std::io::{Read as _, Write as _};
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -514,6 +527,26 @@ mod tests {
         assert_eq!(push_notify(&dir, "t", "b", None)?, 0);
         unsubscribe(&dir, "d1")?;
         assert!(load(&dir).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_half_written_push_key_is_replaced_and_its_subscriptions_dropped() -> Result<(), String> {
+        let whole =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+                .map_err(crypto)?;
+        for damaged in [&[][..], &whole.as_ref()[..40]] {
+            let dir = TestDir::new("push-damaged-key")?;
+            subscribe(
+                &dir,
+                subscription(&browser()?, "https://fcm.googleapis.com/fcm/send/x"),
+            )?;
+            std::fs::write(dir.join(KEY_FILE), damaged).map_err(|err| err.to_string())?;
+            let key = public_key(&dir)?;
+            // Made for the old key: the push service would refuse them; the page subscribes again.
+            assert!(load(&dir).is_empty());
+            assert_eq!(public_key(&dir)?, key, "the new key stays");
+        }
         Ok(())
     }
 

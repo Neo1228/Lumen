@@ -41,26 +41,51 @@ pub(in crate::view) fn gallery_rows(
     query: &str,
 ) -> Vec<El> {
     let gallery = state.plugin_gallery(query);
-    // Bare: the offers below are cards of their own.
-    let mut rows = vec![settings_bare_group_marker_desc(
-        "plugins.gallery.title",
-        "plugins.gallery.desc",
-    )];
-    let refresh_label = tr("plugins.gallery.refresh");
-    let refresh = outline_button(
-        state,
-        &refresh_label,
-        &format!("{kp}settings.plugins.catalog.refresh"),
-        outline_w(&refresh_label).max(120.0),
-    )
-    .on_press(|s: &mut State| s.plugin_catalog_refresh());
+    // The offers first: installing is what this section is for. With no catalog added, what is
+    // listed ships with Lumen.
+    let mut rows = vec![if gallery.sources.is_empty() {
+        settings_bare_group_marker_desc("ui_polish.plugins.included", "")
+    } else {
+        // Bare: the offers below are cards of their own.
+        settings_bare_group_marker_desc("plugins.gallery.title", "plugins.gallery.desc")
+    }];
+    let outer = cols.content_w + 42.0;
+    let two = outer >= 2.0 * MIN_CARD_W + CARD_GAP;
+    let card_w = if two {
+        ((outer - CARD_GAP) / 2.0).floor()
+    } else {
+        outer
+    };
+    for pair in gallery.rows.chunks(if two { 2 } else { 1 }) {
+        let line = row()
+            .size(Size::Fixed(outer), Size::Fixed(CARD_H + CARD_GAP))
+            .gap(CARD_GAP)
+            .align(Align::Start)
+            .children(
+                pair.iter()
+                    .map(|entry| gallery_card(state, entry, kp, card_w)),
+            );
+        rows.push(line);
+    }
     if gallery.sources.is_empty() {
         // Only what ships with Lumen is listed; say how to add more.
+        rows.push(settings_bare_group_marker_desc(
+            "plugins.gallery.title",
+            "plugins.gallery.desc",
+        ));
         rows.push(settings_info_row(
             "plugins.gallery.empty_title",
             tr("plugins.gallery.empty_hint"),
         ));
     } else {
+        let refresh_label = tr("plugins.gallery.refresh");
+        let refresh = outline_button(
+            state,
+            &refresh_label,
+            &format!("{kp}settings.plugins.catalog.refresh"),
+            outline_w(&refresh_label).max(120.0),
+        )
+        .on_press(|s: &mut State| s.plugin_catalog_refresh());
         rows.push(settings_action_row(
             cols,
             &if gallery.loading {
@@ -104,24 +129,6 @@ pub(in crate::view) fn gallery_rows(
     }
     if gallery.rows.is_empty() && !gallery.loading {
         rows.push(settings_info_row("plugins.gallery.no_match", String::new()));
-    }
-    let outer = cols.content_w + 42.0;
-    let two = outer >= 2.0 * MIN_CARD_W + CARD_GAP;
-    let card_w = if two {
-        ((outer - CARD_GAP) / 2.0).floor()
-    } else {
-        outer
-    };
-    for pair in gallery.rows.chunks(if two { 2 } else { 1 }) {
-        let line = row()
-            .size(Size::Fixed(outer), Size::Fixed(CARD_H + CARD_GAP))
-            .gap(CARD_GAP)
-            .align(Align::Start)
-            .children(
-                pair.iter()
-                    .map(|entry| gallery_card(state, entry, kp, card_w)),
-            );
-        rows.push(line);
     }
     rows
 }

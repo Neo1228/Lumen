@@ -925,6 +925,43 @@ pub(in crate::view) fn settings_action_row(
     settings_control_row(cols, &title, &description, group, controls_w, controls_h)
 }
 
+/// A full-row "show more" button with a chevron, keyed `{key_prefix}settings.disclose.{id}`:
+/// detail that most visits do not need stays one press away.
+pub(in crate::view) fn disclosure_row(
+    state: &State,
+    key_prefix: &str,
+    id: &'static str,
+    label: &str,
+) -> El {
+    let open = state.settings_disclosed(id);
+    let key = format!("{key_prefix}settings.disclose.{id}");
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    let label = tr(label);
+    crate::view::widgets::press::Pressable::new(key.clone(), label.clone())
+        .access(lumen_framework::AccessInfo::default().with_expanded(open))
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .then_if(hovered, |el| {
+                    el.fill(fg_u8(crate::view::theme::ALPHA_ROW_HOVER))
+                })
+                .child(
+                    El::text(label, crate::view::theme::FS_BODY, fg_text())
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                )
+                .child(crate::view::widgets::disclosure_chevron(
+                    format!("{key}.chevron"),
+                    open,
+                    16.0,
+                    muted(),
+                )),
+            move |s: &mut State| s.settings_toggle_disclosure(id),
+        )
+}
+
 /// Gives the first row after a pane's leading group marker its search anchor (panes built from
 /// lists, such as Plugins and Shortcuts, anchor their first row).
 pub(in crate::view) fn anchor_first_row(

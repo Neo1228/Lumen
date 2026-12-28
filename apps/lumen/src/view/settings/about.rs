@@ -60,8 +60,17 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
             tr_args(
                 "settings.build_build",
                 &[
-                    ("os", Arg::Str(std::env::consts::OS)),
-                    ("arch", Arg::Str(std::env::consts::ARCH)),
+                    (
+                        "os",
+                        Arg::Str(crate::view::about_dialog::os_name(std::env::consts::OS)),
+                    ),
+                    (
+                        "arch",
+                        Arg::Str(&crate::view::about_dialog::chip_name(
+                            std::env::consts::OS,
+                            std::env::consts::ARCH,
+                        )),
+                    ),
                     ("build", Arg::Str(build)),
                 ],
             ),

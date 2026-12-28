@@ -112,7 +112,8 @@ pub fn format_datetime(language: Language, unix_secs: i64) -> String {
     format_datetime_at(
         language,
         unix_secs,
-        crate::notify::local_utc_offset_minutes(),
+        // The offset of that day, so a date across a DST change keeps its own clock time.
+        crate::notify::local_utc_offset_minutes_at(unix_secs),
     )
 }
 

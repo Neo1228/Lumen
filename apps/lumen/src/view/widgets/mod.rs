@@ -33,7 +33,7 @@ pub(super) use overlay::{
     popover_surface, scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
-    checkbox, segment_group, segment_group_height, segment_group_locked,
+    SWITCH_W, checkbox, segment_group, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled, switch_control_with,
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
@@ -170,27 +170,16 @@ pub(super) fn dot(color: Color) -> El {
         .radius(3.0)
 }
 
+/// The quiet 24px button: [`controls::Button`] without fill or border. Its ink is full strength,
+/// so it never reads like a disabled control.
 pub(super) fn small_button(state: &State, label: &str, key: &str, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    // The label is painted medium: fit and measure it at the widest weight.
-    let shown = fit_text(label, FS_SMALL, (width.max(24.0) - 8.0).max(8.0), true);
-    let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width.max(24.0)), Size::Fixed(24.0))
-        .fill(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_SM)
-        .center()
-        .child(
-            El::text(shown, FS_SMALL, if hovered { fg_text() } else { muted() })
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        )
+    controls::Button::new(
+        controls::ButtonSpec::new(key, label)
+            .variant(controls::ButtonVariant::Text)
+            .size(controls::ButtonSize::Sm24)
+            .width(width.max(24.0)),
+    )
+    .build(state)
 }
 
 pub(super) fn icon_button(
@@ -773,15 +762,25 @@ pub(in crate::view) fn text_button_metrics(label: &str, font: f32, min_w: f32) -
     (width, text_w)
 }
 
-/// Width of a compact `xs` button (24px tall): 12px text, 6px side padding with a 12px icon and
-/// 4px gap, 8px side padding without an icon.
+/// Width of a compact `xs` button (24px tall): 12px text with 8px side padding, or 6px sides
+/// around a 14px icon and its 6px gap.
 pub(in crate::view) fn xs_button_width(label: &str, font: f32, with_icon: bool) -> f32 {
     let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium);
     (text_w + if with_icon { 12.0 + 4.0 + 12.0 } else { 16.0 }).ceil()
 }
 
-/// Compact `xs` button matching the reference `size="xs"` control: 24px tall, radius 6, measured
-/// medium text centred vertically in its 17px line box.
+impl TextButtonTone {
+    /// The tone as a variant of the one button set.
+    const fn variant(self) -> controls::ButtonVariant {
+        match self {
+            Self::Primary => controls::ButtonVariant::Primary,
+            Self::Outline => controls::ButtonVariant::Outline,
+            Self::Ghost => controls::ButtonVariant::Text,
+        }
+    }
+}
+
+/// The 24px form of [`controls::Button`], with an optional leading icon.
 pub(in crate::view) fn xs_button(
     state: &State,
     key: &str,
@@ -790,72 +789,19 @@ pub(in crate::view) fn xs_button(
     icon: Option<AppIcon>,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    const FONT: f32 = 12.0;
-    const HEIGHT: f32 = 24.0;
-    let font_h = (FONT * 1.35).ceil();
-    let text_w = text_width_px_weight(label, FONT, lumen_framework::FontWeight::Medium);
-    let width = xs_button_width(label, FONT, icon.is_some());
-    let pad_x = if icon.is_some() { 6.0 } else { 8.0 };
-    let hovered = is_hovered(state, key);
-    let (fill, border, fg) = match tone {
-        TextButtonTone::Primary => (
-            if hovered {
-                crate::theme_tokens::mix(t().primary, t().background, 90.0)
-            } else {
-                t().primary
-            },
-            t().primary,
-            t().primary_foreground,
-        ),
-        TextButtonTone::Outline => (
-            if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            },
-            t().border,
-            fg_text(),
-        ),
-        TextButtonTone::Ghost => (
-            if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            },
-            Color::TRANSPARENT,
-            if hovered { fg_text() } else { muted() },
-        ),
-    };
-    let mut button = row()
-        .button(key.to_owned(), label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(HEIGHT))
-        .radius(6.0)
-        .fill(fill)
-        .border(
-            border,
-            if tone == TextButtonTone::Ghost {
-                0.0
-            } else {
-                1.0
-            },
-        )
-        .padding(Edges::xy(pad_x, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .on_press(on_press);
+    let mut spec = controls::ButtonSpec::new(key, label)
+        .variant(tone.variant())
+        .size(controls::ButtonSize::Sm24)
+        .font(12.0)
+        .width(xs_button_width(label, 12.0, icon.is_some()));
     if let Some(icon) = icon {
-        button = button.child(El::icon(icons::svg(icon), 12.0, fg));
+        spec = spec.icon(icon);
     }
-    button.child(
-        El::text(label.to_owned(), FONT, fg)
-            .medium()
-            .size(Size::Fixed(text_w), Size::Fixed(font_h)),
-    )
+    controls::Button::new(spec).on_press(on_press).build(state)
 }
 
-/// Shared text button: exact-weight text measurement, >=12px symmetric horizontal padding,
-/// full-height vertical centring, fixed line box and never clipped to the label.
+/// [`controls::Button`] at a caller's font, height and minimum width: exact-weight text
+/// measurement, >=12px symmetric side padding, never clipped to the label.
 #[allow(
     clippy::too_many_arguments,
     reason = "button metrics are explicit at the call site"
@@ -870,61 +816,13 @@ pub(in crate::view) fn text_button(
     min_w: f32,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let (width, text_w) = text_button_metrics(label, font, min_w);
-    let pad_x = 12.0;
-    let line_h = text_line_height(font, height);
-    let hovered = is_hovered(state, key);
-    let (fill, border, fg) = match tone {
-        TextButtonTone::Primary => (
-            if hovered {
-                crate::theme_tokens::mix(t().primary, t().background, 90.0)
-            } else {
-                t().primary
-            },
-            t().primary,
-            t().primary_foreground,
-        ),
-        TextButtonTone::Outline => (
-            if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            },
-            t().border,
-            fg_text(),
-        ),
-        TextButtonTone::Ghost => (
-            if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            },
-            Color::TRANSPARENT,
-            fg_text(),
-        ),
-    };
-    row()
-        .button(key.to_owned(), label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .radius(8.0)
-        .fill(fill)
-        .border(
-            border,
-            if tone == TextButtonTone::Ghost {
-                0.0
-            } else {
-                1.0
-            },
-        )
-        .padding(Edges::xy(pad_x, 0.0))
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .on_press(on_press)
-        .child(
-            El::text(label.to_owned(), font, fg)
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(line_h)),
-        )
+    let (width, _) = text_button_metrics(label, font, min_w);
+    let spec = controls::ButtonSpec::new(key, label)
+        .variant(tone.variant())
+        .font(font)
+        .height(height)
+        .width(width);
+    controls::Button::new(spec).on_press(on_press).build(state)
 }
 
 /// Line box for a single-line text control: clamped to the 1.3–1.7 font ratio band and never

@@ -318,7 +318,7 @@ pub(super) fn viewer_markdown_preview(
                 let el = if highlights.is_empty() {
                     el
                 } else {
-                    select::with_highlights(el, content_w, h, &highlights)
+                    select::with_selection(el, content_w, h, &highlights)
                 };
                 content = content.child(
                     row()
