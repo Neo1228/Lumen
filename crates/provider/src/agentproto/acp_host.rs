@@ -242,8 +242,15 @@ impl Terminals {
             cmd.args(args);
             cmd
         } else {
-            let (mut cmd, tmpdir) =
-                command_sandbox::confined(root, program.as_os_str(), &args, level, false, &[])?;
+            let (mut cmd, tmpdir) = command_sandbox::confined(
+                root,
+                program.as_os_str(),
+                &args,
+                level,
+                false,
+                &[],
+                None,
+            )?;
             cmd.env("TMPDIR", tmpdir);
             cmd
         };

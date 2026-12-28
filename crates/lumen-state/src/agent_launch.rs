@@ -1619,6 +1619,11 @@ impl State {
         }
     }
 
+    /// Scenes about another part of the catalog list only the seeded agents.
+    pub(crate) fn keep_installed_agent_clis(&mut self) {
+        self.agent_launch.clis.retain(|cli| cli.status.installed());
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     /// Replace the detection status of one agent (view/state tests without real CLIs).
     pub fn set_agent_cli_status_for_test(&mut self, id: &str, status: AgentCliStatus) {

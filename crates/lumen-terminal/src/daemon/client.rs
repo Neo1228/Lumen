@@ -257,9 +257,18 @@ fn call(stream: &mut Stream, request: &Request) -> Result<Response, String> {
     proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))
 }
 
+/// Set to `1` on Windows to keep shells in the daemon.
+const WINDOWS_OPT_IN: &str = "LUMEN_WINDOWS_TERMINAL_DAEMON";
+
 /// Whether a session could live in a daemon at all: one is there, or this binary can start it.
 /// Cheap enough for the window thread.
+///
+/// On Windows it is opt-in until CI has proven the named-pipe daemon: a fault there would
+/// leave every terminal without output, which the local fallback cannot notice.
 pub fn available(data_dir: &Path) -> bool {
+    if cfg!(windows) && std::env::var_os(WINDOWS_OPT_IN).is_none_or(|value| value != "1") {
+        return false;
+    }
     socket_path(data_dir).exists()
         || launch_command(&PersistTarget {
             data_dir: data_dir.to_path_buf(),

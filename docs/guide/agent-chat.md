@@ -99,11 +99,12 @@ Risky commands, commands with variables or substitutions, and commands whose scr
 | Workspace | Writes only to the workspace and temporary folders. Key and credential folders cannot be read or written | On |
 | No network | Same as Workspace | Off. The agent can ask to allow it for one command |
 
-It covers `run_command` of Lumen Native and the direct providers (subagents included) and the terminals Lumen starts for ACP agents. It does not cover agent CLIs that run their own commands (use their sandbox), terminal panes, `!` and `/run` commands you type, hooks, MCP servers or plugins.
+It covers `run_command` of Lumen Native and the direct providers (subagents included) and the terminals Lumen starts for ACP agents. It does not cover agent CLIs that run their own commands (use their sandbox), terminal panes, `!` and `/run` commands you type, hooks, MCP servers or plugins. A [gate hook](extensions.md#gate-hooks) that runs workspace code (tests, a build) therefore runs what the agent wrote with your full access.
 
 - **Fail closed.** If the level cannot be enforced, the command is refused; it never runs unconfined. A workspace that is your home folder or holds it is refused too.
 - **Network.** Under **No network** the agent may set `network: true` on a command. The card then says so, and only a person can approve it: no mode, saved command, automatic policy or unattended run does. ACP terminals cannot ask, so their network stays off.
 - **Hidden credentials.** `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube`, `.okta`, the cloud, GitHub and Git credential files, `.netrc`, `.npmrc`, `.pypirc`, `.vault-token`, Docker, Terraform, Cargo and agent sign-in files, browser profiles, the keychain files, the places `KUBECONFIG`, `GNUPGHOME` and similar variables name, and Lumen's data folder. Other files stay readable, including `.env` files in the workspace and environment variables an ACP terminal inherits.
+- **Secrets you typed.** A command reads the [secret file](#secrets-and-steps-by-hand) made for it and no other command's.
 - **Git.** Commits work, also in linked worktrees. `.git/config` and `.git/hooks` are read-only, because git runs what they name later, outside the sandbox. Run `git init`, `git config` and `git remote add` yourself.
 - **Tools.** Caches in your home folder (`~/.cargo`, `~/.npm`) are not writable. ACP terminals keep your `HOME`, so a tool that writes there fails. Set the level to Off for that work.
 

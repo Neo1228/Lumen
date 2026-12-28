@@ -164,6 +164,7 @@ Lumen discovers MCP configuration in this order:
 
 - Stdio servers use `command`, optional `args` (up to 64) and `env` (up to 64 entries). Environment is an allow-list: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TZ`, and `LC_*` inherit; configured `env` adds or overrides values. Lumen's API keys are not inherited.
 - Streamable HTTP servers use `url` with optional `headers`.
+- A server that answers `401` and offers OAuth gets a browser sign-in (PKCE, discovery from `WWW-Authenticate` or the well-known addresses). Lumen refuses a redirect whose `iss` is not the authorization server it started with (RFC 9207), and drops a stored sign-in once the server names another authorization server.
 - The loader accepts up to 16 servers and 128 entries per file; a bare server map without `mcpServers` is also read.
 - In Settings, disabled servers move from `mcpServers` to `disabledMcpServers`.
 - Workspace files stay off until `/mcp trust` grants a content-hash-bound trust; `/mcp untrust` withdraws it. `/mcp` prints a configuration summary.

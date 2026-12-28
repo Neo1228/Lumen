@@ -152,5 +152,9 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
             "(deny file-read* file-write* (literal {path}) (subpath {path}))\n"
         ));
     }
+    for path in &policy.revealed {
+        let path = quoted(path)?;
+        text.push_str(&format!("(allow file-read* (subpath {path}))\n"));
+    }
     Ok(text)
 }

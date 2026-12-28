@@ -125,6 +125,10 @@ pub fn bwrap_args(policy: &Policy, is_dir: impl Fn(&Path) -> bool) -> Vec<OsStri
         }
         if is_dir(path) {
             add("--tmpfs", &[path]);
+            // Bound before the remount: bwrap cannot make a mount point in a read-only tmpfs.
+            for own in policy.revealed.iter().filter(|own| own.starts_with(path)) {
+                add("--ro-bind", &[own, own]);
+            }
             add("--remount-ro", &[path]);
         } else {
             add("--ro-bind", &[Path::new("/dev/null"), path]);

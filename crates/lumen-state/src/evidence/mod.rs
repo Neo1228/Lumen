@@ -301,6 +301,14 @@ fn clean(text: &str, limit: usize) -> String {
     head_tail(&shareable_text(text), limit)
 }
 
+/// Whether a call's one-line description names a credential file. What such a call returned is
+/// not recorded: redaction only knows the shapes of some keys.
+fn names_secret_file(detail: &str) -> bool {
+    detail
+        .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
+        .any(|word| lumen_common::secret_paths::is_secret_path(Path::new(word)))
+}
+
 impl State {
     fn evidence_on(&self) -> bool {
         self.pane_prefs().evidence_ledger
@@ -415,7 +423,11 @@ impl State {
                 _ => None,
             },
             checks,
-            output: clean(&note.result, OUTPUT_CHARS),
+            output: if names_secret_file(&note.detail) {
+                "[hidden]".to_owned()
+            } else {
+                clean(&note.result, OUTPUT_CHARS)
+            },
             parent: note.parent.clone(),
         };
         self.append_evidence(session, item);

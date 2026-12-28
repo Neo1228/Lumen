@@ -1,6 +1,7 @@
 //! Tool OAuth for bot MCP servers: RFC 9728 protected-resource metadata, RFC 8414 authorization
 //! server metadata, dynamic client registration (RFC 7591), PKCE authorization code, token
-//! exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600).
+//! exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
+//! each with the `issuer` whose client and tokens they are.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::connector::net::{Http, MAX_RETRY_WAIT};
 use crate::connector::validate_endpoint;
-use lumen_integrations::oauth::Pkce;
+use lumen_integrations::oauth::{ExpectedIssuer, Pkce};
 
 /// File holding tool OAuth records in a bot home.
 pub const OAUTH_FILE: &str = "tool-oauth.json";
@@ -39,6 +40,8 @@ pub struct Discovery {
     pub scope: String,
     /// PKCE methods the server advertises.
     pub code_challenge_methods: Vec<String>,
+    /// The server promises an `iss` parameter on its redirects (RFC 9207).
+    pub iss_parameter_supported: bool,
 }
 
 /// A registered OAuth client.
@@ -90,6 +93,17 @@ pub struct SignInSession {
     pub state: String,
     pub redirect_uri: String,
     pub authorize_url: String,
+}
+
+impl SignInSession {
+    /// What the redirect must prove about its sender before the code goes anywhere.
+    #[must_use]
+    pub fn expected_issuer(&self) -> ExpectedIssuer {
+        ExpectedIssuer {
+            issuer: self.discovery.issuer.clone(),
+            advertised: self.discovery.iss_parameter_supported,
+        }
+    }
 }
 
 fn http() -> Http {
@@ -153,8 +167,29 @@ fn well_known_auth(issuer: &str) -> Vec<String> {
     } else {
         vec![
             format!("{base}/.well-known/oauth-authorization-server{path}"),
+            format!("{base}/.well-known/openid-configuration{path}"),
             format!("{issuer}/.well-known/openid-configuration"),
         ]
+    }
+}
+
+/// One `name="value"` or `name=value` parameter of a `WWW-Authenticate` challenge.
+fn challenge_param(header: &str, name: &str) -> Option<String> {
+    let mut rest = header;
+    loop {
+        let (before, after) = rest.split_once('=')?;
+        let key = before
+            .rsplit([' ', ',', '\t'])
+            .find(|part| !part.is_empty());
+        let after = after.trim_start();
+        let (value, next) = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => after.split_once(',').unwrap_or((after, "")),
+        };
+        if key.is_some_and(|key| key.eq_ignore_ascii_case(name)) {
+            return Some(value.trim().to_owned()).filter(|value| !value.is_empty());
+        }
+        rest = next;
     }
 }
 
@@ -181,11 +216,8 @@ fn get_json(url: &str) -> Result<Value, String> {
     Ok(reply.json)
 }
 
-/// Whether `server_url` answers an MCP handshake without credentials with `401 Unauthorized`.
-///
-/// # Errors
-/// The URL is not allowed or the server cannot be reached.
-pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
+/// The answer to an MCP handshake without credentials: status and `WWW-Authenticate`.
+fn handshake(server_url: &str) -> Result<(u16, Option<String>), String> {
     validate_endpoint(server_url)?;
     let handshake = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2026-03-26", "capabilities": {},
@@ -198,7 +230,30 @@ pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
             &[],
         )
         .map_err(|err| err.message)?;
-    Ok(reply.status == 401)
+    Ok((reply.status, reply.www_authenticate))
+}
+
+/// Whether `server_url` answers an MCP handshake without credentials with `401 Unauthorized`.
+///
+/// # Errors
+/// The URL is not allowed or the server cannot be reached.
+pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
+    Ok(handshake(server_url)?.0 == 401)
+}
+
+/// The server's protected-resource metadata that names an authorization server: the address the
+/// `WWW-Authenticate` challenge gives, else the well-known ones.
+fn protected_resource(server_url: &str, challenge: Option<&str>) -> Option<Value> {
+    challenge
+        .and_then(|header| challenge_param(header, "resource_metadata"))
+        .filter(|url| validate_endpoint(url).is_ok())
+        .into_iter()
+        .chain(resource_metadata_urls(server_url))
+        .filter_map(|url| get_json(&url).ok())
+        .find(|doc| {
+            !str_of(doc, "resource").is_empty()
+                && !strings_of(doc, "authorization_servers").is_empty()
+        })
 }
 
 /// Discover the authorization server for an MCP server URL (RFC 9728 then RFC 8414 / OIDC).
@@ -208,37 +263,23 @@ pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
 pub fn discover(server_url: &str) -> Result<Discovery, String> {
     validate_endpoint(server_url)?;
     let server_url = server_url.trim();
-    let mut resource_doc = None;
-    for url in resource_metadata_urls(server_url) {
-        if let Ok(doc) = get_json(&url)
-            && let (Some(resource), Some(servers)) = (
-                doc.get("resource").and_then(Value::as_str),
-                doc.get("authorization_servers").and_then(Value::as_array),
-            )
-            && !servers.is_empty()
-            && !resource.is_empty()
-        {
-            resource_doc = Some((url, resource.to_owned(), doc));
-            break;
-        }
-    }
-    let (_, resource, doc) = resource_doc.ok_or_else(|| {
+    let challenge = handshake(server_url).ok().and_then(|(_, header)| header);
+    let doc = protected_resource(server_url, challenge.as_deref()).ok_or_else(|| {
         "the server has no protected-resource metadata with an authorization server".to_owned()
     })?;
-    let issuer = doc
-        .get("authorization_servers")
-        .and_then(Value::as_array)
-        .and_then(|servers| servers.first())
-        .and_then(Value::as_str)
-        .map(str::trim)
+    let resource = str_of(&doc, "resource");
+    let issuer = strings_of(&doc, "authorization_servers")
+        .into_iter()
+        .next()
         .filter(|issuer| !issuer.is_empty())
         .ok_or_else(|| "protected-resource metadata names no authorization server".to_owned())?;
+    let issuer = issuer.as_str();
     validate_endpoint(issuer)?;
     let mut auth_doc = None;
     for url in well_known_auth(issuer) {
         if let Ok(doc) = get_json(&url) {
-            let named = str_of(&doc, "issuer");
-            if !named.is_empty() && trim_slash(&named) == trim_slash(issuer) {
+            // Identical, not merely equivalent (RFC 8414 section 3.3).
+            if str_of(&doc, "issuer") == issuer {
                 auth_doc = Some(doc);
                 break;
             }
@@ -265,10 +306,18 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
     if let Some(endpoint) = &registration_endpoint {
         validate_endpoint(endpoint)?;
     }
-    let scope = match str_of(&doc, "scope") {
-        trimmed if !trimmed.is_empty() => trimmed,
-        _ => strings_of(&doc, "scopes_supported").join(" "),
-    };
+    // The challenge's scopes are authoritative; the metadata's are the fallback.
+    let scope = challenge
+        .as_deref()
+        .and_then(|header| challenge_param(header, "scope"))
+        .unwrap_or_else(|| match str_of(&doc, "scope") {
+            trimmed if !trimmed.is_empty() => trimmed,
+            _ => strings_of(&doc, "scopes_supported").join(" "),
+        });
+    let iss_parameter_supported = auth
+        .get("authorization_response_iss_parameter_supported")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Ok(Discovery {
         resource,
         issuer: issuer.to_owned(),
@@ -277,6 +326,7 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
         registration_endpoint,
         scope,
         code_challenge_methods,
+        iss_parameter_supported,
     })
 }
 
@@ -299,6 +349,8 @@ pub fn register_client(
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
+        // A loopback redirect: OpenID servers assume "web" without this and refuse it.
+        "application_type": "native",
     });
     if !scope.is_empty() {
         body["scope"] = Value::String(scope.to_owned());
@@ -588,6 +640,15 @@ pub fn refresh_record(
     if !force && record.expires_at != 0 && now.saturating_add(REFRESH_MARGIN) < record.expires_at {
         return Ok(record);
     }
+    // A client and its tokens belong to one issuer. When the server now names others, they are
+    // dropped instead of being sent anywhere. Unreadable metadata changes nothing.
+    let challenge = handshake(server).ok().and_then(|(_, header)| header);
+    if let Some(doc) = protected_resource(server, challenge.as_deref())
+        && !strings_of(&doc, "authorization_servers").contains(&record.issuer)
+    {
+        forget(home, server)?;
+        return Err("the server moved to another authorization server; sign in again".to_owned());
+    }
     let refresh = record
         .refresh_token
         .as_deref()
@@ -745,6 +806,93 @@ mod tests {
         assert!(load_records(&home).is_empty());
         // Nothing to refresh.
         assert!(refresh_record(&home, &record.server, 100, true).is_err());
+    }
+
+    #[test]
+    fn the_challenge_names_the_metadata_and_scope_and_a_path_issuer_is_found() {
+        let fake = FakeHttp::start(|request| {
+            let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
+            match request.path.as_str() {
+                "/mcp" => HttpResponse::status_json(401, &json!({})).with_header(
+                    "WWW-Authenticate",
+                    &format!(
+                        "Bearer error=\"invalid_token\", resource_metadata=\"{origin}/meta\", scope=\"files:read a,b\""
+                    ),
+                ),
+                "/meta" => HttpResponse::json(&json!({
+                    "resource": format!("{origin}/mcp"),
+                    "authorization_servers": [format!("{origin}/tenant")],
+                    "scopes_supported": ["everything"]
+                })),
+                // OpenID discovery with the path inserted, the second place the spec lists.
+                "/.well-known/openid-configuration/tenant" => HttpResponse::json(&json!({
+                    "issuer": format!("{origin}/tenant"),
+                    "authorization_endpoint": format!("{origin}/authorize"),
+                    "token_endpoint": format!("{origin}/token"),
+                    "authorization_response_iss_parameter_supported": true
+                })),
+                _ => HttpResponse::status_json(404, &json!({})),
+            }
+        });
+        let discovery = discover(&format!("{}/mcp", fake.url())).expect("discovery");
+        assert_eq!(discovery.scope, "files:read a,b");
+        assert_eq!(discovery.issuer, format!("{}/tenant", fake.url()));
+        assert!(discovery.iss_parameter_supported);
+    }
+
+    #[test]
+    fn an_issuer_that_only_looks_alike_is_refused() {
+        let fake = FakeHttp::start(|request| {
+            let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
+            match request.path.as_str() {
+                "/.well-known/oauth-protected-resource" => HttpResponse::json(&json!({
+                    "resource": origin,
+                    "authorization_servers": [origin]
+                })),
+                "/.well-known/oauth-authorization-server" => HttpResponse::json(&json!({
+                    "issuer": format!("{origin}/"),
+                    "authorization_endpoint": format!("{origin}/authorize"),
+                    "token_endpoint": format!("{origin}/token")
+                })),
+                _ => HttpResponse::status_json(404, &json!({})),
+            }
+        });
+        assert!(discover(&fake.url()).is_err());
+    }
+
+    #[test]
+    fn tokens_are_not_refreshed_once_the_server_names_another_issuer() {
+        let fake = FakeHttp::start(|request| {
+            let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
+            match request.path.as_str() {
+                "/.well-known/oauth-protected-resource/mcp" => HttpResponse::json(&json!({
+                    "resource": format!("{origin}/mcp"),
+                    "authorization_servers": [format!("{origin}/new")]
+                })),
+                _ => HttpResponse::status_json(404, &json!({})),
+            }
+        });
+        let home = TestDir::new("tool-oauth-moved");
+        let record = ToolOAuthRecord {
+            server: format!("{}/mcp", fake.url()),
+            issuer: format!("{}/old", fake.url()),
+            client_id: "client-1".into(),
+            token_endpoint: format!("{}/token", fake.url()),
+            refresh_token: Some("refresh-1".into()),
+            expires_at: 1,
+            ..ToolOAuthRecord::default()
+        };
+        save_record(&home, &record).expect("save");
+        assert!(refresh_record(&home, &record.server, 100, false).is_err());
+        assert!(
+            load_records(&home).is_empty(),
+            "the old credentials are gone"
+        );
+        assert!(
+            fake.requests()
+                .iter()
+                .all(|request| request.path != "/token")
+        );
     }
 
     #[test]

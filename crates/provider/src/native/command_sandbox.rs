@@ -56,6 +56,7 @@ pub(super) const fn failure_note(level: Level, network_granted: bool) -> Option<
 
 /// `program args` confined to the workspace `root` at `level`, with the temporary folder the
 /// command must be given as `TMPDIR`. `shared` are folders of Lumen's the command works with.
+/// Of the secret files of this process it reads only those in `secrets`, its own.
 ///
 /// The level must not be [`Level::Off`].
 ///
@@ -69,17 +70,19 @@ pub(crate) fn confined(
     level: Level,
     network_granted: bool,
     shared: &[PathBuf],
+    secrets: Option<&Path>,
 ) -> Result<(Command, PathBuf), String> {
     let home = lumen_common::host::home_dir()
         .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
     let network = level != Level::Offline || network_granted;
-    let policy = Policy::new(
+    let mut policy = Policy::new(
         root,
         &home,
         &crate::config::lumen_data_dir(),
         shared,
         network,
     )?;
+    policy.seal(&super::user_input::secret_root(), secrets);
     let confined = sandbox::confine(program, args, &policy)?;
     let mut command = Command::new(confined.program);
     command.args(confined.args);

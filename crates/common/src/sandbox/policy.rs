@@ -56,6 +56,8 @@ pub struct Policy {
     pub writable: Vec<PathBuf>,
     /// Folders and files it may neither read nor write.
     pub hidden: Vec<PathBuf>,
+    /// Folders inside a hidden one that it may read.
+    pub revealed: Vec<PathBuf>,
     /// Git directories whose `config` and `hooks` stay read-only.
     pub git_dirs: Vec<PathBuf>,
     /// Whether it may use the network.
@@ -113,10 +115,17 @@ impl Policy {
             workspace,
             writable,
             hidden,
+            revealed: Vec::new(),
             git_dirs,
             network,
             tmpdir,
         })
+    }
+
+    /// Hide the folder `root` from the command, all but `own` inside it, which it may read.
+    pub fn seal(&mut self, root: &Path, own: Option<&Path>) {
+        self.hidden.push(resolved(root));
+        self.revealed.extend(own.map(resolved));
     }
 }
 

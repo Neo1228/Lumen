@@ -87,9 +87,9 @@ fn the_add_key_form_saves_the_section_the_provider_reads() {
     assert!(read(&state).get("openai").is_none());
 }
 
-#[test]
-fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
-    let server = FakeHttp::start(|request| {
+/// An MCP server that wants sign-in, with its own authorization server. It promises `iss`.
+fn sign_in_server() -> FakeHttp {
+    FakeHttp::start(|request| {
         let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
         match request.path.as_str() {
             "/mcp" => HttpResponse::status_json(401, &json!({"error": "unauthorized"})),
@@ -102,7 +102,8 @@ fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
                 "authorization_endpoint": format!("{origin}/authorize"),
                 "token_endpoint": format!("{origin}/token"),
                 "registration_endpoint": format!("{origin}/register"),
-                "code_challenge_methods_supported": ["S256"]
+                "code_challenge_methods_supported": ["S256"],
+                "authorization_response_iss_parameter_supported": true
             })),
             "/register" => HttpResponse::json(&json!({"client_id": "client-1"})),
             "/token" => HttpResponse::json(&json!({
@@ -110,9 +111,12 @@ fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
             })),
             _ => HttpResponse::status_json(404, &json!({})),
         }
-    });
-    let url = format!("{}/mcp", server.url());
-    let (mut state, dir) = fresh_state("mcp-sign-in");
+    })
+}
+
+/// Start the sign-in of `url` and answer the redirect with `answer` after the `state`.
+fn redirect_back(name: &str, url: &str, answer: &str) -> (State, TestDir) {
+    let (mut state, dir) = fresh_state(name);
     let data = dir.join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
@@ -127,6 +131,8 @@ fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
     });
     state.mcp_sign_in("tracker");
     wait_for(&mut state, |state| !state.mcp_opened_pages().is_empty());
+    // The authorization URL carries the resource it asks a token for.
+    assert!(state.mcp_opened_pages()[0].contains("&resource="));
     let page = state.mcp_opened_pages()[0].clone();
     let param = |name: &str| {
         page.split(['?', '&'])
@@ -146,17 +152,60 @@ fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
     let mut browser = TcpStream::connect(&address).unwrap();
     // One write: `write!` sends pieces, and the server may answer and close between them.
     let request = format!(
-        "GET /callback?code=c1&state={} HTTP/1.1\r\nHost: {address}\r\n\r\n",
+        "GET /callback?state={}{answer} HTTP/1.1\r\nHost: {address}\r\n\r\n",
         param("state")
     );
     browser.write_all(request.as_bytes()).unwrap();
     let mut reply = Vec::new();
     let _ = browser.read_to_end(&mut reply);
     wait_for(&mut state, |state| {
-        state.mcp_auth("tracker") == McpAuth::SignedIn
+        state.mcp_auth("tracker") != McpAuth::SigningIn
     });
+    (state, dir)
+}
+
+#[test]
+fn an_mcp_server_that_wants_sign_in_gets_it_in_the_browser() {
+    let server = sign_in_server();
+    let url = format!("{}/mcp", server.url());
+    let issuer = server.url().replace(':', "%3A").replace('/', "%2F");
+    let (mut state, dir) = redirect_back("mcp-sign-in", &url, &format!("&code=c1&iss={issuer}"));
+    let data = dir.join("data");
+    assert_eq!(state.mcp_auth("tracker"), McpAuth::SignedIn);
     let token = lumen_bots::tool_oauth::usable_token(&data, &url, 0).unwrap();
     assert_eq!(token.access_token, "access-1");
+    assert_eq!(token.issuer, server.url(), "the record names its issuer");
     state.mcp_sign_out("tracker");
     assert!(lumen_bots::tool_oauth::usable_token(&data, &url, 0).is_none());
+}
+
+#[test]
+fn a_sign_in_redirect_from_another_issuer_never_reaches_the_token_endpoint() {
+    for (case, answer) in [
+        ("wrong-iss", "&code=c1&iss=https%3A%2F%2Fother.test"),
+        // The server promised `iss`, so a redirect without it is refused too.
+        ("no-iss", "&code=c1"),
+        // Another server's error text is not shown.
+        (
+            "wrong-iss-error",
+            "&error=marker-text&iss=https%3A%2F%2Fother.test",
+        ),
+    ] {
+        let server = sign_in_server();
+        let url = format!("{}/mcp", server.url());
+        let (state, dir) = redirect_back(case, &url, answer);
+        let McpAuth::Failed(reason) = state.mcp_auth("tracker") else {
+            panic!("{case}: {:?}", state.mcp_auth("tracker"));
+        };
+        assert!(reason.contains("issuer mismatch"), "{case}: {reason}");
+        assert!(!reason.contains("marker-text"), "{case}: {reason}");
+        assert!(
+            server
+                .requests()
+                .iter()
+                .all(|request| request.path != "/token"),
+            "{case}"
+        );
+        assert!(lumen_bots::tool_oauth::load_records(&dir.join("data")).is_empty());
+    }
 }
